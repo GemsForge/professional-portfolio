@@ -27,7 +27,7 @@ test("social profile shows the résumé-backed header, experience highlights, an
   // Contact and Résumé live in the highlights row (#131), so the header has no duplicate buttons.
   assert.doesNotMatch(profile, /class="sp-button/);
   const highlightRow = html.slice(html.indexOf('<section id="highlights"'), html.indexOf('<nav class="sp-sections"'));
-  assert.match(highlightRow, /<li id="contact"><a href="mailto:diamond@gemsforge\.com" aria-label="Contact Diamond by email">/);
+  assert.match(highlightRow, /<li id="contact"><a href="mailto:diamondbrown\.tech@gmail\.com" aria-label="Contact Diamond by email">/);
   assert.doesNotMatch(highlightRow, /mailto:[^"]*" data-highlight-link/, "Contact must stay a plain mailto link, not a story card");
   assert.match(highlightRow, /href="\/assets\/diamond-brown-resume\.pdf"><span class="sp-highlight-ring[^"]*">[\s\S]*?Résumé/);
   // Army service stays in the bio and the Army Guard highlight, so the stats row shows only portfolio and role counts.
