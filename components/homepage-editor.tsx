@@ -79,10 +79,16 @@ function GroupError({ field, errors }: { field: string; errors: HomepageFieldErr
  */
 export function HomepageEditor() {
   const editor = useHomepageEditor();
-  const { content, setContent, errors, status, message, published, draft, versions, images, previewKey, dirty, publishable } = editor;
+  const { content, setContent, errors, status, message, published, draft, versions, images, previewKey, dirty, publishable, photoHidden } = editor;
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
   const busy = status !== "ready";
   const summaryRef = useRef<HTMLDivElement>(null);
+  // Explains a disabled Publish, or warns that publishing re-shares a photo hidden in Project assets.
+  const publishHint = !publishable
+    ? "Nothing to publish: the draft matches the live homepage."
+    : photoHidden
+      ? "The profile photo is hidden from visitors. Publishing makes it public again."
+      : null;
 
   // Errors only change after Save, Publish, Restore, or Upload, so focusing the
   // summary then tells keyboard and screen-reader users what to fix.
@@ -212,12 +218,12 @@ export function HomepageEditor() {
               type="button"
               className="studio-button studio-button-secondary"
               disabled={busy || !publishable}
-              aria-describedby={publishable ? undefined : "home-publish-hint"}
+              aria-describedby={publishHint ? "home-publish-hint" : undefined}
               onClick={() => void editor.publishDraft()}
             >
               {status === "publishing" ? "Publishing…" : dirty ? "Save and publish" : "Publish draft"}
             </button>
-            {publishable ? null : <p className="home-hint" id="home-publish-hint">Nothing to publish: the draft matches the live homepage.</p>}
+            {publishHint ? <p className="home-hint" id="home-publish-hint">{publishHint}</p> : null}
             <button type="button" className="home-reset" disabled={busy} onClick={() => setContent(draft?.content ?? published?.content ?? DEFAULT_HOMEPAGE_CONTENT)}>
               Discard unsaved changes
             </button>

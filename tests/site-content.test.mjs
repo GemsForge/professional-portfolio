@@ -338,6 +338,8 @@ test('the editor focuses the error summary and the row that replaces a removed o
   assert.match(editor, /focusAfterRender\(fieldId\(`highlights\.\$\{Math\.min\(index, content\.highlights\.length - 2\)\}`\)\)/);
   assert.match(editor, /focusAfterRender\(fieldId\(`links\.\$\{Math\.min\(index, content\.links\.length - 2\)\}\.label`\)\)/);
   assert.match(editor, /disabled=\{busy \|\| !publishable\}/);
+  assert.match(editor, /Publishing makes it public again\./, 'a hidden photo is called out before it is re-shared (#187 review)');
+  assert.match(editor, /aria-describedby=\{publishHint \? "home-publish-hint" : undefined\}/);
 });
 
 

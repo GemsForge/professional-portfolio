@@ -117,15 +117,18 @@ export function useHomepageEditor() {
   const baseline = draft?.content ?? published?.content ?? DEFAULT_HOMEPAGE_CONTENT;
   const dirty = JSON.stringify(content) !== JSON.stringify(baseline);
   /**
+   * The selected photo is a Homepage-folder image visitors cannot see (for
+   * example, one unpublished in Project assets). Publishing makes it public
+   * again, so the editor says so next to the Publish button.
+   */
+  const photoHidden = images.some((image) => !image.published && image.project === HOMEPAGE_MEDIA_FOLDER && image.url === content.avatar.src);
+  /**
    * True when Publish has work to do; see hasUnpublishedChanges. An unpublished
    * photo counts only when it is in the Homepage folder: like the server's
    * `prepareAvatar`, publishing never makes a project-folder draft public, so
    * such a photo alone gives Publish nothing it could do.
    */
-  const publishable = hasUnpublishedChanges({
-    dirty, draft, published,
-    photoUnpublished: images.some((image) => !image.published && image.project === HOMEPAGE_MEDIA_FOLDER && image.url === content.avatar.src),
-  });
+  const publishable = hasUnpublishedChanges({ dirty, draft, published, photoUnpublished: photoHidden });
 
   const fail = (error?: string, fieldErrors?: HomepageFieldError[]) => {
     setErrors(fieldErrors ?? []);
@@ -238,7 +241,7 @@ export function useHomepageEditor() {
   };
 
   return {
-    content, setContent, draft, published, versions, images, errors, status, message, previewKey, dirty, publishable,
+    content, setContent, draft, published, versions, images, errors, status, message, previewKey, dirty, publishable, photoHidden,
     saveDraft, publishDraft, restoreVersion, uploadImage, retry,
   };
 }

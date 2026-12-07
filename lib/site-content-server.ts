@@ -126,10 +126,18 @@ async function prepareAvatar(bucket: R2Bucket, content: HomepageContent): Promis
  * built-in portrait, so the live homepage never shows a broken image.
  */
 async function withLoadableAvatar(bucket: R2Bucket, content: HomepageContent): Promise<HomepageContent> {
+  return (await avatarLoadable(bucket, content)) ? content : { ...content, avatar: DEFAULT_HOMEPAGE_CONTENT.avatar };
+}
+
+/**
+ * True when visitors can load the content's photo: a built-in `/assets/` image,
+ * or a media library image that still exists, is an image, and is published.
+ */
+async function avatarLoadable(bucket: R2Bucket, content: HomepageContent): Promise<boolean> {
   const id = MEDIA_IMAGE_PATTERN.exec(content.avatar.src)?.[1];
-  if (!id) return content;
+  if (!id) return true;
   const record = await readJson<MediaRecord>(bucket, mediaRecordKey(id));
-  return record?.published && isImageRecord(record) ? content : { ...content, avatar: DEFAULT_HOMEPAGE_CONTENT.avatar };
+  return !!record?.published && isImageRecord(record);
 }
 
 /**
@@ -239,7 +247,7 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
     // Publishing what is already live would only add an identical version to the history,
     // unless its photo has since been unpublished: publishing again makes it visible again.
     const sameAsLive = JSON.stringify(result.content) === JSON.stringify(live?.content ?? DEFAULT_HOMEPAGE_CONTENT);
-    if (sameAsLive && (await withLoadableAvatar(bucket, result.content)) === result.content) {
+    if (sameAsLive && (await avatarLoadable(bucket, result.content))) {
       return json({ published: live, unchanged: true });
     }
     const avatarError = await prepareAvatar(bucket, result.content);
