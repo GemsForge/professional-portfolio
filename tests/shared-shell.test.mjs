@@ -64,8 +64,9 @@ test("normal-click destinations remain present in the generated portfolio route 
   for (const pathname of ["/", "/portfolio/projects/", "/about/", "/contact/"]) {
     assert.ok(pages[pathname], `normal navigation destination is missing: ${pathname}`);
   }
-  assert.match(worker, /url\.pathname === ['"]\/admin['"] \|\| url\.pathname === ['"]\/admin\/['"]/);
-  assert.match(worker, /adminPageRequest\(request,managerPage\)/);
+  // /admin/ is the studio home; the asset manager is served at /admin/assets/ (#157).
+  assert.match(worker, /if\(isStudioPath\(url\.pathname\)\)/);
+  assert.match(worker, /adminPageRequest\(request, managerPages\[/);
   for (const pathname of ["/admin/knowledge/"]) {
     assert.match(knowledgeDirectory, new RegExp(`href=[\"']${pathname.replaceAll("/", "\\/")}`));
   }
