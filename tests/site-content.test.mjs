@@ -359,14 +359,76 @@ test('restore and first saves do not replace a draft saved in another tab (#187 
   const a = await (await save(env, edited({ role: 'Quick 1' }))).json();
   const b = await (await save(env, edited({ role: 'Quick 2' }))).json();
   assert.ok(b.draft.savedAt > a.draft.savedAt);
+});
 
-  // A first save is written only if no draft appeared in the meantime.
-  const fresh = new Bucket();
-  await fresh.put('site-content/homepage/draft.json', '{}');
-  assert.equal(await fresh.put('site-content/homepage/draft.json', '{}', { onlyIf: new Headers({ 'If-None-Match': '*' }) }), null);
-  const server = await readFile(new URL('../lib/site-content-server.ts', import.meta.url), 'utf8');
-  assert.match(server, /new Headers\(\{ "If-None-Match": "\*" \}\)/);
-  assert.match(server, /bucket\.put\(DRAFT_KEY, JSON\.stringify\(draft\), \{ onlyIf: draftUnchanged\(current\) \}\)/);
+test('two first saves that both saw no draft cannot both succeed', async () => {
+  const env = { BUCKET: new Bucket() };
+  // Hold each draft read until both tabs have read, so both pass the savedAt
+  // check with no draft and only the conditional write can tell them apart.
+  const get = env.BUCKET.get.bind(env.BUCKET);
+  let reads = 0; let bothRead; const barrier = new Promise((resolve) => { bothRead = resolve; });
+  env.BUCKET.get = async (key) => {
+    const result = await get(key);
+    if (key === 'site-content/homepage/draft.json') { if (++reads === 2) bothRead(); await barrier; }
+    return result;
+  };
+  const [a, b] = await Promise.all([
+    call(env, API, { method: 'PUT', body: { content: edited({ role: 'Tab A' }), baseSavedAt: null } }),
+    call(env, API, { method: 'PUT', body: { content: edited({ role: 'Tab B' }), baseSavedAt: null } }),
+  ]);
+  assert.deepEqual([a.status, b.status], [200, 409]);
+  assert.match((await b.json()).error, /changed in another tab or window/);
+  env.BUCKET.get = get;
+  assert.equal((await (await call(env, API)).json()).draft.content.role, 'Tab A', 'the first save is kept');
+});
+
+test('a draft saved while a restore publishes is kept, and the restore reports it', async () => {
+  const env = { BUCKET: new Bucket() };
+  await save(env, edited({ role: 'Live' }));
+  const live = await (await call(env, `${API}/publish`, { method: 'POST' })).json();
+  await save(env, edited({ role: 'Second' }));
+  await call(env, `${API}/publish`, { method: 'POST' });
+  // Another tab saves a draft after restore checked baseSavedAt but before it writes the draft.
+  const put = env.BUCKET.put.bind(env.BUCKET);
+  let raced = false;
+  env.BUCKET.put = async (key, value, options) => {
+    if (key === 'site-content/homepage/published.json' && !raced) { raced = true; await save(env, edited({ role: 'Saved in tab A' })); }
+    return put(key, value, options);
+  };
+  const response = await restore(env, live.published.versionId);
+  assert.equal(response.status, 200, 'the version was published, so restore still succeeds');
+  const body = await response.json();
+  assert.equal(body.draftChanged, true);
+  assert.equal(body.draft, null);
+  assert.match(body.warning, /Restored and published.*newer draft was kept/);
+  assert.equal(body.published.restoredFrom, live.published.versionId);
+  assert.ok(raced);
+  const state = await (await call(env, API)).json();
+  assert.equal(state.draft.content.role, 'Saved in tab A', 'the newer draft is not overwritten');
+  assert.equal(state.published.content.role, 'Live', 'the restored version is live');
+});
+
+test('a published-content read that overlaps a publish is not cached', async () => {
+  const env = { BUCKET: new Bucket() };
+  await save(env, edited({ role: 'Old role' }));
+  await call(env, `${API}/publish`, { method: 'POST' });
+  const start = Date.now() + 10 * PUBLISHED_CACHE_MS;
+  // The visitor's read gets the old record, then stalls until a publish has finished.
+  const get = env.BUCKET.get.bind(env.BUCKET);
+  let release; const stalled = new Promise((resolve) => { release = resolve; });
+  let gate = true; let reachedGate; const atGate = new Promise((resolve) => { reachedGate = resolve; });
+  env.BUCKET.get = async (key) => {
+    const result = await get(key);
+    if (gate && key === 'site-content/homepage/published.json') { gate = false; reachedGate(); await stalled; }
+    return result;
+  };
+  const visit = publishedHomepage(env, pages['/'], start);
+  await atGate;
+  await save(env, edited({ role: 'New role' }));
+  assert.equal((await call(env, `${API}/publish`, { method: 'POST' })).status, 200);
+  release();
+  assert.match(await visit, /Old role/, 'the overlapping visit may still see what it read');
+  assert.match(await publishedHomepage(env, pages['/'], start + 1), /New role/, 'the next visit is not served the stale read from cache');
 });
 
 test('publishing the live content again brings back a photo that was unpublished since (#187 review)', async () => {

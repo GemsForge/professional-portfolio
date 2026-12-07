@@ -257,12 +257,15 @@ export async function requestJson<T>(url: string, init?: RequestInit, fetchImpl:
 export interface EditorWork {
   /** Working copy differs from the saved draft. */
   dirty: boolean;
+  /** The last saved private draft, or null when none has been saved. */
   draft: Pick<HomepageDraft, "content"> | null;
+  /** The version visitors see now, or null when nothing is published (the built-in content is live). */
   published: Pick<HomepageVersion, "content"> | null;
   /**
-   * The draft's photo is a media library image that is not published, for
-   * example one unpublished in Project assets after it went live. Publishing
-   * again makes it visible, so there is still something to publish.
+   * The draft's photo is an unpublished media library image in the Homepage
+   * folder, for example one unpublished in Project assets after it went live.
+   * Publishing again makes it visible, so there is still something to publish.
+   * Callers leave this false for project-folder drafts, which publish refuses.
    */
   photoUnpublished?: boolean;
 }
@@ -294,7 +297,6 @@ export function describeRestoreLoss(work: EditorWork): string | null {
   if (work.dirty) return "your unsaved changes";
   return draft ? "your saved draft" : null;
 }
-
 
 /** Escapes text for HTML element content and double-quoted attributes. */
 export function escapeHtml(value: string): string {
