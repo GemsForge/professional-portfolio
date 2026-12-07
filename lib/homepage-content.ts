@@ -204,12 +204,14 @@ export function validateHomepageContent(input: unknown): HomepageValidation {
 
 /**
  * Explains why a link address is not allowed, or returns null when it is.
- * Allowed: site paths (`/about/`, not `//host`), `https://` URLs, and `mailto:` addresses.
+ * Allowed: site paths (`/about/`, not `//host` or `/\host`), `https://` URLs, and `mailto:` addresses.
  */
 export function linkError(href: string): string | null {
   if (!href) return "add an address.";
   if (href.length > HOMEPAGE_LIMITS.href) return `keep it under ${HOMEPAGE_LIMITS.href} characters.`;
   if (/\s/.test(href) || UNSAFE_TEXT.test(href) || /["'`]/.test(href)) return "remove spaces, quotes, and markup.";
+  // Browsers read "\" as "/", so "/\host" would leave the site like "//host".
+  if (href.includes("\\")) return "remove backslashes.";
   if (href.startsWith("/")) return href.startsWith("//") ? "use https:// for links to other sites." : null;
   let url: URL;
   try {

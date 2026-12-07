@@ -224,8 +224,8 @@ export function HomepageEditor() {
 }
 
 /**
- * Profile photo chooser: the built-in portrait or any media library image,
- * plus upload into the library's Homepage folder. Choices are radio buttons
+ * Profile photo chooser: the built-in portrait, published media library
+ * images, and Homepage folder images, plus upload into that folder. Choices are radio buttons
  * so the group is keyboard operable; alt text is required.
  */
 function AvatarPicker({ images, content, errors, busy, onSelect, onAlt, onUpload }: {
@@ -237,7 +237,9 @@ function AvatarPicker({ images, content, errors, busy, onSelect, onAlt, onUpload
   onAlt: (alt: string) => void;
   onUpload: (file: File) => void;
 }) {
-  const options = [{ url: DEFAULT_HOMEPAGE_CONTENT.avatar.src, label: "Built-in portrait" }, ...images.map((image) => ({ url: image.url, label: image.alt }))];
+  // Project drafts are left out: publishing the homepage would also put them in that project's gallery.
+  const usable = images.filter((image) => image.published || image.project === "homepage");
+  const options = [{ url: DEFAULT_HOMEPAGE_CONTENT.avatar.src, label: "Built-in portrait" }, ...usable.map((image) => ({ url: image.url, label: image.alt }))];
   return (
     <fieldset className="home-group" id={fieldId("avatar.src")} tabIndex={-1}>
       <legend>{HOMEPAGE_FIELD_LABELS.avatar}</legend>

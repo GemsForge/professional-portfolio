@@ -77,6 +77,9 @@ test('invalid links, unsupported fields, and unsafe markup are rejected with fie
   assert.match(linkError('http://example.com'), /only site paths/);
   assert.match(linkError('data:text/html,hi'), /only site paths/);
   assert.match(linkError('/a" onclick="x'), /quotes/);
+  // Browsers treat "\\" like "/", so these would leave the site (review of #186).
+  assert.match(linkError('/\\evil.example'), /backslashes/);
+  assert.match(linkError('/about\\..\\x'), /backslashes/);
 });
 
 test('anonymous visitors and other users cannot read drafts, preview, or change content', async () => {
@@ -167,4 +170,42 @@ test('the worker serves published content on the homepage and keeps the API owne
   assert.match(worker, /return siteContentRequest\(request,env,\{homeHtml:/);
   assert.doesNotMatch(editor + hook, /from "[^"]*site-content-server/, 'the client bundle never imports the server module');
   assert.doesNotMatch(editor, /dangerouslySetInnerHTML/);
+});
+
+test('a draft image from a project folder is refused instead of being published into its gallery', async () => {
+  const env = { BUCKET: new Bucket() };
+  const id = '22222222-2222-4333-8444-555555555555';
+  await env.BUCKET.put(`portfolio/records/${id}.json`, JSON.stringify({ id, project: 'auralogbook', alt: 'Screen', published: false, contentType: 'image/png', kind: 'image' }));
+  await call(env, API, { method: 'PUT', body: { content: edited({ avatar: { src: `/api/media/${id}`, alt: 'Screen.' } }) } });
+  const response = await call(env, `${API}/publish`, { method: 'POST' });
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).errors[0].message, /unpublished draft in a project folder/);
+  assert.equal((await (await env.BUCKET.get(`portfolio/records/${id}.json`)).json()).published, false, 'the project draft stays private');
+  assert.equal(await publishedHomepage(env, pages['/']), pages['/'], 'nothing was published');
+
+  // An already published project image may be reused as-is.
+  await env.BUCKET.put(`portfolio/records/${id}.json`, JSON.stringify({ id, project: 'auralogbook', alt: 'Screen', published: true, contentType: 'image/png', kind: 'image' }));
+  assert.equal((await call(env, `${API}/publish`, { method: 'POST' })).status, 200);
+});
+
+test('the live homepage falls back to the built-in portrait when its photo is unpublished or deleted', async () => {
+  const env = { BUCKET: new Bucket() };
+  const id = '33333333-2222-4333-8444-555555555555';
+  const key = `portfolio/records/${id}.json`;
+  await env.BUCKET.put(key, JSON.stringify({ id, project: 'homepage', alt: 'Portrait', published: false, contentType: 'image/png', kind: 'image' }));
+  await call(env, API, { method: 'PUT', body: { content: edited({ role: 'Photo role', avatar: { src: `/api/media/${id}`, alt: 'New photo.' } }) } });
+  assert.equal((await call(env, `${API}/publish`, { method: 'POST' })).status, 200);
+  const builtIn = '<img class="sp-avatar" src="/assets/profile-avatar-320.jpg" alt="Diamond Brown smiling at the camera."';
+  assert.match(await publishedHomepage(env, pages['/']), new RegExp(`src="/api/media/${id}"`));
+
+  const record = await (await env.BUCKET.get(key)).json();
+  await env.BUCKET.put(key, JSON.stringify({ ...record, published: false }));
+  let html = await publishedHomepage(env, pages['/']);
+  assert.ok(html.includes(builtIn), 'unpublished photo falls back');
+  assert.match(html, /Photo role/, 'the rest of the published content stays');
+
+  await env.BUCKET.delete(key);
+  html = await publishedHomepage(env, pages['/']);
+  assert.ok(html.includes(builtIn), 'deleted photo falls back');
+  assert.doesNotMatch(html, /\/api\/media\//);
 });
