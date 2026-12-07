@@ -5,6 +5,7 @@ import { readExecutionProfile } from "./scripts/execution-profile.mjs";
 import { readLocalPort } from "./scripts/local-runtime-config.mjs";
 import { sites } from "./build/sites-vite-plugin";
 import { connectorPreview } from "./build/connector-preview-plugin.mjs";
+import { resolveDeployEnvironment, workerSettings } from "./scripts/deploy-environments.mjs";
 
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
   "00000000-0000-4000-8000-000000000000";
@@ -15,19 +16,22 @@ const { d1, r2 } = hostingConfig;
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
 const managedLinux = readExecutionProfile() === "managed-linux";
 
+// Deployment target (#162/#163): PORTFOLIO_DEPLOY_ENV selects production
+// (default) or staging. The deployed commit (DEPLOY_SHA from the deploy
+// workflow, else GITHUB_SHA) is recorded as the DEPLOY_SHA var for smoke checks.
+const deployTarget = workerSettings(
+  resolveDeployEnvironment(),
+  process.env.DEPLOY_SHA ?? process.env.GITHUB_SHA,
+);
+
 const localBindingConfig = {
+  name: deployTarget.name,
   main: "./build/sites-worker.ts",
-  // Cloudflare Access settings for the owner-only admin (non-secret identifiers).
-  vars: {
-    ACCESS_TEAM_DOMAIN: "https://gemsforge.cloudflareaccess.com",
-    ACCESS_AUD: "9ed3bdf469b8804850890ccc9723d3fabff2ffdf64d6ac7a69d71874011824ee",
-  },
-  workers_dev: true,
-  // Serve the portfolio on the owner's domain (bare and www) from this Worker.
-  routes: [
-    { pattern: "gemsforge.com", custom_domain: true },
-    { pattern: "www.gemsforge.com", custom_domain: true },
-  ],
+  // Cloudflare Access identifiers (non-secret) and the deployed environment/SHA.
+  vars: deployTarget.vars,
+  workers_dev: deployTarget.workers_dev,
+  // Custom domains for the selected environment (production: bare and www).
+  routes: deployTarget.routes,
   compatibility_flags: ["nodejs_compat"],
   d1_databases: d1
     ? [
@@ -42,12 +46,13 @@ const localBindingConfig = {
     ? [
         {
           binding: r2,
-          // Self-hosted bucket in the owner's Cloudflare account.
-          bucket_name: "gemsforge-portfolio",
+          // Per-environment bucket in the owner's Cloudflare account.
+          bucket_name: deployTarget.bucket,
         },
       ]
     : [],
 };
+
 
 export default defineConfig(async ({ command }) => {
   // Use Miniflare's local Request.cf placeholder unless fetching is requested.
