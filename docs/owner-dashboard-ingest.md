@@ -164,3 +164,71 @@ Turning it on (owner):
 
 To switch it off, set the variable to `off` (or delete it) and deploy. Apps
 Script then feeds every section again on its next push.
+
+## Google access (#212)
+
+The Worker reads Google itself with one read-only grant, so Apps Script can
+retire. Slice A (this change) reads the configuration Sheet. The calendar,
+mail and Drive readers come in later slices, and the ingest endpoint goes
+last. Until then, Apps Script keeps pushing the Google sections.
+
+Google Cloud setup, already done (7 Dec 2026):
+
+- Project `owner-dashboard-517023` in the gemsforge.com organization, with the
+  Gmail, Calendar, Drive and Sheets APIs enabled.
+- Consent screen "GemsForge Owner Dashboard", audience **Internal**. Internal
+  apps skip Google's verification, and their refresh tokens don't expire
+  after 7 days the way External "testing" ones do.
+- Scopes, all read-only: `gmail.metadata` (labels and headers, never message
+  bodies), `calendar.readonly`, `drive.metadata.readonly`,
+  `spreadsheets.readonly`.
+- OAuth client `owner-dashboard-consent`, type Desktop app. Its JSON is the
+  owner's to download and keep outside the repository.
+
+Granting access (owner, once per environment):
+
+1. Run the consent helper with the downloaded client file. It opens Google's
+   consent page, waits for the answer on `127.0.0.1`, and copies the refresh
+   token to the clipboard without printing it:
+
+   ```bash
+   node scripts/google-consent.mjs ~/Secrets/owner-dashboard-oauth.json
+   ```
+
+2. Store the four Worker secrets, pasting each when prompted. Use
+   `--copy client-id` and `--copy client-secret` on the helper to put the
+   client values on the clipboard the same way:
+
+   ```bash
+   npx wrangler secret put GOOGLE_REFRESH_TOKEN --name <worker name>
+   npx wrangler secret put GOOGLE_CLIENT_ID --name <worker name>
+   npx wrangler secret put GOOGLE_CLIENT_SECRET --name <worker name>
+   npx wrangler secret put DASHBOARD_CONFIG_SHEET_ID --name <worker name>
+   ```
+
+   `DASHBOARD_CONFIG_SHEET_ID` is the part of the configuration Sheet's URL
+   after `/d/`. Clear the clipboard afterwards: `pbcopy < /dev/null`.
+3. Optional but needed before Apps Script retires: add a `Settings` tab to the
+   Sheet with `Key` and `Value` columns, holding the values Apps Script keeps
+   in code (`NotionProjectSource`, `ProjectsLink`, `TasksLink`,
+   `CloudflareLink`). Until then, the Worker keeps the ones from the last push.
+4. Check it: run the `cloudflare` group with the console snippet above. A
+   result without `errors.config` means the Sheet was read.
+
+How it runs (`lib/owner-dashboard-google.ts`):
+
+- Once all four secrets are set, the Cloudflare tick also reads the Sheet:
+  one token exchange, one tab list and one batch read (3 requests). A tick
+  with no saved mappings reads it too, so the Worker no longer needs a first
+  push.
+- It reads the same tabs as `readConfig_` (Projects, NotionTasks, Calendars,
+  DriveFolders, Highlights), keeps only `Enabled = yes` rows, and saves them
+  to `owner/dashboard/config.json`. An Apps Script push no longer replaces
+  that file.
+- If the grant expires or is revoked, the run keeps the saved mappings,
+  refreshes everything else, and Recent progress lists "Configuration Sheet"
+  as a partial source. The refresh result says "Google access has expired or
+  was revoked. Run the consent helper again." Repeat steps 1–2 for the
+  refresh token only.
+- To revoke access: myaccount.google.com › Security › Third-party
+  connections › GemsForge Owner Dashboard › Delete all connections.

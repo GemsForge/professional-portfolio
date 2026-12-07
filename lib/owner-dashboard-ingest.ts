@@ -16,7 +16,9 @@
  * a push that lost a race with another one (409, via a conditional R2 write),
  * and JSON that fails `validateSnapshot` (422). An optional `config` field
  * carries the Sheet mappings for the Worker refresh (#211); it is validated
- * and saved to `owner/dashboard/config.json`. While `DASHBOARD_WORKER_REFRESH`
+ * and saved to `owner/dashboard/config.json`, unless the Worker reads the
+ * Sheet itself (#212), in which case the pushed copy is ignored so it cannot
+ * replace the fuller Sheet read. While `DASHBOARD_WORKER_REFRESH`
  * is `on`, the Worker-owned sections already saved are kept and only the
  * Google sections are taken from the push. Responses never echo stored
  * data. The endpoint is temporary: it goes away once the Worker reads Google
@@ -24,6 +26,7 @@
  */
 import { OWNER_DASHBOARD_API, validateSnapshot } from "./owner-dashboard.ts";
 import { validateConfig } from "./owner-dashboard-sources.ts";
+import { googleConfigured, type GoogleEnv } from "./owner-dashboard-google.ts";
 import { CONFIG_KEY, INGEST_TIMESTAMP_META, SNAPSHOT_KEY, WORKER_SECTIONS, workerRefreshOn } from "./owner-dashboard-keys.ts";
 
 export { INGEST_TIMESTAMP_META, SNAPSHOT_KEY };
@@ -82,7 +85,7 @@ function sameText(a: string, b: string): boolean {
  */
 export async function ownerDashboardIngest(
   request: Request,
-  env: { BUCKET?: R2Bucket; DASHBOARD_INGEST_SECRET?: string; DASHBOARD_WORKER_REFRESH?: string },
+  env: { BUCKET?: R2Bucket; DASHBOARD_INGEST_SECRET?: string; DASHBOARD_WORKER_REFRESH?: string } & GoogleEnv,
   now: () => number = Date.now,
 ): Promise<Response> {
   if (request.method !== "POST") return reply({ error: "Send the snapshot with POST." }, 405);
@@ -137,6 +140,7 @@ export async function ownerDashboardIngest(
     customMetadata: { [INGEST_TIMESTAMP_META]: timestamp },
   });
   if (!stored) return reply({ error: "Another push was saved at the same time. The next refresh will try again." }, 409);
-  if (config?.ok) await env.BUCKET.put(CONFIG_KEY, JSON.stringify(config.config), { httpMetadata: { contentType: "application/json" } });
+  // Once the Worker reads the Sheet itself (#212), its read wins over the pushed copy.
+  if (config?.ok && !googleConfigured(env)) await env.BUCKET.put(CONFIG_KEY, JSON.stringify(config.config), { httpMetadata: { contentType: "application/json" } });
   return reply({ ok: true, refreshedAt: check.snapshot.refreshedAt }, 200);
 }

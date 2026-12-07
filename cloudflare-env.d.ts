@@ -24,5 +24,11 @@ declare namespace Cloudflare {
     GITHUB_TOKEN?: string;
     CLOUDFLARE_TOKEN?: string;
     CLOUDFLARE_ACCOUNT_ID?: string;
+    /** Read-only Google grant from the owner's one-time consent (#212; Worker secrets, never in Git). See scripts/google-consent.mjs. */
+    GOOGLE_CLIENT_ID?: string;
+    GOOGLE_CLIENT_SECRET?: string;
+    GOOGLE_REFRESH_TOKEN?: string;
+    /** ID of the dashboard configuration Sheet the Worker reads once the Google grant is set (#212). */
+    DASHBOARD_CONFIG_SHEET_ID?: string;
   }
 }
