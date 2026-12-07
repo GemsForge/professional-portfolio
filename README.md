@@ -74,7 +74,7 @@ The studio never writes to Drive, Gmail templates, Canva, or mail signatures. Ow
 
 **Templates** (`/admin/templates`, #160) writes the "What I need from you" client email in the studio. It:
 
-- takes the client, project, checklist, and deadline fields, and checks each one (length, required lines, HTTPS links only)
+- takes the client, project, checklist, and deadline fields, and checks each one (length, required lines, HTTPS links only, and no example checklist row left unedited)
 - previews the email in a sandboxed frame at desktop and phone widths
 - copies it as formatted email or plain text, or downloads the HTML
 
