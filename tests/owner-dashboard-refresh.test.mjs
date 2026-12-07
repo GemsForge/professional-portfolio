@@ -415,3 +415,11 @@ test('Google: once the Worker reads the Sheet, an Apps Script push no longer rep
   assert.equal(response.status, 200);
   assert.deepEqual(env.BUCKET.json(CONFIG_KEY), before);
 });
+
+test('Google: until a Sheet read succeeds, or while reads fail, an Apps Script push still updates the mappings', async () => {
+  const env = envWith(undefined, google);
+  await run('cloudflare', env, googleUpstream({ grant: 'revoked' }).fetcher);
+  const fresh = { ...config, highlights: [] };
+  assert.equal((await pushWith(env, { refreshedAt: '2026-12-07T15:00:00Z', sections: {}, config: fresh })).status, 200);
+  assert.deepEqual(env.BUCKET.json(CONFIG_KEY).highlights, [], 'pushed mappings saved while the Sheet read is failing');
+});
