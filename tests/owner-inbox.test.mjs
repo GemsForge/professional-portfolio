@@ -193,7 +193,8 @@ test('deploy config binds the inbox database and site key only when both are set
   assert.deepEqual(inquiryConfigFor({}), { d1_databases: [], vars: {} });
   const id = '0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0';
   const config = inquiryConfigFor({ INQUIRIES_DB_ID: id, TURNSTILE_SITE_KEY: '0x4AAAAAAAtestkey' });
-  assert.deepEqual(config.d1_databases, [{ binding: 'INQUIRIES_DB', database_name: 'gemsforge-inquiries', database_id: id }]);
+  assert.deepEqual(config.d1_databases, [{ binding: 'INQUIRIES_DB', database_name: 'gemsforge-inquiries-production', database_id: id }]);
+  assert.equal(inquiryConfigFor({ INQUIRIES_DB_ID: id, DEPLOY_TARGET: 'staging' }).d1_databases[0].database_name, 'gemsforge-inquiries-staging', 'the name matches the database the setup guide creates');
   assert.deepEqual(config.vars, { TURNSTILE_SITE_KEY: '0x4AAAAAAAtestkey' });
   assert.throws(() => inquiryConfigFor({ INQUIRIES_DB_ID: 'not-a-uuid' }), /INQUIRIES_DB_ID/);
   assert.throws(() => inquiryConfigFor({ TURNSTILE_SITE_KEY: 'bad key!' }), /TURNSTILE_SITE_KEY/);
@@ -238,4 +239,49 @@ test('the worker routes the inbox APIs before public pages and runs retention on
   assert.match(worker, /async scheduled\([\s\S]*purgeExpiredInquiries/);
   const vite = await readFile(new URL('../vite.config.ts', import.meta.url), 'utf8');
   assert.match(vite, /triggers: \{ crons: \["17 3 \* \* \*"\] \}/);
+});
+
+test('concurrent submissions cannot pass the per-sender limit, and a failed check keeps the quota (#208 review)', async () => {
+  const env = configured();
+  // A slow verification keeps every request in flight at once, as on a real network.
+  const slow = async () => { await new Promise((resolve) => setTimeout(resolve, 20)); return Response.json({ success: true }); };
+  const results = await Promise.all(Array.from({ length: 8 }, () => submit(env, valid, { verify: slow })));
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 200, 200, 200, 200, 429, 429, 429]);
+  assert.equal(env.INQUIRIES_DB.sqlite.prepare('SELECT COUNT(*) AS n FROM inquiries').get().n, 5);
+  const fresh = configured();
+  for (let i = 0; i < 6; i += 1) assert.equal((await submit(fresh, valid, { verify: turnstile(false) })).status, 400);
+  assert.equal(fresh.INQUIRIES_DB.sqlite.prepare('SELECT COUNT(*) AS n FROM inquiry_rate').get().n, 0, 'failed checks release their slot');
+  assert.equal((await submit(fresh)).status, 200);
+});
+
+test('oversized bodies are refused even without a Content-Length header (#208 review)', async () => {
+  const env = configured();
+  const big = new TextEncoder().encode(JSON.stringify({ ...valid, message: 'x'.repeat(20_000) }));
+  const stream = new ReadableStream({ start(controller) { for (let i = 0; i < big.length; i += 4096) controller.enqueue(big.slice(i, i + 4096)); controller.close(); } });
+  const request = new Request(`${site}/api/inquiries`, { method: 'POST', headers: { Origin: site, 'Content-Type': 'application/json' }, body: stream, duplex: 'half' });
+  assert.equal(request.headers.get('Content-Length'), null);
+  assert.equal((await inquiryPublicRequest(request, env, undefined, turnstile(true))).status, 413);
+  assert.equal(env.INQUIRIES_DB.sqlite.prepare('SELECT COUNT(*) AS n FROM inquiries').get().n, 0);
+  assert.equal((await submit(env)).status, 200, 'a normal body still reads');
+});
+
+test('the owner list pages through every inquiry, 50 at a time (#208 review)', async () => {
+  const env = configured();
+  const start = Date.parse('2026-12-01T00:00:00Z');
+  for (let i = 0; i < 120; i += 1) {
+    await submit(env, { ...valid, name: `Client ${i}` }, { ip: `198.51.100.${i}`, now: new Date(start + (i % 60) * 60_000) });
+  }
+  const seen = [];
+  let cursor = null;
+  let pages = 0;
+  do {
+    const body = await (await ownerCall(env, cursor ? `?before=${encodeURIComponent(cursor)}` : '')).json();
+    seen.push(...body.inquiries.map((i) => i.name));
+    cursor = body.nextCursor;
+    pages += 1;
+  } while (cursor && pages < 10);
+  assert.equal(pages, 3);
+  assert.equal(seen.length, 120);
+  assert.equal(new Set(seen).size, 120, 'no inquiry is skipped or repeated, even with equal timestamps');
+  assert.equal((await (await ownerCall(env, '?before=junk')).json()).inquiries.length, 50, 'a malformed cursor reads the first page');
 });

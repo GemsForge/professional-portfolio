@@ -12,7 +12,8 @@
  * Routes:
  * - `POST   /api/inquiries`                       public; same-origin, Turnstile, honeypot, rate limit.
  *                                                 The response never contains stored data.
- * - `GET    /api/owner/inquiries?status=&q=`      owner; newest first, at most 100
+ * - `GET    /api/owner/inquiries?status=&q=&before=` owner; newest first, 50 per page; `nextCursor`
+ *   (or null) is the `before` value for the next, older page
  * - `GET    /api/owner/inquiries/<id>`            owner; the inquiry and its audit events
  * - `PATCH  /api/owner/inquiries/<id>`            owner; `{ status?, nextAction?, note? }`
  * - `POST   /api/owner/inquiries/<id>/reply-opened`  owner; records the reply handoff
@@ -89,6 +90,46 @@ async function turnstileOk(secret: string, token: string, ip: string, fetchImpl:
   }
 }
 
+/** Largest public submission body; the form's longest valid message fits well inside it. */
+const MAX_BODY_BYTES = 16_384;
+const TOO_LARGE = Symbol("too large");
+
+/**
+ * Reads at most `limit` bytes of the request body. `Content-Length` is
+ * optional (chunked uploads omit it), so the stream itself is counted and
+ * reading stops as soon as the limit is passed.
+ */
+async function readBody(request: Request, limit: number): Promise<string | typeof TOO_LARGE> {
+  if (Number(request.headers.get("Content-Length") ?? 0) > limit) return TOO_LARGE;
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) { await reader.cancel().catch(() => undefined); return TOO_LARGE; }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder().decode(bytes);
+}
+
+const parseJson = (text: string): unknown => { try { return JSON.parse(text); } catch { return null; } };
+
+/** Inquiries per owner inbox page. */
+export const PAGE_SIZE = 50;
+
+/** Reads a `before` cursor (`<createdAt>|<id>`); anything malformed means "first page". */
+function parseCursor(value: string | null): { createdAt: string; id: string } | null {
+  if (!value) return null;
+  const [createdAt, id] = value.split("|");
+  return createdAt && !Number.isNaN(Date.parse(createdAt)) && id && ID.test(id) ? { createdAt, id } : null;
+}
+
 /**
  * Public Contact form submission. Checks run cheapest first: configuration,
  * same origin, validation, honeypot, rate limit, then Turnstile. A filled
@@ -101,9 +142,9 @@ export async function inquiryPublicRequest(request: Request, env: InquiryEnv, no
   const db = env.INQUIRIES_DB!;
   const url = new URL(request.url);
   if (request.headers.get("Origin") !== url.origin) return publicJson({ error: "Please send the form from this website." }, 403);
-  const length = Number(request.headers.get("Content-Length") ?? 0);
-  if (length > 16_384) return publicJson({ error: "That message is too long." }, 413);
-  const checked = validateSubmission(await request.json().catch(() => null));
+  const body = await readBody(request, MAX_BODY_BYTES);
+  if (body === TOO_LARGE) return publicJson({ error: "That message is too long." }, 413);
+  const checked = validateSubmission(parseJson(body));
   if (!checked.ok) return publicJson({ error: "Fix the highlighted fields and try again.", errors: checked.errors }, 422);
   const accepted = publicJson({ ok: true, message: "Thanks, your message was sent. I usually reply within two working days." });
   if (checked.honeypot) return accepted;
@@ -111,20 +152,25 @@ export async function inquiryPublicRequest(request: Request, env: InquiryEnv, no
   const ip = request.headers.get("CF-Connecting-IP") ?? "";
   const key = await senderHash(env.INQUIRY_HASH_SALT!, ip || "unknown");
   const since = new Date(now.getTime() - RATE_LIMIT.windowHours * 3_600_000).toISOString();
-  const recent = await db.prepare("SELECT COUNT(*) AS n FROM inquiry_rate WHERE key_hash = ? AND at > ?").bind(key, since).first<{ n: number }>();
-  if ((recent?.n ?? 0) >= RATE_LIMIT.max) return publicJson({ error: "You’ve sent several messages today. Please use Email Diamond instead." }, 429);
+  const at = now.toISOString();
+  // Reserve one of the sender's slots in a single statement, so concurrent
+  // submissions cannot all see a count under the limit before any is stored.
+  const slot = await db.prepare(`INSERT INTO inquiry_rate (key_hash, at)
+      SELECT ?, ? WHERE (SELECT COUNT(*) FROM inquiry_rate WHERE key_hash = ? AND at > ?) < ?
+      RETURNING rowid AS slot`).bind(key, at, key, since, RATE_LIMIT.max).first<{ slot: number }>();
+  if (!slot) return publicJson({ error: "You’ve sent several messages today. Please use Email Diamond instead." }, 429);
   if (!(await turnstileOk(env.TURNSTILE_SECRET_KEY!, checked.token, ip, fetchImpl))) {
+    // A failed check does not use up the sender's quota.
+    await db.prepare("DELETE FROM inquiry_rate WHERE rowid = ?").bind(slot.slot).run();
     return publicJson({ error: "Please complete the verification check and send again." }, 400);
   }
 
-  const at = now.toISOString();
   const id = crypto.randomUUID();
   const { name, email, topic, message } = checked.submission;
   await db.batch([
     db.prepare(`INSERT INTO inquiries (id, created_at, updated_at, channel, name, email, topic, message, consent_at, consent_version, status, next_action, status_changed_at)
       VALUES (?, ?, ?, 'site-contact', ?, ?, ?, ?, ?, ?, 'new', '', ?)`).bind(id, at, at, name, email, topic, message, at, CONSENT_VERSION, at),
     db.prepare("INSERT INTO inquiry_events (inquiry_id, at, kind, detail) VALUES (?, ?, 'received', 'Contact form')").bind(id, at),
-    db.prepare("INSERT INTO inquiry_rate (key_hash, at) VALUES (?, ?)").bind(key, at),
   ]);
   return accepted;
 }
@@ -161,11 +207,17 @@ export async function inquiryOwnerRequest(request: Request, env: InquiryEnv, now
       where.push("(name LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\' OR message LIKE ? ESCAPE '\\' OR next_action LIKE ? ESCAPE '\\')");
       args.push(like, like, like, like);
     }
-    const sql = `SELECT * FROM inquiries ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at DESC LIMIT 100`;
+    // Keyset paging: `before` is the `nextCursor` of the previous page.
+    const before = parseCursor(url.searchParams.get("before"));
+    if (before) { where.push("(created_at < ? OR (created_at = ? AND id < ?))"); args.push(before.createdAt, before.createdAt, before.id); }
+    const sql = `SELECT * FROM inquiries ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at DESC, id DESC LIMIT ${PAGE_SIZE + 1}`;
     const { results } = await db.prepare(sql).bind(...args).all<Row>();
+    const page = results.slice(0, PAGE_SIZE).map(toInquiry);
+    const last = page[page.length - 1];
     const counts = await db.prepare("SELECT status, COUNT(*) AS n FROM inquiries GROUP BY status").all<{ status: string; n: number }>();
     return ownerJson({
-      inquiries: results.map(toInquiry),
+      inquiries: page,
+      nextCursor: results.length > PAGE_SIZE && last ? `${last.createdAt}|${last.id}` : null,
       counts: Object.fromEntries(counts.results.map((row) => [row.status, row.n])),
     });
   }
