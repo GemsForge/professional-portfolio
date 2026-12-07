@@ -6,7 +6,7 @@
 
 ## Recommendation in one paragraph
 
-Sell each client site as a **fixed-scope build** with a **60-day defect warranty** that is always free. Then offer an **optional, month-to-month care plan** in three tiers, priced for small static and Cloudflare-hosted sites. Hosting-only sites get a cheaper **Hosting & checks** option instead of a plan. Every client gets the full handoff kit at launch, whether or not they buy a plan, so they're never locked in. Don't publish prices on the portfolio yet. Add a short "Client builds" offer section next to #153's products once the first client has been delivered under these terms.
+Sell each client site as a **fixed-scope build** with a **60-day defect warranty** that is always free. Then offer an **optional, month-to-month care plan** in three tiers, priced for small static and Cloudflare-hosted sites. Hosting-only sites get a cheaper **Hosting & checks** option instead of a plan; that option is provisional until hosting ownership is decided (see "Still unknown"). Every client gets the full handoff kit at launch, whether or not they buy a plan, so they're never locked in. Don't publish prices on the portfolio yet. Add a short "Client builds" offer section next to #153's products once the first client has been delivered under these terms.
 
 ## 1. Warranty: defects vs. new work
 
@@ -25,23 +25,25 @@ Sell each client site as a **fixed-scope build** with a **60-day defect warranty
 
 Rules:
 - Report defects in writing during the 60 days.
-- After 60 days, fixes come out of plan hours or are quoted.
-- A defect I shipped is **always** fixed free, even after the warranty, if it's clearly my error in the agreed scope. This keeps the ethical promise in the user outcome.
+- After 60 days, fixes come out of plan hours or are quoted, except for the shipped-defect case in the next rule.
+- Exception: a defect I shipped is still fixed free after the warranty, but only when it's clearly my error in the agreed scope (not a change request, third-party change, or client edit). This keeps the ethical promise in the user outcome.
 - Severity sets the response time (see section 5), not the price.
 
 ## 2. Care plan tiers
 
-| | **Hosting & checks** | **Basic care** | **Standard care** | **Growth care** |
+| | **Hosting & checks** (provisional) | **Basic care** | **Standard care** | **Growth care** |
 |---|---|---|---|---|
 | For | Brochure sites that rarely change | Small sites with occasional edits | Active small businesses | Sites that keep growing |
 | Hosting, domain and SSL renewal, uptime check | ✓ | ✓ | ✓ | ✓ |
 | Monthly dependency and security updates, backup check | — | ✓ | ✓ | ✓ |
-| Monthly work report | Quarterly | ✓ | ✓ | ✓ |
+| Work report (see section 5) | Quarterly | Monthly | Monthly | Monthly |
 | Included hours (edits, small fixes) | 0 | 1 hr | 3 hrs | 6 hrs |
 | Accessibility and performance check | — | Yearly | Quarterly | Monthly |
 | Small feature work (counts against hours) | — | — | ✓ | ✓ |
 | Strategy or analytics review call | — | — | — | Monthly, 30 min |
 | Rough price / month | $15–30 | $50–90 | $150–250 | $300–500 |
+
+**Hosting & checks is provisional.** It assumes I host the site in my Cloudflare account. Section 4 and "Still unknown" leave open whether clients own their hosting from day one. If they do, this tier becomes a checks-only option (uptime check and renewal reminders, no hosting) and its scope and price need revisiting.
 
 **Billed separately in every tier:**
 - new features beyond the included hours (quoted, or at the hourly rate)
@@ -78,7 +80,7 @@ Every client gets all of this at launch, plan or no plan:
 
 ## 5. Terms
 
-- **Cancellation:** month to month, 30 days' notice, no minimum term. A short first term isn't needed when the handoff kit already prevents lock-in. On cancellation, hosting moves to the client's account within 30 days.
+- **Cancellation:** month to month, 30 days' notice, no minimum term. A short first term isn't needed when the handoff kit already prevents lock-in. On cancellation, if I host the site, hosting moves to the client's account within 30 days.
 - **Response times (business days, no 24/7 promise):**
 
   | Severity | Example | Response |
@@ -88,7 +90,7 @@ Every client gets all of this at launch, plan or no plan:
   | Routine | Edits, small changes | Within 5 business days, scheduled |
 
   This avoids overpromising, one of #154's risks.
-- **Monthly report:**
+- **Work report** (monthly for care plans; quarterly for Hosting & checks, covering uptime and renewals only):
   - updates applied
   - uptime
   - work done against hours
@@ -98,7 +100,7 @@ Every client gets all of this at launch, plan or no plan:
 
 ## 6. Fit: when not to sell a plan
 
-Sell only **Hosting & checks** when all of these are true:
+Sell only **Hosting & checks** (provisional; see section 2) when all of these are true:
 - the site has 5 pages or fewer
 - it's static
 - it has no CMS or forms beyond one contact form
@@ -139,7 +141,7 @@ This spike publishes nothing.
 
 - Local market rates and the owner's target hourly rate.
 - Tax treatment of recurring plans and whether sales tax applies (needs a professional).
-- Whether to host client sites in the owner's Cloudflare account or require client-owned accounts from day one.
+- Whether to host client sites in the owner's Cloudflare account or require client-owned accounts from day one. The Hosting & checks tier depends on this answer.
 - Insurance (professional liability) needs.
 
 ## Sources
