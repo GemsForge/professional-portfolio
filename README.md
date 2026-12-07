@@ -13,7 +13,8 @@ Manage Project Assets: https://www.gemsforge.com/admin/assets/
 - `scripts/prepare-pages.mjs`: generates the server's HTML map from both sources and applies the shared shell, metadata, and project gallery hooks.
 - `build/sites-worker.ts`: the Cloudflare Worker entry point (Vinext); serves the portfolio and owner workspace behind the Cloudflare Access bridge.
 - `lib/media-server.ts`: server-side owner authorization and persistent image APIs.
-- `app/admin/page.tsx`, `components/studio-workspace.tsx`, and `lib/studio-tools.ts`: the owner studio workspace home at `/admin` and its navigation. `lib/studio-tools.ts` is the single list of studio tools and marks each one available or planned; planned tools (Site content, Brand kit, Templates) have owner-only placeholder pages under `/admin/` and no editing behavior.
+- `app/admin/page.tsx`, `components/studio-workspace.tsx`, and `lib/studio-tools.ts`: the owner studio workspace home at `/admin` and its navigation. `lib/studio-tools.ts` is the single list of studio tools and marks each one available or planned; planned tools (Brand kit, Templates) have owner-only placeholder pages under `/admin/` and no editing behavior.
+- `app/admin/site-content/page.tsx`, `components/homepage-editor.tsx`, and `hooks/use-homepage-editor.ts`: the owner **Site content** editor for the homepage profile header (#158). `lib/homepage-content.ts` holds the editable field schema, validation, and rendering; `lib/site-content-server.ts` holds the owner-only API. See "Editing homepage content" below.
 - `lib/studio-routes.ts`: routing rules for every `/admin` path, applied by the worker after its owner gate.
 - `lib/studio-nav.ts`, `components/studio-nav.css`, and `public/assets/studio-nav.js`: the one studio navigation shown on the studio pages and on Manage Project Assets (the worker inserts it there), collapsing into a Studio menu on phones.
 - `lib/studio-stats.ts` and `hooks/use-studio-stats.ts`: read-only draft and published counts on the studio home cards, from the existing owner APIs.
@@ -36,6 +37,19 @@ and `[label](url new-tab)`. Run `npm run build` (or
 `node scripts/prepare-pages.mjs`) to regenerate the pages, then deploy.
 The project name, pre-title, lead, and banner image are shared with project
 cards and stay in `scripts/project-catalog.mts`.
+
+## Editing homepage content
+
+Open **Site content** (`/admin/site-content`) from the studio. The first slice edits the homepage profile header only: the name heading, role, focus line, highlight lines, location, profile links, and profile photo. Text is plain text; markup, unsupported fields, and links other than site paths, `https://` addresses, and `mailto:` are rejected with a message beside the field.
+
+- **Save draft** stores a private draft. Visitors never see drafts, and the draft API and preview answer only the owner.
+- **Preview** shows the saved draft on the real homepage at desktop or phone (375px) width.
+- **Publish** makes the draft the homepage visitors see, as a new version. A draft photo from the library's **Homepage** folder is published with it.
+- **Restore** publishes an earlier version again as a new version and replaces the draft with it. The editor asks first when that would replace unsaved edits or a draft that differs from the live page. Restore changes only homepage content, never media files or code.
+
+The profile photo can be the built-in portrait, a published media library image, or an image in the library's **Homepage** folder, including a new upload (private until published). Unpublished drafts from project folders are not offered and are refused on publish, because publishing them would also add them to that project's gallery. If the live photo is later unpublished or deleted, visitors see the built-in portrait instead. If the editor cannot load the saved content, it shows the reason and a **Try again** button instead of the form. Content is stored in the R2 `BUCKET` under `site-content/homepage/`. Each field fills a `<!--home:FIELD-->` slot in `static-source/index.html`; the markup inside a slot is the default shown until a version is published, and the worker falls back to it if stored content cannot be read.
+
+Each environment keeps its own homepage content. A version published on staging (`portfolio-staging.gemsforge.com`) changes only staging, and a release to production moves code, not content: publish the same change again in the production studio. Promoting reviewed content between environments is #164. See [docs/release-flow.md](docs/release-flow.md#content-is-not-code).
 
 ## Image workflow
 
