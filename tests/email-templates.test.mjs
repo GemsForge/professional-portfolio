@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import {
+  DEFAULT_EMAIL_FIELDS,
+  exportFileName,
+  renderEmailHtml,
+  renderEmailText,
+  safeHttpsUrl,
+  validateEmailFields,
+} from '../lib/email-templates.ts';
+import { STUDIO_TOOLS } from '../lib/studio-tools.ts';
+
+/**
+ * Templates (#160): the "What I need from you" email validates, escapes,
+ * keeps HTML and plain text in step, has one headline and no signature, and
+ * the page stays owner-gated, read-only, and storage-free.
+ */
+const filled = (patch = {}) => ({
+  ...DEFAULT_EMAIL_FIELDS,
+  firstName: 'Jordan',
+  project: 'the booking site',
+  milestone: 'the design review',
+  folderUrl: 'https://drive.google.com/drive/folders/abc123',
+  files: 'the proposal',
+  uploadFolder: '03 Source assets',
+  nextTasks: 'Draft the homepage\nSet up hosting',
+  dueDate: 'Friday, December 11',
+  requiredItem: 'the signed agreement',
+  ...patch,
+});
+
+test('a blank form blocks export and names every required field', () => {
+  const fields = validateEmailFields(DEFAULT_EMAIL_FIELDS).map((error) => error.field);
+  for (const field of ['firstName', 'project', 'milestone', 'dueDate', 'requiredItem', 'files', 'uploadFolder', 'folderUrl']) assert.ok(fields.includes(field), field);
+  assert.ok(!fields.includes('subject'), 'the saved subject is prefilled');
+  assert.deepEqual(validateEmailFields(filled()), []);
+});
+
+test('the folder link must be plain https, and turning the folder off drops its requirements', () => {
+  for (const url of ['http://example.com', 'javascript:alert(1)', 'https://example.com/"onmouseover="x', 'https://user:pass@example.com', 'https:\\\\example.com', 'example.com']) {
+    assert.equal(safeHttpsUrl(url), null, url);
+    assert.ok(validateEmailFields(filled({ folderUrl: url })).some((error) => error.field === 'folderUrl'), url);
+  }
+  assert.deepEqual(validateEmailFields(filled({ includeFolder: false, folderUrl: '', files: '', uploadFolder: '' })), []);
+  assert.doesNotMatch(renderEmailHtml(filled({ includeFolder: false })), /Review your project folder|The folder includes/);
+});
+
+test('checklists need at least one row, and every row needs a label', () => {
+  assert.ok(validateEmailFields(filled({ needed: '', review: '  \n ' })).some((error) => error.field === 'needed'));
+  assert.ok(validateEmailFields(filled({ review: '| no label' })).some((error) => error.field === 'review'));
+});
+
+test('user values are escaped and cannot add markup, links, or attributes', () => {
+  const html = renderEmailHtml(filled({ firstName: '<img src=x onerror=alert(1)>', needed: 'Sign <b>this</b> | "quoted" & more', project: "O'Neil & Co" }));
+  assert.doesNotMatch(html, /<img|<b>|<[^>]*onerror/, "no live tag or handler");
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(html, /<strong>Sign &lt;b&gt;this&lt;\/b&gt;<\/strong> — &quot;quoted&quot; &amp; more/);
+  assert.match(html, /O&#39;Neil &amp; Co/);
+  const links = [...html.matchAll(/<a href="([^"]*)"/g)].map((match) => match[1]);
+  assert.deepEqual(links, ['https://drive.google.com/drive/folders/abc123'], 'only the validated folder link');
+  assert.doesNotMatch(html, /<script|\son\w+="/i, "no scripts or event-handler attributes");
+});
+
+test('exported output has one headline matching the subject, no placeholders, and no signature', () => {
+  const fields = filled({ subject: 'Next steps for your site' });
+  const html = renderEmailHtml(fields);
+  const text = renderEmailText(fields);
+  assert.equal((html.match(/<h1\b/g) || []).length, 1);
+  assert.match(html, /<title>Next steps for your site<\/title>/);
+  assert.match(html, /<h1 [^>]*>Next steps for your site<\/h1>/);
+  assert.equal(text.split('\n')[0], 'Next steps for your site');
+  for (const output of [html, text]) {
+    assert.doesNotMatch(output, /\[[A-Z ]+\]/, 'no bracketed placeholders');
+    assert.doesNotMatch(output, /diamond@|forgekeeper@|Book a call|--\s*$/m, 'no signature');
+    assert.match(output, /Thanks,(<\/p>|$)/);
+  }
+  assert.ok(html.trimEnd().endsWith('</html>'));
+  assert.ok(text.endsWith('Thanks,'));
+});
+
+test('HTML and plain text carry the same content', () => {
+  const fields = filled();
+  const html = renderEmailHtml(fields);
+  const text = renderEmailText(fields);
+  for (const piece of ['Hi Jordan,', 'Needed before I can continue', 'Please review', 'What I’m handling next', 'Friday, December 11', 'the signed agreement', 'Draft the homepage', 'For your security']) {
+    assert.ok(html.includes(piece), `html: ${piece}`);
+    assert.ok(text.includes(piece), `text: ${piece}`);
+  }
+  assert.match(text, /☐ Agreement or approval — What to review or sign, and how to return it/);
+  assert.match(text, /Review your project folder: https:\/\/drive\.google\.com\/drive\/folders\/abc123/);
+  assert.doesNotMatch(renderEmailText(filled({ includeSecurity: false })), /For your security/);
+  assert.doesNotMatch(renderEmailHtml(filled({ includeSecurity: false })), /For your security/);
+});
+
+test('the download name comes from the project', () => {
+  assert.equal(exportFileName(filled({ project: 'The Booking Site!' })), 'GemsForge_What_I_Need_From_You_the-booking-site.html');
+  assert.equal(exportFileName(filled({ project: '' })), 'GemsForge_What_I_Need_From_You.html');
+});
+
+test('the Templates tool is available, owner-gated, and never sends or stores anything', async () => {
+  const tool = STUDIO_TOOLS.find((item) => item.id === 'templates');
+  assert.equal(tool.status, 'available');
+  assert.equal(tool.href, '/admin/templates');
+  const [page, component] = await Promise.all([
+    readFile(new URL('../app/admin/templates/page.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/email-template-generator.tsx', import.meta.url), 'utf8'),
+  ]);
+  assert.match(page, /robots: \{ index: false, follow: false \}/);
+  assert.match(page, /<StudioShell activeId="templates">/);
+  assert.doesNotMatch(component, /fetch\(|localStorage|sessionStorage|indexedDB|document\.cookie|mailto:|dangerouslySetInnerHTML/);
+  assert.match(component, /<iframe [^>]*sandbox=""/, 'the preview runs no scripts');
+  assert.match(component, /BRAND_SOURCE\.modifiedTime/, 'brand-guide version is shown');
+  assert.match(component, /WHAT_I_NEED_SOURCE\.capture/, 'template source is shown');
+});

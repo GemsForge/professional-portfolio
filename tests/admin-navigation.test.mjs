@@ -149,16 +149,14 @@ test('every studio destination is owner-gated for anonymous and non-owner visito
 });
 
 test('studio registry separates available tools from planned ones', () => {
-  assert.deepEqual(AVAILABLE_STUDIO_TOOLS.map((tool) => tool.id), ['project-assets', 'wiki-uploader', 'dev-wiki', 'site-content', 'brand-kit']);
-  assert.deepEqual(PLANNED_STUDIO_TOOLS.map((tool) => [tool.id, tool.href, tool.issue]), [
-    ['templates', '/admin/templates', 160],
-  ]);
+  assert.deepEqual(AVAILABLE_STUDIO_TOOLS.map((tool) => tool.id), ['project-assets', 'wiki-uploader', 'dev-wiki', 'site-content', 'brand-kit', 'templates']);
+  assert.deepEqual(PLANNED_STUDIO_TOOLS, [], 'every studio tool is available (#159, #160)');
   assert.equal(new Set(STUDIO_TOOLS.map((tool) => tool.id)).size, STUDIO_TOOLS.length);
-  assert.ok(AVAILABLE_STUDIO_TOOLS.every((tool) => tool.href.startsWith(ASSETS_MANAGER_PATH) || tool.href.startsWith('/admin/knowledge') || tool.href === '/admin/site-content' || tool.href === '/admin/brand-kit'));
+  assert.ok(AVAILABLE_STUDIO_TOOLS.every((tool) => tool.href.startsWith(ASSETS_MANAGER_PATH) || tool.href.startsWith('/admin/knowledge') || tool.href === '/admin/site-content' || tool.href === '/admin/brand-kit' || tool.href === '/admin/templates'));
   assert.ok(PLANNED_STUDIO_TOOLS.every((tool) => tool.plannedScope?.length));
   assert.equal(plannedStudioTool('project-assets'), undefined);
   assert.equal(plannedStudioTool('brand-kit'), undefined, 'the brand kit is available (#159)');
-  assert.equal(plannedStudioTool('templates')?.label, 'Templates');
+  assert.equal(plannedStudioTool('templates'), undefined, 'templates is available (#160)');
 });
 
 test('one studio navigation renderer serves every studio page', () => {
@@ -171,7 +169,7 @@ test('one studio navigation renderer serves every studio page', () => {
   assert.match(nav, /<a class="studio-nav-link" href="\/admin\/brand-kit" aria-current="page">/);
   assert.equal((nav.match(/studio-chip-planned">.*?<\/svg>Planned</g) || []).length, PLANNED_STUDIO_TOOLS.length);
   assert.match(nav, /<p class="studio-nav-heading" id="studio-nav-available">Available tools<\/p>/);
-  assert.match(nav, /<p class="studio-nav-heading" id="studio-nav-planned">Planned<\/p>/);
+  assert.doesNotMatch(nav, /studio-nav-planned/, 'no empty Planned group when nothing is planned');
   for (const tool of STUDIO_TOOLS) assert.ok(nav.includes(`href="${tool.href.replace('&', '&amp;')}"`), `${tool.label} is in the nav`);
   // The asset manager's panel switch relies on these attributes.
   const assets = renderStudioNav('wiki-uploader');
@@ -231,11 +229,7 @@ test('studio pages label planned tools and every owner surface links back to the
   assert.match(workspace, /<PlannedChip \/>/);
   assert.match(workspace, /Not available yet\./);
   assert.doesNotMatch(workspace, /<form\b|fetch\(/, 'planned pages must not edit or publish anything');
-  for (const id of ['templates']) {
-    const page = await read(`../app/admin/${id}/page.tsx`);
-    assert.match(page, new RegExp(`plannedStudioTool\\("${id}"\\)`));
-    assert.match(page, /robots: \{ index: false, follow: false \}/);
-  }
+  assert.match(workspace, /PLANNED_STUDIO_TOOLS\.length \?/, 'the home hides the Planned section when nothing is planned');
   assert.match(manager, /<!--STUDIO_NAV-->/);
   assert.match(manager, /<!--STUDIO_NAV_STYLES-->/);
   assert.doesNotMatch(manager, /data-workspace-step="walkthrough-uploader"|class="ws-side"/);
