@@ -99,6 +99,10 @@ The profile photo can be the built-in portrait, a published media library image,
 
 Each environment keeps its own homepage content. A version published on staging (`portfolio-staging.gemsforge.com`) changes only staging, and a release to production moves code, not content: publish the same change again in the production studio. Promoting reviewed content between environments is #164. See [docs/release-flow.md](docs/release-flow.md#content-is-not-code).
 
+## Owner inbox
+
+The Contact page can show a message form. Messages land in a private inbox at `/admin/inbox`, where you set a status and the next action, then reply from `forgekeeper@gemsforge.com` through a Gmail draft. Nothing is sent automatically. The feature stays off until the D1 database and the Turnstile keys exist. Setup, retention, privacy rules, and recovery are in [docs/owner-inbox.md](docs/owner-inbox.md) (#167).
+
 ## Image workflow
 
 Visit `/admin` (labeled **Admin** in the footer). Cloudflare Access redirects you to its sign-in page; sign in with the owner identity that the Access application allows. After sign-in, the Worker verifies the Access token and server authorization still allows only the owner emails listed in `ownerEmails` in `lib/site-config.mjs` (read by `OWNER_EMAILS` in `lib/media-server.ts`): `diamondbrown79@gmail.com` and `forgekeeper@gemsforge.com` (#190). Keep that list in step with the Access **Owner only** policy on production and staging; an address Access admits but the list lacks sees "This workspace is available only to the portfolio owner." every `/admin` route passes the same owner gate, and unknown ones answer a private 404. See [docs/cloudflare-deployment.md](docs/cloudflare-deployment.md) for the Access application setup. The studio workspace home links to every owner tool. Open **Project assets** (`/admin/assets/`). Older `/admin/?step=…` and `?folder=…` links redirect to `/admin/assets/` with the same query. The page separates portfolio attachments and the Wiki Page Uploader into two steps. Visitors can browse all public pages and published images without signing in.

@@ -34,6 +34,9 @@ jobs:
       # Production is the default target; set explicitly so a stray variable cannot change it.
       DEPLOY_TARGET: production
       DEPLOY_SHA: ${{ github.sha }}
+      # Owner inbox (#167): this environment's D1 database and Turnstile site key; unset keeps it off.
+      INQUIRIES_DB_ID: ${{ vars.INQUIRIES_DB_ID }}
+      TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
       WRANGLER_SEND_METRICS: "false"
 
     steps:

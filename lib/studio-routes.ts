@@ -38,7 +38,7 @@ export type StudioRoute =
  */
 const STUDIO_APP_ROUTES: readonly RegExp[] = [
   /^\/admin$/,
-  /^\/admin\/(handbooks|site-content|content-promotion|booking|brand-kit|templates)$/,
+  /^\/admin\/(handbooks|site-content|content-promotion|booking|brand-kit|templates|inbox)$/,
   /^\/admin\/knowledge(\/[^/]+)?$/,
 ];
 
