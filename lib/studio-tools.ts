@@ -111,6 +111,16 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     actionLabel: "Write a client email",
     issue: 160,
   },
+  {
+    id: "inbox",
+    icon: "inbox",
+    label: "Inbox",
+    description: "Triage messages from the Contact form, set the next action, and reply from the GemsForge address.",
+    href: "/admin/inbox",
+    status: "available",
+    actionLabel: "Open the inbox",
+    issue: 167,
+  },
 ];
 
 /** Tools that work today, in navigation order. */

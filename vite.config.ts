@@ -30,6 +30,8 @@ const localBindingConfig = {
   // Serve the portfolio on the target's custom domains from this Worker.
   routes: deployTarget.routes,
   compatibility_flags: ["nodejs_compat"],
+  // Daily owner-inbox retention run (#167); a no-op until INQUIRIES_DB exists.
+  triggers: { crons: ["17 3 * * *"] },
   d1_databases: d1
     ? [
         {

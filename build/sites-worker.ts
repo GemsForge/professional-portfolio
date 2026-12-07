@@ -7,6 +7,7 @@ import {adminPageRequest,mediaRequest,ownerPageGate} from "../lib/media-server";
 import {knowledgeRequest,publicKnowledgeRequest} from "../lib/knowledge-server";
 import { SITE_CONTENT_API, publishedHomepage, siteContentRequest } from "../lib/site-content-server";
 import { isStudioPath, resolveStudioRoute } from "../lib/studio-routes";
+import { INQUIRY_API, OWNER_INQUIRY_API, contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from "../lib/inquiry-server";
 import {PROJECT_OPTIONS_HTML} from "../lib/project-registry.ts";
 import walkthroughSteps from "../lib/walkthrough-steps.json";
 import handler from "vinext/server/fetch-handler";
@@ -69,6 +70,14 @@ const site = {
     if(url.pathname === SITE_CONTENT_API || url.pathname.startsWith(SITE_CONTENT_API + '/')) {
       return siteContentRequest(request,env,{homeHtml:(pages as Record<string,string>)['/']}).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
     }
+    // Contact form submissions (#167): public, but the response never returns stored data.
+    if(url.pathname === INQUIRY_API) {
+      return inquiryPublicRequest(request,env).catch(()=>Response.json({error:'Your message could not be sent. Please use Email Diamond instead.'},{status:500,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
+    // Owner inbox API (#167); every request is owner-checked inside.
+    if(url.pathname === OWNER_INQUIRY_API || url.pathname.startsWith(OWNER_INQUIRY_API + '/')) {
+      return inquiryOwnerRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
     if(url.pathname === '/api/media' || url.pathname.startsWith('/api/media/')) {
       return mediaRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'no-store'}}));
     }
@@ -96,6 +105,8 @@ const site = {
       if(request.method==='HEAD') return new Response(null,{headers});
       // The homepage and its /portfolio/ alias carry the owner's published profile content (#158).
       if(route==='/'||route==='/portfolio/') return publishedHomepage(env,page).then((html)=>new Response(html,{headers}));
+      // The Contact page carries the message form only once the inbox is fully set up (#167).
+      if(route==='/contact/') return new Response(contactPageWithInquiryForm(env,page),{headers});
       return new Response(page,{headers});
     }
     let binding = ctx.props?.CONNECTORS;
@@ -142,6 +153,13 @@ export default {
     const redirect = accessAuthRedirect(url);
     const response = redirect ?? await site.fetch(await withAccessIdentity(request, env), env, ctx);
     return deploy.DEPLOY_TARGET === 'staging' ? noIndex(response) : response;
+  },
+  /**
+   * Daily cron (`triggers.crons` in vite.config.ts): applies the #167 inbox
+   * retention rules. Does nothing until the `INQUIRIES_DB` database exists.
+   */
+  async scheduled(_controller: ScheduledController, env: Cloudflare.Env, ctx: ExecutionContext) {
+    if (env.INQUIRIES_DB) ctx.waitUntil(purgeExpiredInquiries(env.INQUIRIES_DB).then(() => undefined));
   },
 };
 
