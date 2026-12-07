@@ -234,7 +234,7 @@ test('the worker routes the inbox APIs before public pages and runs retention on
   const worker = await readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8');
   assert.ok(worker.indexOf('url.pathname === INQUIRY_API') < worker.indexOf("const page = (pages"));
   assert.ok(worker.indexOf('OWNER_INQUIRY_API') < worker.indexOf("const page = (pages"));
-  assert.match(worker, /route==='\/contact\/'\) return new Response\(contactPageWithInquiryForm/);
+  assert.match(worker, /route==='\/contact\/'\) return publishedContactPage\(env,page\)\.then\(\(html\)=>new Response\(contactPageWithInquiryForm\(env,html\)/);
   assert.match(worker, /async scheduled\([\s\S]*purgeExpiredInquiries/);
   const vite = await readFile(new URL('../vite.config.ts', import.meta.url), 'utf8');
   assert.match(vite, /triggers: \{ crons: \["17 3 \* \* \*"\] \}/);

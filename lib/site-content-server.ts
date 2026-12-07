@@ -182,7 +182,7 @@ let publishGeneration = 0;
  * R2 write condition that the draft is still the one just read: the same etag,
  * or still absent (`If-None-Match: *`) when there was none, so two first saves
  * cannot both succeed. Also used by content promotion imports (#164), which
- * replace the same draft.
+ * replace the same draft, and by the booking draft (`lib/booking-server.ts`).
  */
 export function draftUnchanged(current: R2Object | null): R2Conditional | Headers {
   return current ? { etagMatches: current.etag } : new Headers({ "If-None-Match": "*" });
@@ -191,8 +191,8 @@ export function draftUnchanged(current: R2Object | null): R2Conditional | Header
 /**
  * A savedAt for the next draft that is always later than the previous one, even
  * within the same millisecond, because the editor uses it to tell drafts apart.
- * Content promotion imports (#164) use it too, so a stale editor tab cannot
- * match an imported draft's savedAt.
+ * Content promotion imports (#164) and the booking draft (`lib/booking-server.ts`)
+ * use it too, so a stale editor tab cannot match a newer draft's savedAt.
  */
 export function nextSavedAt(previous: string | null, now = Date.now()): string {
   const last = previous ? Date.parse(previous) : NaN;

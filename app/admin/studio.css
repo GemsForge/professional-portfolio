@@ -214,6 +214,10 @@
 .email-subject{margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
 .email-status-error{color:#b3261e;font-weight:600}
 
+/* Booking link (#168): the show/hide toggle in the editor form. */
+.booking-toggle{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}
+.booking-toggle input{width:20px;height:20px}
+.booking-toggle input:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 /* Inbox (#167): reuses the Site content layout (.home-*); these add the search bar, list, detail, and status badges. Badges carry their status as text, so color is never the only cue. */
 .inbox{display:grid;gap:20px}
 .inbox-tools{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:end}
