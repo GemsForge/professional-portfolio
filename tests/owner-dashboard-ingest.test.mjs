@@ -19,12 +19,29 @@ const NOW = Date.parse('2026-12-07T15:00:00Z');
 const clock = () => NOW;
 const seconds = (ms = NOW) => String(Math.floor(ms / 1000));
 
-/** R2 stand-in that records puts and their custom metadata. */
+/**
+ * R2 stand-in with etags and conditional puts: `onlyIf.etagMatches` and the
+ * `If-None-Match: *` header make `put` return null when the object changed
+ * since it was read, as R2 does. `headDelay` holds reads open to stage races.
+ */
 class Bucket {
-  constructor() { this.objects = new Map(); }
-  async head(key) { const o = this.objects.get(key); return o ? { customMetadata: o.meta } : null; }
+  constructor() { this.objects = new Map(); this.version = 0; this.headDelay = 0; }
+  async head(key) {
+    const o = this.objects.get(key);
+    const snapshot = o ? { etag: o.etag, customMetadata: o.meta } : null;
+    if (this.headDelay) await new Promise((resolve) => setTimeout(resolve, this.headDelay));
+    return snapshot;
+  }
   async get(key) { const o = this.objects.get(key); return o ? { json: async () => JSON.parse(o.text) } : null; }
-  async put(key, text, options = {}) { this.objects.set(key, { text, meta: options.customMetadata ?? {} }); }
+  async put(key, text, options = {}) {
+    const existing = this.objects.get(key);
+    const only = options.onlyIf;
+    if (only instanceof Headers && only.get('If-None-Match') === '*' && existing) return null;
+    if (only && !(only instanceof Headers) && only.etagMatches && only.etagMatches !== existing?.etag) return null;
+    this.version += 1;
+    this.objects.set(key, { text, meta: options.customMetadata ?? {}, etag: `v${this.version}` });
+    return { etag: `v${this.version}` };
+  }
 }
 
 const snapshot = (refreshedAt = '2026-12-07T14:59:00Z') => ({
@@ -84,6 +101,24 @@ test('stale, future, and replayed pushes are rejected', async () => {
   const older = await ownerDashboardIngest(await push({ ts: seconds(NOW - 60_000), body: JSON.stringify(snapshot('2026-12-07T13:00:00Z')) }), e, clock);
   assert.equal(older.status, 409, 'an older signed push cannot overwrite a newer one');
   assert.equal(JSON.parse(e.BUCKET.objects.get(SNAPSHOT_KEY).text).refreshedAt, '2026-12-07T14:59:00Z');
+});
+
+test('QA: when two pushes race, the older one cannot overwrite the newer snapshot', async () => {
+  for (const order of ['newer first', 'older first']) {
+    const e = env();
+    e.BUCKET.headDelay = 5; // both pushes read "no snapshot yet" before either writes
+    const newer = push({ ts: seconds(NOW), body: JSON.stringify(snapshot('2026-12-07T14:59:00Z')) });
+    const older = push({ ts: seconds(NOW - 30_000), body: JSON.stringify(snapshot('2026-12-07T14:58:00Z')) });
+    const requests = order === 'newer first' ? [await newer, await older] : [await older, await newer];
+    const statuses = await Promise.all(requests.map((request) => ownerDashboardIngest(request, e, clock)));
+    assert.deepEqual(statuses.map((r) => r.status).sort(), [200, 409], order);
+    // Whichever won, a later retry of the newer push must still be able to land, and the older must never replace it.
+    const saved = JSON.parse(e.BUCKET.objects.get(SNAPSHOT_KEY).text).refreshedAt;
+    if (saved !== '2026-12-07T14:59:00Z') {
+      e.BUCKET.headDelay = 0;
+      assert.equal((await ownerDashboardIngest(await push({ ts: seconds(NOW + 1_000), body: JSON.stringify(snapshot('2026-12-07T14:59:30Z')) }), e, clock)).status, 200, `${order}: the next newer push lands`);
+    }
+  }
 });
 
 test('oversized pushes are rejected before signature work, even when streamed without a length', async () => {

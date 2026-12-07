@@ -13,6 +13,7 @@
  * body over {@link MAX_INGEST_BYTES} (413), a missing or malformed signature
  * (401), a timestamp more than {@link MAX_SKEW_SECONDS} from now (401), a
  * timestamp not newer than the last accepted push, which blocks replays (409),
+ * a push that lost a race with another one (409, via a conditional R2 write),
  * and JSON that fails `validateSnapshot` (422). Responses never echo stored
  * data. The endpoint is temporary: it goes away once the Worker reads Google
  * itself (#212).
@@ -105,9 +106,14 @@ export async function ownerDashboardIngest(
   if (!check.ok) return reply({ error: `The snapshot was rejected: ${check.error}` }, 422);
 
   // Store the validated form, not the raw body, so unknown sections are dropped.
-  await env.BUCKET.put(SNAPSHOT_KEY, JSON.stringify(check.snapshot), {
+  // The write is conditional on the object the replay check read (its etag, or
+  // "no object yet"), so when two pushes race, the loser's write fails instead
+  // of replacing a newer snapshot with an older one.
+  const stored = await env.BUCKET.put(SNAPSHOT_KEY, JSON.stringify(check.snapshot), {
+    onlyIf: current ? { etagMatches: current.etag } : new Headers({ "If-None-Match": "*" }),
     httpMetadata: { contentType: "application/json" },
     customMetadata: { [INGEST_TIMESTAMP_META]: timestamp },
   });
+  if (!stored) return reply({ error: "Another push was saved at the same time. The next refresh will try again." }, 409);
   return reply({ ok: true, refreshedAt: check.snapshot.refreshedAt }, 200);
 }
