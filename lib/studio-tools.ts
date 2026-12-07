@@ -107,14 +107,9 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     label: "Brand kit",
     description: "See the current GemsForge palette, logo, voice, and audience rules with their source version.",
     href: "/admin/brand-kit",
-    status: "planned",
+    status: "available",
+    actionLabel: "Open the brand kit",
     issue: 159,
-    plannedScope: [
-      "Read-only view of the company Drive BRAND.md with its version",
-      "Correspondence, review copy, and client-only final asset rules",
-      "The four contact-address roles and platform treatments",
-      "Email, review copy, and document previews",
-    ],
   },
   {
     id: "templates",
@@ -122,14 +117,9 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     label: "Templates",
     description: "Turn saved message templates into branded client email drafts to copy or export.",
     href: "/admin/templates",
-    status: "planned",
+    status: "available",
+    actionLabel: "Write a client email",
     issue: 160,
-    plannedScope: [
-      "The “What I need from you” email as the first template",
-      "Validated client and project fields with a live preview",
-      "Copy or export HTML and plain text, with no automatic send",
-      "Visible template and brand-guide version",
-    ],
   },
 ];
 
@@ -139,7 +129,12 @@ export const AVAILABLE_STUDIO_TOOLS = STUDIO_TOOLS.filter((tool) => tool.status 
 /** Tools with a placeholder destination only, in navigation order. */
 export const PLANNED_STUDIO_TOOLS = STUDIO_TOOLS.filter((tool) => tool.status === "planned");
 
-/** Looks up a planned tool by id; returns undefined for unknown or available tools. */
+/**
+ * Looks up a planned tool by id; returns undefined for unknown or available
+ * tools. No page uses it now that every tool is available (the placeholder
+ * page was removed in #160); tests keep it to assert that a tool has left the
+ * planned list, and a future planned tool can use it again.
+ */
 export function plannedStudioTool(id: string): StudioTool | undefined {
   return PLANNED_STUDIO_TOOLS.find((tool) => tool.id === id);
 }

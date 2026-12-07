@@ -100,9 +100,14 @@ flowchart LR
   and Wiki files are not touched. If D1 is added (#161), migrations are not
   undone either; write them so the previous release still runs, and take a
   backup with `npx wrangler d1 export` before a release that migrates.
-- **Failed run**: a failure before **Deploy** leaves the live site untouched.
-  A failure in the smoke check means the new version is live; check it, then
-  roll back as above if it is wrong.
+- **Failed run**: a failure at or before **Deploy** leaves the live site
+  untouched; the run summary then shows the version as `not deployed`. The
+  Deploy step fails whenever Wrangler fails or reports no Worker version
+  (#199), so a Wrangler error such as `Authentication failed [code: 9106]`
+  (usually a wrong or truncated `CLOUDFLARE_API_TOKEN`) stops the run there.
+  Fix the cause, then **Re-run failed jobs**. A failure in the smoke check
+  means the new version is live; check it, then roll back as above if it is
+  wrong.
 
 ## Content is not code
 

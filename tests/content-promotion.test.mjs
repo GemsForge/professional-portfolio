@@ -109,7 +109,9 @@ test('staging exports a package, production compares it, imports it as a draft, 
   assert.equal(after.imports[0].publishedAs, published.versionId, 'records the destination version');
 
   // Rollback is a content restore of the replaced version: no Worker rollback.
-  const restored = await content(production, prodSite, '/restore', { method: 'POST', body: { versionId: record.replacesVersionId } });
+  // Restore checks the draft it was based on (#158), so send the current one.
+  const current = await (await content(production, prodSite)).json();
+  const restored = await content(production, prodSite, '/restore', { method: 'POST', body: { versionId: record.replacesVersionId, baseSavedAt: current.draft?.savedAt ?? null } });
   assert.equal(restored.status, 200);
   assert.equal((await restored.json()).published.content.role, 'Production role');
 });
