@@ -11,6 +11,7 @@ import {
 import { STUDIO_HOME_PATH } from "@/lib/studio-routes";
 import { renderStudioNavInner } from "@/lib/studio-nav";
 import { StudioToolStats } from "@/components/studio-tool-stats";
+import { StudioNextActions } from "@/components/studio-next-actions";
 import "@/components/studio-nav.css";
 
 
@@ -84,8 +85,8 @@ function StudioToolCard({ tool }: { tool: StudioTool }) {
       </div>
       <p>{tool.description}</p>
       {!planned && isStatTool(tool.id) ? <StudioToolStats toolId={tool.id} /> : null}
-      <a className="studio-card-link" href={tool.href}>
-        {planned ? `See the ${tool.label} plan` : `Open ${tool.label}`}
+      <a className={planned ? "studio-card-link" : "studio-button studio-button-secondary"} href={tool.href}>
+        {planned ? `See the ${tool.label} plan` : (tool.actionLabel ?? `Open ${tool.label}`)}
       </a>
     </li>
   );
@@ -99,12 +100,12 @@ export function StudioHome() {
         <p className="eyebrow">Owner workspace</p>
         <h1>Studio workspace</h1>
         <p className="lead">
-          Website, brand, template, media, and knowledge tools in one place. Tools marked
-          Planned are not live yet; their pages explain what is coming.
+          Start with anything waiting on you, then pick a tool. Planned tools are not live yet.
         </p>
       </div>
+      <StudioNextActions />
       <div className="studio-section" aria-labelledby="studio-available-heading">
-        <h2 id="studio-available-heading">Available now</h2>
+        <h2 id="studio-available-heading">Your tools</h2>
         <ul className="studio-cards">
           {AVAILABLE_STUDIO_TOOLS.map((tool) => <StudioToolCard key={tool.id} tool={tool} />)}
         </ul>

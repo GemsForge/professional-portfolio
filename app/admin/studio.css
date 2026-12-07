@@ -33,6 +33,25 @@
 .studio-card .studio-stats:empty{min-height:0}
 .studio-card-link{display:inline-flex;align-items:center;min-height:44px;color:var(--accent-text);font-size:15px;font-weight:700;text-decoration:underline;text-underline-offset:4px}
 
+/* Verb-led buttons on the home: solid for waiting work, outlined on tool cards. */
+.studio-button{display:inline-flex;align-items:center;justify-content:center;align-self:flex-start;min-height:44px;padding:10px 18px;border:1.5px solid var(--accent-text);border-radius:10px;background:var(--accent-text);color:var(--bg);font-size:15px;font-weight:700;line-height:1.2;text-align:center;text-decoration:none}
+.studio-button:hover{background:color-mix(in srgb,var(--accent-text) 85%,var(--ink));border-color:color-mix(in srgb,var(--accent-text) 85%,var(--ink))}
+.studio-button-secondary{background:transparent;color:var(--accent-text)}
+.studio-button-secondary:hover{background:var(--surface-3);border-color:var(--accent-text)}
+
+/* Needs your attention (components/studio-next-actions.tsx): only work waiting on the owner. */
+.studio-attention{margin:0 0 32px;padding:18px 20px;border:1px solid var(--line);border-left:4px solid var(--studio-gold);border-radius:0 16px 16px 0;background:var(--surface)}
+.studio-attention h2{margin-bottom:10px}
+.studio-attention-note{margin:0;color:var(--muted);font-size:15px}
+.studio-attention-clear strong{color:var(--ink)}
+.studio-attention-list{display:grid;margin:0;padding:0;list-style:none}
+.studio-attention-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;padding:12px 0;border-top:1px solid var(--line)}
+.studio-attention-item:first-child{border-top:0;padding-top:2px}
+.studio-attention-count{display:grid;place-items:center;min-width:44px;height:44px;padding:0 8px;border-radius:12px;background:var(--studio-planned-bg);color:var(--studio-planned-ink);font-size:20px;font-weight:800}
+.studio-attention-text h3{font-size:17px}
+.studio-attention-text p{margin:2px 0 0;color:var(--muted);font-size:14px;line-height:1.5}
+.studio-attention-list + .studio-attention-note{margin-top:10px}
+
 /* Planned-tool page */
 .studio-notice{display:flex;align-items:flex-start;gap:12px;margin-bottom:28px;padding:14px 16px;border-left:4px solid var(--studio-gold);border-radius:0 10px 10px 0;background:var(--surface)}
 .studio-notice p{margin:0;font-size:15px}
@@ -48,4 +67,7 @@
   .studio-page{padding-top:16px;padding-left:12px;padding-right:12px}
   .studio-main{padding:18px 16px}
   .studio-cards{grid-template-columns:1fr}
+  .studio-attention{padding:16px}
+  .studio-attention-item{grid-template-columns:auto minmax(0,1fr)}
+  .studio-attention-item .studio-button{grid-column:1 / -1;width:100%}
 }
