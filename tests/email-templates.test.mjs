@@ -25,6 +25,8 @@ const filled = (patch = {}) => ({
   firstName: 'Jordan',
   project: 'the booking site',
   milestone: 'the design review',
+  needed: 'Signed agreement | Sign the attached agreement and reply with the PDF\nBrand colors | Confirm the two greens you want on the homepage',
+  review: 'Homepage draft | Check the wording and reply with changes',
   folderUrl: 'https://drive.google.com/drive/folders/abc123',
   files: 'the proposal',
   uploadFolder: '03 Source assets',
@@ -53,6 +55,16 @@ test('the folder link must be plain https, and turning the folder off drops its 
 test('checklists need at least one row, and every row needs a label', () => {
   assert.ok(validateEmailFields(filled({ needed: '', review: '  \n ' })).some((error) => error.field === 'needed'));
   assert.ok(validateEmailFields(filled({ review: '| no label' })).some((error) => error.field === 'review'));
+});
+
+test('the example checklist rows must be replaced or deleted before export', () => {
+  assert.deepEqual(validateEmailFields(filled()), [], 'a completed email has no errors');
+  const preset = validateEmailFields(filled({ needed: DEFAULT_EMAIL_FIELDS.needed, review: DEFAULT_EMAIL_FIELDS.review }));
+  assert.ok(preset.some((error) => error.field === 'needed' && /replace or delete the 4 example rows/.test(error.message)));
+  assert.ok(preset.some((error) => error.field === 'review' && /replace or delete the 2 example rows/.test(error.message)));
+  const one = `Real item | Something specific\n  agreement OR approval|What to review or sign, and how to return it  `;
+  assert.ok(validateEmailFields(filled({ needed: one })).some((error) => error.field === 'needed' && /the example row before sending/.test(error.message)), 'case and spacing edits alone still count as the example');
+  assert.deepEqual(validateEmailFields(filled({ needed: 'Agreement or approval | Sign the attached agreement by Friday' })), [], 'an edited example is accepted');
 });
 
 test('multi-line fields have character and line limits with clear messages', () => {
@@ -141,7 +153,7 @@ test('HTML and plain text carry the same content', () => {
     assert.ok(html.includes(piece), `html: ${piece}`);
     assert.ok(text.includes(piece), `text: ${piece}`);
   }
-  assert.match(text, /☐ Agreement or approval — What to review or sign, and how to return it/);
+  assert.match(text, /☐ Signed agreement — Sign the attached agreement and reply with the PDF/);
   assert.match(text, /Review your project folder: https:\/\/drive\.google\.com\/drive\/folders\/abc123/);
   assert.doesNotMatch(renderEmailText(filled({ includeSecurity: false })), /For your security/);
   assert.doesNotMatch(renderEmailHtml(filled({ includeSecurity: false })), /For your security/);

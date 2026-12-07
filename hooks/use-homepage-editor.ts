@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   DEFAULT_HOMEPAGE_CONTENT,
+  MEDIA_IMAGE_PATTERN,
   SITE_CONTENT_API,
   hasUnpublishedChanges,
   requestJson,
@@ -76,6 +77,8 @@ export function useHomepageEditor() {
   const [published, setPublished] = useState<HomepageVersion | null>(null);
   const [versions, setVersions] = useState<HomepageHistoryItem[]>([]);
   const [images, setImages] = useState<LibraryImage[]>([]);
+  /** False while the media library could not be read, so photo visibility is unknown. */
+  const [libraryLoaded, setLibraryLoaded] = useState(true);
   const [errors, setErrors] = useState<HomepageFieldError[]>([]);
   const [status, setStatus] = useState<EditorStatus>("loading");
   const [message, setMessage] = useState("");
@@ -95,6 +98,7 @@ export function useHomepageEditor() {
     setVersions(state.data.versions);
     setContent(state.data.draft?.content ?? state.data.published?.content ?? DEFAULT_HOMEPAGE_CONTENT);
     setImages(state.images ?? []);
+    setLibraryLoaded(!!state.images);
     if (!state.images) setMessage("The media library could not be loaded. You can still edit text.");
     setStatus("ready");
   }, []);
@@ -106,13 +110,43 @@ export function useHomepageEditor() {
     setStatus("loading");
     apply(await fetchEditorState(), true);
   }, [apply]);
-  const loadImages = useCallback(async () => setImages((await fetchImages()) ?? []), []);
+  const loadImages = useCallback(async () => {
+    const fetched = await fetchImages();
+    setImages(fetched ?? []);
+    setLibraryLoaded(!!fetched);
+  }, []);
 
   useEffect(() => {
     let active = true;
     fetchEditorState().then((state) => { if (active) apply(state, true); });
     return () => { active = false; };
   }, [apply]);
+
+  /**
+   * When the owner comes back to this tab, re-reads what visitors see and the
+   * history, so Publish is not judged against a version another tab has since
+   * replaced. Only `published` and `versions` change: the working copy and the
+   * loaded draft stay as they are, so unsaved edits survive and the draft
+   * conflict check still compares against the draft this tab started from.
+   */
+  useEffect(() => {
+    if (status !== "ready") return;
+    let active = true;
+    const refreshLive = async () => {
+      if (document.visibilityState !== "visible") return;
+      const { data } = await requestJson<NonNullable<EditorState["data"]>>(SITE_CONTENT_API, { headers: { Accept: "application/json" }, cache: "no-store" });
+      if (!active || !data) return;
+      setPublished(data.published);
+      setVersions(data.versions);
+    };
+    document.addEventListener("visibilitychange", refreshLive);
+    window.addEventListener("focus", refreshLive);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", refreshLive);
+      window.removeEventListener("focus", refreshLive);
+    };
+  }, [status]);
 
   /**
    * True when the working copy differs from the saved draft (or the published
@@ -123,15 +157,25 @@ export function useHomepageEditor() {
   const baseline = draft?.content ?? published?.content ?? DEFAULT_HOMEPAGE_CONTENT;
   const dirty = !sameHomepageContent(content, baseline);
   /**
+   * The selected photo is a Homepage-folder image visitors cannot see (for
+   * example, one unpublished in Project assets). Publishing makes it public
+   * again, so the editor says so next to the Publish button.
+   */
+  const photoHidden = images.some((image) => !image.published && image.project === HOMEPAGE_MEDIA_FOLDER && image.url === content.avatar.src);
+  /**
    * True when Publish has work to do; see hasUnpublishedChanges. An unpublished
    * photo counts only when it is in the Homepage folder: like the server's
    * `prepareAvatar`, publishing never makes a project-folder draft public, so
    * such a photo alone gives Publish nothing it could do.
    */
-  const publishable = hasUnpublishedChanges({
-    dirty, draft, published,
-    photoUnpublished: images.some((image) => !image.published && image.project === HOMEPAGE_MEDIA_FOLDER && image.url === content.avatar.src),
-  });
+  /**
+   * The media library could not be read and the photo is a library image, so
+   * this tab cannot tell whether it is hidden. Publish stays available (the
+   * server decides whether anything changed) and the editor warns that
+   * publishing would make a hidden photo public again.
+   */
+  const photoUnknown = !libraryLoaded && MEDIA_IMAGE_PATTERN.test(content.avatar.src);
+  const publishable = hasUnpublishedChanges({ dirty, draft, published, photoUnpublished: photoHidden || photoUnknown });
 
   const fail = (error?: string, fieldErrors?: HomepageFieldError[]) => {
     setErrors(fieldErrors ?? []);
@@ -244,7 +288,7 @@ export function useHomepageEditor() {
   };
 
   return {
-    content, setContent, draft, published, versions, images, errors, status, message, previewKey, dirty, publishable,
+    content, setContent, draft, published, versions, images, errors, status, message, previewKey, dirty, publishable, photoHidden, photoUnknown,
     saveDraft, publishDraft, restoreVersion, uploadImage, retry,
   };
 }

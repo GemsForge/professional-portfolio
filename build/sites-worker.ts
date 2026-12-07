@@ -6,6 +6,8 @@ import { renderStudioNav } from "../lib/studio-nav";
 import {adminPageRequest,mediaRequest,ownerPageGate} from "../lib/media-server";
 import {knowledgeRequest,publicKnowledgeRequest} from "../lib/knowledge-server";
 import { SITE_CONTENT_API, publishedHomepage, siteContentRequest } from "../lib/site-content-server";
+import { PROMOTION_API } from "../lib/content-package";
+import { contentPromotionRequest } from "../lib/content-promotion-server";
 import { BOOKING_API } from "../lib/booking-content";
 import { bookingRequest, publishedContactPage } from "../lib/booking-server";
 import { isStudioPath, resolveStudioRoute } from "../lib/studio-routes";
@@ -74,6 +76,11 @@ const site = {
     // Owner-only homepage content API (#158); drafts and previews never leave it.
     if(url.pathname === SITE_CONTENT_API || url.pathname.startsWith(SITE_CONTENT_API + '/')) {
       return siteContentRequest(request,env,{homeHtml:(pages as Record<string,string>)['/']}).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
+    // Owner-only content promotion between environments (#164); imports land as drafts only.
+    if(url.pathname === PROMOTION_API || url.pathname.startsWith(PROMOTION_API + '/')) {
+      const deploy = env as unknown as DeployVars;
+      return contentPromotionRequest(request,env,{deployTarget:deploy.DEPLOY_TARGET,deploySha:deploy.DEPLOY_SHA}).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
     }
     if(url.pathname === '/api/media' || url.pathname.startsWith('/api/media/')) {
       return mediaRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'no-store'}}));

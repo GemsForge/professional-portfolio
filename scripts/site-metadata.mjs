@@ -4,8 +4,14 @@
  * them without running the full page build.
  */
 
-/** Production origin used for absolute URLs in previews and the sitemap. */
-export const SITE_ORIGIN = "https://www.gemsforge.com";
+import { SITE_CONFIG, siteOriginFor } from "../lib/site-config.mjs";
+
+/**
+ * Production origin used for absolute URLs in previews, the sitemap, and
+ * robots.txt. Read from `production.canonicalHost` of the active site
+ * configuration (#165), so a new site never publishes another site's URLs.
+ */
+export const SITE_ORIGIN = siteOriginFor(SITE_CONFIG);
 
 /** Square portrait used as the default preview image (1200×1200). */
 export const SOCIAL_IMAGE = {

@@ -92,6 +92,16 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     issue: 158,
   },
   {
+    id: "content-promotion",
+    icon: "publish",
+    label: "Content promotion",
+    description: "Export the published homepage, then review and import it on staging or production as a draft.",
+    href: "/admin/content-promotion",
+    status: "available",
+    actionLabel: "Promote content",
+    issue: 164,
+  },
+  {
     id: "booking",
     icon: "publish",
     label: "Booking link",

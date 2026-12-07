@@ -137,6 +137,21 @@
 .home-history ol{display:grid;gap:8px;margin:0;padding:0;list-style:none}
 .home-history li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:10px 0;border-top:1px solid var(--line)}
 .home-history .studio-chip{margin-left:8px}
+/* Content promotion (#164): export, reviewed import as a draft, and import history. */
+.promo{display:grid;gap:24px}
+.promo-card,.promo-review{display:grid;gap:12px;justify-items:start;min-width:0}
+.promo-card{padding:18px 20px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.promo-card h2{font-size:20px;margin:0}
+.promo-card h3{font-size:16px;margin:0}
+.promo input[type=file]{font:inherit;min-height:44px}
+.promo input:focus-visible,.promo button:focus-visible,.promo a:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.promo button:disabled{opacity:.55;cursor:not-allowed}
+.promo-diff{width:100%;border-collapse:collapse;font-size:14px}
+.promo-diff caption{text-align:left;color:var(--muted);padding-bottom:8px}
+.promo-diff th,.promo-diff td{padding:8px 10px;border-top:1px solid var(--line);text-align:left;vertical-align:top;white-space:pre-line;overflow-wrap:anywhere}
+.promo-history{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.promo-history li{padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+@media (max-width:600px){.promo-diff thead{display:none}.promo-diff tr{display:grid;padding:8px 0;border-top:1px solid var(--line)}.promo-diff th,.promo-diff td{border:0;padding:2px 0}}
 @media (max-width:1100px){.home-columns{grid-template-columns:1fr}}
 @media (max-width:600px){
   .home-link-row,.home-row{grid-template-columns:1fr}
