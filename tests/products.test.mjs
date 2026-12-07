@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { PROJECTS, renderProjectCard } from "../scripts/project-catalog.mts";
+import { HOME_PROJECT_SLUGS, PROJECTS, renderProjectCard, renderProjectCards } from "../scripts/project-catalog.mts";
 import { renderProductMarkup } from "../scripts/render-case-studies.mjs";
 
 /**
@@ -55,6 +55,31 @@ test("invalid products stop the build with every problem listed", async () => {
     }
     return true;
   });
+});
+
+test("two products that badge the same project stop the build instead of dropping a badge", async () => {
+  const twin = { ...sample, slug: "shortcut-kit-pro", name: "Shortcut Kit Pro" };
+  await assert.rejects(renderProductMarkup(slugs, [sample, twin]), (error) => {
+    assert.match(error.message, /shortcut-kit-pro: projectSlug "hair-log" is already used by shortcut-kit/);
+    assert.doesNotMatch(error.message, /^shortcut-kit: projectSlug/m, "the first product keeps its badge claim");
+    return true;
+  });
+  const { badges } = await renderProductMarkup(slugs, [sample, { ...twin, projectSlug: "dev-wiki" }]);
+  assert.deepEqual([...badges.keys()].sort(), ["dev-wiki", "hair-log"], "distinct projects each keep a badge");
+});
+
+test("badges follow project cards: the Projects page is marked and the homepage, which has no cards, is not", async () => {
+  const featured = HOME_PROJECT_SLUGS[0];
+  const { badges } = await renderProductMarkup(slugs, [{ ...sample, projectSlug: featured }]);
+  const projectsSource = await readFile("static-source/portfolio/projects/index.html", "utf8");
+  const projectsPage = renderProjectCards(projectsSource, Object.values(PROJECTS), badges);
+  assert.match(projectsPage, new RegExp(`data-filter="[^"]+"><a href="/portfolio/projects/${featured}/"[^]*?<div class="rd-post-body"><span class="rd-for-sale"`));
+  assert.equal(projectsPage.match(/rd-for-sale/g).length, 1, "only the linked project is marked");
+  // prepare-pages.mjs runs the same helper for / and /portfolio/ with HOME_PROJECT_SLUGS; the homepage shows the
+  // creator post grid and has no project-card placeholders, so the badge does not appear there.
+  const homeSource = await readFile("static-source/index.html", "utf8");
+  assert.equal(renderProjectCards(homeSource, HOME_PROJECT_SLUGS.map((slug) => PROJECTS[slug]), badges), homeSource);
+  for (const route of ["/", "/portfolio/"]) assert.doesNotMatch(pages[route], /rd-for-sale|<article class="project/, `${route} has no project cards`);
 });
 
 test("with no products listed, the Projects page shows no section and no badges", async () => {

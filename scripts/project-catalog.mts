@@ -324,19 +324,44 @@ export const PORTFOLIO_POSTS: PortfolioPostDefinition[] = [
 ];
 
 /**
- * Renders the post-style Projects-index card used while preparing generated
- * pages. data-filter ties the card to its focus ring (see projects-redesign.js); the cover link stays out of the tab
- * order because the "Explore" link below is the card's single keyboard stop.
- */
-/**
- * Renders a Projects index card as static HTML.
+ * Renders the post-style project card used while preparing generated pages (via
+ * `renderProjectCards`, which today finds card placeholders only on the Projects
+ * index, `/portfolio/projects/`). data-filter ties the card to its focus ring (see
+ * projects-redesign.js); the cover link has tabindex="-1" and stays out of the
+ * tab order because the "Explore" link below is the card's single keyboard stop.
  *
  * @param project Catalog entry for the card.
- * @param badge Optional pre-rendered "Live · For sale" badge (#153) shown over the card image.
+ * @param badge Optional pre-rendered "Live · For sale" badge (#153), placed as
+ * the first child of `.rd-post-body` (above the pre-title), not over the image.
+ * Empty by default, which leaves the card unmarked.
+ * @returns The card's `<article>` HTML.
  */
 export function renderProjectCard(project: ProjectDefinition, badge = "") {
   const tags = project.technologies.map(({ label, icon }) => `<span class="tech-chip">${icon ? `<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="${iconPath(icon)}"/></svg>` : ""}<span>${label}</span></span>`).join("");
   return `<article class="project rd-post" data-filter="${project.focus}"><a href="/portfolio/projects/${project.slug}/" class="project-visual" tabindex="-1" aria-hidden="true"><img src="${project.image}" alt="" loading="lazy"><span class="rd-kind">${PROJECT_FOCUS_LABELS[project.focus]}</span></a><div class="rd-post-body">${badge}<div class="project-meta">${project.preTitle}</div><h3>${project.name}</h3><p>${project.description}</p><div class="tags" aria-label="Technologies and project themes">${tags}</div><a class="worklink" href="/portfolio/projects/${project.slug}/">${project.cardLinkLabel}</a></div></article>`;
+}
+
+/**
+ * Replaces each placeholder project card (`<article class="project"><a href="/portfolio/projects/<slug>/" …</article>`)
+ * in a static-source page with the rendered card, adding the product badge (#153) for any project that has one.
+ * Pages are processed by `prepare-pages.mjs` for `/`, `/portfolio/`, and `/portfolio/projects/`. A page without a
+ * placeholder for a project is returned unchanged for that project, so no badge is added there: today only the
+ * Projects page has placeholders, because the homepage (and its `/portfolio/` alias) shows the creator post grid.
+ *
+ * @param html Static-source page HTML.
+ * @param projects Catalog entries whose placeholders should be replaced.
+ * @param badges Pre-rendered badge HTML keyed by project slug (from `renderProductMarkup`).
+ * @returns The page HTML with every matching placeholder rendered.
+ */
+export function renderProjectCards(html: string, projects: ProjectDefinition[], badges: ReadonlyMap<string, string> = new Map()) {
+  let text = html;
+  for (const project of projects) {
+    text = text.replace(
+      new RegExp(`<article class="project"><a href="/portfolio/projects/${project.slug}/"[\\s\\S]*?<\\/article>`),
+      renderProjectCard(project, badges.get(project.slug)),
+    );
+  }
+  return text;
 }
 
 /** Resolves the bundled Simple Icons path used by static project cards. */

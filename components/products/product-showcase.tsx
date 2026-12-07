@@ -27,7 +27,9 @@ export function formatLaunch(launched: string): string {
 
 /**
  * Checks product entries before they are rendered, so a typo cannot publish a
- * broken or unsafe purchase link.
+ * broken or unsafe purchase link. Each card shows at most one badge, so two
+ * products may not share a `projectSlug`; that is reported instead of letting
+ * one product's badge silently replace the other's.
  *
  * @param products Entries from `content/products/index.ts`.
  * @param projectSlugs Catalog project slugs a product may badge.
@@ -36,6 +38,8 @@ export function formatLaunch(launched: string): string {
 export function validateProducts(products: ProductListing[], projectSlugs: string[]): string[] {
   const problems: string[] = [];
   const seen = new Set<string>();
+  /** Product slug that already claimed each project card's badge. */
+  const badgeOwners = new Map<string, string>();
   for (const product of products) {
     const id = product.slug || "(no slug)";
     const fail = (message: string) => problems.push(`${id}: ${message}`);
@@ -55,6 +59,11 @@ export function validateProducts(products: ProductListing[], projectSlugs: strin
     }
     if (!url || url.protocol !== "https:" || !url.hostname) fail("purchaseUrl must be an https:// address.");
     if (product.projectSlug && !projectSlugs.includes(product.projectSlug)) fail(`projectSlug "${product.projectSlug}" is not a catalog project.`);
+    if (product.projectSlug) {
+      const owner = badgeOwners.get(product.projectSlug);
+      if (owner) fail(`projectSlug "${product.projectSlug}" is already used by ${owner}; a project card can show only one product badge.`);
+      else badgeOwners.set(product.projectSlug, id);
+    }
     if (product.proof && !product.proof.text.trim()) fail("proof text is required when proof is set.");
   }
   return problems;

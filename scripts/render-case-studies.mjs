@@ -118,8 +118,10 @@ const PRODUCT_OUT_DIR = path.resolve("node_modules/.cache/products");
  * @param {string[]} projectSlugs Catalog project slugs a product may badge.
  * @param {import("../content/products/types.ts").ProductListing[]} [products] Overrides the catalog list (tests only).
  * @returns {Promise<{ showcase: string, badges: Map<string, string> }>} Section HTML (empty with no products)
- * and badge HTML keyed by project slug.
- * @throws When a product entry is invalid, listing every problem, so a bad link never publishes.
+ * and badge HTML keyed by project slug. `prepare-pages.mjs` places the section on `/portfolio/projects/` only,
+ * and each badge on its project's card on every route with project cards (today only the Projects index).
+ * @throws When a product entry is invalid (including two products sharing a `projectSlug`), listing every
+ * problem, so a bad link or a dropped badge never publishes.
  */
 export async function renderProductMarkup(projectSlugs, products) {
   await rm(PRODUCT_OUT_DIR, { recursive: true, force: true });
@@ -135,6 +137,7 @@ export async function renderProductMarkup(projectSlugs, products) {
   const problems = showcaseModule.validateProducts(list, projectSlugs);
   if (problems.length) throw new Error(`content/products/index.ts has invalid products:\n${problems.join("\n")}`);
   const showcase = renderToStaticMarkup(createElement(showcaseModule.ProductShowcase, { products: list }));
+  // validateProducts rejects duplicate projectSlug values, so each key below has exactly one product.
   const badges = new Map(list.filter((product) => product.projectSlug).map((product) => [
     product.projectSlug,
     renderToStaticMarkup(createElement(showcaseModule.ProductBadge, { name: product.name })),

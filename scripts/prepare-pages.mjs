@@ -5,7 +5,7 @@ import { siApple, siDotnet, siMui, siMoq, siOpenjdk, siPostgresql, siSpotify, si
 // transpiler or JSX dependency is needed for this build-time-only module.
 import { renderDependencyGroup } from "./auralogbook-dependencies.mts";
 import { applySocialMetadata, renderRobots, renderSitemap } from "./site-metadata.mjs";
-import { HOME_PROJECT_SLUGS, PORTFOLIO_POSTS, PROJECTS, renderProjectCard } from "./project-catalog.mts";
+import { HOME_PROJECT_SLUGS, PORTFOLIO_POSTS, PROJECTS, renderProjectCards } from "./project-catalog.mts";
 import { renderCaseStudyPages, renderProductMarkup } from "./render-case-studies.mjs";
 import { applySiteRedesign } from "./site-redesign.mjs";
 
@@ -188,7 +188,9 @@ function renderPostViews() {
   }).join("");
 }
 
-// Shipped & Selling products (#153): rendered once from content/products/ and placed on the Projects page.
+// Shipped & Selling products (#153): rendered once from content/products/. The section goes on the Projects
+// page only. A product's "Live · For sale" badge goes on its project card on every route that renders project
+// cards (/, /portfolio/, /portfolio/projects/); see renderProjectCards for which pages have cards today.
 const productMarkup = await renderProductMarkup(Object.keys(PROJECTS));
 
 async function visit(directory) {
@@ -223,12 +225,9 @@ async function visit(directory) {
         }
       }
 
-      for (const project of projects) {
-        text = text.replace(
-          new RegExp(`<article class="project"><a href="/portfolio/projects/${project.slug}/"[\\s\\S]*?<\\/article>`),
-          renderProjectCard(project, productMarkup.badges.get(project.slug)),
-        );
-      }
+      // Badges follow the card: any project card rendered on these routes gets its product badge. The homepage and
+      // /portfolio/ currently have no card placeholders (they show the creator grid), so only the Projects page is marked.
+      text = renderProjectCards(text, projects, productMarkup.badges);
       if (route === "/portfolio/projects/") {
         if (!text.includes("<!--products-->")) throw new Error("The Projects page has no <!--products--> slot.");
         text = text.replace("<!--products-->", productMarkup.showcase);
