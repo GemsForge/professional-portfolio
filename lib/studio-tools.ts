@@ -87,14 +87,9 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     label: "Site content",
     description: "Edit approved homepage text and images with a private draft, preview, publish, and restore.",
     href: "/admin/site-content",
-    status: "planned",
+    status: "available",
+    actionLabel: "Edit the homepage",
     issue: 158,
-    plannedScope: [
-      "Owner-only draft editing of approved homepage fields",
-      "Desktop and phone preview on the real page before publishing",
-      "Publish and restore an earlier published version",
-      "Image selection from the existing project assets library",
-    ],
   },
   {
     id: "brand-kit",
