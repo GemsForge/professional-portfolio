@@ -7,6 +7,7 @@ import {
   HOMEPAGE_FIELD_LABELS,
   HOMEPAGE_LIMITS,
   SITE_CONTENT_API,
+  restoreDiscardsWork,
   type HomepageContent,
   type HomepageFieldError,
 } from "@/lib/homepage-content";
@@ -76,6 +77,15 @@ export function HomepageEditor() {
 
   const update = <K extends keyof HomepageContent>(key: K, value: HomepageContent[K]) =>
     setContent((current) => ({ ...current, [key]: value }));
+
+  /** Restores a version, asking first when that would replace a draft or unsaved edits. */
+  const restore = (versionId: string, publishedAt: string) => {
+    if (restoreDiscardsWork({ dirty, draft, published })) {
+      const lost = dirty ? "your unsaved changes and saved draft" : "your saved draft";
+      if (!window.confirm(`Restoring the version from ${when(publishedAt)} publishes it now and replaces ${lost}. Continue?`)) return;
+    }
+    void editor.restoreVersion(versionId);
+  };
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -208,7 +218,7 @@ export function HomepageEditor() {
                     {live ? <span className="studio-chip studio-chip-live">Live</span> : null}
                   </span>
                   {live ? null : (
-                    <button type="button" className="studio-button studio-button-secondary" disabled={busy} onClick={() => void editor.restoreVersion(version.versionId)}>
+                    <button type="button" className="studio-button studio-button-secondary" disabled={busy} onClick={() => restore(version.versionId, version.publishedAt)}>
                       Restore the version from {when(version.publishedAt)}
                     </button>
                   )}
@@ -217,7 +227,7 @@ export function HomepageEditor() {
             })}
           </ol>
         ) : <p className="home-hint">Nothing has been published yet. Visitors see the built-in homepage.</p>}
-        <p className="home-hint">Restoring publishes that version again as a new version. It changes only homepage text and the photo choice, never media files or code.</p>
+        <p className="home-hint">Restoring publishes that version again as a new version and replaces your draft with it (you are asked first if that would lose work). It changes only homepage text and the photo choice, never media files or code.</p>
       </section>
     </div>
   );

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   DEFAULT_HOMEPAGE_CONTENT,
   SITE_CONTENT_API,
+  requestJson,
   validateHomepageContent,
   type HomepageContent,
   type HomepageDraft,
@@ -33,13 +34,6 @@ export type EditorStatus = "loading" | "ready" | "saving" | "publishing" | "rest
 
 const JSON_HEADERS = { Accept: "application/json", "Content-Type": "application/json" };
 
-/** Reads a JSON response, turning API errors into a message and field errors. */
-async function readResponse<T>(response: Response): Promise<{ data?: T; error?: string; errors?: HomepageFieldError[] }> {
-  const body = await response.json().catch(() => ({})) as T & { error?: string; errors?: HomepageFieldError[] };
-  if (response.ok) return { data: body };
-  return { error: body.error || "Something went wrong. Please try again.", errors: body.errors };
-}
-
 /** Saved homepage state plus media library images (`null` when the library could not be read). */
 interface EditorState {
   data?: { draft: HomepageDraft | null; published: HomepageVersion | null; versions: HomepageHistoryItem[] };
@@ -49,21 +43,16 @@ interface EditorState {
 
 /** Media library images; returns null when the library cannot be read. */
 async function fetchImages(): Promise<LibraryImage[] | null> {
-  try {
-    const response = await fetch("/api/media?admin=1", { headers: { Accept: "application/json" }, cache: "no-store" });
-    return (await readResponse<{ images: LibraryImage[] }>(response)).data?.images ?? null;
-  } catch {
-    return null;
-  }
+  const { data } = await requestJson<{ images: LibraryImage[] }>("/api/media?admin=1", { headers: { Accept: "application/json" }, cache: "no-store" });
+  return data?.images ?? null;
 }
 
-/** Reads the draft, published version, history, and media library in parallel. */
+/** Reads the draft, published version, history, and media library in parallel; never throws. */
 async function fetchEditorState(): Promise<EditorState> {
-  const [response, images] = await Promise.all([
-    fetch(SITE_CONTENT_API, { headers: { Accept: "application/json" }, cache: "no-store" }),
+  const [{ data, error }, images] = await Promise.all([
+    requestJson<NonNullable<EditorState["data"]>>(SITE_CONTENT_API, { headers: { Accept: "application/json" }, cache: "no-store" }),
     fetchImages(),
   ]);
-  const { data, error } = await readResponse<NonNullable<EditorState["data"]>>(response);
   return { data, error, images };
 }
 
@@ -71,7 +60,9 @@ async function fetchEditorState(): Promise<EditorState> {
  * State and actions for the homepage editor (#158).
  *
  * Keeps the working copy of the fields, the last saved draft, the published
- * version, its history, and the media library images. Every action validates
+ * version, its history, and the media library images. Requests go through
+ * `requestJson`, which never throws, so a failed request always ends with a
+ * message and the buttons enabled again. Every action validates
  * with the same rules as the server first, then calls the owner-only API in
  * `lib/site-content-server.ts`; server errors replace the field errors so the
  * owner always sees the authoritative reason.
@@ -89,10 +80,11 @@ export function useHomepageEditor() {
   const [previewKey, setPreviewKey] = useState(0);
 
   /** Applies a fetched editor state; the first call ends the initial "loading" status, later calls refresh in place. */
-  const apply = useCallback((state: EditorState) => {
+  const apply = useCallback((state: EditorState, initial = false) => {
     if (!state.data) {
-      setStatus("error");
       setMessage(state.error ?? "Could not load the homepage content.");
+      // A failed first load blocks editing; a failed refresh keeps the current form usable.
+      setStatus(initial ? "error" : "ready");
       return;
     }
     setDraft(state.data.draft);
@@ -109,7 +101,7 @@ export function useHomepageEditor() {
 
   useEffect(() => {
     let active = true;
-    fetchEditorState().then((state) => { if (active) apply(state); }, () => { if (active) apply({ error: "Could not load the homepage content." }); });
+    fetchEditorState().then((state) => { if (active) apply(state, true); });
     return () => { active = false; };
   }, [apply]);
 
@@ -131,8 +123,7 @@ export function useHomepageEditor() {
       return false;
     }
     setStatus("saving");
-    const response = await fetch(SITE_CONTENT_API, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ content: local.content }) });
-    const { data, error, errors: fieldErrors } = await readResponse<{ draft: HomepageDraft }>(response);
+    const { data, error, errors: fieldErrors } = await requestJson<{ draft: HomepageDraft }>(SITE_CONTENT_API, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ content: local.content }) });
     if (!data) {
       fail(error, fieldErrors);
       return false;
@@ -150,8 +141,7 @@ export function useHomepageEditor() {
   const publishDraft = async () => {
     if ((dirty || !draft) && !(await saveDraft())) return;
     setStatus("publishing");
-    const response = await fetch(`${SITE_CONTENT_API}/publish`, { method: "POST", headers: JSON_HEADERS });
-    const { data, error, errors: fieldErrors } = await readResponse<{ published: HomepageVersion }>(response);
+    const { data, error, errors: fieldErrors } = await requestJson<{ published: HomepageVersion }>(`${SITE_CONTENT_API}/publish`, { method: "POST", headers: JSON_HEADERS });
     if (!data) return fail(error, fieldErrors);
     setErrors([]);
     setMessage("Published. Visitors now see this homepage.");
@@ -162,8 +152,7 @@ export function useHomepageEditor() {
   /** Publishes an earlier version again and loads it into the editor. */
   const restoreVersion = async (versionId: string) => {
     setStatus("restoring");
-    const response = await fetch(`${SITE_CONTENT_API}/restore`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ versionId }) });
-    const { data, error, errors: fieldErrors } = await readResponse<{ published: HomepageVersion }>(response);
+    const { data, error, errors: fieldErrors } = await requestJson<{ published: HomepageVersion }>(`${SITE_CONTENT_API}/restore`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ versionId }) });
     if (!data) return fail(error, fieldErrors);
     setErrors([]);
     setMessage("Restored and published. Visitors now see that version.");
@@ -185,8 +174,7 @@ export function useHomepageEditor() {
     form.set("alt", alt);
     form.set("caption", "Homepage profile photo");
     form.set("file", file);
-    const response = await fetch("/api/media", { method: "POST", body: form });
-    const { data, error } = await readResponse<{ attachment: LibraryImage & { kind: string } }>(response);
+    const { data, error } = await requestJson<{ attachment: LibraryImage & { kind: string } }>("/api/media", { method: "POST", body: form });
     if (!data) return fail(error);
     if (data.attachment.kind !== "image") return fail("Upload a PNG, JPEG, or WebP image for the profile photo.");
     setContent((current) => ({ ...current, avatar: { ...current.avatar, src: data.attachment.url } }));

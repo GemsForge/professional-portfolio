@@ -224,6 +224,50 @@ export function linkError(href: string): string | null {
   return "only site paths, https:// addresses, and mailto: links are allowed.";
 }
 
+/** Outcome of an editor API call: response data, or a message and any field errors. */
+export interface ApiResult<T> {
+  data?: T;
+  error?: string;
+  errors?: HomepageFieldError[];
+}
+
+/** Shown when a request never reaches the site (offline, dropped connection). */
+export const NETWORK_ERROR = "Could not reach the site. Check your connection and try again. Your edits are still here.";
+
+/**
+ * Sends an editor API request and never throws: a failed connection, an error
+ * status, or a body that is not JSON all come back as `{ error }`, so the
+ * editor can always show a message and re-enable its buttons.
+ *
+ * @param fetchImpl Injected for tests; defaults to the browser `fetch`.
+ */
+export async function requestJson<T>(url: string, init?: RequestInit, fetchImpl: typeof fetch = (...args) => fetch(...args)): Promise<ApiResult<T>> {
+  let response: Response;
+  try {
+    response = await fetchImpl(url, init);
+  } catch {
+    return { error: NETWORK_ERROR };
+  }
+  const body = await response.json().catch(() => ({})) as T & { error?: string; errors?: HomepageFieldError[] };
+  if (response.ok) return { data: body };
+  return { error: body.error || "Something went wrong. Please try again.", errors: body.errors };
+}
+
+/**
+ * True when restoring an earlier version would throw away the owner's work:
+ * unsaved edits, or a saved draft that differs from what visitors see now.
+ * Restore replaces the draft with the restored version, so the editor asks first.
+ */
+export function restoreDiscardsWork({ dirty, draft, published }: {
+  dirty: boolean;
+  draft: Pick<HomepageDraft, "content"> | null;
+  published: Pick<HomepageVersion, "content"> | null;
+}): boolean {
+  if (dirty) return true;
+  if (!draft) return false;
+  return JSON.stringify(draft.content) !== JSON.stringify(published?.content ?? DEFAULT_HOMEPAGE_CONTENT);
+}
+
 /** Escapes text for HTML element content and double-quoted attributes. */
 export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] as string);
