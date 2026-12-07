@@ -1,6 +1,7 @@
 "use client";
 
 import { useStudioNextActions } from "@/hooks/use-studio-stats";
+import { StudioIcon } from "@/components/studio-icon";
 
 /**
  * "Needs your attention" panel at the top of the studio home. Lists only work
@@ -12,18 +13,22 @@ export function StudioNextActions() {
   const next = useStudioNextActions();
   return (
     <section className="studio-attention" aria-labelledby="studio-attention-heading">
-      <h2 id="studio-attention-heading">Needs your attention</h2>
+      <h2 id="studio-attention-heading"><StudioIcon name="attention" className="studio-icon studio-heading-icon" />Needs your attention</h2>
       <div aria-live="polite">
         {next.status === "loading" ? (
           <p className="studio-attention-note">Checking for drafts waiting to publish…</p>
         ) : next.status === "unavailable" ? (
-          <p className="studio-attention-note">
-            Couldn&apos;t check for waiting drafts right now. Open Project assets or the Wiki uploader to see them.
+          <p className="studio-attention-note studio-attention-status">
+            <StudioIcon name="alert" />
+            <span>Couldn&apos;t check for waiting drafts right now. Open Project assets or the Wiki uploader to see them.</span>
           </p>
         ) : next.items.length === 0 ? (
-          <p className="studio-attention-note studio-attention-clear">
-            <strong>Nothing waiting.</strong> Every upload and wiki reference is published.
-            {next.partial ? " One tool couldn't be checked, so open it to confirm." : ""}
+          <p className="studio-attention-note studio-attention-status studio-attention-clear">
+            <StudioIcon name="available" />
+            <span>
+              <strong>Nothing waiting.</strong> Every upload and wiki reference is published.
+              {next.partial ? " One tool couldn't be checked, so open it to confirm." : ""}
+            </span>
           </p>
         ) : (
           <>
@@ -35,7 +40,7 @@ export function StudioNextActions() {
                     <h3>{item.title}</h3>
                     <p>{item.detail}</p>
                   </div>
-                  <a className="studio-button" href={item.href}>{item.actionLabel}</a>
+                  <a className="studio-button" href={item.href}><StudioIcon name="publish" /><span>{item.actionLabel}</span></a>
                 </li>
               ))}
             </ul>
