@@ -15,6 +15,8 @@ Manage Project Assets: https://www.gemsforge.com/admin/assets/
 - `lib/media-server.ts`: server-side owner authorization and persistent image APIs.
 - `app/admin/page.tsx`, `components/studio-workspace.tsx`, and `lib/studio-tools.ts`: the owner studio workspace home at `/admin` and its navigation. `lib/studio-tools.ts` is the single list of studio tools and marks each one available or planned; planned tools (Site content, Brand kit, Templates) have owner-only placeholder pages under `/admin/` and no editing behavior.
 - `lib/studio-routes.ts`: routing rules for every `/admin` path, applied by the worker after its owner gate.
+- `lib/studio-nav.ts`, `components/studio-nav.css`, and `public/assets/studio-nav.js`: the one studio navigation shown on the studio pages and on Manage Project Assets (the worker inserts it there), collapsing into a Studio menu on phones.
+- `lib/studio-stats.ts` and `hooks/use-studio-stats.ts`: read-only draft and published counts on the studio home cards, from the existing owner APIs.
 - `lib/image-manager.html`: owner-only Manage Project Assets workflow shell, served at `/admin/assets/`.
 - `app/admin/knowledge/page.tsx` and `components/knowledge-directory.tsx`: React/TypeScript owner-only library homepage and reference controls.
 - `lib/knowledge-server.ts`: private R2 storage API for the owner library.

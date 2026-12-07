@@ -1,5 +1,4 @@
 // Native anchors on purpose: owner routes use full browser navigation, like SiteHeader and SiteFooter.
-import Image from "next/image";
 import type { ReactNode } from "react";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
@@ -10,6 +9,9 @@ import {
   type StudioTool,
 } from "@/lib/studio-tools";
 import { STUDIO_HOME_PATH } from "@/lib/studio-routes";
+import { renderStudioNavInner } from "@/lib/studio-nav";
+import { StudioToolStats } from "@/components/studio-tool-stats";
+import "@/components/studio-nav.css";
 
 
 /** Small status label that tells the owner a destination is not live yet. */
@@ -17,57 +19,25 @@ function PlannedChip() {
   return <span className="studio-chip studio-chip-planned">Planned</span>;
 }
 
-/** One navigation link; `aria-current` marks the page the owner is on. */
-function StudioNavLink({ href, active, children }: { href: string; active: boolean; children: ReactNode }) {
-  return (
-    <li>
-      <a className="studio-nav-link" href={href} aria-current={active ? "page" : undefined}>
-        {children}
-      </a>
-    </li>
-  );
-}
-
 /**
- * Owner workspace navigation shared by the studio home and planned-tool pages.
+ * Owner workspace navigation shared by every studio page.
  *
- * Available tools and planned tools are separate labelled lists, and every
- * planned link carries a visible "Planned" chip so an unfinished tool is never
- * presented as live. All entries are native anchors in DOM order, so the
- * navigation is fully keyboard reachable without scripts.
+ * The markup comes from `renderStudioNavInner` in `lib/studio-nav.ts`, the same
+ * renderer the worker uses for Manage Project Assets, so both pages show an
+ * identical menu. It contains only static, escaped registry data. Available and
+ * planned tools are separate labelled lists, planned links carry a visible
+ * "Planned" chip, and `public/assets/studio-nav.js` collapses the menu on phones.
  */
 export function StudioNav({ activeId }: {
   /** Tool id of the current page, or "home" for the studio home. */
   activeId: string;
 }) {
   return (
-    <nav className="studio-nav" aria-label="Studio workspace">
-      <a className="studio-brand" href={STUDIO_HOME_PATH}>
-        <Image src="/assets/brandmark.png" alt="" width={32} height={32} />
-        <span>GemsForge studio</span>
-      </a>
-      <ul className="studio-nav-list">
-        <StudioNavLink href={STUDIO_HOME_PATH} active={activeId === "home"}>Studio home</StudioNavLink>
-      </ul>
-      <p className="studio-nav-heading" id="studio-nav-available">Available tools</p>
-      <ul className="studio-nav-list" aria-labelledby="studio-nav-available">
-        {AVAILABLE_STUDIO_TOOLS.map((tool) => (
-          <StudioNavLink key={tool.id} href={tool.href} active={activeId === tool.id}>{tool.label}</StudioNavLink>
-        ))}
-      </ul>
-      <p className="studio-nav-heading" id="studio-nav-planned">Planned</p>
-      <ul className="studio-nav-list" aria-labelledby="studio-nav-planned">
-        {PLANNED_STUDIO_TOOLS.map((tool) => (
-          <StudioNavLink key={tool.id} href={tool.href} active={activeId === tool.id}>
-            <span>{tool.label}</span> <PlannedChip />
-          </StudioNavLink>
-        ))}
-      </ul>
-      <ul className="studio-nav-list studio-nav-footer">
-        <StudioNavLink href="/" active={false}>View portfolio</StudioNavLink>
-        <StudioNavLink href="/signout-with-chatgpt?return_to=%2F" active={false}>Sign out</StudioNavLink>
-      </ul>
-    </nav>
+    <nav
+      className="studio-nav"
+      aria-label="Studio workspace"
+      dangerouslySetInnerHTML={{ __html: renderStudioNavInner(activeId) }}
+    />
   );
 }
 
@@ -90,9 +60,14 @@ export function StudioShell({ activeId, children }: {
         </div>
       </div>
       <SiteFooter />
+      <script src="/assets/studio-nav.js" defer />
     </>
   );
 }
+
+const STAT_TOOLS = ["project-assets", "wiki-uploader", "dev-wiki"] as const;
+/** True for the available tools that have a live status line (see lib/studio-stats.ts). */
+const isStatTool = (id: string): id is (typeof STAT_TOOLS)[number] => (STAT_TOOLS as readonly string[]).includes(id);
 
 /**
  * Card for one tool on the studio home; planned cards link to their plan, not a live tool.
@@ -108,6 +83,7 @@ function StudioToolCard({ tool }: { tool: StudioTool }) {
         {planned ? <PlannedChip /> : <span className="studio-chip studio-chip-live">Available</span>}
       </div>
       <p>{tool.description}</p>
+      {!planned && isStatTool(tool.id) ? <StudioToolStats toolId={tool.id} /> : null}
       <a className="studio-card-link" href={tool.href}>
         {planned ? `See the ${tool.label} plan` : `Open ${tool.label}`}
       </a>
@@ -153,12 +129,11 @@ export function PlannedStudioToolPage({ tool }: { tool: StudioTool }) {
   return (
     <StudioShell activeId={tool.id}>
       <div className="studio-intro">
-        <p className="eyebrow">Planned tool</p>
+        <p className="eyebrow">Owner workspace</p>
         <h1>{tool.label}</h1>
         <p className="lead">{tool.description}</p>
       </div>
       <div className="studio-notice" role="note">
-        <PlannedChip />
         <p><strong>Not available yet.</strong> This page is a placeholder. It does not edit or publish anything.</p>
       </div>
       {tool.plannedScope?.length ? (

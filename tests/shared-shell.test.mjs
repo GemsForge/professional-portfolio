@@ -66,7 +66,7 @@ test("normal-click destinations remain present in the generated portfolio route 
   }
   // /admin/ is the studio home; the asset manager is served at /admin/assets/ (#157).
   assert.match(worker, /if\(isStudioPath\(url\.pathname\)\)/);
-  assert.match(worker, /adminPageRequest\(request, managerPage, route\.returnTo\)/);
+  assert.match(worker, /adminPageRequest\(request, managerPages\[/);
   for (const pathname of ["/admin/knowledge/"]) {
     assert.match(knowledgeDirectory, new RegExp(`href=[\"']${pathname.replaceAll("/", "\\/")}`));
   }

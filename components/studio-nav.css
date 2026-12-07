@@ -1,0 +1,53 @@
+/*
+ * Owner studio navigation and status chips, shared by every studio page.
+ * React studio pages import this file; the worker inlines it into the static
+ * Manage Project Assets page (lib/image-manager.html) so both render the same
+ * menu from lib/studio-nav.ts. Uses site.css tokens and works in light and dark.
+ */
+.studio-nav,.studio-page{
+  --studio-forest:#1e2823;--studio-forest-2:#2f4e39;--studio-on:#f4f2e8;--studio-on-muted:#c9d8c5;
+  --studio-gold:#e3c48a;--studio-planned-bg:#f3e8d2;--studio-planned-ink:#6f4f17}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) :is(.studio-nav,.studio-page){--studio-planned-bg:#3a3020;--studio-planned-ink:#e3c48a}}
+:root[data-theme="dark"] :is(.studio-nav,.studio-page){--studio-planned-bg:#3a3020;--studio-planned-ink:#e3c48a}
+
+/* Forest navigation rail */
+.studio-nav{display:flex;flex-direction:column;gap:2px;min-width:0;padding:22px 14px;background:var(--studio-forest);color:var(--studio-on);font-family:inherit}
+.studio-brand{display:flex;align-items:center;gap:10px;min-height:44px;padding:2px 10px 16px;margin-bottom:6px;border-bottom:1px solid rgba(201,216,197,.22);color:inherit;font-size:16px;font-weight:700;text-decoration:none}
+.studio-brand img{flex:none;border-radius:5px}
+.studio-menu{display:flex;flex-direction:column;flex:1}
+.studio-menu[open]{gap:2px}
+/* The summary only matters on phones; on wide screens the menu is always open. */
+.studio-menu-summary{display:none}
+.studio-nav-heading{margin:14px 0 4px;padding:0 12px;color:var(--studio-on-muted);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.studio-nav-list{display:grid;gap:2px;margin:0;padding:0;list-style:none}
+.studio-nav-link{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:8px 12px;border-radius:8px;color:var(--studio-on-muted);font-size:15px;line-height:1.3;text-decoration:none}
+.studio-nav-link:hover{color:var(--studio-on);background:rgba(255,255,255,.06)}
+.studio-nav-link[aria-current="page"]{background:var(--studio-forest-2);color:var(--studio-on);font-weight:700}
+.studio-nav :is(.studio-nav-link,.studio-brand,.studio-menu-summary):focus-visible{outline:3px solid var(--studio-gold);outline-offset:2px;box-shadow:none}
+.studio-nav-footer{margin-top:auto;padding-top:14px;border-top:1px solid rgba(201,216,197,.22)}
+.studio-nav .studio-chip-planned{background:rgba(227,196,138,.18);color:var(--studio-gold)}
+
+/* Status chips: text labels, never colour alone */
+.studio-chip{display:inline-block;flex:none;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700;line-height:1.4;white-space:nowrap}
+.studio-chip-live{background:var(--surface-3,#e4e8db);color:var(--accent-text,#2f4e39)}
+.studio-chip-planned{background:var(--studio-planned-bg);color:var(--studio-planned-ink)}
+
+/*
+ * Phones and tablets: the menu collapses behind a full-width "Studio menu"
+ * summary showing the current page (public/assets/studio-nav.js closes it on
+ * load), so page content starts on the first screen.
+ */
+@media (max-width:900px){
+  .studio-nav{padding:12px}
+  .studio-brand{padding-bottom:10px;margin-bottom:8px}
+  .studio-menu-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:8px 12px;border:1px solid rgba(201,216,197,.3);border-radius:8px;color:var(--studio-on);font-size:15px;cursor:pointer;list-style:none}
+  .studio-menu-summary::-webkit-details-marker{display:none}
+  .studio-menu-summary::after{content:"";width:8px;height:8px;margin-left:auto;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translateY(-2px)}
+  .studio-menu[open] .studio-menu-summary::after{transform:rotate(-135deg) translateY(-2px)}
+  .studio-menu-label{font-weight:700}
+  .studio-menu-current{color:var(--studio-on-muted)}
+  .studio-menu[open] .studio-menu-summary{margin-bottom:6px}
+  .studio-nav-heading{margin-top:10px}
+  .studio-nav-footer{margin-top:10px}
+}
+@media (prefers-reduced-motion:no-preference){.studio-nav-link{transition:background .15s,color .15s}}
