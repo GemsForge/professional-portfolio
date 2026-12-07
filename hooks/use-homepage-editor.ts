@@ -97,6 +97,12 @@ export function useHomepageEditor() {
   }, []);
 
   const load = useCallback(async () => apply(await fetchEditorState()), [apply]);
+  /** Tries the first load again after it failed (for example, an expired sign-in or unavailable storage). */
+  const retry = useCallback(async () => {
+    setMessage("");
+    setStatus("loading");
+    apply(await fetchEditorState(), true);
+  }, [apply]);
   const loadImages = useCallback(async () => setImages((await fetchImages()) ?? []), []);
 
   useEffect(() => {
@@ -186,6 +192,6 @@ export function useHomepageEditor() {
 
   return {
     content, setContent, draft, published, versions, images, errors, status, message, previewKey, dirty,
-    saveDraft, publishDraft, restoreVersion, uploadImage,
+    saveDraft, publishDraft, restoreVersion, uploadImage, retry,
   };
 }

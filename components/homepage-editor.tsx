@@ -93,6 +93,17 @@ export function HomepageEditor() {
   };
 
   if (status === "loading") return <p role="status">Loading homepage content…</p>;
+  // Without the saved state the form would show built-in content and wrongly
+  // claim nothing is published, so a failed first load shows only this panel.
+  if (status === "error") {
+    return (
+      <div className="home-load-error" role="alert">
+        <h2>The homepage content could not be loaded</h2>
+        <p>{message || "Could not load the homepage content."} Nothing was changed.</p>
+        <button type="button" className="studio-button" onClick={() => void editor.retry()}>Try again</button>
+      </div>
+    );
+  }
 
   return (
     <div className="home-editor">

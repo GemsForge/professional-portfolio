@@ -237,3 +237,17 @@ test('restore asks first only when it would replace unsaved edits or a draft tha
   assert.match(editor, /if \(restoreDiscardsWork\(\{ dirty, draft, published \}\)\) \{[\s\S]*?window\.confirm\(/);
   assert.doesNotMatch(editor, /onClick=\{\(\) => void editor\.restoreVersion/, 'restore buttons go through the confirmation');
 });
+
+test('a failed first load shows an error with a retry instead of a misleading form', async () => {
+  const [editor, hook] = await Promise.all([
+    readFile(new URL('../components/homepage-editor.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../hooks/use-homepage-editor.ts', import.meta.url), 'utf8'),
+  ]);
+  const errorView = editor.split('if (status === "error") {')[1]?.split('\n  }')[0] ?? '';
+  assert.match(errorView, /role="alert"/);
+  assert.match(errorView, /onClick=\{\(\) => void editor\.retry\(\)\}>Try again</);
+  assert.doesNotMatch(errorView, /<form|Visitors see/, 'no form or publish state is shown without the saved state');
+  assert.ok(editor.indexOf('if (status === "error")') < editor.indexOf('<form'), 'the error view returns before the form renders');
+  assert.match(hook, /const retry = useCallback\(async \(\) => \{\s*setMessage\(""\);\s*setStatus\("loading"\);\s*apply\(await fetchEditorState\(\), true\);/);
+});
+
