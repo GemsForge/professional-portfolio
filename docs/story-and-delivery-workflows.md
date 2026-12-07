@@ -65,7 +65,7 @@ The commit-policy workflow also runs `node --test scripts/commit-policy.test.mjs
 
 ## Implement the story
 
-1. Before implementation, start from the latest `main`, create and push a branch named `<type>/<issue-number>-<short-description>`, and confirm GitHub links it to the issue. Branch types accepted by the branch check are `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `build`, `perf`, and `style`. Do not implement story work on `main`.
+1. Before implementation, start from the latest `staging`, create and push a branch named `<type>/<issue-number>-<short-description>`, open the PR into `staging`, and confirm GitHub links it to the issue. Only release PRs target `main`; see [`release-flow.md`](release-flow.md). Branch types accepted by the branch check are `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `build`, `perf`, and `style`. Do not implement story work on `main` or `staging` directly.
 2. Read the acceptance criteria and relevant existing code or documentation before changing files. Follow the UI conventions in [`ui-development-workflow.md`](ui-development-workflow.md) for React and TypeScript work.
 3. Implement the smallest complete change that satisfies the story. Preserve unrelated working-tree changes and stage only files for the current story.
 4. Use the commit title format for every commit:

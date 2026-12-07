@@ -28,8 +28,11 @@ and is served at `https://www.gemsforge.com` and `https://gemsforge.com`.
 ## Source of truth
 
 - GitHub `main` is the source of truth for portfolio code and content.
-- Production deployment is a manual, explicit action. No workflow deploys
-  production; pull requests only run the checks in `ci.yml`.
+- Production deploys from GitHub Actions when a release PR merges into
+  `main` (`.github/workflows/deploy-production.yml`), once the repository
+  variables `CF_PRODUCTION_DEPLOY_ENABLED` and `CF_PRODUCTION_ASSETS_READY`
+  are both `true`. See [release-flow.md](release-flow.md). Until then, and
+  whenever the workflow cannot run, deploy by hand with the sequence below.
 - `.github/workflows/deploy-staging.yml` deploys only the separate staging
   Worker, from the `staging` branch. See
   [staging-deployment.md](staging-deployment.md).
@@ -59,7 +62,11 @@ the account or moving to a new one.
    only the owner's identity. Its team domain and Audience (AUD) tag must
    match `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `vite.config.ts`.
 
-## Production deployment sequence
+## Manual production deployment sequence
+
+Use this when the production gates are off or GitHub Actions is unavailable.
+Run `node scripts/smoke-check.mjs https://www.gemsforge.com --target
+production` afterwards.
 
 1. Confirm the requested changes are merged into GitHub `main`. Record the
    full commit SHA and review the changed files.
