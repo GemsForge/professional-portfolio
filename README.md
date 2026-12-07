@@ -38,6 +38,18 @@ and `[label](url new-tab)`. Run `npm run build` (or
 The project name, pre-title, lead, and banner image are shared with project
 cards and stay in `scripts/project-catalog.mts`.
 
+## Listing products for sale
+
+The Projects page can show a **Shipped & selling** section for GemsForge products that are live and for sale (#153). Add each approved product to `PRODUCTS` in `content/products/index.ts`. Fields are documented in `content/products/types.ts`:
+
+- `slug`, `name`, `pitch` (140 characters or fewer), `platform`, `launched` (`YYYY-MM`), `priceModel`, and `purchaseUrl` (`https://` only) are required.
+- `projectSlug` (optional) adds a "Live · For sale" badge to that project's card. Each project can carry only one product badge, so the build stops if two products name the same `projectSlug`.
+- `proof` (optional) shows one approved quote, user count, or rating.
+
+The **Shipped & selling** section appears only on the Projects page (`/portfolio/projects/`). The badge follows the project card: `scripts/prepare-pages.mjs` applies it on every route that can render project cards (`/`, `/portfolio/`, and `/portfolio/projects/`) through `renderProjectCards` in `scripts/project-catalog.mts`. Today only the Projects page has project cards; the homepage and its `/portfolio/` alias show the creator post grid instead, so they show no badge. If project cards return to the homepage, their badges appear there with no further change.
+
+The list starts empty, so the page shows nothing until products are added. Publish only owner-approved copy. Never list revenue figures or customer identities without an explicit owner decision. The build checks every entry and stops on a bad slug, date, or link. Purchase links open in a new tab with `rel="noopener noreferrer"`. Storefront links can go stale, so recheck them when a product moves.
+
 ## Brand kit
 
 **Brand kit** (`/admin/brand-kit`, #159) is a read-only owner view of the company Drive `BRAND.md`. It shows:
