@@ -106,7 +106,10 @@ flowchart LR
 
 ## Content is not code
 
-Merging code moves code. Owner-edited content (images, Wiki files, and later
-studio and brand data) lives in each environment's own storage and is not
-promoted by a release. Staging content is never copied to production
+Merging code moves code. Owner-edited content (images, Wiki files, homepage
+content under `site-content/homepage/` (#158), and later studio and brand data)
+lives in each environment's own storage and is not promoted by a release. A
+homepage version published on staging changes only the staging site; after the
+release that ships the editor, publish the content again in the production
+studio. Staging content is never copied to production
 automatically; promoting reviewed content between environments is #164.

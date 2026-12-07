@@ -88,7 +88,10 @@ GitHub setting or a secret and needs explicit approval.
 
 Staging has its own R2 bucket and starts empty. Never copy private owner data
 or client data into it. Seed only sample or already-public images through the
-staging admin. Promoting owner-edited content between environments is #164.
+staging admin. Homepage content (#158) also starts empty, so staging shows the
+built-in homepage until a version is published in the staging studio; that
+version never reaches production. Promoting owner-edited content between
+environments is #164.
 
 ## Smoke check by hand
 
