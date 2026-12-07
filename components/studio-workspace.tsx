@@ -5,7 +5,6 @@ import { SiteHeader } from "@/components/site-header";
 import {
   AVAILABLE_STUDIO_TOOLS,
   PLANNED_STUDIO_TOOLS,
-  STUDIO_ISSUE_BASE,
   type StudioTool,
 } from "@/lib/studio-tools";
 import { STUDIO_HOME_PATH } from "@/lib/studio-routes";
@@ -133,42 +132,6 @@ export function StudioHome() {
           </ul>
         </div>
       ) : null}
-    </StudioShell>
-  );
-}
-
-/**
- * Placeholder page for a planned studio tool. It states plainly that the tool
- * is not available, lists the planned first slice, links the tracking story,
- * and offers a way back to the studio home. It has no forms and calls no API.
- */
-export function PlannedStudioToolPage({ tool }: { tool: StudioTool }) {
-  return (
-    <StudioShell activeId={tool.id}>
-      <div className="studio-intro">
-        <p className="eyebrow">Owner workspace</p>
-        <h1>{tool.label}</h1>
-        <p className="lead">{tool.description}</p>
-      </div>
-      <div className="studio-notice" role="note">
-        <p><strong>Not available yet.</strong> This page is a placeholder. It does not edit or publish anything.</p>
-      </div>
-      {tool.plannedScope?.length ? (
-        <div className="studio-section" aria-labelledby="studio-scope-heading">
-          <h2 id="studio-scope-heading">Planned first slice</h2>
-          <ul className="studio-scope">
-            {tool.plannedScope.map((item) => <li key={item}>{item}</li>)}
-          </ul>
-        </div>
-      ) : null}
-      <nav className="studio-actions" aria-label="Planned tool links">
-        <a className="studio-card-link" href={STUDIO_HOME_PATH}>Back to studio home</a>
-        {tool.issue ? (
-          <a className="studio-card-link" href={`${STUDIO_ISSUE_BASE}${tool.issue}`}>
-            Read story #{tool.issue} on GitHub
-          </a>
-        ) : null}
-      </nav>
     </StudioShell>
   );
 }

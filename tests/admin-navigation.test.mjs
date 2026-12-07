@@ -227,7 +227,7 @@ test('studio pages label planned tools and every owner surface links back to the
   assert.match(workspace, /aria-label="Studio workspace"/);
   assert.match(workspace, /renderStudioNavInner\(activeId\)/);
   assert.match(workspace, /<PlannedChip \/>/);
-  assert.match(workspace, /Not available yet\./);
+  assert.doesNotMatch(workspace, /PlannedStudioToolPage/, 'the unused planned-tool placeholder page was removed (#160)');
   assert.doesNotMatch(workspace, /<form\b|fetch\(/, 'planned pages must not edit or publish anything');
   assert.match(workspace, /PLANNED_STUDIO_TOOLS\.length \?/, 'the home hides the Planned section when nothing is planned');
   assert.match(manager, /<!--STUDIO_NAV-->/);

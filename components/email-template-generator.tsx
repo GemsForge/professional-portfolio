@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BRAND_CONTACTS, BRAND_SOURCE } from "@/lib/brand-guide";
 import {
   DEFAULT_EMAIL_FIELDS,
   EMAIL_FIELD_LABELS,
@@ -16,8 +15,17 @@ import {
 /** Input id for a field; error summary links target it. */
 const fieldId = (field: keyof EmailFields) => `email-${field}`;
 
-/** Direct client correspondence address from the brand guide. */
-const CLIENT_FROM = BRAND_CONTACTS.find((contact) => contact.address.startsWith("diamond@"))?.address ?? "diamond@gemsforge.com";
+/**
+ * Values the server page reads from `lib/brand-guide.ts` and passes in, so
+ * this client component never imports the brand guide's contact list or Drive
+ * source into a public static chunk.
+ */
+export interface EmailTemplateGeneratorProps {
+  /** The one sender address shown in the "check before sending" hint. */
+  senderAddress: string;
+  /** The mirrored BRAND.md revision: ISO timestamp for `<time>` and its display label. */
+  brandRevision: { dateTime: string; label: string };
+}
 
 /**
  * Owner Templates tool (#160): fills the "What I need from you" client email,
@@ -25,8 +33,11 @@ const CLIENT_FROM = BRAND_CONTACTS.find((contact) => contact.address.startsWith(
  * plain text. Export is blocked until `validateEmailFields` passes, so output
  * never carries placeholders or an unsafe link. Nothing is saved or sent:
  * fields live only in this page's memory and are gone on reload.
+ *
+ * Any field change clears the status line, so a stale "Fix N fields" or
+ * "copied" message never outlives the content it described.
  */
-export function EmailTemplateGenerator() {
+export function EmailTemplateGenerator({ senderAddress, brandRevision }: EmailTemplateGeneratorProps) {
   const [fields, setFields] = useState<EmailFields>(DEFAULT_EMAIL_FIELDS);
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
   const [status, setStatus] = useState<{ message: string; error: boolean }>({ message: "", error: false });
@@ -34,7 +45,11 @@ export function EmailTemplateGenerator() {
   const errors = useMemo(() => validateEmailFields(fields), [fields]);
   const html = useMemo(() => renderEmailHtml(fields), [fields]);
 
-  const set = <K extends keyof EmailFields>(key: K, value: EmailFields[K]) => setFields((current) => ({ ...current, [key]: value }));
+  /** Updates one field and clears the status line, which described the previous content. */
+  const set = <K extends keyof EmailFields>(key: K, value: EmailFields[K]) => {
+    setFields((current) => ({ ...current, [key]: value }));
+    setStatus({ message: "", error: false });
+  };
   const errorFor = (field: keyof EmailFields) => (showErrors ? errors.find((error) => error.field === field) : undefined);
 
   /** Blocks export and shows every problem when the email is not ready. */
@@ -107,7 +122,7 @@ export function EmailTemplateGenerator() {
     <div className="home-editor">
       <dl className="home-state">
         <div><dt>Template</dt><dd>{WHAT_I_NEED_SOURCE.name} · from the {WHAT_I_NEED_SOURCE.capture}</dd></div>
-        <div><dt>Brand guide</dt><dd>BRAND.md revision of <time dateTime={BRAND_SOURCE.modifiedTime}>{BRAND_SOURCE.modifiedTime.slice(0, 10)}</time>, correspondence treatment</dd></div>
+        <div><dt>Brand guide</dt><dd>BRAND.md revision of <time dateTime={brandRevision.dateTime}>{brandRevision.label}</time>, correspondence treatment</dd></div>
         <div><dt>Saved</dt><dd>Nothing. Fields stay in this tab only and are cleared on reload.</dd></div>
       </dl>
 
@@ -154,7 +169,7 @@ export function EmailTemplateGenerator() {
             <button type="button" className="studio-button studio-button-secondary" onClick={download}>Download HTML</button>
           </div>
           <p className={`home-status${status.error ? " email-status-error" : ""}`} role="status" aria-live="polite">{status.message || (errors.length ? "Fill the required fields to copy or export." : "Ready to copy or download.")}</p>
-          <p className="home-hint">Nothing is sent from here. Direct client email comes from {CLIENT_FROM}; check the From and Reply-To addresses and the app&rsquo;s live signature before sending.</p>
+          <p className="home-hint">Nothing is sent from here. Direct client email comes from {senderAddress}; check the From and Reply-To addresses and the app&rsquo;s live signature before sending.</p>
         </form>
 
         <section className="home-preview" aria-labelledby="email-preview-heading">

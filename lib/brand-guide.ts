@@ -38,7 +38,13 @@ export const BRAND_PALETTE: readonly BrandColor[] = [
   { name: "White", hex: "#ffffff", role: "Main surface and text on dark surfaces" },
 ];
 
-/** The only text/background pairs BRAND.md allows, with its stated ratio (WCAG 2.1 AA needs 4.5:1). */
+/**
+ * The only text/background pairs the studio allows, with the stated ratio
+ * (WCAG 2.1 AA needs 4.5:1). All come from BRAND.md except off-white on deep
+ * green-black: the client email header's eyebrow line uses it (#160). It is the
+ * inverse of BRAND.md's approved deep green-black on off-white pair, so it has
+ * the same 13.5:1 ratio; tests recompute every ratio.
+ */
 export const BRAND_TEXT_PAIRS: readonly { text: string; background: string; ratio: number }[] = [
   { text: "#1f2a22", background: "#ffffff", ratio: 14.87 },
   { text: "#1f2a22", background: "#f4f4f2", ratio: 13.5 },
@@ -46,6 +52,7 @@ export const BRAND_TEXT_PAIRS: readonly { text: string; background: string; rati
   { text: "#5f6b66", background: "#ffffff", ratio: 5.55 },
   { text: "#5f6b66", background: "#f4f4f2", ratio: 5.04 },
   { text: "#ffffff", background: "#1f2a22", ratio: 14.87 },
+  { text: "#f4f4f2", background: "#1f2a22", ratio: 13.5 },
   { text: "#ffffff", background: "#365e3c", ratio: 7.44 },
 ];
 
