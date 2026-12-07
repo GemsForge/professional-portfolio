@@ -170,10 +170,10 @@ test('every studio destination is owner-gated for anonymous and non-owner visito
 });
 
 test('studio registry separates available tools from planned ones', () => {
-  assert.deepEqual(AVAILABLE_STUDIO_TOOLS.map((tool) => tool.id), ['project-assets', 'wiki-uploader', 'dev-wiki', 'site-content', 'content-promotion', 'brand-kit', 'templates']);
-  assert.deepEqual(PLANNED_STUDIO_TOOLS, [], 'every studio tool is available (#159, #160, #164)');
+  assert.deepEqual(AVAILABLE_STUDIO_TOOLS.map((tool) => tool.id), ['project-assets', 'wiki-uploader', 'dev-wiki', 'site-content', 'content-promotion', 'booking', 'brand-kit', 'templates']);
+  assert.deepEqual(PLANNED_STUDIO_TOOLS, [], 'every studio tool is available (#159, #160, #164, #168)');
   assert.equal(new Set(STUDIO_TOOLS.map((tool) => tool.id)).size, STUDIO_TOOLS.length);
-  assert.ok(AVAILABLE_STUDIO_TOOLS.every((tool) => tool.href.startsWith(ASSETS_MANAGER_PATH) || tool.href.startsWith('/admin/knowledge') || ['/admin/site-content', '/admin/content-promotion', '/admin/brand-kit', '/admin/templates'].includes(tool.href)));
+  assert.ok(AVAILABLE_STUDIO_TOOLS.every((tool) => tool.href.startsWith(ASSETS_MANAGER_PATH) || tool.href.startsWith('/admin/knowledge') || ['/admin/site-content', '/admin/content-promotion', '/admin/booking', '/admin/brand-kit', '/admin/templates'].includes(tool.href)));
   assert.ok(PLANNED_STUDIO_TOOLS.every((tool) => tool.plannedScope?.length));
   assert.equal(plannedStudioTool('project-assets'), undefined);
   assert.equal(plannedStudioTool('brand-kit'), undefined, 'the brand kit is available (#159)');
