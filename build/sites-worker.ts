@@ -11,6 +11,10 @@ import { contentPromotionRequest } from "../lib/content-promotion-server";
 import { BOOKING_API } from "../lib/booking-content";
 import { bookingRequest, publishedContactPage } from "../lib/booking-server";
 import { isStudioPath, resolveStudioRoute } from "../lib/studio-routes";
+import { OWNER_DASHBOARD_API } from "../lib/owner-dashboard";
+import { ownerDashboardRequest } from "../lib/owner-dashboard-server";
+import { REFRESH_CRON, groupForTime, refreshGroup, workerRefreshOn } from "../lib/owner-dashboard-refresh";
+import { INQUIRY_API, OWNER_INQUIRY_API, contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from "../lib/inquiry-server";
 import {PROJECT_OPTIONS_HTML} from "../lib/project-registry.ts";
 import walkthroughSteps from "../lib/walkthrough-steps.json";
 import handler from "vinext/server/fetch-handler";
@@ -82,6 +86,18 @@ const site = {
       const deploy = env as unknown as DeployVars;
       return contentPromotionRequest(request,env,{deployTarget:deploy.DEPLOY_TARGET,deploySha:deploy.DEPLOY_SHA}).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
     }
+    // Contact form submissions (#167): public, but the response never returns stored data.
+    if(url.pathname === INQUIRY_API) {
+      return inquiryPublicRequest(request,env).catch(()=>Response.json({error:'Your message could not be sent. Please use Email Diamond instead.'},{status:500,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
+    // Owner-only dashboard snapshot (#209); read-only, never cached, never public.
+    if(url.pathname === OWNER_DASHBOARD_API || url.pathname.startsWith(OWNER_DASHBOARD_API + '/')) {
+      return ownerDashboardRequest(request,env).catch(()=>Response.json({error:'Unable to load the dashboard. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
+    // Owner inbox API (#167); every request is owner-checked inside.
+    if(url.pathname === OWNER_INQUIRY_API || url.pathname.startsWith(OWNER_INQUIRY_API + '/')) {
+      return inquiryOwnerRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
     if(url.pathname === '/api/media' || url.pathname.startsWith('/api/media/')) {
       return mediaRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'no-store'}}));
     }
@@ -109,8 +125,9 @@ const site = {
       if(request.method==='HEAD') return new Response(null,{headers});
       // The homepage and its /portfolio/ alias carry the owner's published profile content (#158).
       if(route==='/'||route==='/portfolio/') return publishedHomepage(env,page).then((html)=>new Response(html,{headers}));
-      // The Contact page carries the owner's published booking button, if any (#168).
-      if(route==='/contact/') return publishedContactPage(env,page).then((html)=>new Response(html,{headers}));
+      // The Contact page carries the owner's published booking button, if any (#168), and the
+      // message form once the inbox is fully set up (#167); each fills its own comment slot.
+      if(route==='/contact/') return publishedContactPage(env,page).then((html)=>new Response(contactPageWithInquiryForm(env,html),{headers}));
       return new Response(page,{headers});
     }
     let binding = ctx.props?.CONNECTORS;
@@ -157,6 +174,21 @@ export default {
     const redirect = accessAuthRedirect(url);
     const response = redirect ?? await site.fetch(await withAccessIdentity(request, env), env, ctx);
     return deploy.DEPLOY_TARGET === 'staging' ? noIndex(response) : response;
+  },
+  /**
+   * Crons (`cronsFor` in scripts/deploy-target.mjs):
+   * - Daily: applies the #167 inbox retention rules. Does nothing until the
+   *   `INQUIRIES_DB` database exists.
+   * - Every 5 minutes, production only: refreshes one owner dashboard source
+   *   group in rotation (#211). Does nothing until `DASHBOARD_WORKER_REFRESH`
+   *   is `on`.
+   */
+  async scheduled(controller: ScheduledController, env: Cloudflare.Env, ctx: ExecutionContext) {
+    if (controller.cron === REFRESH_CRON) {
+      if (workerRefreshOn(env)) ctx.waitUntil(refreshGroup(groupForTime(controller.scheduledTime), env).then(() => undefined));
+      return;
+    }
+    if (env.INQUIRIES_DB) ctx.waitUntil(purgeExpiredInquiries(env.INQUIRIES_DB).then(() => undefined));
   },
 };
 

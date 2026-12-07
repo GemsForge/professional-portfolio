@@ -78,3 +78,28 @@ markup, visual states, semantics, and accessibility behavior.
 - Is markup or accessibility behavior duplicated?
 - Can a future contributor find the data, state, and visual responsibilities quickly?
 - Did the change preserve existing public routes, assets, and storage bindings?
+- If the change alters architecture, the release lifecycle, or brand-dependent behavior, did the matching Dev Wiki article get a new last-verified date? (See "Dev Wiki references" below.)
+
+## Dev Wiki references
+
+The company Drive `Dev Wiki` folder (#166) has one index article per topic.
+Each article starts with its owning source, a last-verified date, and a status
+(planned, current, or historical). It links to the owning source and never
+copies it, so the repository, Notion, and the Drive `BRAND.md` stay
+authoritative.
+
+| Topic | Update the article when a PR changes |
+| --- | --- |
+| 01 Product & roadmap | story order, product scope, or pricing |
+| 02 Architecture | storage, the owner gate, Worker bindings, or `docs/studio-architecture.md` |
+| 03 Site editor | homepage editing, preview, publish, restore, or content promotion |
+| 04 Reusable template | `lib/site-config.mjs` or `docs/site-template.md` |
+| 05 Brand authority | the brand kit mirror or anything that reads brand colors |
+| 06 Client operations | client templates or care-plan guidance |
+| 07 Messaging & booking | the Contact form, owner inbox, or booking button |
+| 08 Deployment & quality | workflows, environments, or `docs/release-flow.md` |
+
+**Maintenance rule:** a PR that changes architecture, the release lifecycle, or
+brand-dependent behavior updates the matching article's last-verified date (and
+status, if it changed) in the same delivery. Say so in the PR body. Private
+owner and client details stay out of these articles.

@@ -1,0 +1,203 @@
+/**
+ * Worker refresh of the owner dashboard (#211).
+ *
+ * One cron (`*\/5 * * * *`, production only) runs one source group per tick
+ * in rotation, so each group refreshes every 15 minutes and every run stays
+ * under the Workers Free limit of 50 subrequests:
+ *
+ * | Minute of the hour (÷5, mod 3) | Group      | Sections it refreshes          |
+ * | ------------------------------ | ---------- | ------------------------------ |
+ * | 0                              | notion     | projects, tasks                |
+ * | 1                              | github     | projects (stage counts)        |
+ * | 2                              | cloudflare | cloudflare (site health)       |
+ *
+ * Every run then rebuilds `activity` from what is saved. Google sections
+ * (calendar, mail, documents) still come from the Apps Script push (#210);
+ * while `DASHBOARD_WORKER_REFRESH` is `on`, the ingest keeps the Worker's
+ * sections instead of the pushed ones.
+ *
+ * Each section fails on its own and keeps its last good value, exactly like
+ * Apps Script. Writes are conditional on the R2 etag, so a refresh and a
+ * push that race never overwrite each other; the loser re-reads and retries.
+ */
+import { SECTION_NAMES, dayKey, validateSnapshot, type DashboardSnapshot, type Section, type SectionName } from "./owner-dashboard.ts";
+import { CONFIG_KEY, INGEST_TIMESTAMP_META, SNAPSHOT_KEY, STATE_KEY, WORKER_SECTIONS, workerRefreshOn } from "./owner-dashboard-keys.ts";
+
+export { CONFIG_KEY, STATE_KEY, WORKER_SECTIONS, workerRefreshOn };
+import {
+  Budget, BudgetExceeded, loadCloudflare, loadGitHub, loadNotionProjects, loadTasks, validateConfig,
+  type CompletedTask, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
+} from "./owner-dashboard-sources.ts";
+
+/** The one production cron. */
+export const REFRESH_CRON = "*/5 * * * *";
+export const REFRESH_GROUPS = ["notion", "github", "cloudflare"] as const;
+export type RefreshGroup = (typeof REFRESH_GROUPS)[number];
+
+/** The group a cron tick runs: minutes 0–4 Notion, 5–9 GitHub, 10–14 Cloudflare, repeating. */
+export function groupForTime(scheduledTime: number): RefreshGroup {
+  return REFRESH_GROUPS[Math.floor(new Date(scheduledTime).getUTCMinutes() / 5) % REFRESH_GROUPS.length];
+}
+
+interface WorkerState {
+  notion?: { projects: NotionProject[]; completed: CompletedTask[] };
+  /** `staleRepos`: repositories showing counts kept from an earlier run because this one could not read them. */
+  github?: GitHubProgress & { error: string | null; staleRepos?: string[] };
+}
+
+export interface RefreshEnv extends SourceEnv { BUCKET?: R2Bucket; DASHBOARD_WORKER_REFRESH?: string }
+export interface RefreshResult { group: RefreshGroup; requests: number; errors: Partial<Record<SectionName | "github", string>>; skipped?: string }
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 180);
+const readJson = async <T>(bucket: R2Bucket, key: string): Promise<T | null> => {
+  const object = await bucket.get(key);
+  return object ? (await object.json<T>().catch(() => null)) : null;
+};
+
+/** Projects section value: Notion identity joined with GitHub stage counts, as `loadProjects_` builds it. */
+export function composeProjects(config: DashboardConfig, notion: NotionProject[], github: WorkerState["github"]) {
+  const projects = notion.map((row) => {
+    const map = config.projects.find((item) => item.NotionPageId.replace(/-/g, "") === row.id.replace(/-/g, ""));
+    const repository = map?.GitHubRepo ?? "";
+    const stages = (repository && github?.counts[repository]) || {};
+    return {
+      ...row, repository, githubUrl: repository ? `https://github.com/${repository}` : "", stages,
+      // Counts kept from before a failed GitHub refresh are shown, but flagged as out of date.
+      deliveryStatus: !repository ? ""
+        : (github?.error || github?.staleRepos?.includes(repository)) && Object.keys(stages).length ? "GitHub progress is out of date: the last refresh failed"
+        : github?.unreadable[repository] || github?.error ? "GitHub repo not readable by the dashboard token"
+        : !Object.keys(stages).length ? "Not on a GitHub Project board" : "",
+    };
+  });
+  const active = projects.filter((item) => item.status === "In progress");
+  return { activeCount: active.length, projects: active.slice(0, 12), sourceUrl: config.sourceLinks.projects };
+}
+
+/** 13 Sunday-to-Saturday weeks ending this week, in the owner's time zone. */
+function activityDates(now: Date) {
+  const today = dayKey(now);
+  const anchor = new Date(`${today}T12:00:00Z`);
+  const start = anchor.getTime() - (anchor.getUTCDay() + 12 * 7) * 86_400_000;
+  return { today, dates: Array.from({ length: 91 }, (_, index) => new Date(start + index * 86_400_000).toISOString().slice(0, 10)) };
+}
+const dayOf = (value: string) => (/^\d{4}-\d{2}-\d{2}$/.test(value) ? value : Number.isNaN(Date.parse(value)) ? "" : dayKey(new Date(value)));
+
+/** Activity section value, as `loadActivity_` builds it, from saved data only (no requests). */
+export function composeActivity(config: DashboardConfig, state: WorkerState, sections: DashboardSnapshot["sections"], now: Date) {
+  const { today, dates } = activityDates(now);
+  const firstDay = dates[0];
+  const partialSources: string[] = (["projects", "tasks", "calendar", "cloudflare"] as const).filter((name) => sections[name]?.error);
+  const names: Record<string, string> = {};
+  for (const project of state.notion?.projects ?? []) {
+    names[project.id.replace(/-/g, "")] = project.name;
+    const repo = config.projects.find((row) => row.NotionPageId.replace(/-/g, "") === project.id.replace(/-/g, ""))?.GitHubRepo;
+    if (repo) names[repo] = project.name;
+  }
+  type Item = { at: string; title: string; category: string; url: string; project?: string };
+  const items: Item[] = config.highlights.filter((row) => row.Pinned.toLowerCase() === "yes").map((row) => ({ at: row.Date, title: row.Title, category: row.Category || "Highlight", url: row.URL }));
+  for (const task of state.notion?.completed ?? []) items.push({ at: task.at, title: `Completed ${task.title}`, category: "Task", url: task.url });
+  const calendar = sections.calendar?.value as { recentMilestones?: { at: string; title: string; category: string; url: string }[] } | null | undefined;
+  for (const event of calendar?.recentMilestones ?? []) items.push({ at: event.at, title: event.title, category: event.category, url: event.url });
+  const cloud = sections.cloudflare?.value as { sites?: { hostname: string; url: string; deployedAt?: string | null }[] } | null | undefined;
+  for (const site of cloud?.sites ?? []) {
+    if (!site.deployedAt || dayOf(site.deployedAt) < firstDay) continue;
+    const row = config.projects.find((item) => item.ProductionHostname === site.hostname);
+    items.push({ at: site.deployedAt, title: `Deployed ${site.hostname}`, category: "Deployment", url: site.url, project: (row && names[row.NotionPageId.replace(/-/g, "")]) || site.hostname });
+  }
+  for (const merge of state.github?.merges ?? []) items.push({ at: merge.at, title: merge.title, category: "Merged PR", url: merge.url, project: names[merge.repo] || merge.repo.split("/")[1] });
+  for (const repo of state.github?.partialRepos ?? []) partialSources.push(`GitHub ${repo}`);
+  if (state.github?.error) partialSources.push("GitHub");
+
+  const all = items.filter((item) => { const day = dayOf(item.at); return day >= firstDay && day <= today; })
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const counts: Record<string, number> = {};
+  for (const item of all) counts[dayOf(item.at)] = (counts[dayOf(item.at)] ?? 0) + 1;
+  return {
+    days: dates.map((date) => ({ date, count: date > today ? null : counts[date] ?? 0 })),
+    items: all.slice(0, 100),
+    recentCount: all.filter((item) => Date.parse(item.at) >= now.getTime() - 14 * 86_400_000).length,
+    detailsLimited: all.length > 100,
+    partialSources,
+  };
+}
+
+/** Success keeps the new value; failure keeps the last good value and records the error. */
+const outcome = (prior: Section | undefined, result: { value: unknown } | { error: string }, at: string): Section =>
+  "error" in result ? { value: prior?.value ?? null, updatedAt: prior?.updatedAt ?? null, error: result.error } : { value: result.value, updatedAt: at, error: null };
+
+/**
+ * Runs one source group and merges it into the stored snapshot. Needs the
+ * bucket and the pushed configuration; without them it does nothing and says
+ * why. `fetcher` and `now` are injectable for tests.
+ */
+export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options: { fetcher?: Fetcher; now?: Date } = {}): Promise<RefreshResult> {
+  const fetcher = options.fetcher ?? ((input, init) => fetch(input, init));
+  const now = options.now ?? new Date();
+  const at = now.toISOString();
+  const result: RefreshResult = { group, requests: 0, errors: {} };
+  if (!env.BUCKET) return { ...result, skipped: "Dashboard storage is unavailable." };
+  const bucket = env.BUCKET;
+  const configCheck = validateConfig(await readJson<unknown>(bucket, CONFIG_KEY));
+  if (!configCheck.ok) return { ...result, skipped: "No valid configuration has been pushed from Apps Script yet." };
+  const config = configCheck.config;
+  const state = (await readJson<WorkerState>(bucket, STATE_KEY)) ?? {};
+  const budget = new Budget();
+  const updates: Partial<Record<SectionName, { value: unknown } | { error: string }>> = {};
+
+  const attempt = async <T>(run: () => Promise<T>): Promise<{ value: T } | { error: string }> => {
+    try { return { value: await run() }; } catch (error) { return { error: error instanceof BudgetExceeded ? error.message : message(error) }; }
+  };
+
+  if (group === "notion") {
+    const projects = await attempt(() => loadNotionProjects(fetcher, budget, env, config));
+    const tasks = await attempt(() => loadTasks(fetcher, budget, env, config, now));
+    state.notion = {
+      projects: "value" in projects ? projects.value : state.notion?.projects ?? [],
+      completed: "value" in tasks ? tasks.value.completed : state.notion?.completed ?? [],
+    };
+    updates.projects = "value" in projects ? { value: composeProjects(config, projects.value, state.github) } : projects;
+    updates.tasks = "value" in tasks ? { value: tasks.value.value } : tasks;
+  } else if (group === "github") {
+    const github = await attempt(() => loadGitHub(fetcher, budget, env, config, activityDates(now).dates[0]));
+    if ("value" in github) {
+      // A repository unreadable this run keeps its last good counts, flagged as out of date.
+      const staleRepos: string[] = [];
+      for (const repo of Object.keys(github.value.unreadable)) {
+        const prior = state.github?.counts[repo];
+        if (prior && Object.keys(prior).length && !github.value.counts[repo]) { github.value.counts[repo] = prior; staleRepos.push(repo); }
+      }
+      state.github = { ...github.value, staleRepos, error: null };
+    }
+    else { state.github = { ...(state.github ?? { counts: {}, unreadable: {}, merges: [], partialRepos: [] }), error: github.error }; result.errors.github = github.error; }
+  } else {
+    updates.cloudflare = await attempt(() => loadCloudflare(fetcher, budget, env, config, now));
+  }
+  result.requests = budget.used;
+  for (const [name, update] of Object.entries(updates)) if ("error" in update) result.errors[name as SectionName] = update.error;
+
+  await bucket.put(STATE_KEY, JSON.stringify(state), { httpMetadata: { contentType: "application/json" } });
+
+  // Merge into the snapshot with a conditional write; retry if a push landed in between.
+  for (let tries = 0; tries < 3; tries += 1) {
+    const current = await bucket.get(SNAPSHOT_KEY);
+    const stored = current ? validateSnapshot(await current.json<unknown>().catch(() => null)) : null;
+    const snapshot: DashboardSnapshot = stored?.ok ? stored.snapshot : { refreshedAt: null, sections: {} };
+    const sections = { ...snapshot.sections };
+    for (const [name, update] of Object.entries(updates)) sections[name as SectionName] = outcome(sections[name as SectionName], update, at);
+    // GitHub progress changes the Projects value but not when Notion last loaded.
+    if (group === "github" && sections.projects?.value && state.notion?.projects.length) {
+      sections.projects = { ...sections.projects, value: composeProjects(config, state.notion.projects, state.github) };
+    }
+    sections.activity = { value: composeActivity(config, state, sections, now), updatedAt: at, error: null };
+    const next = { refreshedAt: at, sections: Object.fromEntries(SECTION_NAMES.filter((name) => sections[name]).map((name) => [name, sections[name]])) };
+    const written = await bucket.put(SNAPSHOT_KEY, JSON.stringify(next), {
+      onlyIf: current ? { etagMatches: current.etag } : new Headers({ "If-None-Match": "*" }),
+      httpMetadata: { contentType: "application/json" },
+      // Keep the ingest replay guard's timestamp; the Worker's own writes don't change it.
+      customMetadata: current?.customMetadata?.[INGEST_TIMESTAMP_META] ? { [INGEST_TIMESTAMP_META]: current.customMetadata[INGEST_TIMESTAMP_META] } : {},
+    });
+    if (written) return result;
+  }
+  return { ...result, skipped: "The snapshot kept changing during the refresh; the next run will try again." };
+}
+

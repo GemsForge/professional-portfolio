@@ -124,3 +124,66 @@ export function workerConfigFor(target, r2Binding) {
     r2_buckets: r2Binding ? [{ binding: r2Binding, bucket_name: target.bucketName }] : [],
   };
 }
+
+const D1_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * Owner inbox bindings (#167) for the environment being built. Both values are
+ * non-secret identifiers set as GitHub environment variables, so staging and
+ * production each point at their own database and Turnstile widget:
+ * - `INQUIRIES_DB_ID`: the D1 database ID from `wrangler d1 create`. The binding
+ *   names it `gemsforge-inquiries-<target>` (from `DEPLOY_TARGET`), matching the
+ *   database the setup guide creates.
+ * - `TURNSTILE_SITE_KEY`: the widget's public site key.
+ * Missing values add nothing, which keeps the inbox switched off. A malformed
+ * database ID throws so a deploy never binds the wrong thing. The Turnstile
+ * secret and hash salt are Worker secrets and never pass through here.
+ *
+ * @param {Record<string, string | undefined>} env - Build environment, usually `process.env`.
+ * @returns {{ d1_databases: { binding: string, database_name: string, database_id: string }[], vars: Record<string, string> }}
+ */
+export function inquiryConfigFor(env = {}) {
+  const target = (env.DEPLOY_TARGET || "production").trim().toLowerCase() === "staging" ? "staging" : "production";
+  const id = (env.INQUIRIES_DB_ID ?? "").trim().toLowerCase();
+  const siteKey = (env.TURNSTILE_SITE_KEY ?? "").trim();
+  if (id && !D1_ID.test(id)) throw new Error("INQUIRIES_DB_ID must be the D1 database UUID from `wrangler d1 create`.");
+  if (siteKey && !/^[0-9A-Za-z_-]{10,100}$/.test(siteKey)) throw new Error("TURNSTILE_SITE_KEY does not look like a Turnstile site key.");
+  return {
+    // The name matches the database created for this target (docs/owner-inbox.md), so
+    // wrangler commands that read the generated config find the same database as its ID.
+    d1_databases: id ? [{ binding: "INQUIRIES_DB", database_name: `gemsforge-inquiries-${target}`, database_id: id }] : [],
+    vars: siteKey ? { TURNSTILE_SITE_KEY: siteKey } : {},
+  };
+}
+
+/** Daily owner-inbox retention run (#167), on every target. */
+export const INBOX_CRON = "17 3 * * *";
+/** Owner dashboard source refresh (#211): one group per tick, each group every 15 minutes. */
+export const DASHBOARD_REFRESH_CRON = "*/5 * * * *";
+
+/**
+ * Cron triggers for a target. The dashboard refresh cron runs on production
+ * only; staging refreshes on demand (`POST /api/owner-dashboard/refresh`) with
+ * its own tokens, so it never spends production's API quota.
+ *
+ * @param {"production" | "staging"} target - Resolved deploy target.
+ * @returns {string[]} Cron expressions for `triggers.crons`.
+ */
+export function cronsFor(target) {
+  return target === "production" ? [INBOX_CRON, DASHBOARD_REFRESH_CRON] : [INBOX_CRON];
+}
+
+/**
+ * Worker refresh switch (#211), from the `DASHBOARD_WORKER_REFRESH` GitHub
+ * environment variable. Only `on` switches it on, and only for production;
+ * anything else, or staging, leaves it off so Apps Script keeps every section.
+ *
+ * @param {"production" | "staging"} target - Resolved deploy target.
+ * @param {Record<string, string | undefined>} env - Build environment, usually `process.env`.
+ * @returns {Record<string, string>} Worker vars to merge.
+ */
+export function dashboardRefreshVarsFor(target, env = {}) {
+  const value = (env.DASHBOARD_WORKER_REFRESH ?? "").trim().toLowerCase();
+  if (value && value !== "on" && value !== "off") throw new Error("DASHBOARD_WORKER_REFRESH must be on or off.");
+  return target === "production" && value === "on" ? { DASHBOARD_WORKER_REFRESH: "on" } : {};
+}

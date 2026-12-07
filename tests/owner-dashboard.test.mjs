@@ -1,0 +1,253 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import {
+  OWNER_DASHBOARD_API, ageText, siteHealthSummary, dateText, freshness, friendlyError, kpiCards, nextUpRows, projectFilters, recentActivity,
+  refreshStatus, safeUrl, section, sectionNote, todayItems, validateSnapshot,
+} from '../lib/owner-dashboard.ts';
+import { SNAPSHOT_KEY, ownerDashboardRequest } from '../lib/owner-dashboard-server.ts';
+import { isStudioAppRoute } from '../lib/studio-routes.ts';
+
+/**
+ * Owner dashboard (#209): owner-only read API over the R2 snapshot, the Today
+ * line, KPI cards, panel rules, and stale handling. All data is fictional.
+ */
+
+const site = 'https://www.gemsforge.com';
+const owner = { 'oai-authenticated-user-id': 'owner', 'oai-authenticated-user-email': 'forgekeeper@gemsforge.com' };
+const other = { 'oai-authenticated-user-id': 'someone', 'oai-authenticated-user-email': 'someone@example.com' };
+
+/** Minimal R2 stand-in: get only, since the API never writes. */
+class Bucket {
+  constructor(objects = {}) { this.objects = new Map(Object.entries(objects)); }
+  async get(key) { const text = this.objects.get(key); return text === undefined ? null : { json: async () => JSON.parse(text) }; }
+}
+
+
+// Wednesday 11 March 2026, 10:00 in New York (daylight time began 8 March).
+const now = new Date('2026-03-11T14:00:00Z');
+const ok = (value, updatedAt = '2026-03-11T13:57:00Z') => ({ value, updatedAt, error: null });
+const sample = () => ({
+  refreshedAt: '2026-03-11T13:58:02Z',
+  sections: {
+    projects: ok({ activeCount: 2, sourceUrl: 'https://www.notion.so/example-projects', projects: [
+      { id: 'p1', name: 'Lantern Booking App', status: 'In progress', url: 'https://www.notion.so/p1', repository: 'example-org/lantern', stages: { Todo: 4, Done: 9 }, deliveryStatus: '' },
+      { id: 'p2', name: 'Harbor Newsletter', status: 'In progress', url: 'https://www.notion.so/p2', repository: '', stages: {}, deliveryStatus: '' },
+    ] }),
+    tasks: ok({ dueCount: 3, sourceUrl: 'https://www.notion.so/example-tasks', tasks: [
+      { id: 't1', title: 'Send kickoff agenda', due: '2026-03-09', url: 'https://www.notion.so/t1', source: 'Client work' },
+      { id: 't2', title: 'Review invoice draft', due: '2026-03-11', url: 'https://www.notion.so/t2', source: 'Admin' },
+      { id: 't3', title: 'Publish spring post', due: '2026-03-14T15:00:00.000-04:00', url: 'https://www.notion.so/t3', source: 'Content' },
+    ] }),
+    calendar: ok({ sourceUrl: 'https://calendar.google.com/calendar/u/0/r', events: [
+      { id: 'e1', title: 'Design review', at: '2026-03-11T18:30:00Z', category: 'Work', url: 'https://calendar.google.com/calendar/u/0/r' },
+      { id: 'e2', title: 'Planning call', at: '2026-03-12T14:00:00Z', category: 'Work', url: 'https://calendar.google.com/calendar/u/0/r' },
+    ] }),
+    mail: { value: { followUpCount: 2, sourceUrl: 'https://mail.google.com/mail/u/0/#label/Dashboard%2FFollow-up' }, updatedAt: '2026-03-09T08:15:00Z', error: 'Source API returned HTTP 403' },
+    cloudflare: ok({ hostedCount: 3, errorCount: 4, downCount: 1, sourceUrl: 'https://dash.cloudflare.com/', sites: [
+      { hostname: 'www.example-lantern.test', worker: 'lantern-site', url: 'https://www.example-lantern.test', httpStatus: 200, up: true, errors: 4, deployedAt: '2026-03-10T21:40:00Z', monitoring: 'Worker analytics' },
+      { hostname: 'app.example-legacy.test', worker: '', url: 'https://app.example-legacy.test', httpStatus: 503, up: false, errors: null, monitoring: 'Uptime check only' },
+    ] }),
+    documents: ok({ sourceUrl: 'https://drive.google.com/drive/my-drive', folders: [{ label: 'Clients', url: 'https://drive.google.com/drive/folders/x', files: [{}, {}] }] }),
+    activity: ok({ recentCount: 3, partialSources: [], detailsLimited: false, items: [
+      { at: '2026-03-10T21:40:00Z', title: 'Deployed www.example-lantern.test', category: 'Deployment', url: 'https://www.example-lantern.test', project: 'Lantern Booking App' },
+      { at: '2026-03-10T15:02:11Z', title: 'Add date picker', category: 'Merged PR', url: 'https://github.com/example-org/lantern/pull/42', project: 'Lantern Booking App' },
+      { at: '2026-03-02', title: 'Signed second retainer', category: 'Highlight', url: 'https://www.notion.so/h1' },
+      { at: '2026-02-01T10:00:00Z', title: 'Too old to show', category: 'Task', url: 'https://www.notion.so/old' },
+    ] }),
+  },
+});
+const snapshot = () => validateSnapshot(sample()).snapshot;
+const call = (env, { headers = owner, method = 'GET', path = '' } = {}) => ownerDashboardRequest(new Request(site + OWNER_DASHBOARD_API + path, { method, headers }), env);
+
+test('the dashboard is an owner studio route and its API answers no data to anyone else', async () => {
+  assert.equal(isStudioAppRoute('/admin/dashboard'), true);
+  const env = { BUCKET: new Bucket({ [SNAPSHOT_KEY]: JSON.stringify(sample()) }) };
+  assert.ok(SNAPSHOT_KEY.startsWith('owner/dashboard/'), 'stored under the private owner prefix');
+  for (const [headers, status] of [[{}, 401], [other, 403]]) {
+    const response = await call(env, { headers });
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+    assert.doesNotMatch(await response.text(), /Lantern|example/, 'no snapshot data leaks');
+  }
+  const response = await call(env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(response.headers.get('X-Robots-Tag'), 'noindex, nofollow');
+  assert.equal((await response.json()).snapshot.sections.projects.value.activeCount, 2);
+  assert.equal((await call(env, { method: 'POST' })).status, 405, 'read-only');
+  assert.equal((await call(env, { path: '/other' })).status, 404, 'unknown dashboard paths are not found');
+  assert.equal((await call(env, { path: '/ingest' })).status, 405, 'ingest (#210) only accepts signed POSTs');
+});
+
+test('before the first refresh the API says so, and an unreadable snapshot is an error, not zeros', async () => {
+  assert.deepEqual(await (await call({ BUCKET: new Bucket() })).json(), { snapshot: null });
+  assert.equal((await call({})).status, 503);
+  const broken = await call({ BUCKET: new Bucket({ [SNAPSHOT_KEY]: JSON.stringify({ refreshedAt: 'soon', sections: {} }) }) });
+  assert.equal(broken.status, 502);
+  assert.match((await broken.json()).error, /not readable/);
+  assert.equal((await call({ BUCKET: new Bucket({ [SNAPSHOT_KEY]: '{not json' }) })).status, 502);
+});
+
+test('validation keeps known sections, drops unknown ones, and rejects malformed wrappers', () => {
+  const raw = sample();
+  raw.sections.extra = ok({ secret: true });
+  const checked = validateSnapshot(raw);
+  assert.equal(checked.ok, true);
+  assert.equal('extra' in checked.snapshot.sections, false);
+  assert.equal(validateSnapshot(null).ok, false);
+  assert.equal(validateSnapshot({ refreshedAt: null, sections: { mail: { updatedAt: null, error: null } } }).ok, false, 'value is required');
+  assert.equal(validateSnapshot({ refreshedAt: null, sections: { mail: { value: 1, updatedAt: 'later', error: null } } }).ok, false);
+  assert.equal(validateSnapshot({ refreshedAt: null, sections: { mail: { value: 1, updatedAt: null, error: 7 } } }).ok, false);
+  assert.deepEqual(section(checked.snapshot, 'activity').error, null);
+  assert.deepEqual(section({ refreshedAt: null, sections: {} }, 'mail'), { value: null, updatedAt: null, error: 'Not configured' });
+});
+
+test('the Today line lists at most five items, most urgent first', () => {
+  const items = todayItems(snapshot(), now);
+  assert.deepEqual(items.map((item) => [item.tone, item.text]), [
+    ['bad', 'app.example-legacy.test is down'],
+    ['bad', 'Overdue: Send kickoff agenda'],
+    ['warn', 'Due today: Review invoice draft'],
+    ['ok', '2:30 PM · Design review'],
+    ['quiet', 'Gmail not connected'],
+  ], 'the Worker-error item is cut by the limit of five');
+  const calm = sample();
+  calm.sections.tasks.value.tasks = [];
+  calm.sections.calendar.value.events = [];
+  calm.sections.mail = ok({ followUpCount: 0 });
+  calm.sections.cloudflare.value.sites = [{ hostname: 'a.test', up: true, errors: 0 }];
+  assert.deepEqual(todayItems(validateSnapshot(calm).snapshot, now), []);
+  const tomorrow = sample();
+  tomorrow.sections.calendar.value.events = [{ title: 'Planning call', at: '2026-03-12T14:00:00Z', url: 'https://calendar.google.com/' }];
+  assert.ok(todayItems(validateSnapshot(tomorrow).snapshot, now).some((item) => item.text === 'Tomorrow 10:00 AM · Planning call'));
+});
+
+test('KPI cards show value, freshness, status, and source; a failed source keeps its last value', () => {
+  const cards = kpiCards(snapshot());
+  assert.deepEqual(cards.map((card) => card.label), ['Active projects', 'Tasks due · 7 days', 'Mail follow-ups', 'Hosted sites', 'Site errors']);
+  for (const card of cards) {
+    assert.ok(card.freshness && card.chip.text && card.sourceUrl?.startsWith('https://'), card.label);
+  }
+  const [projects, tasks, mail, , errors] = cards;
+  assert.deepEqual([projects.value, projects.tone, projects.chip.text], [2, 'healthy', 'Current']);
+  assert.deepEqual([tasks.value, tasks.tone, tasks.chip.text], [3, 'attention', 'Needs attention']);
+  assert.deepEqual([mail.value, mail.tone, mail.chip.text], [2, 'stale', 'Last good'], 'the stale mail count is shown, not zeroed');
+  assert.match(mail.freshness, /^Last good Mar 9/);
+  assert.deepEqual([errors.value, errors.tone], [5, 'attention'], 'four Worker errors plus one site down');
+  const empty = kpiCards(null);
+  assert.ok(empty.every((card) => card.value === null && card.tone === 'stale' && card.chip.text === 'Unavailable'), 'no data reads as unavailable, never 0');
+});
+
+test('stale notes explain the failure in plain words and keep the raw error for the tooltip', () => {
+  const mail = section(snapshot(), 'mail');
+  const note = sectionNote(mail, 'Gmail');
+  assert.equal(note.stale, true);
+  assert.equal(note.text, 'Gmail refused access. Check its token. Last good data: Mar 9, 4:15 AM.');
+  assert.equal(note.title, 'Needs refresh: Source API returned HTTP 403');
+  assert.equal(friendlyError('HTTP 404', 'Notion'), 'Notion isn’t shared with the dashboard yet.');
+  assert.equal(friendlyError('Not configured', 'Drive'), 'Drive is not set up yet.');
+  assert.equal(friendlyError('Create Gmail label Dashboard/Follow-up.', 'Gmail'), 'Create Gmail label Dashboard/Follow-up.');
+  assert.equal(friendlyError('timeout', 'Drive'), 'Couldn’t refresh Drive. Showing the last saved data.');
+  // Status codes only: the same digits in a date, id, or count are not access errors (#220 review).
+  assert.equal(friendlyError('Request failed for https://api.notion.com returned code 403', 'Notion'), 'Notion refused access. Check its token.');
+  assert.equal(friendlyError('404 Not Found', 'Drive'), 'Drive isn’t shared with the dashboard yet.');
+  assert.equal(friendlyError('Timed out after 1404 ms', 'Drive'), 'Couldn’t refresh Drive. Showing the last saved data.');
+  assert.equal(friendlyError('Quota exceeded for 2026-04-03', 'Gmail'), 'Couldn’t refresh Gmail. Showing the last saved data.');
+  assert.equal(freshness({ value: 1, updatedAt: null, error: null }), 'No saved data');
+  assert.deepEqual(refreshStatus(snapshot()), { text: 'Refreshed Mar 11, 9:58 AM · 1 source needs attention', failures: 1 });
+  assert.equal(refreshStatus(null).text, 'No snapshot saved yet');
+});
+
+test('panels: Next up merges tasks and events by time; Recent progress keeps 14 days and filters by project', () => {
+  assert.deepEqual(nextUpRows(snapshot(), now).map((row) => row.title), ['Send kickoff agenda', 'Review invoice draft', 'Design review', 'Planning call', 'Publish spring post']);
+  const recent = recentActivity(snapshot(), now);
+  assert.deepEqual(recent.map((row) => row.title), ['Deployed www.example-lantern.test', 'Add date picker', 'Signed second retainer']);
+  assert.equal(recent[2].project, 'Other', 'items without a project group under Other');
+  assert.deepEqual(projectFilters(recent).map((filter) => `${filter.label} · ${filter.count}`), ['All · 3', 'Lantern Booking App · 2', 'Other · 1']);
+});
+
+test('QA: past events leave Next up, unreadable counts are not "Clear", and missing sections are not "current"', () => {
+  const data = snapshot();
+  data.sections.calendar.value.events.push(
+    { id: 'old', title: 'Yesterday standup', at: '2026-03-10T14:00:00Z' },
+    { id: 'early', title: 'Earlier today', at: '2026-03-11T13:00:00Z' },
+    { id: 'allday', title: 'Past all-day', at: '2026-03-10' },
+  );
+  const titles = nextUpRows(data, now).map((row) => row.title);
+  for (const gone of ['Yesterday standup', 'Earlier today', 'Past all-day']) assert.ok(!titles.includes(gone), gone);
+  assert.ok(titles.includes('Send kickoff agenda'), 'overdue tasks still lead');
+
+  const blank = snapshot();
+  delete blank.sections.tasks.value.dueCount;
+  const tasks = kpiCards(blank).find((kpi) => kpi.id === 'tasks');
+  assert.equal(tasks.value, null);
+  assert.deepEqual(tasks.chip, { text: 'Unavailable', tone: 'quiet' });
+  assert.equal(tasks.tone, 'stale');
+  assert.equal(tasks.staleNote, 'Notion sent no count');
+
+  const partial = snapshot();
+  partial.sections.mail = { value: null, updatedAt: null, error: null };
+  delete partial.sections.documents;
+  const status = refreshStatus(partial);
+  assert.equal(status.failures, 1, 'the omitted section counts');
+  assert.doesNotMatch(status.text, /all sources current/);
+});
+
+test('a stale KPI card says why and how old its data is; a current card says nothing extra', () => {
+  const cards = Object.fromEntries(kpiCards(snapshot(), now).map((kpi) => [kpi.id, kpi]));
+  assert.equal(cards.mail.staleNote, 'Gmail refused access · 2 days old');
+  assert.equal(cards.projects.staleNote, null);
+  assert.equal(kpiCards(null, now)[0].staleNote, 'Notion is not set up yet · no saved data');
+  assert.equal(ageText('2026-03-11T13:30:00Z', now), 'under an hour old');
+  assert.equal(ageText('2026-03-11T09:00:00Z', now), '5 h old');
+  assert.equal(ageText('2026-03-10T13:00:00Z', now), '1 day old');
+});
+
+test('QA: unknown site health is never shown as clear or as up', () => {
+  const failed = snapshot();
+  failed.sections.cloudflare = { value: null, updatedAt: null, error: 'timeout' };
+  failed.sections.mail = { value: { followUpCount: 0 }, updatedAt: '2026-03-11T13:57:00Z', error: null };
+  failed.sections.tasks.value.tasks = [];
+  const today = todayItems(failed, now);
+  assert.ok(today.some((item) => item.text === 'Cloudflare not connected' && item.tone === 'quiet'), JSON.stringify(today));
+
+  const cloud = (sites, hostedCount = 3) => ({ value: { hostedCount, sites }, updatedAt: null, error: null });
+  assert.equal(siteHealthSummary(cloud([{ up: true }, { up: null }, {}])), '1 up · 2 not checked');
+  assert.equal(siteHealthSummary(cloud([{ up: true }, { up: true }])), '2 up');
+  assert.equal(siteHealthSummary(cloud([])), '3 hosted');
+  assert.equal(siteHealthSummary(cloud([], null)), 'Count unavailable');
+});
+
+test('only https links are rendered, and dates use the owner’s time zone', () => {
+  assert.equal(safeUrl('https://example.com/a'), 'https://example.com/a');
+  for (const bad of ['javascript:alert(1)', 'http://example.com', '', 42, null]) assert.equal(safeUrl(bad), null, String(bad));
+  assert.equal(dateText('2026-03-09'), 'Mar 9');
+  assert.equal(dateText('2026-03-11T18:30:00Z'), 'Mar 11, 2:30 PM');
+  assert.equal(dateText(''), 'Time unknown');
+  assert.equal(dateText('nope'), 'Date unavailable');
+});
+
+test('the worker routes the dashboard API before public pages and the page is a studio tool', async () => {
+  const worker = await readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8');
+  assert.ok(worker.indexOf('OWNER_DASHBOARD_API') < worker.indexOf('const page = (pages'));
+  const { AVAILABLE_STUDIO_TOOLS } = await import('../lib/studio-tools.ts');
+  assert.equal(AVAILABLE_STUDIO_TOOLS.find((tool) => tool.id === 'dashboard')?.href, '/admin/dashboard');
+});
+
+test('the Site errors card never reads a missing count as a healthy zero (#220 review)', () => {
+  const cloud = (value) => ({ sections: { cloudflare: { value, updatedAt: '2026-03-09T08:00:00Z', error: null } }, refreshedAt: '2026-03-09T08:00:00Z' });
+  const siteCard = (value) => kpiCards(cloud(value), new Date('2026-03-09T12:00:00Z')).find((card) => card.id === 'site-errors');
+  const noDown = siteCard({ errorCount: 0 });
+  assert.equal(noDown.value, null, 'errors known as 0 but down count missing is unknown, not 0');
+  assert.notEqual(noDown.chip.text, 'Healthy');
+  assert.match(noDown.detail, /sites down unavailable/);
+  const someErrors = siteCard({ errorCount: 2 });
+  assert.equal(someErrors.value, 2, 'a known problem still shows');
+  assert.equal(someErrors.chip.text, 'Needs a look');
+  assert.match(someErrors.detail, /sites down unavailable/);
+  const both = siteCard({ errorCount: 0, downCount: 0 });
+  assert.equal(both.value, 0);
+  assert.equal(both.chip.text, 'Healthy');
+  assert.equal(both.detail, 'Worker errors in 24 h plus sites down');
+});
