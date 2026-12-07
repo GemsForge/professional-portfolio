@@ -4,9 +4,16 @@ import { access, cp, mkdir, rm } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import type { Plugin } from "vite";
+import { SITE_CONFIG } from "../lib/site-config.mjs";
 
 const localUserId = "local_seedy";
-const localEmail = process.env.SITES_LOCAL_AUTH_EMAIL?.trim() || "diamondbrown79@gmail.com";
+/**
+ * Identity of the local mock sign-in. Local change to the vendored plugin
+ * (#165): it defaults to the first owner in the active site configuration, so
+ * local `/admin` works for any site without editing this file.
+ * `SITES_LOCAL_AUTH_EMAIL` still overrides it.
+ */
+const localEmail = process.env.SITES_LOCAL_AUTH_EMAIL?.trim() || SITE_CONFIG.ownerEmails[0];
 const localFullName = "Seedy";
 const localCookieName = "__sites_local_auth";
 const localHosts = new Set(["localhost", "127.0.0.1", "::1"]);

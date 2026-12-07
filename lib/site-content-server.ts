@@ -16,7 +16,7 @@
  * Routes (all owner-only; writes also require a same-origin request):
  * - `GET    /api/site-content/homepage`          draft, published version, history, defaults
  * - `PUT    /api/site-content/homepage`          save the draft `{ content, baseSavedAt }` (409 if it changed elsewhere)
- * - `POST   /api/site-content/homepage/publish`  publish the saved draft `{ savedAt }`; unchanged content is not republished
+ * - `POST   /api/site-content/homepage/publish`  publish the saved draft `{ savedAt }` (required; 409 if missing or stale); unchanged content is not republished
  * - `POST   /api/site-content/homepage/restore`  publish `{ versionId, baseSavedAt }` again (409 if the draft changed elsewhere
  *   before publishing; `draftChanged: true` with a warning if it changed while publishing, when the draft is left alone)
  * - `GET    /api/site-content/homepage/preview?source=draft|published`  the real homepage with that content
@@ -73,8 +73,9 @@ function invalid(errors: HomepageFieldError[]) {
  * Unlike a save, a hidden post slug that is no longer a homepage post is
  * dropped rather than rejected, so renaming or removing a post cannot revert
  * the public homepage, block a restore, or stop the editor loading (#93).
+ * Content promotion (#164) uses it to compare imported and published content.
  */
-function readStored(content: unknown) {
+export function readStored(content: unknown) {
   return validateHomepageContent(content, { stored: true });
 }
 
@@ -147,10 +148,18 @@ async function prepareAvatar(bucket: R2Bucket, content: HomepageContent): Promis
  * built-in portrait, so the live homepage never shows a broken image.
  */
 async function withLoadableAvatar(bucket: R2Bucket, content: HomepageContent): Promise<HomepageContent> {
+  return (await avatarLoadable(bucket, content)) ? content : { ...content, avatar: DEFAULT_HOMEPAGE_CONTENT.avatar };
+}
+
+/**
+ * True when visitors can load the content's photo: a built-in `/assets/` image,
+ * or a media library image that still exists, is an image, and is published.
+ */
+async function avatarLoadable(bucket: R2Bucket, content: HomepageContent): Promise<boolean> {
   const id = MEDIA_IMAGE_PATTERN.exec(content.avatar.src)?.[1];
-  if (!id) return content;
+  if (!id) return true;
   const record = await readJson<MediaRecord>(bucket, mediaRecordKey(id));
-  return record?.published && isImageRecord(record) ? content : { ...content, avatar: DEFAULT_HOMEPAGE_CONTENT.avatar };
+  return !!record?.published && isImageRecord(record);
 }
 
 /**
@@ -172,17 +181,20 @@ let publishGeneration = 0;
 /**
  * R2 write condition that the draft is still the one just read: the same etag,
  * or still absent (`If-None-Match: *`) when there was none, so two first saves
- * cannot both succeed.
+ * cannot both succeed. Also used by content promotion imports (#164), which
+ * replace the same draft.
  */
-function draftUnchanged(current: R2Object | null): R2Conditional | Headers {
+export function draftUnchanged(current: R2Object | null): R2Conditional | Headers {
   return current ? { etagMatches: current.etag } : new Headers({ "If-None-Match": "*" });
 }
 
 /**
  * A savedAt for the next draft that is always later than the previous one, even
  * within the same millisecond, because the editor uses it to tell drafts apart.
+ * Content promotion imports (#164) use it too, so a stale editor tab cannot
+ * match an imported draft's savedAt.
  */
-function nextSavedAt(previous: string | null, now = Date.now()): string {
+export function nextSavedAt(previous: string | null, now = Date.now()): string {
   const last = previous ? Date.parse(previous) : NaN;
   return new Date(Number.isNaN(last) ? now : Math.max(now, last + 1)).toISOString();
 }
@@ -255,14 +267,16 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
     const draft = await readJson<HomepageDraft>(bucket, DRAFT_KEY);
     if (!draft) return json({ error: "Save a draft before publishing." }, 409);
     // Publish only the draft the owner is looking at, never one saved in another tab since.
-    if (typeof body?.savedAt === "string" && body.savedAt !== draft.savedAt) return json({ error: DRAFT_CHANGED }, 409);
+    // `savedAt` is required, like `baseSavedAt` on save and restore: a request that leaves
+    // it out (for example from an editor bundle older than this check) is refused, not trusted.
+    if (typeof body?.savedAt !== "string" || body.savedAt !== draft.savedAt) return json({ error: DRAFT_CHANGED }, 409);
     const result = readStored(draft.content);
     if (!result.ok) return invalid(result.errors);
     const live = await readJson<HomepageVersion>(bucket, PUBLISHED_KEY);
     // Publishing what is already live would only add an identical version to the history,
     // unless its photo has since been unpublished: publishing again makes it visible again.
     const sameAsLive = JSON.stringify(result.content) === JSON.stringify(live?.content ?? DEFAULT_HOMEPAGE_CONTENT);
-    if (sameAsLive && (await withLoadableAvatar(bucket, result.content)) === result.content) {
+    if (sameAsLive && (await avatarLoadable(bucket, result.content))) {
       return json({ published: live, unchanged: true });
     }
     const avatarError = await prepareAvatar(bucket, result.content);

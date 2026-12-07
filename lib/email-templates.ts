@@ -4,7 +4,8 @@
  *
  * Pure functions shared by the Templates page and Node tests:
  * - `validateEmailFields` lists every blocker, so export never contains a
- *   placeholder, an empty required field, or a non-https folder link.
+ *   placeholder, an unedited example row, an empty required field, or a
+ *   non-https folder link.
  * - `renderEmailHtml` builds Gmail-safe table HTML with inline styles in the
  *   BRAND.md correspondence treatment (signature greens, Georgia headline,
  *   Verdana body). Every color is read from `BRAND_PALETTE` in
@@ -68,7 +69,11 @@ export interface EmailFields {
   includeSecurity: boolean;
 }
 
-/** Starting values: the saved draft's subject and its four plus two example checklist rows. */
+/**
+ * Starting values: the saved draft's subject and its four plus two example
+ * checklist rows. The rows are prompts for the owner to replace, not client
+ * copy: `validateEmailFields` blocks export while any of them is left as is.
+ */
 export const DEFAULT_EMAIL_FIELDS: EmailFields = {
   subject: "What I need from you",
   firstName: "",
@@ -93,6 +98,20 @@ export const DEFAULT_EMAIL_FIELDS: EmailFields = {
   requiredItem: "",
   includeSecurity: true,
 };
+
+/**
+ * The example checklist rows from `DEFAULT_EMAIL_FIELDS`, compared after
+ * trimming and collapsing spaces. A line that still matches one was never
+ * edited, so it would send the template's instructions to the client.
+ */
+const EXAMPLE_ROWS = new Set(
+  [DEFAULT_EMAIL_FIELDS.needed, DEFAULT_EMAIL_FIELDS.review].flatMap((value) => lines(value)).map(normalizeRow),
+);
+
+/** Lowercases a checklist line and collapses its spaces, so spacing edits alone do not count as a change. */
+function normalizeRow(line: string): string {
+  return line.toLowerCase().replace(/\s+/g, " ").replace(/\s*\|\s*/g, " | ").trim();
+}
 
 /** Human labels used in validation messages and the form. */
 export const EMAIL_FIELD_LABELS: Record<keyof EmailFields, string> = {
@@ -160,8 +179,9 @@ export function safeHttpsUrl(value: string): string | null {
 /**
  * Lists everything that must be fixed before copy or export: required fields,
  * over-long single-line text, multi-line fields over `EMAIL_LIST_CHAR_LIMIT`
- * characters or `EMAIL_LIST_LINE_LIMIT` lines, at least one checklist row, and
- * a valid folder link with its details when the folder section is on.
+ * characters or `EMAIL_LIST_LINE_LIMIT` lines, at least one checklist row, no
+ * unedited example row, and a valid folder link with its details when the
+ * folder section is on.
  */
 export function validateEmailFields(fields: EmailFields): EmailFieldError[] {
   const errors: EmailFieldError[] = [];
@@ -182,6 +202,10 @@ export function validateEmailFields(fields: EmailFields): EmailFieldError[] {
   }
   for (const field of ["needed", "review"] as const) {
     if (lines(fields[field]).some((line) => !checklistRow(line).label)) errors.push({ field, message: `${EMAIL_FIELD_LABELS[field]}: every line needs a label before the |.` });
+    const examples = lines(fields[field]).filter((line) => EXAMPLE_ROWS.has(normalizeRow(line))).length;
+    if (examples) {
+      errors.push({ field, message: `${EMAIL_FIELD_LABELS[field]}: replace or delete the ${examples === 1 ? "example row" : `${examples} example rows`} before sending.` });
+    }
   }
   if (fields.includeFolder && !safeHttpsUrl(fields.folderUrl)) {
     errors.push({ field: "folderUrl", message: "Project folder URL must be a full https:// link, or turn off the folder section." });

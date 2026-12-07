@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {mediaRequest} from '../lib/media-server.ts';
 import {PROJECTS} from '../lib/project-registry.ts';
 import {MAX_ATTACHMENT_BYTES,createAttachmentPasteHandler} from '../public/assets/attachment-paste.js';
+// Owner requests use the active site's first owner, so they pass for any site (#165).
+import { SITE_CONFIG } from '../lib/site-config.mjs';
 class Bucket {
  data=new Map(); version=0;
  async put(key,value,options={}){const old=this.data.get(key);if(options.onlyIf&&old?.etag!==options.onlyIf.etagMatches)return null;const bytes=typeof value==='string'?new TextEncoder().encode(value):value;const etag=String(++this.version);this.data.set(key,{bytes,etag});return {etag};}
@@ -14,7 +16,7 @@ const site='https://www.gemsforge.com';
 test('attachment project registry keeps the full project list independent of profile cards',()=>{
  assert.deepEqual(PROJECTS,['hair-log','75-hard-automation','auralogbook','apple-ecosystem','dynamic-folder-structures','notion-api-shortcuts','dev-wiki','homepage']);
 });
-const headers={'oai-authenticated-user-id':'owner-site-id','oai-authenticated-user-email':'diamondbrown79@gmail.com',Origin:site};
+const headers={'oai-authenticated-user-id':'owner-site-id','oai-authenticated-user-email':SITE_CONFIG.ownerEmails[0],Origin:site};
 function req(path,method='GET',body,extra=headers){return new Request(site+path,{method,headers:extra,...(body?{body}:{})});}
 function upload(alt='Screenshot showing the folder loop'){const f=new FormData();f.set('project','dynamic-folder-structures');f.set('alt',alt);f.set('caption','Sample project');f.set('image',new File([new Uint8Array([137,80,78,71,13,10,26,10,0])],'test.png',{type:'image/png'}));return f;}
 test('anonymous and another signed-in user cannot write or inspect drafts',async()=>{const env={BUCKET:new Bucket()};assert.equal((await mediaRequest(req('/api/media','POST',upload(),{}),env)).status,401);assert.equal((await mediaRequest(req('/api/media?admin=1','GET',null,{'oai-authenticated-user-id':'other','oai-authenticated-user-email':'other@example.com'}),env)).status,403);assert.equal((await mediaRequest(req('/api/media','POST',upload(),{...headers,Origin:'https://elsewhere.example'}),env)).status,403);});
