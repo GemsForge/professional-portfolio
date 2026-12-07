@@ -1,0 +1,351 @@
+/**
+ * Worker-side source readers for the owner dashboard (#211).
+ *
+ * TypeScript ports of the Apps Script loaders in `Dashboard.gs` for the
+ * sections whose tokens now live with the Worker: Notion (projects and My
+ * Tasks), GitHub (Project V2 stage counts and merged pull requests), and
+ * Cloudflare (deployments, 24-hour Worker analytics across accounts, and an
+ * uptime check). Every request is read-only. Google sources (calendar, mail,
+ * Drive) stay with Apps Script until #212.
+ *
+ * The Sheet mappings arrive with the signed Apps Script push (#210) and are
+ * validated by {@link validateConfig}; the Sheet stays the source of truth.
+ *
+ * Every outbound request goes through a {@link Budget} so one cron run stays
+ * under the Workers Free limit of 50 subrequests. Error messages match the
+ * Apps Script ones so `friendlyError` reads them the same way.
+ */
+
+import { dayKey } from "./owner-dashboard.ts";
+
+/* ---------- Configuration pushed from the Sheet ---------- */
+
+/** One enabled Projects tab row. */
+export interface ProjectRow {
+  NotionPageId: string; GitHubRepo: string; GitHubProjectId: string;
+  ProductionHostname: string; CloudflareWorker: string; CloudflareAccountId: string;
+}
+/** One enabled NotionTasks tab row. */
+export interface TaskSourceRow {
+  DataSourceId: string; Label: string; AssigneeProperty: string; StatusProperty: string;
+  DueProperty: string; TitleProperty: string; DoneStatuses: string;
+}
+/** One Highlights tab row. */
+export interface HighlightRow { Date: string; Title: string; Category: string; URL: string; Pinned: string }
+
+/** The mappings the Worker needs, as pushed by Apps Script with each snapshot. */
+export interface DashboardConfig {
+  /** Notion data source of the projects list. */
+  notionProjectSource: string;
+  /** Links shown on cards ("Open source"). */
+  sourceLinks: { projects: string; tasks: string; cloudflare: string };
+  projects: ProjectRow[];
+  taskSources: TaskSourceRow[];
+  highlights: HighlightRow[];
+}
+
+const LIMITS = { rows: 200, text: 300 } as const;
+/** Reads a nested field from untyped API JSON; a missing step gives undefined. */
+export const pick = (value: unknown, ...path: (string | number)[]): unknown =>
+  path.reduce<unknown>((node, key) => (node !== null && typeof node === "object" ? (node as Record<string | number, unknown>)[key] : undefined), value);
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Keeps only the named string fields of each row, trimmed and length-limited. */
+function rowsOf<T>(raw: unknown, fields: readonly string[], name: string): T[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > LIMITS.rows) throw new Error(`${name} must be a list of at most ${LIMITS.rows} rows.`);
+  return raw.map((row) => {
+    if (!isRecord(row)) throw new Error(`${name} has a row that is not an object.`);
+    return Object.fromEntries(fields.map((field) => [field, typeof row[field] === "string" ? (row[field] as string).trim().slice(0, LIMITS.text) : ""])) as T;
+  });
+}
+
+const safeLink = (value: unknown) => (typeof value === "string" && /^https:\/\//.test(value) ? value.slice(0, LIMITS.text) : "");
+
+/** Validates the pushed mappings; unknown fields are dropped and links must be https. */
+export function validateConfig(raw: unknown): { ok: true; config: DashboardConfig } | { ok: false; error: string } {
+  try {
+    if (!isRecord(raw)) throw new Error("the configuration must be an object.");
+    const source = typeof raw.notionProjectSource === "string" ? raw.notionProjectSource.trim() : "";
+    if (source && !/^[0-9a-f-]{32,36}$/i.test(source)) throw new Error("notionProjectSource is not a Notion ID.");
+    const links = isRecord(raw.sourceLinks) ? raw.sourceLinks : {};
+    return {
+      ok: true,
+      config: {
+        notionProjectSource: source,
+        sourceLinks: { projects: safeLink(links.projects), tasks: safeLink(links.tasks), cloudflare: safeLink(links.cloudflare) || "https://dash.cloudflare.com/" },
+        projects: rowsOf<ProjectRow>(raw.projects, ["NotionPageId", "GitHubRepo", "GitHubProjectId", "ProductionHostname", "CloudflareWorker", "CloudflareAccountId"], "projects"),
+        taskSources: rowsOf<TaskSourceRow>(raw.taskSources, ["DataSourceId", "Label", "AssigneeProperty", "StatusProperty", "DueProperty", "TitleProperty", "DoneStatuses"], "taskSources"),
+        highlights: rowsOf<HighlightRow>(raw.highlights, ["Date", "Title", "Category", "URL", "Pinned"], "highlights"),
+      },
+    };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/* ---------- Tokens and requests ---------- */
+
+/** Worker secrets the readers use. `GITHUB_TOKEN_<OWNER>` overrides `GITHUB_TOKEN` per owner. */
+export interface SourceEnv {
+  NOTION_TOKEN?: string; NOTION_USER_ID?: string; GITHUB_TOKEN?: string;
+  CLOUDFLARE_TOKEN?: string; CLOUDFLARE_ACCOUNT_ID?: string;
+}
+
+/** Thrown when a run would exceed its subrequest allowance. */
+export class BudgetExceeded extends Error {
+  constructor() { super("Refresh stopped at the Workers subrequest limit."); }
+}
+
+/** Counts outbound requests for one cron run (Workers Free allows 50; 45 leaves headroom). */
+export class Budget {
+  used = 0;
+  readonly max: number;
+  constructor(max = 45) { this.max = max; }
+  /** Reserves one request, or throws {@link BudgetExceeded}. */
+  take() { if (this.used >= this.max) throw new BudgetExceeded(); this.used += 1; }
+}
+
+export type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
+
+/** Authenticated JSON request with the Apps Script error wording. */
+async function jsonRequest(fetcher: Fetcher, budget: Budget, url: string, token: string | undefined, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}) {
+  if (!token) throw new Error("Read-only API token is not configured.");
+  budget.take();
+  const response = await fetcher(url, {
+    method: init.method ?? "GET",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "User-Agent": "GemsForge-Owner-Dashboard", ...init.headers },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+  });
+  if (response.status < 200 || response.status >= 300) throw new Error(`Source API returned HTTP ${response.status}`);
+  const result = await response.json() as Record<string, unknown>;
+  if (Array.isArray(result.errors) && result.errors.length) throw new Error("Source API query failed.");
+  if (result.success === false) throw new Error("Source API request failed.");
+  return result;
+}
+
+/** GitHub token for a repository owner: `GITHUB_TOKEN_<OWNER>` when set, else `GITHUB_TOKEN`. */
+export function githubToken(env: SourceEnv, owner: string): string | undefined {
+  const key = `GITHUB_TOKEN_${owner.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`;
+  const specific = (env as unknown as Record<string, unknown>)[key];
+  return typeof specific === "string" && specific ? specific : env.GITHUB_TOKEN;
+}
+
+/* ---------- Notion ---------- */
+
+const NOTION_VERSION = "2025-09-03";
+type NotionRow = { id: string; url: string; last_edited_time: string; properties: Record<string, Record<string, unknown>> };
+
+/** Queries a Notion data source, following cursors up to `limit` rows. */
+async function notionRows(fetcher: Fetcher, budget: Budget, env: SourceEnv, dataSourceId: string, limit: number): Promise<NotionRow[]> {
+  const rows: NotionRow[] = [];
+  let cursor: string | null = null;
+  do {
+    const body: Record<string, unknown> = { page_size: Math.min(100, limit - rows.length) };
+    if (cursor) body.start_cursor = cursor;
+    const result = await jsonRequest(fetcher, budget, `https://api.notion.com/v1/data_sources/${encodeURIComponent(dataSourceId)}/query`, env.NOTION_TOKEN,
+      { method: "POST", body, headers: { "Notion-Version": NOTION_VERSION } });
+    rows.push(...((result.results as NotionRow[]) ?? []));
+    cursor = result.has_more ? (result.next_cursor as string) : null;
+  } while (cursor && rows.length < limit);
+  return rows;
+}
+
+/** Short label from a title, rich text, status, or select property. */
+export function notionText(property: Record<string, unknown> | undefined): string {
+  if (!property) return "";
+  const type = property.type as string;
+  if (type === "title" || type === "rich_text") return ((property[type] as { plain_text?: string }[]) ?? []).map((part) => part.plain_text ?? "").join("");
+  if (type === "status" || type === "select") return (property[type] as { name?: string } | null)?.name ?? "";
+  return "";
+}
+
+/** A Notion project as the Projects panel needs it, before GitHub progress is joined. */
+export interface NotionProject { id: string; name: string; status: string; url: string }
+
+/** Reads the Notion projects list (named rows only). */
+export async function loadNotionProjects(fetcher: Fetcher, budget: Budget, env: SourceEnv, config: DashboardConfig): Promise<NotionProject[]> {
+  if (!config.notionProjectSource) throw new Error("Not configured");
+  const rows = await notionRows(fetcher, budget, env, config.notionProjectSource, 500);
+  return rows.map((row) => ({ id: row.id, name: notionText(row.properties?.Name), status: notionText(row.properties?.Status), url: row.url })).filter((row) => row.name);
+}
+
+/** Completed task, kept for the activity feed. */
+export interface CompletedTask { id: string; title: string; at: string; url: string }
+
+/** Reproduces the My Tasks set for the owner: open tasks due within 7 days (overdue included) and completed ones. */
+export async function loadTasks(fetcher: Fetcher, budget: Budget, env: SourceEnv, config: DashboardConfig, now: Date) {
+  if (!config.taskSources.length) throw new Error("Configure the Notion My Tasks source databases.");
+  const userId = env.NOTION_USER_ID;
+  if (!userId) throw new Error("Set NOTION_USER_ID for the My Tasks assignee.");
+  const nextWeek = now.getTime() + 7 * 86_400_000;
+  const found: { id: string; title: string; status: string; due: string; url: string; source: string }[] = [];
+  const completed: CompletedTask[] = [];
+  for (const source of config.taskSources) {
+    const done = (source.DoneStatuses ? source.DoneStatuses.split(",") : ["done", "complete", "completed"]).map((value) => value.trim().toLowerCase()).filter(Boolean);
+    for (const row of await notionRows(fetcher, budget, env, source.DataSourceId, 500)) {
+      const props = row.properties ?? {};
+      const people = (props[source.AssigneeProperty]?.people as { id: string }[] | undefined) ?? [];
+      if (!people.some((person) => person.id === userId)) continue;
+      const status = notionText(props[source.StatusProperty]);
+      const due = (props[source.DueProperty]?.date as { start?: string } | null)?.start ?? "";
+      const title = notionText(props[source.TitleProperty]);
+      if (done.includes(status.trim().toLowerCase())) { completed.push({ id: row.id, title, at: row.last_edited_time, url: row.url }); continue; }
+      if (/^(cancelled|canceled)$/i.test(status)) continue;
+      found.push({ id: row.id, title, status, due, url: row.url, source: source.Label || "Notion" });
+    }
+  }
+  found.sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999"));
+  const soon = found.filter((task) => task.due && Date.parse(task.due) <= nextWeek);
+  return {
+    value: { dueCount: soon.length, tasks: soon.slice(0, 8), completed: completed.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 10), sourceUrl: config.sourceLinks.tasks },
+    completed: completed.slice(0, 100),
+  };
+}
+
+/* ---------- GitHub ---------- */
+
+/** Stage counts per repository, unreadable repositories, and merged PRs for the activity feed. */
+export interface GitHubProgress {
+  counts: Record<string, Record<string, number>>;
+  unreadable: Record<string, string>;
+  merges: { at: string; title: string; url: string; repo: string }[];
+  partialRepos: string[];
+}
+
+const ITEMS_QUERY = "query($id:ID!,$after:String){node(id:$id){... on ProjectV2{items(first:100,after:$after){pageInfo{hasNextPage endCursor}nodes{fieldValues(first:20){nodes{... on ProjectV2ItemFieldSingleSelectValue{name field{... on ProjectV2FieldCommon{name}}}}}content{... on Issue{repository{nameWithOwner}} ... on PullRequest{repository{nameWithOwner}}}}}}}}";
+
+/**
+ * Reads GitHub Project V2 Status counts for each mapped repository and merged
+ * pull requests since `sinceDay` (YYYY-MM-DD). One unreadable repository is
+ * recorded and skipped; it never hides the others.
+ */
+export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEnv, config: DashboardConfig, sinceDay: string): Promise<GitHubProgress> {
+  const progress: GitHubProgress = { counts: {}, unreadable: {}, merges: [], partialRepos: [] };
+  const repos = config.projects.filter((row) => row.GitHubRepo);
+  const graphql = async (token: string | undefined, query: string, variables: Record<string, unknown>) =>
+    (await jsonRequest(fetcher, budget, "https://api.github.com/graphql", token, { method: "POST", body: { query, variables }, headers: { Accept: "application/vnd.github+json" } })).data as unknown;
+
+  const projectFor: Record<string, string> = {};
+  for (const row of repos) {
+    const repo = row.GitHubRepo;
+    if (projectFor[repo] || progress.unreadable[repo]) continue;
+    const [owner, name] = repo.split("/");
+    const token = githubToken(env, owner);
+    const ref = row.GitHubProjectId.trim();
+    try {
+      if (/^PVT_/.test(ref)) { projectFor[repo] = ref; continue; }
+      if (/^\d+$/.test(ref)) {
+        const data = await graphql(token, "query($login:String!,$number:Int!){repositoryOwner(login:$login){... on User{projectV2(number:$number){id}} ... on Organization{projectV2(number:$number){id}}}}", { login: owner, number: Number(ref) });
+        const id = pick(data, "repositoryOwner", "projectV2", "id");
+        if (typeof id !== "string") throw new Error(`GitHub Project ${ref} is inaccessible for ${repo}.`);
+        projectFor[repo] = id;
+        continue;
+      }
+      const data = await graphql(token, "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){projectsV2(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{id}}}}", { owner, name });
+      if (!pick(data, "repository")) throw new Error(`Repository ${repo} is not readable.`);
+      const id = pick(data, "repository", "projectsV2", "nodes", 0, "id");
+      if (typeof id === "string") projectFor[repo] = id;
+    } catch (error) {
+      if (error instanceof BudgetExceeded) throw error;
+      progress.unreadable[repo] = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  const tokenFor: Record<string, string | undefined> = {};
+  for (const [repo, id] of Object.entries(projectFor)) tokenFor[id] ??= githubToken(env, repo.split("/")[0]);
+  for (const id of new Set(Object.values(projectFor))) {
+    let after: string | null = null;
+    do {
+      const data = await graphql(tokenFor[id], ITEMS_QUERY, { id, after });
+      const items = pick(data, "node", "items");
+      if (!items) throw new Error("GitHub Project is inaccessible.");
+      for (const item of (pick(items, "nodes") as unknown[] | undefined) ?? []) {
+        const repo = pick(item, "content", "repository", "nameWithOwner");
+        const values = (pick(item, "fieldValues", "nodes") as unknown[] | undefined) ?? [];
+        const status = pick(values.find((value) => pick(value, "field", "name") === "Status"), "name");
+        if (typeof repo === "string" && typeof status === "string") { progress.counts[repo] ??= {}; progress.counts[repo][status] = (progress.counts[repo][status] ?? 0) + 1; }
+      }
+      after = pick(items, "pageInfo", "hasNextPage") ? (pick(items, "pageInfo", "endCursor") as string) : null;
+    } while (after);
+  }
+
+  const since = Date.parse(`${sinceDay}T00:00:00Z`) - 86_400_000;
+  for (const repo of new Set(repos.map((row) => row.GitHubRepo))) {
+    let complete = false;
+    try {
+      for (let page = 1; page <= 3; page += 1) {
+        const pulls = await jsonRequest(fetcher, budget, `https://api.github.com/repos/${repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${page}`, githubToken(env, repo.split("/")[0]), { headers: { Accept: "application/vnd.github+json" } }) as unknown as { merged_at: string | null; title: string; html_url: string; updated_at: string }[];
+        for (const pr of pulls) if (pr.merged_at && dayKey(new Date(pr.merged_at)) >= sinceDay) progress.merges.push({ at: pr.merged_at, title: pr.title, url: pr.html_url, repo });
+        if (pulls.length < 100 || Date.parse(pulls[pulls.length - 1].updated_at) < since) { complete = true; break; }
+      }
+    } catch (error) {
+      if (error instanceof BudgetExceeded) throw error;
+    }
+    if (!complete) progress.partialRepos.push(repo);
+  }
+  return progress;
+}
+
+/* ---------- Cloudflare and uptime ---------- */
+
+/** One production site, as the Site health panel shows it. */
+export interface SiteHealth {
+  hostname: string; worker: string; url: string; httpStatus: number | null; up: boolean; checkedAt: string;
+  errors: number | null; monitoring: string; deployedAt?: string | null; requests?: number;
+}
+
+const ANALYTICS_QUERY = "query($accountTag:string,$datetimeStart:string,$datetimeEnd:string,$scriptName:string){viewer{accounts(filter:{accountTag:$accountTag}){workersInvocationsAdaptive(limit:1,filter:{scriptName:$scriptName,datetime_geq:$datetimeStart,datetime_leq:$datetimeEnd}){sum{errors requests}}}}}";
+
+/**
+ * Checks each mapped production hostname (status below 400 is up; a network
+ * failure is down, never thrown), then reads the latest deployment and the
+ * 24-hour Worker errors for Worker-backed sites. A failed account read is
+ * recorded on that site only; when every Worker site fails, the section fails.
+ */
+export async function loadCloudflare(fetcher: Fetcher, budget: Budget, env: SourceEnv, config: DashboardConfig, now: Date) {
+  const sites = [...new Map(config.projects.filter((row) => row.ProductionHostname).map((row) => [row.ProductionHostname, {
+    hostname: row.ProductionHostname, worker: row.CloudflareWorker, accountId: row.CloudflareAccountId || env.CLOUDFLARE_ACCOUNT_ID || "",
+  }])).values()];
+  if (!sites.length) throw new Error("Map at least one production hostname.");
+  if (sites.some((site) => site.worker) && !env.CLOUDFLARE_TOKEN) throw new Error("Cloudflare read-only token is required.");
+
+  const checkedAt = now.toISOString();
+  const results: SiteHealth[] = await Promise.all(sites.map(async (site) => {
+    budget.take();
+    const status = await fetcher(`https://${site.hostname}`, { headers: { "User-Agent": "GemsForge-Owner-Dashboard-Uptime" }, redirect: "follow" })
+      .then((response) => response.status).catch(() => null);
+    return { hostname: site.hostname, worker: site.worker, url: `https://${site.hostname}`, httpStatus: status, up: status !== null && status < 400, checkedAt, errors: null, monitoring: "Uptime check only" };
+  }));
+
+  const start = new Date(now.getTime() - 86_400_000).toISOString();
+  for (const [index, site] of sites.entries()) {
+    const health = results[index];
+    if (!site.worker) continue;
+    if (!site.accountId) { health.monitoring = "Cloudflare account mapping needed"; continue; }
+    try {
+      const deployments = await jsonRequest(fetcher, budget, `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(site.accountId)}/workers/scripts/${encodeURIComponent(site.worker)}/deployments`, env.CLOUDFLARE_TOKEN);
+      health.deployedAt = ((deployments.result as { deployments?: { created_on?: string }[] } | undefined)?.deployments?.[0]?.created_on) ?? null;
+      const metrics = await jsonRequest(fetcher, budget, "https://api.cloudflare.com/client/v4/graphql", env.CLOUDFLARE_TOKEN, {
+        method: "POST", body: { query: ANALYTICS_QUERY, variables: { accountTag: site.accountId, datetimeStart: start, datetimeEnd: checkedAt, scriptName: site.worker } },
+      });
+      const rows = ((pick(metrics, "data", "viewer", "accounts", 0, "workersInvocationsAdaptive") as unknown[] | undefined) ?? []) as { sum?: { errors?: number; requests?: number } }[];
+      health.errors = rows.reduce((total, row) => total + Number(row.sum?.errors ?? 0), 0);
+      health.requests = rows.reduce((total, row) => total + Number(row.sum?.requests ?? 0), 0);
+      health.monitoring = "Worker analytics";
+    } catch (error) {
+      if (error instanceof BudgetExceeded) throw error;
+      health.monitoring = `Cloudflare read failed: ${(error instanceof Error ? error.message : String(error)).slice(0, 80)}`;
+    }
+  }
+  const workerSites = results.filter((site) => site.worker);
+  const failed = workerSites.filter((site) => site.errors === null);
+  if (workerSites.length && failed.length === workerSites.length) throw new Error(`No Cloudflare account could be read: ${failed[0].monitoring}`);
+  return {
+    hostedCount: results.length,
+    errorCount: failed.length ? null : workerSites.reduce((total, site) => total + (site.errors ?? 0), 0),
+    downCount: results.filter((site) => !site.up).length,
+    sites: results,
+    sourceUrl: config.sourceLinks.cloudflare,
+  };
+}

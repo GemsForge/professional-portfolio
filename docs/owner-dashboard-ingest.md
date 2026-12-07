@@ -17,7 +17,10 @@ away once the Worker reads Google itself (#212).
 | `X-Dashboard-Signature` | Lowercase hex HMAC-SHA256 of `<timestamp>.<raw body>`, keyed with the shared secret |
 
 The body is the snapshot, `{ refreshedAt, sections }`, in the shape that
-`validateSnapshot` in `lib/owner-dashboard.ts` accepts.
+`validateSnapshot` in `lib/owner-dashboard.ts` accepts. It may also carry
+`config`: the Sheet mappings the Worker refresh needs (see below). They are
+validated by `validateConfig` in `lib/owner-dashboard-sources.ts` and saved to
+`owner/dashboard/config.json`; the Sheet stays the source of truth.
 
 | Response | Meaning |
 | --- | --- |
@@ -79,7 +82,13 @@ function pushSnapshotToStudio_(snapshot) {
     var secret = props.getProperty('DASHBOARD_INGEST_SECRET');
     var url = props.getProperty('DASHBOARD_INGEST_URL');
     if (!secret || !url) return;
-    var body = JSON.stringify(snapshot);
+    // Mappings for the Worker refresh (#211); the Sheet stays the source of truth.
+    var config = readConfig_(configBook_());
+    var body = JSON.stringify(Object.assign({}, snapshot, { config: {
+      notionProjectSource: DASHBOARD.projectSource,
+      sourceLinks: { projects: DASHBOARD.sourceLinks.projects, tasks: DASHBOARD.sourceLinks.tasks, cloudflare: DASHBOARD.sourceLinks.cloudflare },
+      projects: config.projects, taskSources: config.taskSources, highlights: config.highlights
+    } }));
     var timestamp = String(Math.floor(Date.now() / 1000));
     var mac = Utilities.computeHmacSha256Signature(timestamp + '.' + body, secret, Utilities.Charset.UTF_8);
     var signature = mac.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
@@ -105,3 +114,53 @@ function pushSnapshotToStudio_(snapshot) {
 2. Check the execution log has no "Studio push" warning.
 3. Open `/admin/dashboard` on staging. The banner shows the new refresh
    time, and the numbers match the Google Site.
+
+## Worker refresh (#211)
+
+The Worker can read Notion, GitHub and Cloudflare itself, so those tokens
+live with the site. It is off until you switch it on, and Apps Script keeps
+feeding every section until then.
+
+How it runs (`lib/owner-dashboard-refresh.ts`):
+
+- One cron, `*/5 * * * *`, on production only (`cronsFor` in
+  `scripts/deploy-target.mjs`). Each tick runs one group: Notion (projects and
+  My Tasks), then GitHub (Project stage counts and merged PRs), then Cloudflare
+  (deployments, 24-hour Worker errors and an uptime check). Each group
+  refreshes every 15 minutes.
+- A run stops at 45 outbound requests, under the Workers Free limit of 50. If
+  a group needs more, its section shows "Refresh stopped at the Workers
+  subrequest limit." and keeps its last good value.
+- Each section fails on its own and keeps its last good value. A revoked token
+  shows a stale note on that section only.
+- `activity` is rebuilt after every run from what is saved.
+- While the switch is on, an Apps Script push keeps the Worker's projects,
+  tasks, cloudflare and activity sections and takes only calendar, mail and
+  documents.
+
+Turning it on (owner):
+
+1. Push once from Apps Script with the `config` field above, so the Worker has
+   the mappings.
+2. Set the read-only tokens as Worker secrets on the target Worker, the same
+   way as the ingest secret (`npx wrangler secret put <NAME> --name <worker>`):
+   - `NOTION_TOKEN` and `NOTION_USER_ID`
+   - `GITHUB_TOKEN`, plus `GITHUB_TOKEN_<OWNER>` for any owner it can't read
+     (for example `GITHUB_TOKEN_OTHER_ORG`)
+   - `CLOUDFLARE_TOKEN` (read-only, for every account in the Projects tab) and
+     `CLOUDFLARE_ACCOUNT_ID` (fallback for rows without an account)
+3. Check each group before switching on. Signed in as the owner, run in the
+   browser console on `/admin/dashboard`:
+
+   ```javascript
+   for (const group of ['notion', 'github', 'cloudflare']) console.log(await (await fetch('/api/owner-dashboard/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ group }) })).json());
+   ```
+
+   Each result lists the request count and any section errors, never data.
+   Compare the page with the Google Site.
+4. For production, set the GitHub `production` environment variable
+   `DASHBOARD_WORKER_REFRESH` to `on` and deploy. Staging never runs the cron;
+   use step 3 there.
+
+To switch it off, set the variable to `off` (or delete it) and deploy. Apps
+Script then feeds every section again on its next push.

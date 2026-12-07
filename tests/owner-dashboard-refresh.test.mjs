@@ -1,0 +1,271 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY, INGEST_TIMESTAMP_META } from '../lib/owner-dashboard-keys.ts';
+import { groupForTime, refreshGroup, REFRESH_CRON } from '../lib/owner-dashboard-refresh.ts';
+import { Budget, validateConfig, githubToken } from '../lib/owner-dashboard-sources.ts';
+import { ownerDashboardIngest, signIngest, OWNER_DASHBOARD_INGEST_API } from '../lib/owner-dashboard-ingest.ts';
+import { ownerDashboardRequest, OWNER_DASHBOARD_REFRESH_API } from '../lib/owner-dashboard-server.ts';
+import { cronsFor, dashboardRefreshVarsFor, DASHBOARD_REFRESH_CRON } from '../scripts/deploy-target.mjs';
+
+/**
+ * Worker refresh (#211): ports of the Notion, GitHub and Cloudflare loaders,
+ * run one group per cron tick against recorded-style sample responses. All
+ * IDs, names and tokens are fictional test values.
+ */
+
+const site = 'https://www.gemsforge.com';
+const owner = { 'oai-authenticated-user-id': 'owner', 'oai-authenticated-user-email': 'forgekeeper@gemsforge.com' };
+const NOW = new Date('2026-12-07T15:00:00Z'); // Monday 10:00 in New York
+const PROJECTS_DS = '11111111-2222-3333-4444-555555555555';
+const TASKS_DS = '66666666-7777-8888-9999-000000000000';
+const USER = 'user-1';
+
+const config = {
+  notionProjectSource: PROJECTS_DS,
+  sourceLinks: { projects: 'https://www.notion.so/example-projects', tasks: 'https://www.notion.so/example-tasks', cloudflare: 'https://dash.cloudflare.com/' },
+  projects: [
+    { NotionPageId: 'aaaaaaaa-0000-0000-0000-000000000001', GitHubRepo: 'example-org/lantern', GitHubProjectId: '3', ProductionHostname: 'www.example-lantern.test', CloudflareWorker: 'lantern-site', CloudflareAccountId: 'acct-a' },
+    { NotionPageId: 'aaaaaaaa-0000-0000-0000-000000000002', GitHubRepo: 'other-org/harbor', GitHubProjectId: '', ProductionHostname: 'app.example-legacy.test', CloudflareWorker: '', CloudflareAccountId: '' },
+  ],
+  taskSources: [{ DataSourceId: TASKS_DS, Label: 'Client work', AssigneeProperty: 'Assignee', StatusProperty: 'Status', DueProperty: 'Due', TitleProperty: 'Name', DoneStatuses: '' }],
+  highlights: [{ Date: '2026-12-01', Title: 'Signed second retainer', Category: '', URL: 'https://www.notion.so/h1', Pinned: 'yes' }, { Date: '2026-12-02', Title: 'Not pinned', Category: '', URL: '', Pinned: 'no' }],
+};
+
+const title = (text) => ({ type: 'title', title: [{ plain_text: text }] });
+const status = (name) => ({ type: 'status', status: { name } });
+const notionProjects = [
+  { id: 'aaaaaaaa-0000-0000-0000-000000000001', url: 'https://www.notion.so/p1', last_edited_time: '2026-12-01T00:00:00Z', properties: { Name: title('Lantern Booking App'), Status: status('In progress') } },
+  { id: 'aaaaaaaa-0000-0000-0000-000000000002', url: 'https://www.notion.so/p2', last_edited_time: '2026-12-01T00:00:00Z', properties: { Name: title('Harbor Newsletter'), Status: status('In progress') } },
+  { id: 'aaaaaaaa-0000-0000-0000-000000000003', url: 'https://www.notion.so/p3', last_edited_time: '2026-12-01T00:00:00Z', properties: { Name: title('Old idea'), Status: status('Paused') } },
+];
+const task = (id, name, state, due, people = [USER], edited = '2026-12-05T12:00:00Z') => ({
+  id, url: `https://www.notion.so/${id}`, last_edited_time: edited,
+  properties: { Name: title(name), Status: status(state), Due: { date: due ? { start: due } : null }, Assignee: { people: people.map((p) => ({ id: p })) } },
+});
+const notionTasks = [
+  task('t1', 'Send kickoff agenda', 'Not started', '2026-12-04'),
+  task('t2', 'Review invoice draft', 'In progress', '2026-12-09'),
+  task('t3', 'Far future', 'Not started', '2027-01-30'),
+  task('t4', 'Someone else', 'Not started', '2026-12-08', ['user-2']),
+  task('t5', 'Update pricing page', 'Done', '2026-12-03', [USER], '2026-12-06T19:00:00Z'),
+  task('t6', 'Dropped', 'Cancelled', '2026-12-08'),
+];
+
+/**
+ * Fake upstream APIs. `overrides` maps a URL substring to a status code, so a
+ * test can revoke one token. Every call is recorded.
+ */
+function upstream(overrides = {}) {
+  const calls = [];
+  const fetcher = async (url, init = {}) => {
+    calls.push({ url, init });
+    for (const [part, code] of Object.entries(overrides)) if (url.includes(part)) return new Response('{}', { status: code });
+    const body = init.body ? JSON.parse(init.body) : {};
+    if (url.includes(`/data_sources/${PROJECTS_DS}/query`)) return Response.json({ results: notionProjects, has_more: false });
+    if (url.includes(`/data_sources/${TASKS_DS}/query`)) return Response.json({ results: notionTasks, has_more: false });
+    if (url === 'https://api.github.com/graphql') {
+      if (body.query.includes('repositoryOwner')) return Response.json({ data: { repositoryOwner: { projectV2: { id: 'PVT_lantern' } } } });
+      if (body.query.includes('repository(owner')) return Response.json({ data: { repository: null } });
+      return Response.json({ data: { node: { items: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [
+        { fieldValues: { nodes: [{ name: 'Todo', field: { name: 'Status' } }] }, content: { repository: { nameWithOwner: 'example-org/lantern' } } },
+        { fieldValues: { nodes: [{ name: 'Done', field: { name: 'Status' } }] }, content: { repository: { nameWithOwner: 'example-org/lantern' } } },
+        { fieldValues: { nodes: [{ name: 'Done', field: { name: 'Status' } }] }, content: { repository: { nameWithOwner: 'example-org/lantern' } } },
+      ] } } } });
+    }
+    if (url.includes('/repos/example-org/lantern/pulls')) return Response.json([
+      { merged_at: '2026-12-05T15:02:11Z', title: 'Add date picker', html_url: 'https://github.com/example-org/lantern/pull/42', updated_at: '2026-12-05T15:02:11Z' },
+      { merged_at: null, title: 'Closed unmerged', html_url: 'https://github.com/example-org/lantern/pull/41', updated_at: '2026-12-04T00:00:00Z' },
+    ]);
+    if (url.includes('/repos/other-org/harbor/pulls')) return new Response('{}', { status: 404 });
+    if (url.includes('/workers/scripts/lantern-site/deployments')) return Response.json({ success: true, result: { deployments: [{ created_on: '2026-12-06T21:40:00Z' }] } });
+    if (url === 'https://api.cloudflare.com/client/v4/graphql') return Response.json({ data: { viewer: { accounts: [{ workersInvocationsAdaptive: [{ sum: { errors: 4, requests: 5120 } }] }] } } });
+    if (url === 'https://www.example-lantern.test') return new Response('ok', { status: 200 });
+    if (url === 'https://app.example-legacy.test') return new Response('down', { status: 503 });
+    throw new Error(`unexpected request ${url}`);
+  };
+  return { fetcher, calls };
+}
+
+/** R2 stand-in with etags and conditional puts, as in the ingest tests. `failPuts` forces conflicts. */
+class Bucket {
+  constructor(objects = {}) { this.objects = new Map(); this.version = 0; this.failPuts = 0; for (const [k, v] of Object.entries(objects)) this.set(k, JSON.stringify(v)); }
+  set(key, text, meta = {}) { this.version += 1; this.objects.set(key, { text, meta, etag: `v${this.version}` }); }
+  async head(key) { const o = this.objects.get(key); return o ? { etag: o.etag, customMetadata: o.meta } : null; }
+  async get(key) { const o = this.objects.get(key); return o ? { etag: o.etag, customMetadata: o.meta, json: async () => JSON.parse(o.text) } : null; }
+  async put(key, text, options = {}) {
+    const existing = this.objects.get(key);
+    const only = options.onlyIf;
+    if (key === SNAPSHOT_KEY && this.failPuts > 0) { this.failPuts -= 1; this.set(key, existing?.text ?? '{"refreshedAt":null,"sections":{}}', existing?.meta); return null; }
+    if (only instanceof Headers && only.get('If-None-Match') === '*' && existing) return null;
+    if (only && !(only instanceof Headers) && only.etagMatches && only.etagMatches !== existing?.etag) return null;
+    this.set(key, text, options.customMetadata ?? {});
+    return { etag: `v${this.version}` };
+  }
+  json(key) { const o = this.objects.get(key); return o ? JSON.parse(o.text) : undefined; }
+}
+
+const tokens = { NOTION_TOKEN: 'n-test', NOTION_USER_ID: USER, GITHUB_TOKEN: 'g-test', CLOUDFLARE_TOKEN: 'c-test' };
+const envWith = (objects = { [CONFIG_KEY]: config }, extra = {}) => ({ BUCKET: new Bucket(objects), ...tokens, ...extra });
+const run = (group, env, fetcher) => refreshGroup(group, env, { fetcher, now: NOW });
+
+test('cron ticks rotate Notion, GitHub, Cloudflare so each refreshes every 15 minutes', () => {
+  const at = (minute) => groupForTime(Date.parse(`2026-12-07T15:${String(minute).padStart(2, '0')}:00Z`));
+  assert.deepEqual([0, 5, 10, 15, 20, 25, 30, 45, 55].map(at), ['notion', 'github', 'cloudflare', 'notion', 'github', 'cloudflare', 'notion', 'notion', 'cloudflare']);
+  assert.equal(REFRESH_CRON, DASHBOARD_REFRESH_CRON, 'the Worker and the deploy config agree on the cron');
+});
+
+test('the refresh cron is production-only and the switch is off unless production says on', () => {
+  assert.deepEqual(cronsFor('production'), ['17 3 * * *', '*/5 * * * *']);
+  assert.deepEqual(cronsFor('staging'), ['17 3 * * *']);
+  assert.deepEqual(dashboardRefreshVarsFor('production', { DASHBOARD_WORKER_REFRESH: 'on' }), { DASHBOARD_WORKER_REFRESH: 'on' });
+  assert.deepEqual(dashboardRefreshVarsFor('production', {}), {});
+  assert.deepEqual(dashboardRefreshVarsFor('staging', { DASHBOARD_WORKER_REFRESH: 'on' }), {});
+  assert.throws(() => dashboardRefreshVarsFor('production', { DASHBOARD_WORKER_REFRESH: 'yes' }), /on or off/);
+});
+
+test('pushed mappings are validated: unknown fields dropped, links https only, IDs checked', () => {
+  const check = validateConfig({ ...config, secret: 'x', sourceLinks: { projects: 'javascript:alert(1)', tasks: 'https://ok.test' }, projects: [{ ...config.projects[0], extra: 'dropped' }] });
+  assert.equal(check.ok, true);
+  assert.equal(check.config.secret, undefined);
+  assert.equal(check.config.projects[0].extra, undefined);
+  assert.equal(check.config.sourceLinks.projects, '');
+  assert.equal(validateConfig({ notionProjectSource: 'not an id' }).ok, false);
+  assert.equal(validateConfig({ projects: Array(201).fill({}) }).ok, false);
+});
+
+test('per-owner GitHub tokens override the default one', () => {
+  assert.equal(githubToken({ GITHUB_TOKEN: 'default', GITHUB_TOKEN_OTHER_ORG: 'other' }, 'other-org'), 'other');
+  assert.equal(githubToken({ GITHUB_TOKEN: 'default' }, 'example-org'), 'default');
+});
+
+test('Notion: projects and My Tasks match the Apps Script rules, and activity is rebuilt', async () => {
+  const env = envWith();
+  const { fetcher } = upstream();
+  const result = await run('notion', env, fetcher);
+  assert.deepEqual(result.errors, {});
+  assert.equal(result.requests, 2);
+  const { sections, refreshedAt } = env.BUCKET.json(SNAPSHOT_KEY);
+  assert.equal(refreshedAt, NOW.toISOString());
+  assert.equal(sections.projects.value.activeCount, 2);
+  assert.deepEqual(sections.projects.value.projects.map((p) => [p.name, p.repository, p.deliveryStatus]),
+    [['Lantern Booking App', 'example-org/lantern', 'Not on a GitHub Project board'], ['Harbor Newsletter', 'other-org/harbor', 'Not on a GitHub Project board']]);
+  assert.equal(sections.tasks.value.dueCount, 2, 'overdue and due this week; not far-future, others’, done or cancelled');
+  assert.deepEqual(sections.tasks.value.tasks.map((t) => t.title), ['Send kickoff agenda', 'Review invoice draft']);
+  assert.deepEqual(sections.tasks.value.completed.map((t) => t.title), ['Update pricing page']);
+  assert.deepEqual(sections.activity.value.items.map((i) => i.title), ['Completed Update pricing page', 'Signed second retainer']);
+  assert.equal(sections.activity.value.days.length, 91);
+});
+
+test('GitHub: stage counts join projects, merged PRs reach activity, one unreadable repo is isolated', async () => {
+  const env = envWith();
+  const { fetcher } = upstream();
+  await run('notion', env, fetcher);
+  const result = await run('github', env, fetcher);
+  assert.deepEqual(result.errors, {});
+  const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
+  const [lantern, harbor] = sections.projects.value.projects;
+  assert.deepEqual(lantern.stages, { Todo: 1, Done: 2 });
+  assert.equal(lantern.deliveryStatus, '');
+  assert.equal(harbor.deliveryStatus, 'GitHub repo not readable by the dashboard token');
+  const merged = sections.activity.value.items.find((i) => i.category === 'Merged PR');
+  assert.deepEqual(merged, { at: '2026-12-05T15:02:11Z', title: 'Add date picker', category: 'Merged PR', url: 'https://github.com/example-org/lantern/pull/42', project: 'Lantern Booking App' });
+  assert.ok(sections.activity.value.partialSources.includes('GitHub other-org/harbor'));
+  assert.equal(env.BUCKET.json(STATE_KEY).github.unreadable['other-org/harbor'], 'Repository other-org/harbor is not readable.');
+});
+
+test('Cloudflare: uptime, deployments and 24-hour errors per site', async () => {
+  const env = envWith();
+  const { fetcher } = upstream();
+  const result = await run('cloudflare', env, fetcher);
+  assert.deepEqual(result.errors, {});
+  const value = env.BUCKET.json(SNAPSHOT_KEY).sections.cloudflare.value;
+  assert.deepEqual([value.hostedCount, value.errorCount, value.downCount], [2, 4, 1]);
+  const [lantern, legacy] = value.sites;
+  assert.deepEqual([lantern.up, lantern.httpStatus, lantern.errors, lantern.requests, lantern.deployedAt, lantern.monitoring], [true, 200, 4, 5120, '2026-12-06T21:40:00Z', 'Worker analytics']);
+  assert.deepEqual([legacy.up, legacy.httpStatus, legacy.errors, legacy.monitoring], [false, 503, null, 'Uptime check only']);
+  assert.equal(JSON.stringify(value).includes('acct-a'), false, 'account IDs never reach the snapshot');
+  assert.ok(env.BUCKET.json(SNAPSHOT_KEY).sections.activity.value.items.some((i) => i.title === 'Deployed www.example-lantern.test' && i.project === 'www.example-lantern.test'));
+});
+
+test('a revoked token marks only its own section stale and keeps the last good value', async () => {
+  const env = envWith();
+  await run('notion', env, upstream().fetcher);
+  await run('cloudflare', env, upstream().fetcher);
+  const before = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  const result = await refreshGroup('notion', env, { fetcher: upstream({ [`/data_sources/${TASKS_DS}`]: 401 }).fetcher, now: new Date(NOW.getTime() + 900_000) });
+  assert.deepEqual(result.errors, { tasks: 'Source API returned HTTP 401' });
+  const after = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  assert.deepEqual(after.tasks.value, before.tasks.value, 'last good tasks kept');
+  assert.equal(after.tasks.updatedAt, before.tasks.updatedAt);
+  assert.equal(after.tasks.error, 'Source API returned HTTP 401');
+  assert.equal(after.projects.error, null, 'projects still refreshed');
+  assert.deepEqual(after.cloudflare, before.cloudflare, 'other groups untouched');
+});
+
+test('every run stays under the Workers Free subrequest limit', async () => {
+  const many = { ...config, projects: Array.from({ length: 60 }, (_, i) => ({ ...config.projects[0], NotionPageId: `p${i}`, ProductionHostname: `site${i}.example.test`, GitHubRepo: '' })) };
+  const env = envWith({ [CONFIG_KEY]: many });
+  const { fetcher, calls } = upstream();
+  const result = await run('cloudflare', env, async (url, init) => (url.startsWith('https://site') ? new Response('ok') : fetcher(url, init)));
+  assert.ok(result.requests <= 45, `used ${result.requests}`);
+  assert.ok(calls.length <= 45);
+  assert.match(result.errors.cloudflare, /subrequest limit/);
+  assert.equal(new Budget().max, 45);
+});
+
+test('nothing runs before Apps Script has pushed the mappings', async () => {
+  const env = envWith({});
+  const { fetcher, calls } = upstream();
+  const result = await run('notion', env, fetcher);
+  assert.match(result.skipped, /No valid configuration/);
+  assert.equal(calls.length, 0);
+  assert.equal(env.BUCKET.objects.has(SNAPSHOT_KEY), false);
+});
+
+test('a refresh that races a push re-reads and retries instead of overwriting it, and keeps the push timestamp', async () => {
+  const env = envWith();
+  env.BUCKET.set(SNAPSHOT_KEY, JSON.stringify({ refreshedAt: '2026-12-07T14:59:00Z', sections: { mail: { value: { followUpCount: 2 }, updatedAt: '2026-12-07T14:59:00Z', error: null } } }), { [INGEST_TIMESTAMP_META]: '1796655540' });
+  env.BUCKET.failPuts = 1;
+  const result = await run('notion', env, upstream().fetcher);
+  assert.equal(result.skipped, undefined);
+  const stored = env.BUCKET.objects.get(SNAPSHOT_KEY);
+  assert.equal(JSON.parse(stored.text).sections.mail.value.followUpCount, 2, 'the pushed Google section survives');
+  assert.equal(stored.meta[INGEST_TIMESTAMP_META], '1796655540', 'the ingest replay guard is preserved');
+});
+
+/** Signs and sends a push carrying `config`, as the Apps Script push does. */
+async function pushWith(env, body, ts = Math.floor(Date.now() / 1000)) {
+  const text = JSON.stringify(body);
+  const request = new Request(site + OWNER_DASHBOARD_INGEST_API, { method: 'POST', body: text, headers: { 'X-Dashboard-Timestamp': String(ts), 'X-Dashboard-Signature': await signIngest('secret', String(ts), text) } });
+  return ownerDashboardIngest(request, { ...env, DASHBOARD_INGEST_SECRET: 'secret' });
+}
+
+test('the push saves the mappings, and while the Worker refresh is on it keeps the Worker sections', async () => {
+  const env = envWith({});
+  const pushed = (count) => ({ refreshedAt: '2026-12-07T15:00:00Z', sections: { projects: { value: { activeCount: count }, updatedAt: null, error: null }, mail: { value: { followUpCount: count }, updatedAt: null, error: null } }, config });
+  assert.equal((await pushWith(env, pushed(1))).status, 200);
+  assert.deepEqual(env.BUCKET.json(CONFIG_KEY).taskSources, config.taskSources, 'mappings saved for the Worker');
+  await run('notion', env, upstream().fetcher);
+  const on = { ...env, DASHBOARD_WORKER_REFRESH: 'on' };
+  assert.equal((await pushWith(on, pushed(9), Math.floor(Date.now() / 1000) + 1)).status, 200);
+  const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
+  assert.equal(sections.projects.value.activeCount, 2, 'Worker-owned projects kept');
+  assert.equal(sections.mail.value.followUpCount, 9, 'Google sections taken from the push');
+  assert.equal((await pushWith(env, { ...pushed(1), config: { notionProjectSource: 'bad' } }, Math.floor(Date.now() / 1000) + 2)).status, 422);
+});
+
+test('the on-demand refresh is owner-only, same-origin, and returns a summary, not data', async () => {
+  const env = envWith();
+  const call = (headers, body = { group: 'notion' }) => ownerDashboardRequest(new Request(site + OWNER_DASHBOARD_REFRESH_API, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) }), env);
+  assert.equal((await call({})).status, 401);
+  assert.equal((await call(owner)).status, 403, 'cross-site request refused');
+  assert.equal((await call({ ...owner, Origin: site }, { group: 'mail' })).status, 400);
+  const original = globalThis.fetch;
+  globalThis.fetch = upstream().fetcher;
+  try {
+    const response = await call({ ...owner, Origin: site });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(Object.keys(body).sort(), ['errors', 'group', 'requests']);
+  } finally { globalThis.fetch = original; }
+});

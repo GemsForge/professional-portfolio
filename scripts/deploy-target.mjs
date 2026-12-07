@@ -155,3 +155,35 @@ export function inquiryConfigFor(env = {}) {
     vars: siteKey ? { TURNSTILE_SITE_KEY: siteKey } : {},
   };
 }
+
+/** Daily owner-inbox retention run (#167), on every target. */
+export const INBOX_CRON = "17 3 * * *";
+/** Owner dashboard source refresh (#211): one group per tick, each group every 15 minutes. */
+export const DASHBOARD_REFRESH_CRON = "*/5 * * * *";
+
+/**
+ * Cron triggers for a target. The dashboard refresh cron runs on production
+ * only; staging refreshes on demand (`POST /api/owner-dashboard/refresh`) with
+ * its own tokens, so it never spends production's API quota.
+ *
+ * @param {"production" | "staging"} target - Resolved deploy target.
+ * @returns {string[]} Cron expressions for `triggers.crons`.
+ */
+export function cronsFor(target) {
+  return target === "production" ? [INBOX_CRON, DASHBOARD_REFRESH_CRON] : [INBOX_CRON];
+}
+
+/**
+ * Worker refresh switch (#211), from the `DASHBOARD_WORKER_REFRESH` GitHub
+ * environment variable. Only `on` switches it on, and only for production;
+ * anything else, or staging, leaves it off so Apps Script keeps every section.
+ *
+ * @param {"production" | "staging"} target - Resolved deploy target.
+ * @param {Record<string, string | undefined>} env - Build environment, usually `process.env`.
+ * @returns {Record<string, string>} Worker vars to merge.
+ */
+export function dashboardRefreshVarsFor(target, env = {}) {
+  const value = (env.DASHBOARD_WORKER_REFRESH ?? "").trim().toLowerCase();
+  if (value && value !== "on" && value !== "off") throw new Error("DASHBOARD_WORKER_REFRESH must be on or off.");
+  return target === "production" && value === "on" ? { DASHBOARD_WORKER_REFRESH: "on" } : {};
+}
