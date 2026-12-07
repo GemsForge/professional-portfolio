@@ -3,7 +3,7 @@
 This note sets one model for the editable portfolio and the brand kit studio, so new owner tools follow it instead of each inventing its own storage, routes, and publish rules.
 
 - **Status:** proposed for architecture review. Nothing here changes bindings, auth, data, or deployment.
-- **Verified against:** `staging` at `1734d8c` (December 7, 2026), the Capital Tax Pro client admin source, the GemsForge `platform`, `ui`, and `repo-template` repositories, and the Drive `GemsForge Templates/BRAND.md` revision recorded in `lib/brand-guide.ts`.
+- **Verified against:** `staging` at `1734d8c` (December 7, 2026), the Capital Tax Pro client admin source, the GemsForge `platform`, `ui`, and `repo-template` repositories, and the Drive `GemsForge Templates/BRAND.md` revision recorded in `lib/brand-guide.ts` (lands with PR #193; not yet on `staging`).
 - **Related docs:**
   - [release-flow.md](release-flow.md) and [staging-deployment.md](staging-deployment.md): code promotion
   - [cloudflare-deployment.md](cloudflare-deployment.md): hosting
@@ -19,7 +19,7 @@ This note sets one model for the editable portfolio and the brand kit studio, so
 | Media | `portfolio/images/<id>` (bytes) and `portfolio/records/<id>.json` (alt, caption, project, `published`). Unpublished media is served only to the owner. Edits use `etagMatches` and return 409 on conflict. | `lib/media-server.ts` |
 | Knowledge (Wiki) | `owner-knowledge/records/` and `owner-knowledge/files/`. Owner uploads, plus a separate read-only public API. | `lib/knowledge-server.ts` |
 | Homepage content (#158) | `site-content/homepage/draft.json`, `published.json`, and `versions/<versionId>.json` (immutable). The server validates fields, previews the real page, publishes, and restores. If storage fails, the built page is served. | `lib/site-content-server.ts`, `lib/homepage-content.ts` |
-| Brand kit (#159) | Read-only view of a typed mirror of Drive `BRAND.md`. `BRAND_SOURCE` records the Drive file id and revision. | `lib/brand-guide.ts` (PR #193) |
+| Brand kit (#159) | Read-only view of a typed mirror of Drive `BRAND.md`. `BRAND_SOURCE` records the Drive file id and revision. | `lib/brand-guide.ts` (lands with PR #193; not yet on `staging`) |
 | Email templates (#160) | Client-side generator. It validates, escapes, previews in a sandbox, then copies or exports. It stores and sends nothing. | `lib/email-templates.ts` (PR #194) |
 | Environments | Production Worker `gemsforge-portfolio`, plus staging Worker `gemsforge-portfolio-staging` at `portfolio-staging.gemsforge.com`. Each has its own R2 bucket and Access app. | [staging-deployment.md](staging-deployment.md), [release-flow.md](release-flow.md) |
 | Shared repos | `GemsForge/platform`, `GemsForge/ui`, and `GemsForge/repo-template` hold only a README and `.github` workflow files. There is no runtime package to import. | Remote default branches, December 7, 2026 |
@@ -142,7 +142,7 @@ The studio never sends mail and never injects a signature, because Gmail adds th
 
 ## 4. Portable contracts
 
-The contracts below apply to every editable surface. The homepage (#158) already matches them.
+The contracts below apply to every editable surface. The homepage (#158) already matches them, pending the #158 follow-up (PR #187, `feat/158-homepage-copy-editor`): the `baseSavedAt` guard on draft PUT and `savedAt` on publish are not yet on `staging`.
 
 ```ts
 /** An approved field schema for one editable surface (homepage, about, contact, settings…). */
