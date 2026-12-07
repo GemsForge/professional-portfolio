@@ -168,9 +168,9 @@ Script then feeds every section again on its next push.
 ## Google access (#212)
 
 The Worker reads Google itself with one read-only grant, so Apps Script can
-retire. Slice A (this change) reads the configuration Sheet. The calendar,
-mail and Drive readers come in later slices, and the ingest endpoint goes
-last. Until then, Apps Script keeps pushing the Google sections.
+retire. Slice A reads the configuration Sheet; slice B reads the calendars
+and work folders. Gmail comes in slice C, and the ingest endpoint goes last.
+Until then, Apps Script keeps pushing mail.
 
 Google Cloud setup, already done (7 Dec 2026):
 
@@ -182,8 +182,12 @@ Google Cloud setup, already done (7 Dec 2026):
 - Scopes, all read-only: `gmail.metadata` (labels and headers, never message
   bodies), `calendar.readonly`, `drive.metadata.readonly`,
   `spreadsheets.readonly`.
-- OAuth client `owner-dashboard-consent`, type Desktop app. Its JSON is the
-  owner's to download and keep outside the repository.
+- OAuth client `owner-dashboard-consent`, type Desktop app. Google shows its
+  secret only once, when it is created or added; it can't be downloaded
+  later. Keep it as `~/Secrets/owner-dashboard-oauth.json` in the form
+  `{"installed":{"client_id":"…","client_secret":"…"}}`, outside the
+  repository. If it's lost, use **Add secret** on the client page and delete
+  the old one.
 
 Granting access (owner, once per environment):
 
@@ -226,9 +230,16 @@ How it runs (`lib/owner-dashboard-google.ts`):
   to `owner/dashboard/config.json`. While those reads succeed, an Apps Script
   push no longer replaces that file; before the first good read, or while
   reads fail, the pushed mappings are still saved.
+- The same tick then refreshes **calendar** (one request per page of each enabled
+  calendar, usually one, 13 weeks back to 7 days ahead, as `loadCalendar_`) and
+  **documents** (one request per enabled folder, its three newest files, as
+  `loadDocuments_`). An unreadable calendar or folder fails only its section,
+  with its label in the note. While `DASHBOARD_WORKER_REFRESH` is `on`, a push
+  keeps the Worker's calendar and documents and supplies only mail.
 - If the grant expires or is revoked, the run keeps the saved mappings,
   refreshes everything else, and Recent progress lists "Configuration Sheet"
-  as a partial source. The refresh result says "Google access has expired or
+  as a partial source. Calendar and documents keep their last good values
+  and show the same note. The refresh result says "Google access has expired or
   was revoked. Run the consent helper again." Repeat steps 1–2 for the
   refresh token only.
 - To revoke access: myaccount.google.com › Security › Third-party

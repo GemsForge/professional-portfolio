@@ -13,7 +13,9 @@
  *
  * When the Google secrets are set (#212), the Cloudflare tick also reads the
  * configuration Sheet (3 requests) and saves it, and any tick reads it when
- * no configuration is saved yet. A failed read keeps the saved mappings and
+ * no configuration is saved yet. The Cloudflare tick then refreshes calendar
+ * (one request per calendar) and documents (one per folder) with the same
+ * access token. A failed read keeps the saved mappings and
  * shows "Configuration Sheet" as a partial source in Recent progress.
  *
  * Every run then rebuilds `activity` from what is saved. Google sections
@@ -29,7 +31,7 @@ import { SECTION_NAMES, dayKey, validateSnapshot, type DashboardSnapshot, type S
 import { CONFIG_KEY, INGEST_TIMESTAMP_META, SNAPSHOT_KEY, STATE_KEY, WORKER_SECTIONS, workerRefreshOn } from "./owner-dashboard-keys.ts";
 
 export { CONFIG_KEY, STATE_KEY, WORKER_SECTIONS, workerRefreshOn };
-import { googleAccessToken, googleConfigured, loadSheetConfig, type GoogleEnv } from "./owner-dashboard-google.ts";
+import { googleAccessToken, googleConfigured, loadCalendar, loadDocuments, loadSheetConfig, type GoogleEnv } from "./owner-dashboard-google.ts";
 import {
   Budget, BudgetExceeded, loadCloudflare, loadGitHub, loadNotionProjects, loadTasks, validateConfig,
   type CompletedTask, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
@@ -152,15 +154,22 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
   const state = (await readJson<WorkerState>(bucket, STATE_KEY)) ?? {};
   const budget = new Budget();
   let loaded = saved.ok ? saved.config : null;
+  /** The run's Google access token, or why there is none (shown on the Google sections). */
+  let google: { token: string } | { error: string } | null = null;
   // Read the Sheet on the Cloudflare tick, or on any tick when nothing is saved yet (#212).
   if (googleConfigured(env) && (group === "cloudflare" || !loaded)) {
     try {
-      loaded = await loadSheetConfig(fetcher, budget, env, await googleAccessToken(fetcher, budget, env), loaded);
+      google = { error: "" };
+      const token = await googleAccessToken(fetcher, budget, env);
+      google = { token };
+      loaded = await loadSheetConfig(fetcher, budget, env, token, loaded);
       await bucket.put(CONFIG_KEY, JSON.stringify(loaded), { httpMetadata: { contentType: "application/json" } });
       state.google = { configReadAt: at, error: null };
     } catch (error) {
-      state.google = { configReadAt: state.google?.configReadAt ?? null, error: message(error) };
-      result.errors.config = state.google.error;
+      const reason = message(error);
+      state.google = { configReadAt: state.google?.configReadAt ?? null, error: reason };
+      result.errors.config = reason;
+      if (google && "error" in google) google = { error: reason };
     }
   }
   if (!loaded) {
@@ -198,6 +207,17 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     else { state.github = { ...(state.github ?? { counts: {}, unreadable: {}, merges: [], partialRepos: [] }), error: github.error }; result.errors.github = github.error; }
   } else {
     updates.cloudflare = await attempt(() => loadCloudflare(fetcher, budget, env, config, now));
+    // Google sections ride on the Cloudflare tick (D20); a failed token exchange marks both stale.
+    if (google) {
+      const access = google;
+      // With no saved rows because the Sheet read failed, show that failure rather than "select one".
+      const configError = result.errors.config;
+      const withToken = <T>(rows: unknown[], read: (token: string) => Promise<T>) => attempt(() => (
+        !rows.length && configError ? Promise.reject(new Error(configError))
+          : "token" in access ? read(access.token) : Promise.reject(new Error(access.error))));
+      updates.calendar = await withToken(config.calendars, (token) => loadCalendar(fetcher, budget, token, config, now));
+      updates.documents = await withToken(config.folders, (token) => loadDocuments(fetcher, budget, token, config));
+    }
   }
   result.requests = budget.used;
   for (const [name, update] of Object.entries(updates)) if ("error" in update) result.errors[name as SectionName] = update.error;

@@ -6,7 +6,7 @@ import { Budget, validateConfig, githubToken } from '../lib/owner-dashboard-sour
 import { ownerDashboardIngest, signIngest, OWNER_DASHBOARD_INGEST_API } from '../lib/owner-dashboard-ingest.ts';
 import { ownerDashboardRequest, OWNER_DASHBOARD_REFRESH_API } from '../lib/owner-dashboard-server.ts';
 import { cronsFor, dashboardRefreshVarsFor, DASHBOARD_REFRESH_CRON } from '../scripts/deploy-target.mjs';
-import { GOOGLE_SCOPES, configFromTabs, tabRows } from '../lib/owner-dashboard-google.ts';
+import { GOOGLE_SCOPES, allDayStart, configFromTabs, tabRows } from '../lib/owner-dashboard-google.ts';
 import { SCOPES as CONSENT_SCOPES } from '../scripts/google-consent.mjs';
 
 /**
@@ -320,8 +320,22 @@ const sheetTabs = {
   Settings: [['Key', 'Value'], ['NotionProjectSource', PROJECTS_DS], ['ProjectsLink', 'https://www.notion.so/example-projects'], ['TasksLink', 'https://www.notion.so/example-tasks']],
 };
 
-/** Fake Google token endpoint and Sheets API in front of the other fake sources. */
-function googleUpstream({ grant = 'ok', tabs = sheetTabs } = {}) {
+/** Calendar items as the API returns them; times are around NOW (Mon 7 Dec, 10:00 New York). */
+const calendarItems = [
+  { id: 'e1', summary: '\u{1F4BC} Shipped Lantern v2', start: { dateTime: '2026-11-20T10:00:00-05:00' } },
+  { id: 'e2', summary: 'Weekly planning', start: { dateTime: '2026-12-01T09:00:00-05:00' } },
+  { id: 'e3', summary: 'Client call', start: { dateTime: '2026-12-08T09:00:00-05:00' } },
+  { id: 'e4', summary: 'Available', start: { dateTime: '2026-12-08T11:00:00-05:00' } },
+  { id: 'e5', summary: 'Workshop day', start: { date: '2026-12-10' } },
+  { id: 'e6', start: {} },
+];
+const driveFiles = [
+  { name: 'Roadmap', webViewLink: 'https://docs.google.com/document/d/doc1', modifiedTime: '2026-12-06T18:00:00Z' },
+  { name: 'Notes', webViewLink: 'https://docs.google.com/document/d/doc2', modifiedTime: '2026-12-05T18:00:00Z' },
+];
+
+/** Fake Google token endpoint, Sheets, Calendar and Drive APIs in front of the other fake sources. `status` maps a URL part to an HTTP status. */
+function googleUpstream({ grant = 'ok', tabs = sheetTabs, status = {} } = {}) {
   const base = upstream();
   const fetcher = async (url, init = {}) => {
     if (url === 'https://oauth2.googleapis.com/token') {
@@ -336,6 +350,12 @@ function googleUpstream({ grant = 'ok', tabs = sheetTabs } = {}) {
         return Response.json({ valueRanges: ranges.map((range) => ({ values: tabs[range] })) });
       }
       return Response.json({ sheets: Object.keys(tabs).map((title) => ({ properties: { title } })) });
+    }
+    if (url.startsWith('https://www.googleapis.com/')) {
+      base.calls.push({ url, init });
+      for (const [part, code] of Object.entries(status)) if (url.includes(part)) return new Response('{}', { status: code });
+      if (url.includes('/calendar/v3/calendars/work%40example.test/events')) return Response.json({ items: calendarItems });
+      if (url.includes('/drive/v3/files')) return Response.json({ files: driveFiles });
     }
     return base.fetcher(url, init);
   };
@@ -371,7 +391,7 @@ test('Google: only the Cloudflare tick re-reads the Sheet; other ticks use the s
   const cloud = googleUpstream();
   const result = await run('cloudflare', env, cloud.fetcher);
   assert.deepEqual(result.errors, {});
-  assert.equal(googleCalls(cloud.calls).length, 3);
+  assert.equal(googleCalls(cloud.calls).filter((call) => /oauth2|sheets/.test(call.url)).length, 3);
   assert.ok(result.requests <= 45);
   assert.deepEqual(env.BUCKET.json(CONFIG_KEY).calendars, [{ CalendarId: 'work@example.test', Label: 'Studio' }]);
 });
@@ -414,6 +434,122 @@ test('Google: once the Worker reads the Sheet, an Apps Script push no longer rep
   const response = await pushWith(env, { refreshedAt: '2026-12-07T15:00:00Z', sections: {}, config: { ...config, highlights: [] } });
   assert.equal(response.status, 200);
   assert.deepEqual(env.BUCKET.json(CONFIG_KEY), before);
+});
+
+/* ---------- Calendar and Drive (#212, slice B) ---------- */
+
+test('Google: the Cloudflare tick fills calendar and work folders the way Apps Script does', async () => {
+  const env = envWith(undefined, google);
+  const { fetcher, calls } = googleUpstream();
+  const result = await run('cloudflare', env, fetcher);
+  assert.deepEqual(result.errors, {});
+  assert.ok(result.requests <= 45, `used ${result.requests}`);
+  const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
+  const calendar = sections.calendar.value;
+  assert.deepEqual(calendar.events.map((event) => [event.title, event.at, event.category]), [
+    ['Client call', '2026-12-08T14:00:00.000Z', 'Studio'],
+    ['Workshop day', '2026-12-10T05:00:00.000Z', 'Studio'],
+  ], 'upcoming only, booking slots and undated items dropped, all-day at local midnight');
+  assert.deepEqual(calendar.recentMilestones.map((event) => event.title), ['\u{1F4BC} Shipped Lantern v2'], 'only owner-marked past events');
+  assert.ok(sections.activity.value.items.some((item) => item.title === '\u{1F4BC} Shipped Lantern v2'), 'milestones reach Recent progress');
+  const query = new URL(calls.find((call) => call.url.includes('/calendar/v3/')).url).searchParams;
+  assert.deepEqual([query.get('singleEvents'), query.get('timeMin'), query.get('timeMax')], ['true', '2026-09-07T15:00:00.000Z', '2026-12-14T15:00:00.000Z']);
+  assert.deepEqual(sections.documents.value.folders, [{ label: 'Dev Wiki', url: 'https://drive.google.com/drive/folders/folder-1', files: [
+    { name: 'Roadmap', url: 'https://docs.google.com/document/d/doc1', modifiedAt: '2026-12-06T18:00:00Z' },
+    { name: 'Notes', url: 'https://docs.google.com/document/d/doc2', modifiedAt: '2026-12-05T18:00:00Z' },
+  ] }]);
+  const drive = new URL(calls.find((call) => call.url.includes('/drive/v3/files')).url).searchParams;
+  assert.equal(drive.get('q'), "'folder-1' in parents and trashed = false");
+  assert.equal(drive.get('pageSize'), '3');
+});
+
+test('Google: an unreadable calendar fails only the calendar section, by name', async () => {
+  const env = envWith(undefined, google);
+  await run('cloudflare', env, googleUpstream().fetcher);
+  const before = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  const result = await refreshGroup('cloudflare', env, { fetcher: googleUpstream({ status: { '/calendar/v3/': 404 } }).fetcher, now: new Date(NOW.getTime() + 900_000) });
+  assert.equal(result.errors.calendar, 'Selected calendar is inaccessible: Studio');
+  assert.equal(result.errors.documents, undefined);
+  const after = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  assert.deepEqual(after.calendar.value, before.calendar.value, 'last good calendar kept');
+  assert.ok(after.activity.value.partialSources.includes('calendar'));
+});
+
+test('Google: a revoked grant marks calendar and folders stale with the consent note, keeping their values', async () => {
+  const env = envWith(undefined, google);
+  await run('cloudflare', env, googleUpstream().fetcher);
+  const before = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  const result = await refreshGroup('cloudflare', env, { fetcher: googleUpstream({ grant: 'revoked' }).fetcher, now: new Date(NOW.getTime() + 900_000) });
+  const expired = 'Google access has expired or was revoked. Run the consent helper again.';
+  assert.deepEqual([result.errors.config, result.errors.calendar, result.errors.documents], [expired, expired, expired]);
+  const after = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  assert.deepEqual([after.calendar.value, after.documents.value], [before.calendar.value, before.documents.value]);
+  assert.equal(after.cloudflare.error, null, 'Cloudflare still refreshed');
+});
+
+test('Google: a calendar API 401 mid-run reads as an expired grant', async () => {
+  const env = envWith(undefined, google);
+  const result = await run('cloudflare', env, googleUpstream({ status: { '/drive/v3/': 401 } }).fetcher);
+  assert.equal(result.errors.documents, 'Google access has expired or was revoked. Run the consent helper again.');
+  assert.equal(result.errors.calendar, undefined);
+});
+
+test('Google: all-day events start at midnight New York time in winter and summer', () => {
+  assert.equal(allDayStart('2026-12-10'), '2026-12-10T05:00:00.000Z');
+  assert.equal(allDayStart('2026-07-04'), '2026-07-04T04:00:00.000Z');
+  assert.equal(allDayStart('2026-03-08'), '2026-03-08T05:00:00.000Z', 'DST starts at 2 a.m., after midnight EST');
+  assert.equal(allDayStart('2026-11-01'), '2026-11-01T04:00:00.000Z', 'DST ends at 2 a.m., after midnight EDT');
+});
+
+test('Google: calendar pages are followed, each through the budget', async () => {
+  const env = envWith(undefined, google);
+  const { fetcher: inner, calls } = googleUpstream();
+  const fetcher = (url, init) => {
+    if (url.includes('/calendar/v3/') && !url.includes('pageToken=')) {
+      calls.push({ url, init });
+      return Promise.resolve(Response.json({ items: [{ id: 'p1', summary: 'Early sync', start: { dateTime: '2026-12-08T08:00:00-05:00' } }], nextPageToken: 'page-2' }));
+    }
+    return inner(url, init);
+  };
+  const result = await run('cloudflare', env, fetcher);
+  assert.deepEqual(result.errors, {});
+  assert.equal(calls.filter((call) => call.url.includes('/calendar/v3/')).length, 2);
+  assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.calendar.value.events.map((event) => event.title), ['Early sync', 'Client call', 'Workshop day']);
+});
+
+test('Google: a calendar 403 keeps its HTTP status instead of reading as inaccessible', async () => {
+  const env = envWith(undefined, google);
+  const result = await run('cloudflare', env, googleUpstream({ status: { '/calendar/v3/': 403 } }).fetcher);
+  assert.equal(result.errors.calendar, 'Google API returned HTTP 403');
+});
+
+test('Google: no enabled work folder fails the documents section, keeping its value', async () => {
+  const env = envWith(undefined, google);
+  await run('cloudflare', env, googleUpstream().fetcher);
+  const tabs = { ...sheetTabs, DriveFolders: [sheetTabs.DriveFolders[0]] };
+  const result = await refreshGroup('cloudflare', env, { fetcher: googleUpstream({ tabs }).fetcher, now: new Date(NOW.getTime() + 900_000) });
+  assert.equal(result.errors.documents, 'Select at least one work folder.');
+  assert.equal(env.BUCKET.json(SNAPSHOT_KEY).sections.documents.value.folders.length, 1, 'last good folders kept');
+});
+
+test('Google: when the Sheet read fails and no calendars or folders are saved, those sections show the Sheet error', async () => {
+  const env = envWith(undefined, google);
+  const tabs = Object.fromEntries(Object.entries(sheetTabs).filter(([name]) => name !== 'Highlights'));
+  const result = await run('cloudflare', env, googleUpstream({ tabs }).fetcher);
+  assert.equal(result.errors.config, 'Missing configuration tab: Highlights');
+  assert.deepEqual([result.errors.calendar, result.errors.documents], ['Missing configuration tab: Highlights', 'Missing configuration tab: Highlights']);
+});
+
+test('Google: while the Worker reads Google and refreshes, a push keeps its calendar and folders', async () => {
+  const env = envWith(undefined, google);
+  await run('cloudflare', env, googleUpstream().fetcher);
+  const on = { ...env, DASHBOARD_WORKER_REFRESH: 'on' };
+  const pushed = { refreshedAt: '2026-12-07T15:01:00Z', sections: { calendar: { value: { events: [] }, updatedAt: null, error: null }, documents: { value: { folders: [] }, updatedAt: null, error: null }, mail: { value: { followUpCount: 3 }, updatedAt: null, error: null } } };
+  assert.equal((await pushWith(on, pushed, Math.floor(Date.now() / 1000) + 5)).status, 200);
+  const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
+  assert.equal(sections.calendar.value.events.length, 2, 'Worker calendar kept');
+  assert.equal(sections.documents.value.folders.length, 1, 'Worker folders kept');
+  assert.equal(sections.mail.value.followUpCount, 3, 'mail still comes from the push until slice C');
 });
 
 test('Google: until a Sheet read succeeds, or while reads fail, an Apps Script push still updates the mappings', async () => {
