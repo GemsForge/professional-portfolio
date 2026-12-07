@@ -4,6 +4,8 @@ import test from 'node:test';
 import { ownerPageGate } from '../lib/media-server.ts';
 import { isStudioPath, resolveStudioRoute } from '../lib/studio-routes.ts';
 import { knowledgeRequest, publicKnowledgeRequest } from '../lib/knowledge-server.ts';
+// Owner requests use the active site's first owner, so they pass for any site (#165).
+import { SITE_CONFIG } from '../lib/site-config.mjs';
 
 class Bucket {
   data = new Map();
@@ -31,7 +33,7 @@ class Bucket {
 const site = 'https://www.gemsforge.com';
 const ownerHeaders = {
   'oai-authenticated-user-id': 'owner-site-id',
-  'oai-authenticated-user-email': 'diamondbrown79@gmail.com',
+  'oai-authenticated-user-email': SITE_CONFIG.ownerEmails[0],
   Origin: site,
 };
 

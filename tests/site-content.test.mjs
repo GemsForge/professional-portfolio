@@ -19,6 +19,8 @@ import {
 import { PROJECT_REGISTRY } from '../lib/project-registry.ts';
 import { PUBLISHED_CACHE_MS, publishedHomepage, siteContentRequest } from '../lib/site-content-server.ts';
 import { PORTFOLIO_POSTS } from '../scripts/project-catalog.mts';
+// Owner requests use the active site's first owner, so they pass for any site (#165).
+import { SITE_CONFIG } from '../lib/site-config.mjs';
 
 /**
  * Homepage content editing (#158): validation, owner-only access, draft and
@@ -36,7 +38,7 @@ class Bucket {
 
 const site = 'https://www.gemsforge.com';
 const API = '/api/site-content/homepage';
-const owner = { 'oai-authenticated-user-id': 'owner-site-id', 'oai-authenticated-user-email': 'diamondbrown79@gmail.com', Origin: site };
+const owner = { 'oai-authenticated-user-id': 'owner-site-id', 'oai-authenticated-user-email': SITE_CONFIG.ownerEmails[0], Origin: site };
 const other = { 'oai-authenticated-user-id': 'other', 'oai-authenticated-user-email': 'other@example.com', Origin: site };
 const homeSource = await readFile(new URL('../static-source/index.html', import.meta.url), 'utf8');
 const pages = JSON.parse(await readFile(new URL('../lib/static-pages.json', import.meta.url), 'utf8'));

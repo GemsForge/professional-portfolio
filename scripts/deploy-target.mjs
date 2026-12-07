@@ -11,15 +11,28 @@
  * Every function is pure so tests can exercise it without running a build.
  */
 
-/** Resources of the live portfolio. Changing these moves production. */
-export const PRODUCTION_TARGET = Object.freeze({
-  target: "production",
-  workerName: "gemsforge-portfolio",
-  hosts: Object.freeze(["gemsforge.com", "www.gemsforge.com"]),
-  bucketName: "gemsforge-portfolio",
-  accessTeamDomain: "https://gemsforge.cloudflareaccess.com",
-  accessAud: "9ed3bdf469b8804850890ccc9723d3fabff2ffdf64d6ac7a69d71874011824ee",
-});
+import { SITE_CONFIG } from "../lib/site-config.mjs";
+
+/** Resources of the live site, from the active `SITE_CONFIG` in `lib/site-config.mjs`. Changing them moves production. */
+export const PRODUCTION_TARGET = productionTargetFor(SITE_CONFIG);
+
+/**
+ * The production deploy target for a site configuration (#165): the
+ * identifiers come from `lib/site-config.mjs`, so a new site changes its
+ * config, not this script.
+ *
+ * @param {import("../lib/site-config.mjs").SiteConfig} site
+ */
+export function productionTargetFor(site) {
+  return Object.freeze({
+    target: "production",
+    workerName: site.production.workerName,
+    hosts: Object.freeze([...site.production.hosts]),
+    bucketName: site.production.bucketName,
+    accessTeamDomain: site.production.accessTeamDomain,
+    accessAud: site.production.accessAud,
+  });
+}
 
 /** Environment variables a staging build must provide, mapped to target fields. */
 export const STAGING_ENV_KEYS = Object.freeze({
@@ -35,6 +48,7 @@ const HOST_PATTERN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]
  * Resolves the deployment target from environment variables.
  *
  * @param {Record<string, string | undefined>} env - Usually `process.env`.
+ * @param {import("../lib/site-config.mjs").SiteConfig} [site] - Site whose production values staging must not reuse; defaults to the active `SITE_CONFIG`.
  *   `DEPLOY_TARGET` selects `production` (default) or `staging`. A staging
  *   build also needs every key in {@link STAGING_ENV_KEYS}; the Access team
  *   domain may be overridden with `CF_STAGING_ACCESS_TEAM_DOMAIN`.
@@ -46,10 +60,11 @@ const HOST_PATTERN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]
  * @throws {Error} When the target is unknown, a staging value is missing or
  *   malformed, or a staging value matches a production resource.
  */
-export function resolveDeployTarget(env = {}) {
+export function resolveDeployTarget(env = {}, site = SITE_CONFIG) {
+  const production = site === SITE_CONFIG ? PRODUCTION_TARGET : productionTargetFor(site);
   const target = (env.DEPLOY_TARGET || "production").trim().toLowerCase();
   const deploySha = (env.DEPLOY_SHA || env.GITHUB_SHA || "").trim();
-  if (target === "production") return { ...PRODUCTION_TARGET, deploySha };
+  if (target === "production") return { ...production, deploySha };
   if (target !== "staging") {
     throw new Error(`Unknown DEPLOY_TARGET '${target}'. Use 'production' or 'staging'.`);
   }
@@ -68,17 +83,17 @@ export function resolveDeployTarget(env = {}) {
     workerName: value("workerName"),
     hosts: Object.freeze([host]),
     bucketName: value("bucketName"),
-    accessTeamDomain: (env.CF_STAGING_ACCESS_TEAM_DOMAIN || PRODUCTION_TARGET.accessTeamDomain).trim(),
+    accessTeamDomain: (env.CF_STAGING_ACCESS_TEAM_DOMAIN || production.accessTeamDomain).trim(),
     accessAud: value("accessAud"),
     deploySha,
   };
 
   // Refuse to point staging at anything the live site uses.
   const collisions = [];
-  if (staging.workerName === PRODUCTION_TARGET.workerName) collisions.push("Worker name");
-  if (PRODUCTION_TARGET.hosts.includes(host)) collisions.push("hostname");
-  if (staging.bucketName === PRODUCTION_TARGET.bucketName) collisions.push("R2 bucket");
-  if (staging.accessAud === PRODUCTION_TARGET.accessAud) collisions.push("Access application");
+  if (staging.workerName === production.workerName) collisions.push("Worker name");
+  if (production.hosts.includes(host)) collisions.push("hostname");
+  if (staging.bucketName === production.bucketName) collisions.push("R2 bucket");
+  if (staging.accessAud === production.accessAud) collisions.push("Access application");
   if (collisions.length) {
     throw new Error(`Staging must not reuse the production ${collisions.join(", ")}.`);
   }

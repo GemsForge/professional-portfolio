@@ -6,11 +6,13 @@ import { ASSETS_MANAGER_PATH, isStudioPath, resolveStudioRoute } from '../lib/st
 import { renderStudioNav, studioNavCurrentLabel } from '../lib/studio-nav.ts';
 import { summarizeStudioStats, studioNextActions } from '../lib/studio-stats.ts';
 import { AVAILABLE_STUDIO_TOOLS, PLANNED_STUDIO_TOOLS, STUDIO_TOOLS, plannedStudioTool } from '../lib/studio-tools.ts';
+// Owner requests use the active site's first owner, so they pass for any site (#165).
+import { SITE_CONFIG } from '../lib/site-config.mjs';
 
 const site = 'https://www.gemsforge.com';
 const ownerHeaders = {
   'oai-authenticated-user-id': 'owner-site-id',
-  'oai-authenticated-user-email': 'diamondbrown79@gmail.com',
+  'oai-authenticated-user-email': SITE_CONFIG.ownerEmails[0],
 };
 const ownerRequest = (path, headers = ownerHeaders, method = 'GET') =>
   new Request(`${site}${path}`, { method, headers });
@@ -38,8 +40,10 @@ test('Manage Project Assets remains protected and does not expose identity data'
 
 // #190: Cloudflare Access admits both owner addresses, so the Worker must too.
 test('every owner email opens the studio and any other identity is refused', async () => {
-  assert.deepEqual([...OWNER_EMAILS].sort(), ['diamondbrown79@gmail.com', 'forgekeeper@gemsforge.com']);
-  for (const email of ['diamondbrown79@gmail.com', 'Forgekeeper@GemsForge.com']) {
+  // GemsForge's exact list is pinned in tests/site-config.test.mjs; here the
+  // Worker must admit every owner of the active site, in any letter case.
+  assert.deepEqual([...OWNER_EMAILS].sort(), [...SITE_CONFIG.ownerEmails].sort());
+  for (const email of [...SITE_CONFIG.ownerEmails, SITE_CONFIG.ownerEmails.at(-1).toUpperCase()]) {
     const headers = { 'oai-authenticated-user-id': 'owner-site-id', 'oai-authenticated-user-email': email };
     assert.equal(isOwner(ownerRequest('/admin/site-content', headers)), true, email);
     assert.equal(ownerPageGate(ownerRequest('/admin/site-content', headers)), null, email);
