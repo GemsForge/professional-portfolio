@@ -236,7 +236,24 @@ export interface KpiCard {
   tone: "healthy" | "attention" | "stale";
   chip: { text: string; tone: Tone };
   freshness: string;
+  /**
+   * Short line shown on a stale card, such as "Gmail refused access · 2 days
+   * old", so the reason and age are visible without opening the panel. Null
+   * when the card is current.
+   */
+  staleNote: string | null;
   sourceUrl: string | null;
+}
+
+/** How old saved data is, in plain words ("2 days old"), or "no saved data". */
+export function ageText(updatedAt: string | null, now: Date): string {
+  const at = updatedAt ? Date.parse(updatedAt) : NaN;
+  if (Number.isNaN(at)) return "no saved data";
+  const hours = Math.max(0, Math.floor((now.getTime() - at) / 3_600_000));
+  if (hours < 1) return "under an hour old";
+  if (hours < 24) return `${hours} h old`;
+  const days = Math.floor(hours / 24);
+  return `${days} ${days === 1 ? "day" : "days"} old`;
 }
 
 /**
@@ -244,10 +261,14 @@ export interface KpiCard {
  * "Unavailable"); a source that loaded but has no readable count is also
  * shown as unavailable, never as a confirmed zero ("Clear").
  */
-function card(id: string, label: string, part: Section, value: number | null, detail: string, clear: string, need: string | null, sourceUrl: string | null): KpiCard {
-  const base = { id, label, value, detail, freshness: freshness(part), sourceUrl };
-  if (part.error) return { ...base, tone: "stale", chip: { text: part.updatedAt ? "Last good" : "Unavailable", tone: "quiet" } };
-  if (value === null) return { ...base, tone: "stale", chip: { text: "Unavailable", tone: "quiet" } };
+function card(id: string, label: string, part: Section, value: number | null, detail: string, clear: string, need: string | null, sourceUrl: string | null, name: string, now: Date): KpiCard {
+  const base = { id, label, value, detail, freshness: freshness(part), staleNote: null, sourceUrl };
+  if (part.error) {
+    // First sentence of the plain-language reason, then the data's age.
+    const reason = friendlyError(part.error, name).split(/\.\s/)[0].replace(/\.$/, "");
+    return { ...base, tone: "stale", chip: { text: part.updatedAt ? "Last good" : "Unavailable", tone: "quiet" }, staleNote: `${reason} · ${ageText(part.updatedAt, now)}` };
+  }
+  if (value === null) return { ...base, tone: "stale", chip: { text: "Unavailable", tone: "quiet" }, staleNote: `${name} sent no count` };
   if (need && value > 0) return { ...base, tone: "attention", chip: { text: need, tone: "warn" } };
   return { ...base, tone: "healthy", chip: { text: clear, tone: "ok" } };
 }
@@ -257,7 +278,7 @@ function card(id: string, label: string, part: Section, value: number | null, de
  * follow-ups, hosted sites, and site errors (Worker errors in 24 hours plus
  * sites down, the fifth card of the Owner Dashboard Architecture review order).
  */
-export function kpiCards(snapshot: DashboardSnapshot | null): KpiCard[] {
+export function kpiCards(snapshot: DashboardSnapshot | null, now: Date = new Date()): KpiCard[] {
   const projects = section(snapshot, "projects");
   const tasks = section(snapshot, "tasks");
   const mail = section(snapshot, "mail");
@@ -267,11 +288,11 @@ export function kpiCards(snapshot: DashboardSnapshot | null): KpiCard[] {
   const down = num(field(cloud.value, "downCount"));
   const siteProblems = errors === null && down === null ? null : (errors ?? 0) + (down ?? 0);
   return [
-    card("projects", "Active projects", projects, num(field(projects.value, "activeCount")), "In progress", "Current", null, safeUrl(field(projects.value, "sourceUrl"))),
-    card("tasks", "Tasks due · 7 days", tasks, num(field(tasks.value, "dueCount")), "Assigned to me", "Clear", "Needs attention", safeUrl(field(tasks.value, "sourceUrl"))),
-    card("mail", "Mail follow-ups", mail, num(field(mail.value, "followUpCount")), "Labeled for action", "Clear", "Needs reply", safeUrl(field(mail.value, "sourceUrl"))),
-    card("sites", "Hosted sites", cloud, num(field(cloud.value, "hostedCount")), "Production hostnames", "Tracked", null, cloudUrl),
-    card("site-errors", "Site errors", cloud, siteProblems, errors === null && down !== null ? "Sites down · Worker errors unavailable" : "Worker errors in 24 h plus sites down", "Healthy", "Needs a look", cloudUrl),
+    card("projects", "Active projects", projects, num(field(projects.value, "activeCount")), "In progress", "Current", null, safeUrl(field(projects.value, "sourceUrl")), "Notion", now),
+    card("tasks", "Tasks due · 7 days", tasks, num(field(tasks.value, "dueCount")), "Assigned to me", "Clear", "Needs attention", safeUrl(field(tasks.value, "sourceUrl")), "Notion", now),
+    card("mail", "Mail follow-ups", mail, num(field(mail.value, "followUpCount")), "Labeled for action", "Clear", "Needs reply", safeUrl(field(mail.value, "sourceUrl")), "Gmail", now),
+    card("sites", "Hosted sites", cloud, num(field(cloud.value, "hostedCount")), "Production hostnames", "Tracked", null, cloudUrl, "Cloudflare", now),
+    card("site-errors", "Site errors", cloud, siteProblems, errors === null && down !== null ? "Sites down · Worker errors unavailable" : "Worker errors in 24 h plus sites down", "Healthy", "Needs a look", cloudUrl, "Cloudflare", now),
   ];
 }
 

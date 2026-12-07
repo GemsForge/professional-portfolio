@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
-  OWNER_DASHBOARD_API, dateText, freshness, friendlyError, kpiCards, nextUpRows, projectFilters, recentActivity,
+  OWNER_DASHBOARD_API, ageText, dateText, freshness, friendlyError, kpiCards, nextUpRows, projectFilters, recentActivity,
   refreshStatus, safeUrl, section, sectionNote, todayItems, validateSnapshot,
 } from '../lib/owner-dashboard.ts';
 import { SNAPSHOT_KEY, ownerDashboardRequest } from '../lib/owner-dashboard-server.ts';
@@ -178,6 +178,7 @@ test('QA: past events leave Next up, unreadable counts are not "Clear", and miss
   assert.equal(tasks.value, null);
   assert.deepEqual(tasks.chip, { text: 'Unavailable', tone: 'quiet' });
   assert.equal(tasks.tone, 'stale');
+  assert.equal(tasks.staleNote, 'Notion sent no count');
 
   const partial = snapshot();
   partial.sections.mail = { value: null, updatedAt: null, error: null };
@@ -185,6 +186,16 @@ test('QA: past events leave Next up, unreadable counts are not "Clear", and miss
   const status = refreshStatus(partial);
   assert.equal(status.failures, 1, 'the omitted section counts');
   assert.doesNotMatch(status.text, /all sources current/);
+});
+
+test('a stale KPI card says why and how old its data is; a current card says nothing extra', () => {
+  const cards = Object.fromEntries(kpiCards(snapshot(), now).map((kpi) => [kpi.id, kpi]));
+  assert.equal(cards.mail.staleNote, 'Gmail refused access · 2 days old');
+  assert.equal(cards.projects.staleNote, null);
+  assert.equal(kpiCards(null, now)[0].staleNote, 'Notion is not set up yet · no saved data');
+  assert.equal(ageText('2026-03-11T13:30:00Z', now), 'under an hour old');
+  assert.equal(ageText('2026-03-11T09:00:00Z', now), '5 h old');
+  assert.equal(ageText('2026-03-10T13:00:00Z', now), '1 day old');
 });
 
 test('only https links are rendered, and dates use the owner’s time zone', () => {
