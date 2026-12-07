@@ -17,7 +17,7 @@
  * - `GET    /api/site-content/homepage`          draft, published version, history, defaults
  * - `PUT    /api/site-content/homepage`          save the draft `{ content, baseSavedAt }` (409 if it changed elsewhere)
  * - `POST   /api/site-content/homepage/publish`  publish the saved draft `{ savedAt }`; unchanged content is not republished
- * - `POST   /api/site-content/homepage/restore`  publish `{ versionId }` again
+ * - `POST   /api/site-content/homepage/restore`  publish `{ versionId, baseSavedAt }` again (409 if the draft changed elsewhere)
  * - `GET    /api/site-content/homepage/preview?source=draft|published`  the real homepage with that content
  */
 import { isOwner } from "./media-server.ts";
@@ -136,6 +136,24 @@ export const PUBLISHED_CACHE_MS = 30_000;
 /** Published content (null when nothing is published) per bucket, with the time it was read. */
 const publishedCache = new WeakMap<R2Bucket, { at: number; content: HomepageContent | null }>();
 
+/**
+ * R2 write condition that the draft is still the one just read: the same etag,
+ * or still absent (`If-None-Match: *`) when there was none, so two first saves
+ * cannot both succeed.
+ */
+function draftUnchanged(current: R2Object | null): R2Conditional | Headers {
+  return current ? { etagMatches: current.etag } : new Headers({ "If-None-Match": "*" });
+}
+
+/**
+ * A savedAt for the next draft that is always later than the previous one, even
+ * within the same millisecond, because the editor uses it to tell drafts apart.
+ */
+function nextSavedAt(previous: string | null, now = Date.now()): string {
+  const last = previous ? Date.parse(previous) : NaN;
+  return new Date(Number.isNaN(last) ? now : Math.max(now, last + 1)).toISOString();
+}
+
 /** Writes a new version and makes it the published homepage. */
 async function publish(bucket: R2Bucket, content: HomepageContent, restoredFrom?: string): Promise<HomepageVersion> {
   const now = new Date();
@@ -190,8 +208,8 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
     const current = await bucket.get(DRAFT_KEY);
     const currentSavedAt = current ? (await current.json<HomepageDraft>()).savedAt : null;
     if ((body?.baseSavedAt ?? null) !== currentSavedAt) return json({ error: DRAFT_CHANGED }, 409);
-    const draft: HomepageDraft = { content: result.content, savedAt: new Date().toISOString() };
-    const saved = await bucket.put(DRAFT_KEY, JSON.stringify(draft), current ? { onlyIf: { etagMatches: current.etag } } : undefined);
+    const draft: HomepageDraft = { content: result.content, savedAt: nextSavedAt(currentSavedAt) };
+    const saved = await bucket.put(DRAFT_KEY, JSON.stringify(draft), { onlyIf: draftUnchanged(current) });
     if (!saved) return json({ error: DRAFT_CHANGED }, 409);
     return json({ saved: true, draft });
   }
@@ -205,8 +223,10 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
     const result = validateHomepageContent(draft.content);
     if (!result.ok) return invalid(result.errors);
     const live = await readJson<HomepageVersion>(bucket, PUBLISHED_KEY);
-    // Publishing what is already live would only add an identical version to the history.
-    if (JSON.stringify(result.content) === JSON.stringify(live?.content ?? DEFAULT_HOMEPAGE_CONTENT)) {
+    // Publishing what is already live would only add an identical version to the history,
+    // unless its photo has since been unpublished: publishing again makes it visible again.
+    const sameAsLive = JSON.stringify(result.content) === JSON.stringify(live?.content ?? DEFAULT_HOMEPAGE_CONTENT);
+    if (sameAsLive && (await withLoadableAvatar(bucket, result.content)) === result.content) {
       return json({ published: live, unchanged: true });
     }
     const avatarError = await prepareAvatar(bucket, result.content);
@@ -215,9 +235,13 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
   }
 
   if (request.method === "POST" && action === "restore") {
-    const body = await request.json().catch(() => null) as { versionId?: unknown } | null;
+    const body = await request.json().catch(() => null) as { versionId?: unknown; baseSavedAt?: unknown } | null;
     const versionId = typeof body?.versionId === "string" ? body.versionId : "";
     if (!VERSION_ID.test(versionId)) return json({ error: "Choose a version to restore." }, 400);
+    // Restore replaces the draft, so like a save it must start from the draft the
+    // editor loaded: the owner confirmed losing that draft, not one saved elsewhere since.
+    const current = await readJson<HomepageDraft>(bucket, DRAFT_KEY);
+    if ((body?.baseSavedAt ?? null) !== (current?.savedAt ?? null)) return json({ error: DRAFT_CHANGED }, 409);
     const earlier = await readJson<HomepageVersion>(bucket, `${VERSION_PREFIX}${versionId}.json`);
     if (!earlier) return json({ error: "That version no longer exists." }, 404);
     const result = validateHomepageContent(earlier.content);
@@ -226,7 +250,7 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
     if (avatarError) return invalid([avatarError]);
     const published = await publish(bucket, result.content, versionId);
     // The draft follows the restore so the editor shows what is now live.
-    const draft: HomepageDraft = { content: result.content, savedAt: published.publishedAt };
+    const draft: HomepageDraft = { content: result.content, savedAt: nextSavedAt(current?.savedAt ?? null, Date.parse(published.publishedAt)) };
     await bucket.put(DRAFT_KEY, JSON.stringify(draft));
     return json({ published, draft });
   }

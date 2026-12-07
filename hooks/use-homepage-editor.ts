@@ -114,6 +114,11 @@ export function useHomepageEditor() {
   /** True when the working copy differs from the saved draft (or the published version when no draft exists). */
   const baseline = draft?.content ?? published?.content ?? DEFAULT_HOMEPAGE_CONTENT;
   const dirty = JSON.stringify(content) !== JSON.stringify(baseline);
+  /** True when Publish has work to do; see hasUnpublishedChanges. */
+  const publishable = hasUnpublishedChanges({
+    dirty, draft, published,
+    photoUnpublished: images.some((image) => !image.published && image.url === content.avatar.src),
+  });
 
   const fail = (error?: string, fieldErrors?: HomepageFieldError[]) => {
     setErrors(fieldErrors ?? []);
@@ -158,7 +163,7 @@ export function useHomepageEditor() {
    * Does nothing when the draft already matches the live page.
    */
   const publishDraft = async () => {
-    if (!hasUnpublishedChanges({ dirty, draft, published })) {
+    if (!publishable) {
       setMessage("Nothing new to publish. The draft already matches the live homepage.");
       return;
     }
@@ -177,10 +182,18 @@ export function useHomepageEditor() {
     setPreviewKey((key) => key + 1);
   };
 
-  /** Publishes an earlier version again and loads it into the editor. */
+  /**
+   * Publishes an earlier version again and loads it into the editor. Sends the
+   * savedAt of the loaded draft, so the server refuses (409) to replace a draft
+   * saved in another tab or window that the owner never saw.
+   */
   const restoreVersion = async (versionId: string) => {
     setStatus("restoring");
-    const { data, error, errors: fieldErrors } = await requestJson<{ published: HomepageVersion }>(`${SITE_CONTENT_API}/restore`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ versionId }) });
+    const { data, error, errors: fieldErrors } = await requestJson<{ published: HomepageVersion }>(`${SITE_CONTENT_API}/restore`, {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ versionId, baseSavedAt: draft?.savedAt ?? null }),
+    });
     if (!data) return fail(error, fieldErrors);
     setErrors([]);
     setMessage("Restored and published. Visitors now see that version.");
@@ -213,7 +226,7 @@ export function useHomepageEditor() {
   };
 
   return {
-    content, setContent, draft, published, versions, images, errors, status, message, previewKey, dirty,
+    content, setContent, draft, published, versions, images, errors, status, message, previewKey, dirty, publishable,
     saveDraft, publishDraft, restoreVersion, uploadImage, retry,
   };
 }

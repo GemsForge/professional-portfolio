@@ -8,7 +8,6 @@ import {
   HOMEPAGE_LIMITS,
   SITE_CONTENT_API,
   describeRestoreLoss,
-  hasUnpublishedChanges,
   type HomepageContent,
   type HomepageFieldError,
 } from "@/lib/homepage-content";
@@ -80,10 +79,9 @@ function GroupError({ field, errors }: { field: string; errors: HomepageFieldErr
  */
 export function HomepageEditor() {
   const editor = useHomepageEditor();
-  const { content, setContent, errors, status, message, published, draft, versions, images, previewKey, dirty } = editor;
+  const { content, setContent, errors, status, message, published, draft, versions, images, previewKey, dirty, publishable } = editor;
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
   const busy = status !== "ready";
-  const publishable = hasUnpublishedChanges({ dirty, draft, published });
   const summaryRef = useRef<HTMLDivElement>(null);
 
   // Errors only change after Save, Publish, Restore, or Upload, so focusing the

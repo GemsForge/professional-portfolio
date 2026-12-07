@@ -259,6 +259,12 @@ export interface EditorWork {
   dirty: boolean;
   draft: Pick<HomepageDraft, "content"> | null;
   published: Pick<HomepageVersion, "content"> | null;
+  /**
+   * The draft's photo is a media library image that is not published, for
+   * example one unpublished in Project assets after it went live. Publishing
+   * again makes it visible, so there is still something to publish.
+   */
+  photoUnpublished?: boolean;
 }
 
 /** True when a saved draft exists and differs from what visitors see now. */
@@ -268,11 +274,12 @@ function draftDiffersFromLive({ draft, published }: EditorWork): boolean {
 
 /**
  * True when there is something to publish: unsaved edits, or a saved draft
- * that differs from the live page. Publish is disabled otherwise, so the
- * history never gains a version identical to the live one.
+ * that differs from the live page, or a photo that is no longer published.
+ * Publish is disabled otherwise, so the history repeats the live version
+ * only to bring back its photo.
  */
 export function hasUnpublishedChanges(work: EditorWork): boolean {
-  return work.dirty || draftDiffersFromLive(work);
+  return work.dirty || draftDiffersFromLive(work) || !!work.photoUnpublished;
 }
 
 /**
@@ -288,10 +295,6 @@ export function describeRestoreLoss(work: EditorWork): string | null {
   return draft ? "your saved draft" : null;
 }
 
-/** True when restoring would lose unsaved edits or a draft that differs from the live page. */
-export function restoreDiscardsWork(work: EditorWork): boolean {
-  return describeRestoreLoss(work) !== null;
-}
 
 /** Escapes text for HTML element content and double-quoted attributes. */
 export function escapeHtml(value: string): string {
