@@ -223,8 +223,9 @@ How it runs (`lib/owner-dashboard-google.ts`):
   push.
 - It reads the same tabs as `readConfig_` (Projects, NotionTasks, Calendars,
   DriveFolders, Highlights), keeps only `Enabled = yes` rows, and saves them
-  to `owner/dashboard/config.json`. An Apps Script push no longer replaces
-  that file.
+  to `owner/dashboard/config.json`. While those reads succeed, an Apps Script
+  push no longer replaces that file; before the first good read, or while
+  reads fail, the pushed mappings are still saved.
 - If the grant expires or is revoked, the run keeps the saved mappings,
   refreshes everything else, and Recent progress lists "Configuration Sheet"
   as a partial source. The refresh result says "Google access has expired or
