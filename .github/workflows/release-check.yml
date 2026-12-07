@@ -1,0 +1,33 @@
+# Release PR check (#163): a PR into main from a chore/<issue>-release-<label>
+# branch must promote exactly the staging commit named in its body, and that
+# commit must already be on staging. Other PRs pass straight through.
+name: Release check
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Release promotes a reviewed staging commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Fetch staging
+        if: startsWith(github.head_ref, 'chore/')
+        run: git fetch --no-tags origin staging:refs/remotes/origin/staging
+
+      - name: Check the release commit
+        run: node scripts/release-check.mjs
