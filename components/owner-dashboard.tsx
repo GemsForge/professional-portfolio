@@ -12,6 +12,7 @@ import {
   projectFilters,
   recentActivity,
   refreshStatus,
+  siteHealthSummary,
   safeUrl,
   section,
   sectionNote,
@@ -192,7 +193,7 @@ export function OwnerDashboard() {
         </Panel>
 
         <Panel id="dash-sites" title="Site health" summaryTone={down ? "bad" : cloud.error || workerErrors ? "warn" : undefined}
-          summary={summaryFor(cloud, down ? `${down} down` : workerErrors ? `${workerErrors} Worker error${workerErrors === 1 ? "" : "s"}` : countText(num(field(cloud.value, "hostedCount")), "up"))}
+          summary={summaryFor(cloud, down ? `${down} down` : workerErrors ? `${workerErrors} Worker error${workerErrors === 1 ? "" : "s"}` : siteHealthSummary(cloud))}
           part={cloud} name="Cloudflare" source={{ href: safeUrl(field(cloud.value, "sourceUrl")), label: "Open Cloudflare" }}>
           <ul className="dash-list">
             {sites.length ? sites.map((site, index) => {

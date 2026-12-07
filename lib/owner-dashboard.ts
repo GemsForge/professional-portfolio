@@ -182,6 +182,8 @@ export function todayItems(snapshot: DashboardSnapshot | null, now: Date): Today
   const down = sites.filter((site) => site.up === false);
   if (down.length === 1) items.push({ text: `${str(down[0].hostname)} is down`, tone: "bad", url: cloudUrl });
   else if (down.length > 1) items.push({ text: `${down.length} sites are down`, tone: "bad", url: cloudUrl });
+  // A failed Cloudflare refresh means site health is unknown, so it never reads as "nothing needs you".
+  if (cloud.error && !down.length) items.push({ text: "Cloudflare not connected", tone: "quiet", url: cloudUrl ?? "https://dash.cloudflare.com/" });
 
   if (tasks.error) {
     items.push({ text: "Notion tasks not connected", tone: "quiet", url: safeUrl(field(tasks.value, "sourceUrl")) });
@@ -297,6 +299,23 @@ export function kpiCards(snapshot: DashboardSnapshot | null, now: Date = new Dat
 }
 
 /* ---------- Panels ---------- */
+
+/**
+ * Healthy-state summary for the Site health panel. Counts only sites a check
+ * confirmed up, and names unchecked ones, so "3 up" is never claimed for
+ * sites nobody checked. Without a site list it reports the hosted count as
+ * "hosted", not "up".
+ */
+export function siteHealthSummary(cloud: Section): string {
+  const sites = list(field(cloud.value, "sites"));
+  if (!sites.length) {
+    const hosted = num(field(cloud.value, "hostedCount"));
+    return hosted === null ? "Count unavailable" : `${hosted} hosted`;
+  }
+  const up = sites.filter((site) => site.up === true).length;
+  const unchecked = sites.filter((site) => site.up !== true && site.up !== false).length;
+  return unchecked ? `${up} up · ${unchecked} not checked` : `${up} up`;
+}
 
 export interface NextUpRow { title: string; url: string | null; at: string; category: string }
 
