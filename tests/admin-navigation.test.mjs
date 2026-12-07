@@ -149,16 +149,16 @@ test('every studio destination is owner-gated for anonymous and non-owner visito
 });
 
 test('studio registry separates available tools from planned ones', () => {
-  assert.deepEqual(AVAILABLE_STUDIO_TOOLS.map((tool) => tool.id), ['project-assets', 'wiki-uploader', 'dev-wiki', 'site-content']);
+  assert.deepEqual(AVAILABLE_STUDIO_TOOLS.map((tool) => tool.id), ['project-assets', 'wiki-uploader', 'dev-wiki', 'site-content', 'brand-kit']);
   assert.deepEqual(PLANNED_STUDIO_TOOLS.map((tool) => [tool.id, tool.href, tool.issue]), [
-    ['brand-kit', '/admin/brand-kit', 159],
     ['templates', '/admin/templates', 160],
   ]);
   assert.equal(new Set(STUDIO_TOOLS.map((tool) => tool.id)).size, STUDIO_TOOLS.length);
-  assert.ok(AVAILABLE_STUDIO_TOOLS.every((tool) => tool.href.startsWith(ASSETS_MANAGER_PATH) || tool.href.startsWith('/admin/knowledge') || tool.href === '/admin/site-content'));
+  assert.ok(AVAILABLE_STUDIO_TOOLS.every((tool) => tool.href.startsWith(ASSETS_MANAGER_PATH) || tool.href.startsWith('/admin/knowledge') || tool.href === '/admin/site-content' || tool.href === '/admin/brand-kit'));
   assert.ok(PLANNED_STUDIO_TOOLS.every((tool) => tool.plannedScope?.length));
   assert.equal(plannedStudioTool('project-assets'), undefined);
-  assert.equal(plannedStudioTool('brand-kit')?.label, 'Brand kit');
+  assert.equal(plannedStudioTool('brand-kit'), undefined, 'the brand kit is available (#159)');
+  assert.equal(plannedStudioTool('templates')?.label, 'Templates');
 });
 
 test('one studio navigation renderer serves every studio page', () => {
@@ -231,7 +231,7 @@ test('studio pages label planned tools and every owner surface links back to the
   assert.match(workspace, /<PlannedChip \/>/);
   assert.match(workspace, /Not available yet\./);
   assert.doesNotMatch(workspace, /<form\b|fetch\(/, 'planned pages must not edit or publish anything');
-  for (const id of ['brand-kit', 'templates']) {
+  for (const id of ['templates']) {
     const page = await read(`../app/admin/${id}/page.tsx`);
     assert.match(page, new RegExp(`plannedStudioTool\\("${id}"\\)`));
     assert.match(page, /robots: \{ index: false, follow: false \}/);

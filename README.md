@@ -38,6 +38,26 @@ and `[label](url new-tab)`. Run `npm run build` (or
 The project name, pre-title, lead, and banner image are shared with project
 cards and stay in `scripts/project-catalog.mts`.
 
+## Brand kit
+
+**Brand kit** (`/admin/brand-kit`, #159) is a read-only owner view of the company Drive `BRAND.md`. It shows:
+
+- the signature-greens palette and its approved contrast pairs
+- logo, type, and voice rules
+- the three audience rules (correspondence, review copy, final client asset)
+- the four contact-address roles and the platform treatments
+- email, review copy, and document previews
+
+The data lives in `lib/brand-guide.ts`. `BRAND_SOURCE` records the Drive file and the revision it mirrors.
+
+**Single source of truth and update path:**
+
+1. Change `BRAND.md` in Drive first.
+2. In one commit, update `lib/brand-guide.ts` and set `BRAND_SOURCE.modifiedTime` to the new Drive revision and `reconciledOn` to today.
+3. Run `npm run test:admin`. It recomputes every contrast pair, checks the preview colors, and checks the audience and contact roles.
+
+The studio never writes to Drive, Gmail templates, Canva, or mail signatures. Owner editing stays off until #161 decides where brand data lives. If the studio ever writes brand data, it must write to the same source and keep a reversible history.
+
 ## Editing homepage content
 
 Open **Site content** (`/admin/site-content`) from the studio. The first slice edits the homepage profile header only: the name heading, role, focus line, highlight lines, location, profile links, and profile photo. Text is plain text; markup, unsupported fields, and links other than site paths, `https://` addresses, and `mailto:` are rejected with a message beside the field.
