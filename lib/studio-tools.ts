@@ -119,7 +119,12 @@ export const AVAILABLE_STUDIO_TOOLS = STUDIO_TOOLS.filter((tool) => tool.status 
 /** Tools with a placeholder destination only, in navigation order. */
 export const PLANNED_STUDIO_TOOLS = STUDIO_TOOLS.filter((tool) => tool.status === "planned");
 
-/** Looks up a planned tool by id; returns undefined for unknown or available tools. */
+/**
+ * Looks up a planned tool by id; returns undefined for unknown or available
+ * tools. No page uses it now that every tool is available (the placeholder
+ * page was removed in #160); tests keep it to assert that a tool has left the
+ * planned list, and a future planned tool can use it again.
+ */
 export function plannedStudioTool(id: string): StudioTool | undefined {
   return PLANNED_STUDIO_TOOLS.find((tool) => tool.id === id);
 }

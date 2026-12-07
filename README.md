@@ -66,7 +66,7 @@ The studio never writes to Drive, Gmail templates, Canva, or mail signatures. Ow
 - previews the email in a sandboxed frame at desktop and phone widths
 - copies it as formatted email or plain text, or downloads the HTML
 
-The template lives in `lib/email-templates.ts`. `WHAT_I_NEED_SOURCE` names the captured Gmail draft and the Drive generator it mirrors. Colors come from `lib/brand-guide.ts`, so a brand update reaches the email automatically.
+The template lives in `lib/email-templates.ts`. `WHAT_I_NEED_SOURCE` names the captured Gmail draft and the Drive generator it mirrors. Every color in the email is read from `BRAND_PALETTE` in `lib/brand-guide.ts` (`EMAIL_COLORS`), so a palette update reaches the email, and a test fails if the HTML contains any other color. The server page passes the form only the sender address and BRAND.md revision it displays; the client bundle does not include the brand guide's contact list.
 
 Every value is escaped, so typed text cannot add markup, links, or attributes. The email has no signature block: Gmail adds the owner's signature on send. The generator keeps nothing: it does not save drafts, call an API, or send mail. The owner pastes the result into Gmail and sends it there.
 

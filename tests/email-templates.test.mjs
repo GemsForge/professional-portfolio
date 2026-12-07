@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { BRAND_PALETTE, BRAND_TEXT_PAIRS } from '../lib/brand-guide.ts';
 import {
   DEFAULT_EMAIL_FIELDS,
+  EMAIL_COLORS,
+  EMAIL_LIST_CHAR_LIMIT,
+  EMAIL_LIST_LINE_LIMIT,
   exportFileName,
   renderEmailHtml,
   renderEmailText,
@@ -49,6 +53,56 @@ test('the folder link must be plain https, and turning the folder off drops its 
 test('checklists need at least one row, and every row needs a label', () => {
   assert.ok(validateEmailFields(filled({ needed: '', review: '  \n ' })).some((error) => error.field === 'needed'));
   assert.ok(validateEmailFields(filled({ review: '| no label' })).some((error) => error.field === 'review'));
+});
+
+test('multi-line fields have character and line limits with clear messages', () => {
+  for (const field of ['needed', 'review', 'nextTasks']) {
+    const long = `Label | ${'x'.repeat(EMAIL_LIST_CHAR_LIMIT)}`;
+    assert.ok(validateEmailFields(filled({ [field]: long })).some((error) => error.field === field && /characters or fewer\.$/.test(error.message)), `${field} characters`);
+    const many = Array.from({ length: EMAIL_LIST_LINE_LIMIT + 1 }, (_, index) => `Item ${index + 1} | detail`).join('\n');
+    assert.ok(validateEmailFields(filled({ [field]: many })).some((error) => error.field === field && error.message.endsWith(`at most ${EMAIL_LIST_LINE_LIMIT} lines.`)), `${field} lines`);
+    const atLimit = Array.from({ length: EMAIL_LIST_LINE_LIMIT }, (_, index) => `Item ${index + 1} | detail`).join('\n');
+    assert.deepEqual(validateEmailFields(filled({ [field]: atLimit })), [], `${field} at the limit is fine`);
+  }
+});
+
+test('every color in the email comes from the brand palette, in approved text pairs', () => {
+  const palette = BRAND_PALETTE.map((color) => color.hex);
+  for (const fields of [filled(), filled({ includeFolder: false, includeSecurity: false }), DEFAULT_EMAIL_FIELDS]) {
+    const html = renderEmailHtml(fields).toLowerCase();
+    const hexes = html.match(/#[0-9a-f]{3,8}\b/g) ?? [];
+    assert.ok(hexes.length > 0);
+    for (const hex of hexes) assert.ok(palette.includes(hex), `${hex} is not a BRAND_PALETTE color`);
+  }
+  assert.ok(Object.values(EMAIL_COLORS).every((hex) => palette.includes(hex)));
+  const approved = (text, background) => BRAND_TEXT_PAIRS.some((pair) => pair.text === text && pair.background === background);
+  for (const [text, background] of [
+    [EMAIL_COLORS.text, EMAIL_COLORS.surface],
+    [EMAIL_COLORS.accent, EMAIL_COLORS.surface],
+    [EMAIL_COLORS.onDark, EMAIL_COLORS.header],
+    [EMAIL_COLORS.eyebrow, EMAIL_COLORS.header],
+    [EMAIL_COLORS.onDark, EMAIL_COLORS.accent],
+  ]) assert.ok(approved(text, background), `${text} on ${background}`);
+});
+
+test('the client component gets only the sender and revision, never the brand guide contacts or source', async () => {
+  const [page, component] = await Promise.all([
+    readFile(new URL('../app/admin/templates/page.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/email-template-generator.tsx', import.meta.url), 'utf8'),
+  ]);
+  assert.match(component, /^"use client";/);
+  assert.doesNotMatch(component, /from "@\/lib\/brand-guide"|BRAND_CONTACTS|BRAND_SOURCE/, 'no brand-guide import in the client bundle');
+  assert.doesNotMatch(page, /"use client"/, 'the page stays a server component');
+  assert.match(page, /import \{ BRAND_CONTACTS, BRAND_SOURCE \} from "@\/lib\/brand-guide";/);
+  assert.match(page, /<EmailTemplateGenerator senderAddress=\{senderAddress\} brandRevision=\{brandRevision\} \/>/);
+});
+
+test('editing any field clears a stale status message', async () => {
+  const component = await readFile(new URL('../components/email-template-generator.tsx', import.meta.url), 'utf8');
+  const setter = component.match(/const set = [\s\S]*?\n  \};/)?.[0] ?? '';
+  assert.match(setter, /setFields\(/);
+  assert.match(setter, /setStatus\(\{ message: "", error: false \}\)/, 'a field change resets the status line');
+  assert.doesNotMatch(component, /onChange=\{\(event\) => setFields\(/, 'every input goes through set()');
 });
 
 test('user values are escaped and cannot add markup, links, or attributes', () => {
@@ -110,6 +164,7 @@ test('the Templates tool is available, owner-gated, and never sends or stores an
   assert.match(page, /<StudioShell activeId="templates">/);
   assert.doesNotMatch(component, /fetch\(|localStorage|sessionStorage|indexedDB|document\.cookie|mailto:|dangerouslySetInnerHTML/);
   assert.match(component, /<iframe [^>]*sandbox=""/, 'the preview runs no scripts');
-  assert.match(component, /BRAND_SOURCE\.modifiedTime/, 'brand-guide version is shown');
+  assert.match(component, /<time dateTime=\{brandRevision\.dateTime\}>\{brandRevision\.label\}<\/time>/, 'brand-guide version is shown');
+  assert.match(page, /BRAND_SOURCE\.modifiedTime/, 'the page supplies the brand-guide version');
   assert.match(component, /WHAT_I_NEED_SOURCE\.capture/, 'template source is shown');
 });
