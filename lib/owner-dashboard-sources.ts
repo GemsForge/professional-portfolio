@@ -254,20 +254,33 @@ export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEn
 
   const tokenFor: Record<string, string | undefined> = {};
   for (const [repo, id] of Object.entries(projectFor)) tokenFor[id] ??= githubToken(env, repo.split("/")[0]);
+  // Each Project is read on its own: one inaccessible Project marks only its
+  // repositories unreadable (with no partial counts) and the rest still refresh.
   for (const id of new Set(Object.values(projectFor))) {
-    let after: string | null = null;
-    do {
-      const data = await graphql(tokenFor[id], ITEMS_QUERY, { id, after });
-      const items = pick(data, "node", "items");
-      if (!items) throw new Error("GitHub Project is inaccessible.");
-      for (const item of (pick(items, "nodes") as unknown[] | undefined) ?? []) {
-        const repo = pick(item, "content", "repository", "nameWithOwner");
-        const values = (pick(item, "fieldValues", "nodes") as unknown[] | undefined) ?? [];
-        const status = pick(values.find((value) => pick(value, "field", "name") === "Status"), "name");
-        if (typeof repo === "string" && typeof status === "string") { progress.counts[repo] ??= {}; progress.counts[repo][status] = (progress.counts[repo][status] ?? 0) + 1; }
-      }
-      after = pick(items, "pageInfo", "hasNextPage") ? (pick(items, "pageInfo", "endCursor") as string) : null;
-    } while (after);
+    const counts: Record<string, Record<string, number>> = {};
+    try {
+      let after: string | null = null;
+      do {
+        const data = await graphql(tokenFor[id], ITEMS_QUERY, { id, after });
+        const items = pick(data, "node", "items");
+        if (!items) throw new Error("GitHub Project is inaccessible.");
+        for (const item of (pick(items, "nodes") as unknown[] | undefined) ?? []) {
+          const repo = pick(item, "content", "repository", "nameWithOwner");
+          const values = (pick(item, "fieldValues", "nodes") as unknown[] | undefined) ?? [];
+          const status = pick(values.find((value) => pick(value, "field", "name") === "Status"), "name");
+          if (typeof repo === "string" && typeof status === "string") { counts[repo] ??= {}; counts[repo][status] = (counts[repo][status] ?? 0) + 1; }
+        }
+        after = pick(items, "pageInfo", "hasNextPage") ? (pick(items, "pageInfo", "endCursor") as string) : null;
+      } while (after);
+    } catch (error) {
+      if (error instanceof BudgetExceeded) throw error;
+      for (const [repo, project] of Object.entries(projectFor)) if (project === id) progress.unreadable[repo] = error instanceof Error ? error.message : String(error);
+      continue;
+    }
+    for (const [repo, stages] of Object.entries(counts)) {
+      progress.counts[repo] ??= {};
+      for (const [stage, count] of Object.entries(stages)) progress.counts[repo][stage] = (progress.counts[repo][stage] ?? 0) + count;
+    }
   }
 
   const since = Date.parse(`${sinceDay}T00:00:00Z`) - 86_400_000;

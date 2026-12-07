@@ -173,6 +173,33 @@ test('GitHub: stage counts join projects, merged PRs reach activity, one unreada
   assert.equal(env.BUCKET.json(STATE_KEY).github.unreadable['other-org/harbor'], 'Repository other-org/harbor is not readable.');
 });
 
+test('QA: one inaccessible GitHub Project fails only its repositories; others and merged PRs still refresh', async () => {
+  const two = { ...config, projects: [...config.projects, { ...config.projects[0], NotionPageId: 'aaaaaaaa-0000-0000-0000-000000000009', GitHubRepo: 'example-org/beacon', GitHubProjectId: 'PVT_beacon', ProductionHostname: '' }] };
+  const env = envWith({ [CONFIG_KEY]: two });
+  const { fetcher } = upstream();
+  const failing = async (url, init) => {
+    if (url === 'https://api.github.com/graphql' && JSON.parse(init.body).variables?.id === 'PVT_beacon') return new Response('{}', { status: 403 });
+    if (url.includes('/repos/example-org/beacon/pulls')) return Response.json([]);
+    return fetcher(url, init);
+  };
+  const result = await run('github', env, failing);
+  assert.deepEqual(result.errors, {}, 'the GitHub group as a whole still succeeds');
+  const github = env.BUCKET.json(STATE_KEY).github;
+  assert.deepEqual(github.counts['example-org/lantern'], { Todo: 1, Done: 2 });
+  assert.equal(github.unreadable['example-org/beacon'], 'Source API returned HTTP 403');
+  assert.equal(github.merges.length, 1, 'merged PRs still read');
+});
+
+test('QA: stage counts kept after a failed GitHub refresh are flagged out of date', async () => {
+  const env = envWith();
+  await run('notion', env, upstream().fetcher);
+  await run('github', env, upstream().fetcher);
+  await refreshGroup('github', env, { fetcher: upstream({ 'api.github.com': 401 }).fetcher, now: new Date(NOW.getTime() + 600_000) });
+  const lantern = env.BUCKET.json(SNAPSHOT_KEY).sections.projects.value.projects[0];
+  assert.deepEqual(lantern.stages, { Todo: 1, Done: 2 }, 'last good counts kept');
+  assert.equal(lantern.deliveryStatus, 'GitHub progress is out of date: the last refresh failed');
+});
+
 test('Cloudflare: uptime, deployments and 24-hour errors per site', async () => {
   const env = envWith();
   const { fetcher } = upstream();

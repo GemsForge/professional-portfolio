@@ -41,7 +41,8 @@ export function groupForTime(scheduledTime: number): RefreshGroup {
 
 interface WorkerState {
   notion?: { projects: NotionProject[]; completed: CompletedTask[] };
-  github?: GitHubProgress & { error: string | null };
+  /** `staleRepos`: repositories showing counts kept from an earlier run because this one could not read them. */
+  github?: GitHubProgress & { error: string | null; staleRepos?: string[] };
 }
 
 export interface RefreshEnv extends SourceEnv { BUCKET?: R2Bucket; DASHBOARD_WORKER_REFRESH?: string }
@@ -61,7 +62,10 @@ export function composeProjects(config: DashboardConfig, notion: NotionProject[]
     const stages = (repository && github?.counts[repository]) || {};
     return {
       ...row, repository, githubUrl: repository ? `https://github.com/${repository}` : "", stages,
-      deliveryStatus: !repository ? "" : github?.unreadable[repository] || (github?.error && !Object.keys(stages).length) ? "GitHub repo not readable by the dashboard token"
+      // Counts kept from before a failed GitHub refresh are shown, but flagged as out of date.
+      deliveryStatus: !repository ? ""
+        : (github?.error || github?.staleRepos?.includes(repository)) && Object.keys(stages).length ? "GitHub progress is out of date: the last refresh failed"
+        : github?.unreadable[repository] || github?.error ? "GitHub repo not readable by the dashboard token"
         : !Object.keys(stages).length ? "Not on a GitHub Project board" : "",
     };
   });
@@ -155,7 +159,15 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     updates.tasks = "value" in tasks ? { value: tasks.value.value } : tasks;
   } else if (group === "github") {
     const github = await attempt(() => loadGitHub(fetcher, budget, env, config, activityDates(now).dates[0]));
-    if ("value" in github) state.github = { ...github.value, error: null };
+    if ("value" in github) {
+      // A repository unreadable this run keeps its last good counts, flagged as out of date.
+      const staleRepos: string[] = [];
+      for (const repo of Object.keys(github.value.unreadable)) {
+        const prior = state.github?.counts[repo];
+        if (prior && Object.keys(prior).length && !github.value.counts[repo]) { github.value.counts[repo] = prior; staleRepos.push(repo); }
+      }
+      state.github = { ...github.value, staleRepos, error: null };
+    }
     else { state.github = { ...(state.github ?? { counts: {}, unreadable: {}, merges: [], partialRepos: [] }), error: github.error }; result.errors.github = github.error; }
   } else {
     updates.cloudflare = await attempt(() => loadCloudflare(fetcher, budget, env, config, now));
