@@ -139,7 +139,8 @@ function renderCreatorGrid() {
     const pinned = index === 0 ? "Pinned. " : "";
     const label = `${pinned}${post.title}. ${post.eyebrow}. ${post.caption}`;
     const tile = `<a class="creator-post-tile tile-${post.slug}" href="${fallback}" data-post-link="${post.slug}" aria-label="Open post: ${attr(label)}">${renderTileVisual(post, index)}<span class="sp-tile-bar">${TILE_TITLES[post.slug] ?? post.title}</span></a>`;
-    return tile + (FEATURE_TILES[post.slug] ?? []).join("");
+    // Owner-hideable slot (#93, lib/homepage-content.ts): hiding a post removes its tile and its feature tiles.
+    return `<!--post:${post.slug}-->${tile}${(FEATURE_TILES[post.slug] ?? []).join("")}<!--/post:${post.slug}-->`;
   }).join("");
 }
 
@@ -184,7 +185,8 @@ function renderPostViews() {
     const opening = allReal ? { src: steps[0].screenshot.src, alt: steps[0].screenshot.alt } : { src: post.image, alt: post.imageAlt };
     const zoomLabel = `Open ${post.title} walkthrough image in the enlarged viewer`;
     const visual = `<figure class="post-main-visual${allReal ? " is-step-screenshot" : ""}"><div class="post-visual-stage"><button type="button" class="post-image-zoom" data-post-image-zoom aria-label="${attr(zoomLabel)}"><img src="${attr(opening.src)}" alt="${attr(opening.alt)}" width="960" height="960"></button>${visualHotspots}</div>${stepNav}</figure>`;
-    return `<article class="post-story" data-post-view="${post.slug}" aria-labelledby="post-title-${post.slug}" hidden><template class="post-visual-template">${visual}</template><div class="post-story-topline"><span>${post.eyebrow}</span></div><h2 id="post-title-${post.slug}">${post.title}</h2><p class="post-lead">${post.caption}</p>${actions}${facts}${decisionsSection}${techSection}${mobileVisualSlot}${walkthrough}<nav class="post-sequence" aria-label="Browse other posts"><button type="button" data-adjacent-post="previous">Previous post</button><button type="button" data-adjacent-post="next">Next post</button></nav></article>`;
+    // Owner-hideable slot (#93): removed together with the post's grid tile.
+    return `<!--postview:${post.slug}--><article class="post-story" data-post-view="${post.slug}" aria-labelledby="post-title-${post.slug}" hidden><template class="post-visual-template">${visual}</template><div class="post-story-topline"><span>${post.eyebrow}</span></div><h2 id="post-title-${post.slug}">${post.title}</h2><p class="post-lead">${post.caption}</p>${actions}${facts}${decisionsSection}${techSection}${mobileVisualSlot}${walkthrough}<nav class="post-sequence" aria-label="Browse other posts"><button type="button" data-adjacent-post="previous">Previous post</button><button type="button" data-adjacent-post="next">Next post</button></nav></article><!--/postview:${post.slug}-->`;
   }).join("");
 }
 

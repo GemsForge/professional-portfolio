@@ -4,15 +4,21 @@ import test from 'node:test';
 import {
   DEFAULT_HOMEPAGE_CONTENT,
   HOMEPAGE_FIELDS,
-  applyHomepageContent,
+  HOMEPAGE_POSTS,
   NETWORK_ERROR,
-  linkError,
-  requestJson,
+  applyHomepageContent,
   describeRestoreLoss,
   hasUnpublishedChanges,
+  isLastVisiblePost,
+  linkError,
+  requestJson,
+  sameHomepageContent,
+  togglePostHidden,
   validateHomepageContent,
 } from '../lib/homepage-content.ts';
+import { PROJECT_REGISTRY } from '../lib/project-registry.ts';
 import { PUBLISHED_CACHE_MS, publishedHomepage, siteContentRequest } from '../lib/site-content-server.ts';
+import { PORTFOLIO_POSTS } from '../scripts/project-catalog.mts';
 
 /**
  * Homepage content editing (#158): validation, owner-only access, draft and
@@ -445,4 +451,141 @@ test('publishing the live content again brings back a photo that was unpublished
   assert.notEqual(again.unchanged, true, 'not treated as nothing to publish');
   const after = JSON.parse(new TextDecoder().decode(env.BUCKET.data.get('portfolio/records/0f6b1c2e-1111-4a2b-9c3d-123456789abc.json').bytes));
   assert.equal(after.published, true, 'the Homepage-folder photo is public again');
+});
+
+/* Editable project posts (#93): the owner chooses which project posts the homepage grid shows. */
+
+test('every homepage project post is listed for the editor and has a tile and viewer slot', () => {
+  const catalog = PORTFOLIO_POSTS.filter((post) => post.category === 'project').map((post) => post.slug);
+  assert.deepEqual(HOMEPAGE_POSTS.map((post) => post.slug), catalog, 'editor list matches the grid order');
+  for (const slug of catalog) {
+    assert.match(pages['/'], new RegExp(`<!--post:${slug}--><a class="creator-post-tile tile-${slug}"`));
+    assert.match(pages['/'], new RegExp(`<!--postview:${slug}--><article class="post-story" data-post-view="${slug}"`));
+    assert.match(pages['/'], new RegExp(`<!--/postview:${slug}-->`));
+  }
+});
+
+test('hidden posts must be known, leave one post visible, and come back in grid order', () => {
+  assert.deepEqual(validateHomepageContent(edited({ hiddenPosts: undefined })).content.hiddenPosts, [], 'versions before #93 show every post');
+  const ordered = validateHomepageContent(edited({ hiddenPosts: ['hair-log', 'auralogbook', 'hair-log'] }));
+  assert.deepEqual(ordered.content.hiddenPosts, ['auralogbook', 'hair-log']);
+  for (const hiddenPosts of [['not-a-post'], 'auralogbook', [1], HOMEPAGE_POSTS.map((post) => post.slug)]) {
+    const result = validateHomepageContent(edited({ hiddenPosts }));
+    assert.equal(result.ok, false, JSON.stringify(hiddenPosts));
+    assert.deepEqual(result.errors.map((error) => error.field), ['hiddenPosts']);
+  }
+});
+
+test('hiding a post removes its tile, feature tiles, and viewer story and nothing else', () => {
+  const html = applyHomepageContent(pages['/'], validateHomepageContent(edited({ hiddenPosts: ['auralogbook'] })).content);
+  assert.doesNotMatch(html, /data-post-link="auralogbook"|data-post-view="auralogbook"/);
+  assert.doesNotMatch(html, /Quote post: at ADP/, 'the feature tile that follows the post goes with it');
+  for (const { slug } of HOMEPAGE_POSTS.slice(1)) {
+    assert.match(html, new RegExp(`data-post-link="${slug}"`));
+    assert.match(html, new RegExp(`data-post-view="${slug}"`));
+  }
+  assert.equal(applyHomepageContent(pages['/'], DEFAULT_HOMEPAGE_CONTENT), pages['/'], 'nothing hidden by default');
+});
+
+test('post visibility is a draft until published, and restoring an earlier version shows the posts again', async () => {
+  const env = { BUCKET: new Bucket() };
+  // Publish a real change first: publishing content that is already live adds no version (#187).
+  await save(env, edited({ role: 'First role' }));
+  const before = await (await call(env, `${API}/publish`, { method: 'POST' })).json();
+  await save(env, edited({ hiddenPosts: ['dev-wiki'] }));
+  assert.match(await publishedHomepage(env, pages['/']), /data-post-view="dev-wiki"/, 'a saved draft does not hide the post');
+  assert.doesNotMatch(await (await call(env, `${API}/preview?source=draft`)).text(), /data-post-view="dev-wiki"/, 'the draft preview hides it');
+  await call(env, `${API}/publish`, { method: 'POST' });
+  assert.doesNotMatch(await publishedHomepage(env, pages['/']), /data-post-(?:link|view)="dev-wiki"/);
+  await restore(env, before.published.versionId);
+  assert.match(await publishedHomepage(env, pages['/']), /data-post-view="dev-wiki"/);
+  const rejected = await save(env, edited({ hiddenPosts: HOMEPAGE_POSTS.map((post) => post.slug) }));
+  assert.equal(rejected.status, 400);
+});
+
+test('an older version without hidden posts does not count as different work before restore', () => {
+  const { hiddenPosts, ...older } = DEFAULT_HOMEPAGE_CONTENT;
+  assert.deepEqual(hiddenPosts, []);
+  assert.equal(describeRestoreLoss({ dirty: false, draft: { content: DEFAULT_HOMEPAGE_CONTENT }, published: { content: older } }), null);
+  assert.equal(describeRestoreLoss({ dirty: false, draft: { content: { ...DEFAULT_HOMEPAGE_CONTENT, hiddenPosts: ['hair-log'] } }, published: { content: older } }), 'your saved draft');
+});
+
+test('the last visible post cannot be unchecked, and the editor uses that rule', async () => {
+  const slugs = HOMEPAGE_POSTS.map((post) => post.slug);
+  const allButLast = slugs.slice(0, -1);
+  const last = slugs.at(-1);
+  assert.equal(isLastVisiblePost(allButLast, last), true, 'the only shown post is locked');
+  for (const slug of allButLast) assert.equal(isLastVisiblePost(allButLast, slug), false, `${slug} is hidden, so it can be checked again`);
+  assert.equal(isLastVisiblePost([], last), false, 'nothing is locked while several posts are shown');
+  // Stale slugs in the list must not make the count wrong.
+  assert.equal(isLastVisiblePost(['retired-post', ...slugs.slice(0, -2)], last), false, 'two posts still shown');
+  const editor = await readFile(new URL('../components/homepage-editor.tsx', import.meta.url), 'utf8');
+  assert.match(editor, /disabled=\{isLastVisiblePost\(hidden, post\.slug\)\}/);
+  assert.match(editor, /onChange\(togglePostHidden\(hidden, post\.slug, event\.target\.checked\)\)/);
+});
+
+test('toggling posts always returns the hidden list in grid order', () => {
+  const [first, second, third] = HOMEPAGE_POSTS.map((post) => post.slug);
+  let hidden = togglePostHidden([], third, false);
+  hidden = togglePostHidden(hidden, first, false);
+  hidden = togglePostHidden(hidden, second, false);
+  assert.deepEqual(hidden, [first, second, third], 'clicked third, first, second; saved in grid order');
+  assert.deepEqual(togglePostHidden(hidden, second, true), [first, third]);
+  assert.deepEqual(togglePostHidden(hidden, first, false), [first, second, third], 'no duplicates');
+});
+
+test('a stored version naming a post that no longer exists still publishes, renders, and restores', async () => {
+  const env = { BUCKET: new Bucket() };
+  await save(env, edited({ role: 'Live role', hiddenPosts: ['dev-wiki'] }));
+  const first = await (await call(env, `${API}/publish`, { method: 'POST' })).json();
+  // Simulate a post renamed after it was hidden: rewrite the stored version and published copy.
+  for (const key of ['site-content/homepage/published.json', `site-content/homepage/versions/${first.published.versionId}.json`]) {
+    const stored = await (await env.BUCKET.get(key)).json();
+    stored.content.hiddenPosts = ['dev-wiki', 'retired-post'];
+    await env.BUCKET.put(key, JSON.stringify(stored));
+  }
+  const html = await publishedHomepage(env, pages['/']);
+  assert.notEqual(html, pages['/'], 'the published content is served, not the built default');
+  assert.match(html, /<!--home:role-->Live role<!--\/home:role-->/);
+  assert.doesNotMatch(html, /data-post-view="dev-wiki"/, 'known hidden posts stay hidden');
+
+  const loaded = await (await call(env, API)).json();
+  assert.deepEqual(loaded.published.content.hiddenPosts, ['dev-wiki'], 'the editor loads without the stale slug');
+
+  await save(env, edited({ role: 'Newer role' }));
+  await call(env, `${API}/publish`, { method: 'POST' });
+  const restored = await restore(env, first.published.versionId);
+  assert.equal(restored.status, 200);
+  const body = await restored.json();
+  assert.deepEqual(body.published.content.hiddenPosts, ['dev-wiki'], 'the restored version drops the stale slug');
+  assert.match(await publishedHomepage(env, pages['/']), /<!--home:role-->Live role<!--\/home:role-->/);
+
+  const saved = await save(env, edited({ hiddenPosts: ['retired-post'] }));
+  assert.equal(saved.status, 400, 'saves from the editor stay strict');
+});
+
+test('stored content that would hide every remaining post shows every post instead', () => {
+  const slugs = HOMEPAGE_POSTS.map((post) => post.slug);
+  const stored = validateHomepageContent(edited({ hiddenPosts: [...slugs, 'retired-post'] }), { stored: true });
+  assert.equal(stored.ok, true);
+  assert.deepEqual(stored.content.hiddenPosts, []);
+  assert.equal(validateHomepageContent(edited({ hiddenPosts: ['retired-post'] }), { stored: true }).ok, true);
+  assert.equal(validateHomepageContent(edited({ hiddenPosts: 'dev-wiki' }), { stored: true }).ok, false, 'malformed lists are still rejected');
+  assert.equal(validateHomepageContent(edited({ name: '' }), { stored: true }).ok, false, 'other fields stay strict');
+});
+
+test('unsaved-changes state treats a missing hidden post list as none hidden', async () => {
+  const older = structuredClone(DEFAULT_HOMEPAGE_CONTENT);
+  delete older.hiddenPosts;
+  assert.equal(sameHomepageContent(older, { ...DEFAULT_HOMEPAGE_CONTENT, hiddenPosts: [] }), true, 'uncheck then re-check is not a change');
+  assert.equal(sameHomepageContent(older, { ...DEFAULT_HOMEPAGE_CONTENT, hiddenPosts: ['hair-log'] }), false);
+  const hook = await readFile(new URL('../hooks/use-homepage-editor.ts', import.meta.url), 'utf8');
+  assert.match(hook, /const dirty = !sameHomepageContent\(content, baseline\);/);
+});
+
+test('homepage posts and the media registry name the same projects', () => {
+  // The registry also keeps the non-post Homepage image folder; see the HOMEPAGE_POSTS comment.
+  const notPosts = ['homepage'];
+  const registry = PROJECT_REGISTRY.map((project) => project.slug).filter((slug) => !notPosts.includes(slug));
+  assert.deepEqual([...registry].sort(), HOMEPAGE_POSTS.map((post) => post.slug).sort());
 });
