@@ -119,8 +119,27 @@ const site = {
 export default {
   async fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
     if (import.meta.env.DEV) return site.fetch(request, env, ctx);
-    const redirect = accessAuthRedirect(new URL(request.url));
-    if (redirect) return redirect;
-    return site.fetch(await withAccessIdentity(request, env), env, ctx);
+    const deploy = env as unknown as DeployVars;
+    const url = new URL(request.url);
+    // Lets smoke checks confirm which commit and environment a host serves (#162).
+    if (url.pathname === '/__version') {
+      return Response.json(
+        { target: deploy.DEPLOY_TARGET || 'production', sha: deploy.DEPLOY_SHA || null },
+        { headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } },
+      );
+    }
+    const redirect = accessAuthRedirect(url);
+    const response = redirect ?? await site.fetch(await withAccessIdentity(request, env), env, ctx);
+    return deploy.DEPLOY_TARGET === 'staging' ? noIndex(response) : response;
   },
 };
+
+/** Build-time Worker vars written by `scripts/deploy-target.mjs`. */
+type DeployVars = { DEPLOY_TARGET?: string; DEPLOY_SHA?: string };
+
+/** Keeps every staging response, including redirects, out of search indexes. */
+function noIndex(response: Response) {
+  const copy = new Response(response.body, response);
+  copy.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  return copy;
+}
