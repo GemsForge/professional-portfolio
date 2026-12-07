@@ -38,6 +38,16 @@ and `[label](url new-tab)`. Run `npm run build` (or
 The project name, pre-title, lead, and banner image are shared with project
 cards and stay in `scripts/project-catalog.mts`.
 
+## Listing products for sale
+
+The Projects page can show a **Shipped & selling** section for GemsForge products that are live and for sale (#153). Add each approved product to `PRODUCTS` in `content/products/index.ts`. Fields are documented in `content/products/types.ts`:
+
+- `slug`, `name`, `pitch` (140 characters or fewer), `platform`, `launched` (`YYYY-MM`), `priceModel`, and `purchaseUrl` (`https://` only) are required.
+- `projectSlug` (optional) adds a "Live · For sale" badge to that project's card.
+- `proof` (optional) shows one approved quote, user count, or rating.
+
+The list starts empty, so the page shows nothing until products are added. Publish only owner-approved copy. Never list revenue figures or customer identities without an explicit owner decision. The build checks every entry and stops on a bad slug, date, or link. Purchase links open in a new tab with `rel="noopener noreferrer"`. Storefront links can go stale, so recheck them when a product moves.
+
 ## Editing homepage content
 
 Open **Site content** (`/admin/site-content`) from the studio. The first slice edits the homepage profile header only: the name heading, role, focus line, highlight lines, location, profile links, and profile photo. Text is plain text; markup, unsupported fields, and links other than site paths, `https://` addresses, and `mailto:` are rejected with a message beside the field.

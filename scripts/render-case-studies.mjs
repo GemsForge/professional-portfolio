@@ -105,3 +105,39 @@ export async function renderCaseStudyPages(projects) {
   }
   return pages;
 }
+
+/** Folders compiled for the Shipped & Selling products (#153), kept apart from the case study cache. */
+const PRODUCT_DIRS = ["components/products", "content/products"];
+const PRODUCT_OUT_DIR = path.resolve("node_modules/.cache/products");
+
+/**
+ * Renders the Projects page product section and the card badges from
+ * `content/products/index.ts` (#153), after type-checking the product
+ * components and data with the same rules as the case studies.
+ *
+ * @param {string[]} projectSlugs Catalog project slugs a product may badge.
+ * @param {import("../content/products/types.ts").ProductListing[]} [products] Overrides the catalog list (tests only).
+ * @returns {Promise<{ showcase: string, badges: Map<string, string> }>} Section HTML (empty with no products)
+ * and badge HTML keyed by project slug.
+ * @throws When a product entry is invalid, listing every problem, so a bad link never publishes.
+ */
+export async function renderProductMarkup(projectSlugs, products) {
+  await rm(PRODUCT_OUT_DIR, { recursive: true, force: true });
+  await mkdir(PRODUCT_OUT_DIR, { recursive: true });
+  await writeFile(path.join(PRODUCT_OUT_DIR, "package.json"), '{"type":"module"}\n');
+  const files = [];
+  for (const dir of PRODUCT_DIRS) {
+    for (const name of await readdir(dir)) if (/\.tsx?$/.test(name)) files.push(path.resolve(dir, name));
+  }
+  compileCaseStudies(files, PRODUCT_OUT_DIR);
+  const showcaseModule = await import(pathToFileURL(path.join(PRODUCT_OUT_DIR, "components/products/product-showcase.js")).href);
+  const list = products ?? (await import(pathToFileURL(path.join(PRODUCT_OUT_DIR, "content/products/index.js")).href)).PRODUCTS;
+  const problems = showcaseModule.validateProducts(list, projectSlugs);
+  if (problems.length) throw new Error(`content/products/index.ts has invalid products:\n${problems.join("\n")}`);
+  const showcase = renderToStaticMarkup(createElement(showcaseModule.ProductShowcase, { products: list }));
+  const badges = new Map(list.filter((product) => product.projectSlug).map((product) => [
+    product.projectSlug,
+    renderToStaticMarkup(createElement(showcaseModule.ProductBadge, { name: product.name })),
+  ]));
+  return { showcase, badges };
+}

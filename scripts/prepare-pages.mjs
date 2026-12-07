@@ -6,7 +6,7 @@ import { siApple, siDotnet, siMui, siMoq, siOpenjdk, siPostgresql, siSpotify, si
 import { renderDependencyGroup } from "./auralogbook-dependencies.mts";
 import { applySocialMetadata, renderRobots, renderSitemap } from "./site-metadata.mjs";
 import { HOME_PROJECT_SLUGS, PORTFOLIO_POSTS, PROJECTS, renderProjectCard } from "./project-catalog.mts";
-import { renderCaseStudyPages } from "./render-case-studies.mjs";
+import { renderCaseStudyPages, renderProductMarkup } from "./render-case-studies.mjs";
 import { applySiteRedesign } from "./site-redesign.mjs";
 
 const source = path.resolve("static-source");
@@ -188,6 +188,9 @@ function renderPostViews() {
   }).join("");
 }
 
+// Shipped & Selling products (#153): rendered once from content/products/ and placed on the Projects page.
+const productMarkup = await renderProductMarkup(Object.keys(PROJECTS));
+
 async function visit(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const file = path.join(directory, entry.name);
@@ -223,8 +226,12 @@ async function visit(directory) {
       for (const project of projects) {
         text = text.replace(
           new RegExp(`<article class="project"><a href="/portfolio/projects/${project.slug}/"[\\s\\S]*?<\\/article>`),
-          renderProjectCard(project),
+          renderProjectCard(project, productMarkup.badges.get(project.slug)),
         );
+      }
+      if (route === "/portfolio/projects/") {
+        if (!text.includes("<!--products-->")) throw new Error("The Projects page has no <!--products--> slot.");
+        text = text.replace("<!--products-->", productMarkup.showcase);
       }
     }
 

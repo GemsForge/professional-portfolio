@@ -328,9 +328,15 @@ export const PORTFOLIO_POSTS: PortfolioPostDefinition[] = [
  * pages. data-filter ties the card to its focus ring (see projects-redesign.js); the cover link stays out of the tab
  * order because the "Explore" link below is the card's single keyboard stop.
  */
-export function renderProjectCard(project: ProjectDefinition) {
+/**
+ * Renders a Projects index card as static HTML.
+ *
+ * @param project Catalog entry for the card.
+ * @param badge Optional pre-rendered "Live · For sale" badge (#153) shown over the card image.
+ */
+export function renderProjectCard(project: ProjectDefinition, badge = "") {
   const tags = project.technologies.map(({ label, icon }) => `<span class="tech-chip">${icon ? `<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="${iconPath(icon)}"/></svg>` : ""}<span>${label}</span></span>`).join("");
-  return `<article class="project rd-post" data-filter="${project.focus}"><a href="/portfolio/projects/${project.slug}/" class="project-visual" tabindex="-1" aria-hidden="true"><img src="${project.image}" alt="" loading="lazy"><span class="rd-kind">${PROJECT_FOCUS_LABELS[project.focus]}</span></a><div class="rd-post-body"><div class="project-meta">${project.preTitle}</div><h3>${project.name}</h3><p>${project.description}</p><div class="tags" aria-label="Technologies and project themes">${tags}</div><a class="worklink" href="/portfolio/projects/${project.slug}/">${project.cardLinkLabel}</a></div></article>`;
+  return `<article class="project rd-post" data-filter="${project.focus}"><a href="/portfolio/projects/${project.slug}/" class="project-visual" tabindex="-1" aria-hidden="true"><img src="${project.image}" alt="" loading="lazy"><span class="rd-kind">${PROJECT_FOCUS_LABELS[project.focus]}</span></a><div class="rd-post-body">${badge}<div class="project-meta">${project.preTitle}</div><h3>${project.name}</h3><p>${project.description}</p><div class="tags" aria-label="Technologies and project themes">${tags}</div><a class="worklink" href="/portfolio/projects/${project.slug}/">${project.cardLinkLabel}</a></div></article>`;
 }
 
 /** Resolves the bundled Simple Icons path used by static project cards. */
