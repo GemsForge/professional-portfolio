@@ -238,7 +238,10 @@ test('the worker routes the inbox APIs before public pages and runs retention on
   assert.match(worker, /route==='\/contact\/'\) return publishedContactPage\(env,page\)\.then\(\(html\)=>new Response\(contactPageWithInquiryForm\(env,html\)/);
   assert.match(worker, /async scheduled\([\s\S]*purgeExpiredInquiries/);
   const vite = await readFile(new URL('../vite.config.ts', import.meta.url), 'utf8');
-  assert.match(vite, /triggers: \{ crons: \["17 3 \* \* \*"\] \}/);
+  // Crons come from cronsFor (#211); the daily retention run is on every target.
+  assert.match(vite, /triggers: \{ crons: cronsFor\(resolvedTarget\.target\) \}/);
+  const { cronsFor } = await import('../scripts/deploy-target.mjs');
+  for (const target of ['production', 'staging']) assert.ok(cronsFor(target).includes('17 3 * * *'), target);
 });
 
 test('concurrent submissions cannot pass the per-sender limit, and a failed check keeps the quota (#208 review)', async () => {

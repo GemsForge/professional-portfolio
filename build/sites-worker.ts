@@ -13,6 +13,7 @@ import { bookingRequest, publishedContactPage } from "../lib/booking-server";
 import { isStudioPath, resolveStudioRoute } from "../lib/studio-routes";
 import { OWNER_DASHBOARD_API } from "../lib/owner-dashboard";
 import { ownerDashboardRequest } from "../lib/owner-dashboard-server";
+import { REFRESH_CRON, groupForTime, refreshGroup, workerRefreshOn } from "../lib/owner-dashboard-refresh";
 import { INQUIRY_API, OWNER_INQUIRY_API, contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from "../lib/inquiry-server";
 import {PROJECT_OPTIONS_HTML} from "../lib/project-registry.ts";
 import walkthroughSteps from "../lib/walkthrough-steps.json";
@@ -175,10 +176,18 @@ export default {
     return deploy.DEPLOY_TARGET === 'staging' ? noIndex(response) : response;
   },
   /**
-   * Daily cron (`triggers.crons` in vite.config.ts): applies the #167 inbox
-   * retention rules. Does nothing until the `INQUIRIES_DB` database exists.
+   * Crons (`cronsFor` in scripts/deploy-target.mjs):
+   * - Daily: applies the #167 inbox retention rules. Does nothing until the
+   *   `INQUIRIES_DB` database exists.
+   * - Every 5 minutes, production only: refreshes one owner dashboard source
+   *   group in rotation (#211). Does nothing until `DASHBOARD_WORKER_REFRESH`
+   *   is `on`.
    */
-  async scheduled(_controller: ScheduledController, env: Cloudflare.Env, ctx: ExecutionContext) {
+  async scheduled(controller: ScheduledController, env: Cloudflare.Env, ctx: ExecutionContext) {
+    if (controller.cron === REFRESH_CRON) {
+      if (workerRefreshOn(env)) ctx.waitUntil(refreshGroup(groupForTime(controller.scheduledTime), env).then(() => undefined));
+      return;
+    }
     if (env.INQUIRIES_DB) ctx.waitUntil(purgeExpiredInquiries(env.INQUIRIES_DB).then(() => undefined));
   },
 };

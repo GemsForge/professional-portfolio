@@ -14,22 +14,26 @@
  * (401), a timestamp more than {@link MAX_SKEW_SECONDS} from now (401), a
  * timestamp not newer than the last accepted push, which blocks replays (409),
  * a push that lost a race with another one (409, via a conditional R2 write),
- * and JSON that fails `validateSnapshot` (422). Responses never echo stored
+ * and JSON that fails `validateSnapshot` (422). An optional `config` field
+ * carries the Sheet mappings for the Worker refresh (#211); it is validated
+ * and saved to `owner/dashboard/config.json`. While `DASHBOARD_WORKER_REFRESH`
+ * is `on`, the Worker-owned sections already saved are kept and only the
+ * Google sections are taken from the push. Responses never echo stored
  * data. The endpoint is temporary: it goes away once the Worker reads Google
  * itself (#212).
  */
 import { OWNER_DASHBOARD_API, validateSnapshot } from "./owner-dashboard.ts";
+import { validateConfig } from "./owner-dashboard-sources.ts";
+import { CONFIG_KEY, INGEST_TIMESTAMP_META, SNAPSHOT_KEY, WORKER_SECTIONS, workerRefreshOn } from "./owner-dashboard-keys.ts";
 
-/** R2 key of the one stored snapshot. Never served by a public route; re-exported by `owner-dashboard-server.ts`. */
-export const SNAPSHOT_KEY = "owner/dashboard/snapshot.json";
+export { INGEST_TIMESTAMP_META, SNAPSHOT_KEY };
+
 /** Path Apps Script posts to. */
 export const OWNER_DASHBOARD_INGEST_API = `${OWNER_DASHBOARD_API}/ingest`;
 /** Largest accepted body. Today's snapshot is well under 64 KB. */
 export const MAX_INGEST_BYTES = 256 * 1024;
 /** Allowed clock difference between Apps Script and the Worker (5 minutes). */
 export const MAX_SKEW_SECONDS = 300;
-/** R2 custom metadata key holding the timestamp of the last accepted push. */
-export const INGEST_TIMESTAMP_META = "ingestTimestamp";
 
 const HEADERS = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" };
 const reply = (body: unknown, status: number) => Response.json(body, { status, headers: HEADERS });
@@ -78,7 +82,7 @@ function sameText(a: string, b: string): boolean {
  */
 export async function ownerDashboardIngest(
   request: Request,
-  env: { BUCKET?: R2Bucket; DASHBOARD_INGEST_SECRET?: string },
+  env: { BUCKET?: R2Bucket; DASHBOARD_INGEST_SECRET?: string; DASHBOARD_WORKER_REFRESH?: string },
   now: () => number = Date.now,
 ): Promise<Response> {
   if (request.method !== "POST") return reply({ error: "Send the snapshot with POST." }, 405);
@@ -104,16 +108,35 @@ export async function ownerDashboardIngest(
   try { raw = JSON.parse(body); } catch { return reply({ error: "The snapshot is not valid JSON." }, 422); }
   const check = validateSnapshot(raw);
   if (!check.ok) return reply({ error: `The snapshot was rejected: ${check.error}` }, 422);
+  // Optional Sheet mappings for the Worker refresh (#211), sent alongside the snapshot.
+  const pushedConfig = (raw as { config?: unknown }).config;
+  const config = pushedConfig === undefined ? null : validateConfig(pushedConfig);
+  if (config && !config.ok) return reply({ error: `The configuration was rejected: ${config.error}` }, 422);
+
+  // While the Worker refreshes its own sections (#211), keep those and take only the Google ones from the push.
+  let snapshot = check.snapshot;
+  if (workerRefreshOn(env) && current) {
+    const stored = await env.BUCKET.get(SNAPSHOT_KEY);
+    const saved = stored ? validateSnapshot(await stored.json<unknown>().catch(() => null)) : null;
+    if (saved?.ok) {
+      const sections = { ...snapshot.sections };
+      for (const name of WORKER_SECTIONS) {
+        if (saved.snapshot.sections[name]) sections[name] = saved.snapshot.sections[name];
+      }
+      snapshot = { refreshedAt: snapshot.refreshedAt, sections };
+    }
+  }
 
   // Store the validated form, not the raw body, so unknown sections are dropped.
   // The write is conditional on the object the replay check read (its etag, or
   // "no object yet"), so when two pushes race, the loser's write fails instead
   // of replacing a newer snapshot with an older one.
-  const stored = await env.BUCKET.put(SNAPSHOT_KEY, JSON.stringify(check.snapshot), {
+  const stored = await env.BUCKET.put(SNAPSHOT_KEY, JSON.stringify(snapshot), {
     onlyIf: current ? { etagMatches: current.etag } : new Headers({ "If-None-Match": "*" }),
     httpMetadata: { contentType: "application/json" },
     customMetadata: { [INGEST_TIMESTAMP_META]: timestamp },
   });
   if (!stored) return reply({ error: "Another push was saved at the same time. The next refresh will try again." }, 409);
+  if (config?.ok) await env.BUCKET.put(CONFIG_KEY, JSON.stringify(config.config), { httpMetadata: { contentType: "application/json" } });
   return reply({ ok: true, refreshedAt: check.snapshot.refreshedAt }, 200);
 }
