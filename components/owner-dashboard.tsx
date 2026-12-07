@@ -140,11 +140,15 @@ export function OwnerDashboard() {
       <ul className="dash-kpis" aria-label="Key numbers">
         {cards.map((kpi) => (
           <li key={kpi.id} className={`dash-kpi dash-kpi-${kpi.tone}`}>
-            <span className="dash-kpi-label">{kpi.label}</span>
+            {/* Compact card: label and status chip share the top row so five cards fit one short row. */}
+            <span className="dash-kpi-head">
+              <span className="dash-kpi-label">{kpi.label}</span>
+              <span className={`dash-chip dash-chip-${kpi.chip.tone}`}>{kpi.chip.text}</span>
+            </span>
             <strong className="dash-kpi-value">{kpi.value ?? "—"}</strong>
-            <span className={`dash-chip dash-chip-${kpi.chip.tone}`}>{kpi.chip.text}</span>
-            <span className="dash-kpi-detail">{kpi.detail} · {kpi.freshness}</span>
-            {kpi.sourceUrl ? <a className="dash-source" href={kpi.sourceUrl} target="_blank" rel="noopener noreferrer">Open source for {kpi.label.toLowerCase()}<span className="visually-hidden"> (opens in a new tab)</span></a> : null}
+            {/* The banner already says when everything refreshed, so a card only repeats its date when that data is stale. */}
+            <span className="dash-kpi-detail">{kpi.detail}{kpi.tone === "stale" ? ` · ${kpi.freshness}` : ""}</span>
+            {kpi.sourceUrl ? <a className="dash-source" href={kpi.sourceUrl} target="_blank" rel="noopener noreferrer">Open source<span className="visually-hidden"> for {kpi.label.toLowerCase()} (opens in a new tab)</span></a> : null}
           </li>
         ))}
       </ul>
