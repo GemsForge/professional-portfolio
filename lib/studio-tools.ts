@@ -30,6 +30,8 @@ export interface StudioTool {
   href: string;
   /** Availability shown in navigation and cards. */
   status: StudioToolStatus;
+  /** For available tools: verb-led card button text that names the first thing to do there. */
+  actionLabel?: string;
   /** GitHub story that delivers or tracks the tool. */
   issue?: number;
   /**
@@ -53,6 +55,7 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     description: "Upload, publish, and place screenshots, videos, and PDFs on portfolio projects.",
     href: ASSETS_MANAGER_PATH,
     status: "available",
+    actionLabel: "Upload a project asset",
     workspaceStep: "project-assets",
   },
   {
@@ -61,6 +64,7 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     description: "Add reference files to the Developer Wiki and publish or remove saved references.",
     href: `${ASSETS_MANAGER_PATH}?step=wiki-uploader`,
     status: "available",
+    actionLabel: "Add a wiki reference",
     workspaceStep: "wiki-uploader",
   },
   {
@@ -69,6 +73,7 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     description: "Browse the owner view of handbooks, governance, delivery references, and tool assets.",
     href: "/admin/knowledge",
     status: "available",
+    actionLabel: "Browse the Dev Wiki",
   },
   {
     id: "site-content",

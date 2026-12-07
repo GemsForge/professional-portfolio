@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { adminPageRequest, ownerPageGate } from '../lib/media-server.ts';
 import { ASSETS_MANAGER_PATH, isStudioPath, resolveStudioRoute } from '../lib/studio-routes.ts';
 import { renderStudioNav, studioNavCurrentLabel } from '../lib/studio-nav.ts';
-import { summarizeStudioStats } from '../lib/studio-stats.ts';
+import { summarizeStudioStats, studioNextActions } from '../lib/studio-stats.ts';
 import { AVAILABLE_STUDIO_TOOLS, PLANNED_STUDIO_TOOLS, STUDIO_TOOLS, plannedStudioTool } from '../lib/studio-tools.ts';
 
 const site = 'https://www.gemsforge.com';
@@ -193,6 +193,25 @@ test('studio home status lines count drafts and stay blank when an API is unavai
     'wiki-uploader': 'No draft references waiting',
     'dev-wiki': '0 published references',
   });
+});
+
+test('studio home attention list shows only waiting work and never claims all clear without data', () => {
+  const paths = { assets: '/admin/assets/', wikiUploader: '/admin/assets/?step=wiki-uploader' };
+  assert.deepEqual(studioNextActions(null, null, paths), { status: 'unavailable' });
+  assert.deepEqual(studioNextActions([{ published: true }], [{}, { published: true }], paths), { status: 'ready', items: [], partial: false });
+  const next = studioNextActions(
+    [{ published: false }, { published: true }],
+    [{ published: false }, { published: false }, {}],
+    paths,
+  );
+  assert.equal(next.status, 'ready');
+  assert.equal(next.partial, false);
+  assert.deepEqual(next.items.map((item) => [item.id, item.count, item.title, item.href]), [
+    ['publish-references', 2, '2 draft wiki references', paths.wikiUploader],
+    ['publish-assets', 1, '1 project asset draft', paths.assets],
+  ]);
+  const partial = studioNextActions(null, [{ published: false }], paths);
+  assert.equal(partial.status === 'ready' && partial.partial, true, 'one unreadable API is flagged');
 });
 
 test('studio pages label planned tools and every owner surface links back to the studio home', async () => {
