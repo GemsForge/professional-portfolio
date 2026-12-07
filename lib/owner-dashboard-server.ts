@@ -12,19 +12,23 @@
  *   the first refresh. A stored object that fails validation is reported as an
  *   error instead of being shown, so a broken write never renders as zeros.
  *
- * Signed out answers 401 and a signed-in non-owner 403, with no data.
+ * Signed out answers 401 and a signed-in non-owner 403, with no data. The one
+ * exception is `POST /api/owner-dashboard/ingest` (#210), which writes only and
+ * is authenticated by signature in `owner-dashboard-ingest.ts`.
  */
 import { OWNER_DASHBOARD_API, validateSnapshot } from "./owner-dashboard.ts";
 import { isOwner } from "./media-server.ts";
+import { OWNER_DASHBOARD_INGEST_API, SNAPSHOT_KEY, ownerDashboardIngest } from "./owner-dashboard-ingest.ts";
 
-/** R2 key of the one stored snapshot. Never served by a public route. */
-export const SNAPSHOT_KEY = "owner/dashboard/snapshot.json";
+export { SNAPSHOT_KEY };
 
 const PRIVATE_HEADERS = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" };
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: PRIVATE_HEADERS });
 
 /** Answers `/api/owner-dashboard`; every response is private and uncached. */
-export async function ownerDashboardRequest(request: Request, env: { BUCKET?: R2Bucket }): Promise<Response> {
+export async function ownerDashboardRequest(request: Request, env: { BUCKET?: R2Bucket; DASHBOARD_INGEST_SECRET?: string }): Promise<Response> {
+  // Apps Script has no owner session; the ingest route proves itself with an HMAC signature instead (#210).
+  if (new URL(request.url).pathname === OWNER_DASHBOARD_INGEST_API) return ownerDashboardIngest(request, env);
   if (!isOwner(request)) {
     return json({ error: "Only the portfolio owner can view the dashboard." }, request.headers.get("oai-authenticated-user-id") ? 403 : 401);
   }
