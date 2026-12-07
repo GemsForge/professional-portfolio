@@ -1,27 +1,39 @@
-# Automatic deployment of the portfolio Worker (#162).
+# Automatic deployment of the portfolio Worker (#162, #163).
 #
 # - A push to `staging` (a merged, reviewed PR) deploys the isolated staging
 #   Worker at https://portfolio-staging.gemsforge.com.
-# - "Run workflow" redeploys staging from a reviewed branch, tag or commit.
-# - Nothing here can reach the production Worker: the environment is chosen
-#   from the branch, the build is generated for that environment, and
-#   scripts/verify-deploy-config.mjs refuses a config that names production.
+# - A push to `main` (an approved release PR from staging, see
+#   release-guard.yml) deploys the production Worker at gemsforge.com and
+#   www.gemsforge.com.
+# - "Run workflow" redeploys staging from a reviewed ref, or redeploys
+#   production from `main` only.
+# - The environment is chosen from the branch, the build is generated for
+#   that environment, and scripts/verify-deploy-config.mjs refuses a config
+#   that names any other environment, so a feature branch can never reach the
+#   production Worker.
 #
-# Readiness gate: the repository variable STAGING_DEPLOY_ENABLED must be
-# "true". Until the one-time setup in docs/cloudflare-deployment.md is done,
-# runs end with a notice instead of deploying.
+# Readiness gates (repository variables, "true" to enable):
+#   staging:    STAGING_DEPLOY_ENABLED
+#   production: PRODUCTION_DEPLOY_ENABLED and PRODUCTION_ASSETS_READY
+# A run whose gate is off ends with a notice instead of deploying.
 # Credentials: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are secrets of
-# the GitHub `staging` environment; ACCESS_AUD is a variable of the same
-# environment (the staging Access application's audience tag).
+# the GitHub `staging` and `production` environments; staging's ACCESS_AUD is
+# a variable of the `staging` environment. The `production` environment's
+# required reviewer approves each production run before it starts.
 name: Deploy
 
 on:
   push:
-    branches: [staging]
+    branches: [staging, main]
   workflow_dispatch:
     inputs:
+      environment:
+        description: Environment to deploy
+        type: choice
+        options: [staging, production]
+        default: staging
       ref:
-        description: Reviewed branch, tag or commit to deploy to staging
+        description: Staging only - reviewed branch, tag or commit (production always deploys main)
         required: true
         default: staging
 
@@ -36,18 +48,42 @@ jobs:
       environment: ${{ steps.gate.outputs.environment }}
       ready: ${{ steps.gate.outputs.ready }}
     steps:
-      - name: Choose the environment and check its gate
+      - name: Choose the environment and check its gates
         id: gate
         env:
+          EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.ref_name }}
+          REQUESTED: ${{ inputs.environment }}
           STAGING_DEPLOY_ENABLED: ${{ vars.STAGING_DEPLOY_ENABLED }}
+          PRODUCTION_DEPLOY_ENABLED: ${{ vars.PRODUCTION_DEPLOY_ENABLED }}
+          PRODUCTION_ASSETS_READY: ${{ vars.PRODUCTION_ASSETS_READY }}
         run: |
-          echo "environment=staging" >> "$GITHUB_OUTPUT"
-          if [ "$STAGING_DEPLOY_ENABLED" = "true" ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
+          # Pushes map branch to environment; manual runs name it explicitly.
+          if [ "$EVENT" = "push" ]; then
+            case "$BRANCH" in
+              main) environment=production ;;
+              staging) environment=staging ;;
+              *) echo "::error::No environment deploys from $BRANCH."; exit 1 ;;
+            esac
           else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
+            environment="$REQUESTED"
+          fi
+          echo "environment=$environment" >> "$GITHUB_OUTPUT"
+
+          if [ "$environment" = "production" ]; then
+            if [ "$PRODUCTION_DEPLOY_ENABLED" = "true" ] && [ "$PRODUCTION_ASSETS_READY" = "true" ]; then
+              ready=true
+            else
+              ready=false
+              echo "::notice title=Production deploy skipped::PRODUCTION_DEPLOY_ENABLED is '${PRODUCTION_DEPLOY_ENABLED:-unset}' and PRODUCTION_ASSETS_READY is '${PRODUCTION_ASSETS_READY:-unset}'; both must be true."
+            fi
+          elif [ "$STAGING_DEPLOY_ENABLED" = "true" ]; then
+            ready=true
+          else
+            ready=false
             echo "::notice title=Staging deploy skipped::Set the repository variable STAGING_DEPLOY_ENABLED=true after the one-time staging setup."
           fi
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
 
   deploy:
     name: Deploy ${{ needs.preflight.outputs.environment }}
@@ -61,11 +97,12 @@ jobs:
       cancel-in-progress: false
     environment:
       name: ${{ needs.preflight.outputs.environment }}
-      url: https://portfolio-staging.gemsforge.com
+      url: ${{ needs.preflight.outputs.environment == 'production' && 'https://www.gemsforge.com' || 'https://portfolio-staging.gemsforge.com' }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          # Production always builds main as pushed; only staging takes a chosen ref.
+          ref: ${{ needs.preflight.outputs.environment == 'production' && (github.event_name == 'push' && github.sha || 'main') || inputs.ref || github.sha }}
           persist-credentials: false
 
       - name: Record the source commit
@@ -81,7 +118,7 @@ jobs:
       - run: npm run lint
       - run: npm run test:deploy
 
-      - name: Build the staging Worker
+      - name: Build the ${{ needs.preflight.outputs.environment }} Worker
         run: npm run build
         env:
           PORTFOLIO_DEPLOY_ENV: ${{ needs.preflight.outputs.environment }}
@@ -119,3 +156,8 @@ jobs:
 
       - name: Smoke check the live environment
         run: node scripts/smoke-deploy.mjs "${{ needs.preflight.outputs.environment }}" --sha "${{ steps.source.outputs.sha }}"
+
+      - name: Explain how to recover a failed production deploy
+        if: failure() && steps.wrangler.outcome == 'success' && needs.preflight.outputs.environment == 'production'
+        run: |
+          echo "::error title=Production smoke check failed::Version ${{ steps.wrangler.outputs.version }} is live but failed its smoke check. Roll back with 'npx wrangler rollback --name gemsforge-portfolio' (see docs/cloudflare-deployment.md, Rollback)."

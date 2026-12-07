@@ -22,7 +22,7 @@ into `dist/server/wrangler.json`.
 | Access application | `gemsforge.com` (AUD in the table) | `portfolio-staging` (AUD from the `staging` environment variable `ACCESS_AUD`) |
 | `workers.dev` URL | on | off |
 | Search indexing | allowed | `X-Robots-Tag: noindex, nofollow` |
-| Deploys | manual (below) until #163 | automatic on push to `staging` |
+| Deploys | automatic on an approved release merge to `main` (#163) | automatic on push to `staging` (#162) |
 
 Every Worker response carries `X-Deploy-Environment` and `X-Deploy-Sha`
 (`lib/deploy-headers.ts`), so anyone can confirm which commit an environment
@@ -52,9 +52,14 @@ serves: `curl -sI https://portfolio-staging.gemsforge.com/ | grep -i x-deploy`.
 ## Source of truth
 
 - GitHub `main` is the source of truth for portfolio code and content.
-- Production deployment is still a manual, explicit action (sequence below).
-  `.github/workflows/deploy.yml` deploys staging only; it cannot target the
-  production Worker.
+- `staging` is the integration branch. Feature PRs target it; every commit
+  on it deploys to staging.
+- `main` is the production branch. It changes only through a release PR from
+  a staging commit that deployed and passed its smoke check
+  (`.github/workflows/release-guard.yml`).
+- `.github/workflows/deploy.yml` deploys staging from `staging` and
+  production from `main`, each behind readiness gates. The manual production
+  sequence below remains the fallback when the workflow is disabled.
 - Deploy only a clean checkout of a confirmed GitHub `main` commit. Do not
   deploy a feature branch or a working tree with unrelated local edits, and
   record the deployed `main` SHA in the delivery report.
@@ -78,7 +83,11 @@ the account or moving to a new one.
    only the owner's identity. Its team domain and Audience (AUD) tag must
    match `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `vite.config.ts`.
 
-## Production deployment sequence
+## Manual production deployment (fallback)
+
+Use this only while `PRODUCTION_DEPLOY_ENABLED` is off or the workflow is
+unavailable.
+
 
 1. Confirm the requested changes are merged into GitHub `main`. Record the
    full commit SHA and review the changed files.
@@ -121,7 +130,8 @@ needs the owner's explicit go-ahead. None of them touches production.
    (needed to attach the custom domain). Store it only in GitHub.
 4. GitHub: create the `staging` branch from `main`.
 5. GitHub: create the `staging` environment, limited to the `staging` branch
-   (Deployment branches: selected branches). Add the secrets
+   (Deployment branches: selected branches). Manual runs must therefore use
+   *Use workflow from: staging*. Add the secrets
    `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` and the variable
    `ACCESS_AUD` (step 2).
 6. GitHub repository variables: add `staging` to `ALLOWED_BASE_BRANCHES`
@@ -151,7 +161,8 @@ production.
 
 ### Redeploy a reviewed branch
 
-Actions, **Deploy**, *Run workflow*, and enter the branch, tag or commit. Use
+Actions, **Deploy**, *Run workflow* from `staging`, choose `staging`, and
+enter the branch, tag or commit. Use
 this only for work that has passed PR checks; the next push to `staging`
 replaces it.
 
@@ -179,7 +190,69 @@ production bucket.
   (#161), database migrations. Migrations must be forward-safe and reviewed
   with a backup before they run.
 
+## Production releases (#163)
+
+### One-time setup
+
+Needs the owner's explicit go-ahead; it changes how production is released.
+
+1. GitHub: create the `production` environment. Deployment branches: `main`
+   only. Required reviewer: the owner (each production run waits for this
+   approval). Add the secrets `CLOUDFLARE_API_TOKEN` and
+   `CLOUDFLARE_ACCOUNT_ID` (the same scoped token as staging, or a separate
+   one).
+2. Branch protection on `main`: add **Release guard** (and the existing CI
+   and policy checks) as required status checks.
+3. Repository variables, last: `PRODUCTION_ASSETS_READY=true` once the
+   production R2 bucket, Access application and domains are confirmed, and
+   `PRODUCTION_DEPLOY_ENABLED=true` to switch from manual to automatic
+   production deploys. Either one off makes the workflow skip production with
+   a notice.
+
+### Release flow
+
+1. Confirm staging: the latest **Deploy** run for `staging` passed and the
+   owner reviewed `https://portfolio-staging.gemsforge.com`.
+2. Open a release issue, then cut the release branch from that exact
+   deployed commit:
+
+   ```sh
+   git fetch origin staging main
+   sha=$(git rev-parse origin/staging)
+   git switch -c chore/<issue>-release-$(date +%Y%m%d) "$sha"
+   git push -u origin HEAD
+   git log --oneline origin/main.."$sha"   # the changes being released
+   ```
+
+3. Open the PR into `main` titled `chore(build): #<issue> release staging to
+   production`. In the body, record the staging SHA, the staging Deploy run
+   and its smoke result, and the change list.
+4. **Release guard** passes only if the PR head is on `staging` and has a
+   successful staging deployment. Do not add commits to the release branch.
+5. The owner approves and merges. The push to `main` starts **Deploy** for
+   production; the owner approves the `production` environment, then it
+   builds, verifies the config, deploys, records the SHA and Worker version,
+   and smoke checks `https://www.gemsforge.com`.
+
+Fixes, including urgent ones, go through `staging` first so they are verified
+before release.
+
+### Redeploy
+
+Actions, **Deploy**, *Run workflow* from `main`, choose `production`. It
+always deploys the current `main`.
+
+### Owner-edited content
+
+Git merges move code, not data. Content the owner edits in the studio (and,
+after #161, D1 records) is promoted separately through #164's reviewed
+export, diff, import-as-draft and publish flow. Never bulk-copy the staging
+bucket or database to production.
+
 ## Rollback
+
+If a production deploy fails its smoke check, the run fails and names the
+live version. Roll back code first, then fix forward through staging.
 
 `npx wrangler rollback` restores the previous Worker version (list versions
 with `npx wrangler deployments list`). Rollback affects code only; R2 data is
