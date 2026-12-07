@@ -6,17 +6,24 @@
  * (lib/image-manager.html) so the two owner surfaces read as one workspace.
  * Overrides the site's large marketing h1/h2/h3 and section padding inside the studio only.
  */
-.studio-page{padding-top:32px;padding-bottom:56px}
+.studio-page{padding-top:12px;padding-bottom:56px}
+/* Compact site header on studio pages only: the owner works below it all day, so the
+   public site's 44px avatar row is trimmed. Nav links keep their 44px touch targets. */
+body:has(.studio-page) .sp-topbar-inner{padding-block:0}
+body:has(.studio-page) .sp-handle{font-size:16px;gap:8px}
+body:has(.studio-page) .sp-handle-avatar{width:30px;height:30px;flex-basis:30px}
 /* Navigation and chip styles live in components/studio-nav.css, shared with Manage Project Assets. */
 .studio-layout{display:grid;grid-template-columns:256px minmax(0,1fr);border:1px solid var(--line);border-radius:24px;overflow:hidden;background:var(--surface);box-shadow:var(--shadow-soft)}
 
 /* Main content */
-.studio-main{min-width:0;padding:clamp(20px,3vw,36px);background:var(--bg)}
-.studio-main h1{margin:6px 0 10px;font-size:clamp(32px,4vw,44px);letter-spacing:-1px;line-height:1.1}
+.studio-main{min-width:0;padding:clamp(16px,2.4vw,28px);background:var(--bg)}
+/* Page titles are workspace labels, not marketing headlines: keep them small so work content starts high. */
+.studio-main h1{margin:2px 0 6px;font-size:clamp(26px,2.6vw,32px);letter-spacing:-.6px;line-height:1.15}
 .studio-main h2{margin:0 0 12px;font-size:22px;letter-spacing:-.3px;line-height:1.25}
 .studio-main h3{margin:0;font-size:18px;letter-spacing:-.2px;line-height:1.3}
-.studio-intro{padding-bottom:20px;margin-bottom:24px;border-bottom:1px solid var(--line)}
-.studio-intro .lead{max-width:640px;margin:0;font-size:17px}
+.studio-intro{padding-bottom:14px;margin-bottom:18px;border-bottom:1px solid var(--line)}
+.studio-intro .eyebrow{margin:0}
+.studio-intro .lead{max-width:640px;margin:0;font-size:15px}
 .studio-section{margin-bottom:32px}
 .studio-section-note{margin:-6px 0 14px;color:var(--muted);font-size:15px}
 
