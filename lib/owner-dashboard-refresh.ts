@@ -210,9 +210,13 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     // Google sections ride on the Cloudflare tick (D20); a failed token exchange marks both stale.
     if (google) {
       const access = google;
-      const withToken = <T>(read: (token: string) => Promise<T>) => attempt(() => ("token" in access ? read(access.token) : Promise.reject(new Error(access.error))));
-      updates.calendar = await withToken((token) => loadCalendar(fetcher, budget, token, config, now));
-      updates.documents = await withToken((token) => loadDocuments(fetcher, budget, token, config));
+      // With no saved rows because the Sheet read failed, show that failure rather than "select one".
+      const configError = result.errors.config;
+      const withToken = <T>(rows: unknown[], read: (token: string) => Promise<T>) => attempt(() => (
+        !rows.length && configError ? Promise.reject(new Error(configError))
+          : "token" in access ? read(access.token) : Promise.reject(new Error(access.error))));
+      updates.calendar = await withToken(config.calendars, (token) => loadCalendar(fetcher, budget, token, config, now));
+      updates.documents = await withToken(config.folders, (token) => loadDocuments(fetcher, budget, token, config));
     }
   }
   result.requests = budget.used;

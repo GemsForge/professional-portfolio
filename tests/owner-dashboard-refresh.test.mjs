@@ -497,6 +497,47 @@ test('Google: a calendar API 401 mid-run reads as an expired grant', async () =>
 test('Google: all-day events start at midnight New York time in winter and summer', () => {
   assert.equal(allDayStart('2026-12-10'), '2026-12-10T05:00:00.000Z');
   assert.equal(allDayStart('2026-07-04'), '2026-07-04T04:00:00.000Z');
+  assert.equal(allDayStart('2026-03-08'), '2026-03-08T05:00:00.000Z', 'DST starts at 2 a.m., after midnight EST');
+  assert.equal(allDayStart('2026-11-01'), '2026-11-01T04:00:00.000Z', 'DST ends at 2 a.m., after midnight EDT');
+});
+
+test('Google: calendar pages are followed, each through the budget', async () => {
+  const env = envWith(undefined, google);
+  const { fetcher: inner, calls } = googleUpstream();
+  const fetcher = (url, init) => {
+    if (url.includes('/calendar/v3/') && !url.includes('pageToken=')) {
+      calls.push({ url, init });
+      return Promise.resolve(Response.json({ items: [{ id: 'p1', summary: 'Early sync', start: { dateTime: '2026-12-08T08:00:00-05:00' } }], nextPageToken: 'page-2' }));
+    }
+    return inner(url, init);
+  };
+  const result = await run('cloudflare', env, fetcher);
+  assert.deepEqual(result.errors, {});
+  assert.equal(calls.filter((call) => call.url.includes('/calendar/v3/')).length, 2);
+  assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.calendar.value.events.map((event) => event.title), ['Early sync', 'Client call', 'Workshop day']);
+});
+
+test('Google: a calendar 403 keeps its HTTP status instead of reading as inaccessible', async () => {
+  const env = envWith(undefined, google);
+  const result = await run('cloudflare', env, googleUpstream({ status: { '/calendar/v3/': 403 } }).fetcher);
+  assert.equal(result.errors.calendar, 'Google API returned HTTP 403');
+});
+
+test('Google: no enabled work folder fails the documents section, keeping its value', async () => {
+  const env = envWith(undefined, google);
+  await run('cloudflare', env, googleUpstream().fetcher);
+  const tabs = { ...sheetTabs, DriveFolders: [sheetTabs.DriveFolders[0]] };
+  const result = await refreshGroup('cloudflare', env, { fetcher: googleUpstream({ tabs }).fetcher, now: new Date(NOW.getTime() + 900_000) });
+  assert.equal(result.errors.documents, 'Select at least one work folder.');
+  assert.equal(env.BUCKET.json(SNAPSHOT_KEY).sections.documents.value.folders.length, 1, 'last good folders kept');
+});
+
+test('Google: when the Sheet read fails and no calendars or folders are saved, those sections show the Sheet error', async () => {
+  const env = envWith(undefined, google);
+  const tabs = Object.fromEntries(Object.entries(sheetTabs).filter(([name]) => name !== 'Highlights'));
+  const result = await run('cloudflare', env, googleUpstream({ tabs }).fetcher);
+  assert.equal(result.errors.config, 'Missing configuration tab: Highlights');
+  assert.deepEqual([result.errors.calendar, result.errors.documents], ['Missing configuration tab: Highlights', 'Missing configuration tab: Highlights']);
 });
 
 test('Google: while the Worker reads Google and refreshes, a push keeps its calendar and folders', async () => {

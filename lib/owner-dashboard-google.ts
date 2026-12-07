@@ -74,7 +74,8 @@ async function googleGet(fetcher: Fetcher, budget: Budget, url: string, accessTo
   budget.take();
   const response = await fetcher(url, { headers: { Authorization: `Bearer ${accessToken}` } });
   if (response.status === 401) throw new Error(GRANT_EXPIRED);
-  if (notFound && (response.status === 404 || response.status === 403)) throw new Error(notFound);
+  // Only 404 means "not visible to this grant"; 403 is also quota or a disabled API, so it keeps its status.
+  if (notFound && response.status === 404) throw new Error(notFound);
   if (!response.ok) throw new Error(`Google API returned HTTP ${response.status}`);
   return await response.json() as Record<string, unknown>;
 }
@@ -161,10 +162,16 @@ export interface CalendarEvent { id: string; title: string; at: string; category
  * as `getStartTime()` gives it in Apps Script. Exported for tests.
  */
 export function allDayStart(date: string): string {
+  // Midnight can fall on either side of a DST change (8 Mar, 1 Nov), so try the
+  // offsets in force at noon on this day and the day before, and keep the one
+  // that really is 00:00 on this date in the owner's zone.
+  const offsetAt = (instant: Date) => new Intl.DateTimeFormat("en-US", { timeZone: DASHBOARD_TIME_ZONE, timeZoneName: "longOffset" })
+    .formatToParts(instant).find((part) => part.type === "timeZoneName")?.value.replace("GMT", "") || "+00:00";
+  const local = new Intl.DateTimeFormat("en-CA", { timeZone: DASHBOARD_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const noon = new Date(`${date}T12:00:00Z`);
-  const offset = new Intl.DateTimeFormat("en-US", { timeZone: DASHBOARD_TIME_ZONE, timeZoneName: "longOffset" })
-    .formatToParts(noon).find((part) => part.type === "timeZoneName")?.value.replace("GMT", "") || "+00:00";
-  return new Date(`${date}T00:00:00${offset}`).toISOString();
+  const candidates = [offsetAt(new Date(noon.getTime() - 86_400_000)), offsetAt(noon)].map((offset) => new Date(`${date}T00:00:00${offset}`));
+  const midnight = candidates.find((instant) => local.format(instant).replace(/\D/g, "") === `${date.replace(/-/g, "")}0000`) ?? candidates[1];
+  return midnight.toISOString();
 }
 
 /** True for owner-marked accomplishments or events on a milestone calendar, as `isMilestone_`. */
@@ -173,7 +180,7 @@ export function isMilestone(event: Pick<CalendarEvent, "title" | "category">): b
 }
 
 /**
- * Reads the enabled calendars (one request each) from 13 weeks back to 7 days
+ * Reads the enabled calendars (one request per page, usually one each) from 13 weeks back to 7 days
  * ahead. Returns the next 8 upcoming events and every past milestone, with
  * booking slots titled "Available" or "Busy" left out.
  */
@@ -183,9 +190,17 @@ export async function loadCalendar(fetcher: Fetcher, budget: Budget, accessToken
   const timeMax = new Date(now.getTime() + 7 * 86_400_000).toISOString();
   const events: CalendarEvent[] = [];
   for (const source of config.calendars) {
-    const query = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", maxResults: "2500", fields: "items(id,summary,start)" });
-    const result = await googleGet(fetcher, budget, `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(source.CalendarId)}/events?${query}`, accessToken, `Selected calendar is inaccessible: ${source.Label}`);
-    for (const item of (result.items as { id?: string; summary?: string; start?: { dateTime?: string; date?: string } }[] | undefined) ?? []) {
+    // Google may page well below maxResults, so follow nextPageToken; each page is one budgeted request.
+    const items: { id?: string; summary?: string; start?: { dateTime?: string; date?: string } }[] = [];
+    let pageToken = "";
+    do {
+      const query = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", maxResults: "2500", fields: "items(id,summary,start),nextPageToken" });
+      if (pageToken) query.set("pageToken", pageToken);
+      const result = await googleGet(fetcher, budget, `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(source.CalendarId)}/events?${query}`, accessToken, `Selected calendar is inaccessible: ${source.Label}`);
+      items.push(...((result.items as typeof items | undefined) ?? []));
+      pageToken = typeof result.nextPageToken === "string" ? result.nextPageToken : "";
+    } while (pageToken);
+    for (const item of items) {
       const title = item.summary ?? "";
       // Booking feeds publish open slots as "Available"/"Busy" events; they are not work items.
       if (/^(available|busy)$/i.test(title.trim())) continue;
@@ -207,9 +222,11 @@ export async function loadCalendar(fetcher: Fetcher, budget: Budget, accessToken
 /**
  * Lists each enabled Drive folder's three most recently changed files (one
  * request per folder). Drive answers a search in a folder the grant cannot
- * see either with no files or with 404; the 404 is reported by name.
+ * see either with no files or with 404; the 404 is reported by name. No
+ * enabled folder is an error, as in Apps Script, so the section keeps its value.
  */
 export async function loadDocuments(fetcher: Fetcher, budget: Budget, accessToken: string, config: DashboardConfig) {
+  if (!config.folders.length) throw new Error("Select at least one work folder.");
   const folders = [];
   for (const source of config.folders) {
     const query = new URLSearchParams({
