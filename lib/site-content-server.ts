@@ -8,8 +8,10 @@
  *
  * Publishing never happens on save. Restoring copies an earlier version into a
  * new version (and the draft); it changes only homepage content, never media
- * files or code. A media library avatar is published together with the
- * homepage version that uses it, and is never unpublished by a restore.
+ * files or code. A draft avatar from the media library's Homepage folder is
+ * published together with the homepage version that uses it; drafts from
+ * project folders are refused. Restore never unpublishes media, and the
+ * public page falls back to the built-in portrait if the photo is removed.
  *
  * Routes (all owner-only; writes also require a same-origin request):
  * - `GET    /api/site-content/homepage`          draft, published version, history, defaults

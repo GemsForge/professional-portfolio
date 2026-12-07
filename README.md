@@ -44,10 +44,10 @@ Open **Site content** (`/admin/site-content`) from the studio. The first slice e
 
 - **Save draft** stores a private draft. Visitors never see drafts, and the draft API and preview answer only the owner.
 - **Preview** shows the saved draft on the real homepage at desktop or phone (375px) width.
-- **Publish** makes the draft the homepage visitors see, as a new version. A media library photo used by that version is published with it.
-- **Restore** publishes an earlier version again as a new version. It changes only homepage content, never media files or code.
+- **Publish** makes the draft the homepage visitors see, as a new version. A draft photo from the library's **Homepage** folder is published with it.
+- **Restore** publishes an earlier version again as a new version and replaces the draft with it. The editor asks first when that would replace unsaved edits or a draft that differs from the live page. Restore changes only homepage content, never media files or code.
 
-The profile photo can be the built-in portrait, any media library image, or a new upload saved to the library's **Homepage** folder (private until published). Content is stored in the R2 `BUCKET` under `site-content/homepage/`. Each field fills a `<!--home:FIELD-->` slot in `static-source/index.html`; the markup inside a slot is the default shown until a version is published, and the worker falls back to it if stored content cannot be read.
+The profile photo can be the built-in portrait, a published media library image, or an image in the library's **Homepage** folder, including a new upload (private until published). Unpublished drafts from project folders are not offered and are refused on publish, because publishing them would also add them to that project's gallery. If the live photo is later unpublished or deleted, visitors see the built-in portrait instead. If the editor cannot load the saved content, it shows the reason and a **Try again** button instead of the form. Content is stored in the R2 `BUCKET` under `site-content/homepage/`. Each field fills a `<!--home:FIELD-->` slot in `static-source/index.html`; the markup inside a slot is the default shown until a version is published, and the worker falls back to it if stored content cannot be read.
 
 ## Image workflow
 
