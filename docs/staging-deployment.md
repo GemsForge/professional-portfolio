@@ -1,0 +1,108 @@
+# Staging deployment
+
+The portfolio has an isolated staging site that updates automatically when
+work merges into the `staging` branch (#162). It follows the tax client site's
+lifecycle (`GemsForge-LLC/tax-client-platform`, `docs/deployment/staging.md`
+and `release-flow.md`), adapted so `main` stays the production branch.
+Production is still deployed by hand from `main`, as described in
+[cloudflare-deployment.md](cloudflare-deployment.md), until #163 lands.
+
+```mermaid
+flowchart LR
+  F["ci/N-… or feat/N-… branch"] -- "PR + checks" --> S["staging branch"]
+  S -- "Deploy staging Worker (automatic)" --> SS["portfolio-staging.gemsforge.com"]
+  S -- "release PR (#163)" --> M["main"]
+  M -- "manual deploy today" --> P["gemsforge.com"]
+```
+
+## How it is wired
+
+- `scripts/deploy-target.mjs` picks the Worker resources. With no
+  `DEPLOY_TARGET`, a build targets production exactly as before. With
+  `DEPLOY_TARGET=staging` it reads the staging Worker name, host, R2 bucket
+  and Access Audience from the environment, and fails the build if any of
+  them matches production.
+- `vite.config.ts` writes the resolved values into
+  `dist/server/wrangler.json`, along with `DEPLOY_TARGET` and `DEPLOY_SHA`.
+- The Worker answers `/__version` with `{ target, sha }` and marks every
+  staging response `X-Robots-Tag: noindex, nofollow`.
+- `.github/workflows/deploy-staging.yml` runs on every push to `staging` and
+  by hand (**Actions → Deploy staging Worker → Run workflow** on a reviewed
+  branch). It runs lint and tests, builds for staging, confirms the generated
+  config names only staging resources, deploys, runs
+  `scripts/smoke-check.mjs`, and writes the commit and Worker version to the
+  run summary.
+
+## One-time setup (needs owner approval)
+
+Each step creates or changes a Cloudflare resource, a GitHub setting or a
+secret, so it needs explicit approval before running.
+
+1. **Cloudflare resources** in the owner's account:
+   - R2 bucket: `npx wrangler r2 bucket create gemsforge-portfolio-staging`.
+   - Zero Trust → Access: a self-hosted application for
+     `portfolio-staging.gemsforge.com` covering the owner paths (`/admin`,
+     `/api/media`, `/api/knowledge`), allowing only the owner. Note its
+     Audience (AUD) tag. It must not be the production application.
+   - The Worker and its custom domain are created by the first deploy.
+2. **API token**: a Cloudflare API token scoped to this account with Workers
+   Scripts edit, Workers Routes edit, Workers R2 Storage read and Zone DNS
+   edit on `gemsforge.com`.
+3. **GitHub `staging` environment** (Settings → Environments → New):
+   - Variables: `CF_STAGING_WORKER_NAME=gemsforge-portfolio-staging`,
+     `STAGING_ALLOWED_HOST=portfolio-staging.gemsforge.com`,
+     `CF_STAGING_R2_BUCKET_NAME=gemsforge-portfolio-staging`,
+     `CF_STAGING_ACCESS_AUD=<staging AUD tag>`.
+   - Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
+   - Deployment branches: `staging` plus any branch you want to try by hand.
+4. **Branch**: create `staging` from `main` and push it, then add `staging`
+   to the `ALLOWED_BASE_BRANCHES` repository variable (`main,staging`) so
+   PRs may target it.
+5. **Switch on**: set the repository variable
+   `CF_STAGING_DEPLOY_ENABLED=true`. Until it is `true` the workflow skips,
+   so merging this setup is harmless.
+
+## Day to day
+
+1. Branch from `staging` as `<type>/<issue>-<description>`; open the PR into
+   `staging`. CI and policy checks run.
+2. After review and QA, merge. The staging site deploys on its own; open the
+   run summary for the commit and Worker version.
+3. Check `https://portfolio-staging.gemsforge.com`: public pages, the owner
+   sign-in, a non-owner being denied, media and the knowledge pages, at
+   desktop and phone widths.
+
+## Data
+
+Staging has its own R2 bucket and starts empty. Never copy private owner data
+or client data into it. Seed only sample or already-public images through the
+staging admin. Promoting owner-edited content between environments is #164.
+
+## Smoke check by hand
+
+```bash
+node scripts/smoke-check.mjs https://portfolio-staging.gemsforge.com --target staging
+```
+
+Add `--sha <commit>` to confirm the deployed commit.
+
+## Rollback
+
+- **Code**: Cloudflare → Workers → `gemsforge-portfolio-staging` →
+  Deployments → roll back, or `npx wrangler rollback --name
+  gemsforge-portfolio-staging`. You can also revert the merge on `staging`,
+  which redeploys.
+- **Data**: rolling back the Worker does not change R2 objects. If D1 is
+  added (#161), migrations are not undone by a rollback either; write them so
+  older code still runs.
+- **Turn staging off**: set `CF_STAGING_DEPLOY_ENABLED` to `false`.
+
+## If a run fails
+
+- *Staging build is missing: …*: an environment variable from step 3 is
+  unset.
+- *Staging must not reuse the production …*: a staging setting points at a
+  production resource; fix the variable. Do not work around this guard.
+- Smoke check failures name the check: an owner page answering 200 means the
+  Access application or owner gate is wrong; a commit mismatch means the new
+  version is not serving yet or the deploy failed.

@@ -28,8 +28,14 @@ and is served at `https://www.gemsforge.com` and `https://gemsforge.com`.
 ## Source of truth
 
 - GitHub `main` is the source of truth for portfolio code and content.
-- Deployment is a manual, explicit production action. No workflow in
-  `.github/workflows/` deploys; pull requests only run the checks in `ci.yml`.
+- Production deployment is a manual, explicit action. No workflow deploys
+  production; pull requests only run the checks in `ci.yml`.
+- `.github/workflows/deploy-staging.yml` deploys only the separate staging
+  Worker, from the `staging` branch. See
+  [staging-deployment.md](staging-deployment.md).
+- A plain `npm run build` targets production. Never set
+  `DEPLOY_TARGET=staging` for a production deploy; `scripts/deploy-target.mjs`
+  holds the production Worker, domains, bucket and Access values.
 - Deploy only a clean checkout of a confirmed GitHub `main` commit. Do not
   deploy a feature branch or a working tree with unrelated local edits, and
   record the deployed `main` SHA in the delivery report.
@@ -95,3 +101,7 @@ unchanged.
   production data as part of an ordinary deployment.
 - Use `npx wrangler tail gemsforge-portfolio` to read live logs when a
   deployment misbehaves.
+- After deploying, `https://www.gemsforge.com/__version` reports
+  `"target": "production"`; `node scripts/smoke-check.mjs
+  https://www.gemsforge.com --target production` runs the same checks as
+  staging.

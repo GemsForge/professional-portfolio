@@ -1,0 +1,111 @@
+/**
+ * Chooses the Cloudflare resources a build deploys to (#162).
+ *
+ * Production stays the default so a plain `npm run build` and `wrangler deploy`
+ * behave exactly as before. Setting `DEPLOY_TARGET=staging` switches the Worker
+ * name, custom domain, R2 bucket, and Cloudflare Access application to the
+ * values supplied through the environment (the GitHub `staging` environment in
+ * CI). Staging must never reuse a production resource, so the resolver refuses
+ * any staging value that matches production instead of deploying over it.
+ *
+ * Every function is pure so tests can exercise it without running a build.
+ */
+
+/** Resources of the live portfolio. Changing these moves production. */
+export const PRODUCTION_TARGET = Object.freeze({
+  target: "production",
+  workerName: "gemsforge-portfolio",
+  hosts: Object.freeze(["gemsforge.com", "www.gemsforge.com"]),
+  bucketName: "gemsforge-portfolio",
+  accessTeamDomain: "https://gemsforge.cloudflareaccess.com",
+  accessAud: "9ed3bdf469b8804850890ccc9723d3fabff2ffdf64d6ac7a69d71874011824ee",
+});
+
+/** Environment variables a staging build must provide, mapped to target fields. */
+export const STAGING_ENV_KEYS = Object.freeze({
+  workerName: "CF_STAGING_WORKER_NAME",
+  host: "STAGING_ALLOWED_HOST",
+  bucketName: "CF_STAGING_R2_BUCKET_NAME",
+  accessAud: "CF_STAGING_ACCESS_AUD",
+});
+
+const HOST_PATTERN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
+
+/**
+ * Resolves the deployment target from environment variables.
+ *
+ * @param {Record<string, string | undefined>} env - Usually `process.env`.
+ *   `DEPLOY_TARGET` selects `production` (default) or `staging`. A staging
+ *   build also needs every key in {@link STAGING_ENV_KEYS}; the Access team
+ *   domain may be overridden with `CF_STAGING_ACCESS_TEAM_DOMAIN`.
+ *   `DEPLOY_SHA` (or `GITHUB_SHA`) is recorded so the Worker can report the
+ *   commit it serves.
+ * @returns {{ target: "production" | "staging", workerName: string,
+ *   hosts: readonly string[], bucketName: string, accessTeamDomain: string,
+ *   accessAud: string, deploySha: string }} The resources to deploy to.
+ * @throws {Error} When the target is unknown, a staging value is missing or
+ *   malformed, or a staging value matches a production resource.
+ */
+export function resolveDeployTarget(env = {}) {
+  const target = (env.DEPLOY_TARGET || "production").trim().toLowerCase();
+  const deploySha = (env.DEPLOY_SHA || env.GITHUB_SHA || "").trim();
+  if (target === "production") return { ...PRODUCTION_TARGET, deploySha };
+  if (target !== "staging") {
+    throw new Error(`Unknown DEPLOY_TARGET '${target}'. Use 'production' or 'staging'.`);
+  }
+
+  const missing = Object.values(STAGING_ENV_KEYS).filter((key) => !env[key]?.trim());
+  if (missing.length) {
+    throw new Error(`Staging build is missing: ${missing.join(", ")}.`);
+  }
+  const value = (field) => env[STAGING_ENV_KEYS[field]].trim();
+  const host = value("host").toLowerCase();
+  if (!HOST_PATTERN.test(host)) {
+    throw new Error(`${STAGING_ENV_KEYS.host} must be a bare hostname such as portfolio-staging.gemsforge.com.`);
+  }
+  const staging = {
+    target: "staging",
+    workerName: value("workerName"),
+    hosts: Object.freeze([host]),
+    bucketName: value("bucketName"),
+    accessTeamDomain: (env.CF_STAGING_ACCESS_TEAM_DOMAIN || PRODUCTION_TARGET.accessTeamDomain).trim(),
+    accessAud: value("accessAud"),
+    deploySha,
+  };
+
+  // Refuse to point staging at anything the live site uses.
+  const collisions = [];
+  if (staging.workerName === PRODUCTION_TARGET.workerName) collisions.push("Worker name");
+  if (PRODUCTION_TARGET.hosts.includes(host)) collisions.push("hostname");
+  if (staging.bucketName === PRODUCTION_TARGET.bucketName) collisions.push("R2 bucket");
+  if (staging.accessAud === PRODUCTION_TARGET.accessAud) collisions.push("Access application");
+  if (collisions.length) {
+    throw new Error(`Staging must not reuse the production ${collisions.join(", ")}.`);
+  }
+  return staging;
+}
+
+/**
+ * Builds the Worker settings the Cloudflare Vite plugin writes into
+ * `dist/server/wrangler.json` for a resolved target.
+ *
+ * @param {ReturnType<typeof resolveDeployTarget>} target - From {@link resolveDeployTarget}.
+ * @param {string | null} r2Binding - R2 binding name from `.openai/hosting.json`, or null.
+ * @returns {{ name: string, vars: Record<string, string>,
+ *   routes: { pattern: string, custom_domain: true }[],
+ *   r2_buckets: { binding: string, bucket_name: string }[] }} Worker config fields.
+ */
+export function workerConfigFor(target, r2Binding) {
+  return {
+    name: target.workerName,
+    // Non-secret identifiers only; real secrets go through `wrangler secret put`.
+    vars: {
+      ACCESS_TEAM_DOMAIN: target.accessTeamDomain,
+      ACCESS_AUD: target.accessAud,
+      DEPLOY_TARGET: target.target,
+      ...(target.deploySha ? { DEPLOY_SHA: target.deploySha } : {}),
+    },
+    routes: target.hosts.map((pattern) => ({ pattern, custom_domain: true })),
+    r2_buckets: r2Binding ? [{ binding: r2Binding, bucket_name: target.bucketName }] : [],
+  };
+}
