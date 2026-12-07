@@ -7,15 +7,17 @@
  * token for a short-lived access token (one request) and uses it for the
  * Google readers. Nothing is written back to Google.
  *
- * This slice reads the configuration Sheet, the same tabs `readConfig_` in
- * Apps Script reads, so the Worker no longer depends on the Apps Script push
- * for its mappings. The calendar, mail and Drive readers follow in later
- * slices of #212.
+ * Readers, each a port of its Apps Script loader:
+ * - configuration Sheet (`readConfig_`, slice A), so the Worker no longer
+ *   depends on the Apps Script push for its mappings;
+ * - calendar (`loadCalendar_`) and work folders (`loadDocuments_`), slice B.
+ * Gmail follows in slice C.
  *
  * Every request goes through the run's {@link Budget}. Errors are short,
  * plain-language messages; an expired or revoked grant says so, and callers
  * keep the last good configuration instead of failing the page.
  */
+import { DASHBOARD_TIME_ZONE } from "./owner-dashboard.ts";
 import { Budget, validateConfig, type DashboardConfig, type Fetcher } from "./owner-dashboard-sources.ts";
 
 /** Worker secrets for the Google grant and the Sheet to read. */
@@ -68,10 +70,11 @@ export async function googleAccessToken(fetcher: Fetcher, budget: Budget, env: G
 }
 
 /** Authenticated read-only Google GET. */
-async function googleGet(fetcher: Fetcher, budget: Budget, url: string, accessToken: string): Promise<Record<string, unknown>> {
+async function googleGet(fetcher: Fetcher, budget: Budget, url: string, accessToken: string, notFound?: string): Promise<Record<string, unknown>> {
   budget.take();
   const response = await fetcher(url, { headers: { Authorization: `Bearer ${accessToken}` } });
   if (response.status === 401) throw new Error(GRANT_EXPIRED);
+  if (notFound && (response.status === 404 || response.status === 403)) throw new Error(notFound);
   if (!response.ok) throw new Error(`Google API returned HTTP ${response.status}`);
   return await response.json() as Record<string, unknown>;
 }
@@ -141,4 +144,83 @@ export async function loadSheetConfig(fetcher: Fetcher, budget: Budget, env: Goo
   const check = configFromTabs(tabs, prior);
   if (!check.ok) throw new Error(`The configuration Sheet was rejected: ${check.error}`);
   return check.config;
+}
+
+/* ---------- Calendar (port of loadCalendar_) ---------- */
+
+/** How far back past events are read for Recent progress (13 weeks, the activity grid). */
+const ACTIVITY_WEEKS = 13;
+/** Calendar titles starting with this (💼) are owner-marked accomplishments. */
+export const MILESTONE_PREFIX = "\u{1F4BC}";
+const CALENDAR_URL = "https://calendar.google.com/calendar/u/0/r";
+
+export interface CalendarEvent { id: string; title: string; at: string; category: string; url: string }
+
+/**
+ * Start of an all-day event: midnight on that date in the owner's time zone,
+ * as `getStartTime()` gives it in Apps Script. Exported for tests.
+ */
+export function allDayStart(date: string): string {
+  const noon = new Date(`${date}T12:00:00Z`);
+  const offset = new Intl.DateTimeFormat("en-US", { timeZone: DASHBOARD_TIME_ZONE, timeZoneName: "longOffset" })
+    .formatToParts(noon).find((part) => part.type === "timeZoneName")?.value.replace("GMT", "") || "+00:00";
+  return new Date(`${date}T00:00:00${offset}`).toISOString();
+}
+
+/** True for owner-marked accomplishments or events on a milestone calendar, as `isMilestone_`. */
+export function isMilestone(event: Pick<CalendarEvent, "title" | "category">): boolean {
+  return event.title.trim().startsWith(MILESTONE_PREFIX) || /milestone|accomplishment/i.test(event.category);
+}
+
+/**
+ * Reads the enabled calendars (one request each) from 13 weeks back to 7 days
+ * ahead. Returns the next 8 upcoming events and every past milestone, with
+ * booking slots titled "Available" or "Busy" left out.
+ */
+export async function loadCalendar(fetcher: Fetcher, budget: Budget, accessToken: string, config: DashboardConfig, now: Date) {
+  if (!config.calendars.length) throw new Error("Select at least one work calendar.");
+  const timeMin = new Date(now.getTime() - ACTIVITY_WEEKS * 7 * 86_400_000).toISOString();
+  const timeMax = new Date(now.getTime() + 7 * 86_400_000).toISOString();
+  const events: CalendarEvent[] = [];
+  for (const source of config.calendars) {
+    const query = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", maxResults: "2500", fields: "items(id,summary,start)" });
+    const result = await googleGet(fetcher, budget, `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(source.CalendarId)}/events?${query}`, accessToken, `Selected calendar is inaccessible: ${source.Label}`);
+    for (const item of (result.items as { id?: string; summary?: string; start?: { dateTime?: string; date?: string } }[] | undefined) ?? []) {
+      const title = item.summary ?? "";
+      // Booking feeds publish open slots as "Available"/"Busy" events; they are not work items.
+      if (/^(available|busy)$/i.test(title.trim())) continue;
+      const at = item.start?.dateTime ? new Date(item.start.dateTime).toISOString() : item.start?.date ? allDayStart(item.start.date) : "";
+      if (!at) continue;
+      events.push({ id: item.id ?? "", title, at, category: source.Label, url: CALENDAR_URL });
+    }
+  }
+  events.sort((a, b) => a.at.localeCompare(b.at));
+  return {
+    events: events.filter((event) => Date.parse(event.at) >= now.getTime()).slice(0, 8),
+    recentMilestones: events.filter((event) => Date.parse(event.at) < now.getTime() && isMilestone(event)),
+    sourceUrl: CALENDAR_URL,
+  };
+}
+
+/* ---------- Work folders (port of loadDocuments_) ---------- */
+
+/**
+ * Lists each enabled Drive folder's three most recently changed files (one
+ * request per folder). Drive answers a search in a folder the grant cannot
+ * see either with no files or with 404; the 404 is reported by name.
+ */
+export async function loadDocuments(fetcher: Fetcher, budget: Budget, accessToken: string, config: DashboardConfig) {
+  const folders = [];
+  for (const source of config.folders) {
+    const query = new URLSearchParams({
+      q: `'${source.FolderId.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}' in parents and trashed = false`,
+      orderBy: "modifiedTime desc", pageSize: "3", fields: "files(name,webViewLink,modifiedTime)",
+      includeItemsFromAllDrives: "true", supportsAllDrives: "true",
+    });
+    const result = await googleGet(fetcher, budget, `https://www.googleapis.com/drive/v3/files?${query}`, accessToken, `Selected folder is inaccessible: ${source.Label}`);
+    const files = ((result.files as { name?: string; webViewLink?: string; modifiedTime?: string }[] | undefined) ?? [])
+      .slice(0, 3).map((file) => ({ name: file.name ?? "", url: file.webViewLink ?? "", modifiedAt: file.modifiedTime ?? "" }));
+    folders.push({ label: source.Label, url: `https://drive.google.com/drive/folders/${encodeURIComponent(source.FolderId)}`, files });
+  }
+  return { folders, sourceUrl: "https://drive.google.com/drive/my-drive" };
 }
