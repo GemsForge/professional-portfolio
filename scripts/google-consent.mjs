@@ -100,6 +100,7 @@ function waitForCode(server, state) {
       };
       if (url.searchParams.get('state') !== state) return done('State mismatch. Close this tab and run the helper again.', new Error('State mismatch.'));
       if (url.searchParams.get('error')) return done('Consent was not given. You can close this tab.', new Error(`Google returned ${url.searchParams.get('error')}.`));
+      if (!url.searchParams.get('code')) return done('No authorization code arrived. Close this tab and run the helper again.', new Error('No authorization code arrived from Google.'));
       done('Done. You can close this tab and go back to the terminal.');
     });
   });

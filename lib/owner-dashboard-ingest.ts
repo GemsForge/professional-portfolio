@@ -16,9 +16,9 @@
  * a push that lost a race with another one (409, via a conditional R2 write),
  * and JSON that fails `validateSnapshot` (422). An optional `config` field
  * carries the Sheet mappings for the Worker refresh (#211); it is validated
- * and saved to `owner/dashboard/config.json`, unless the Worker reads the
- * Sheet itself (#212), in which case the pushed copy is ignored so it cannot
- * replace the fuller Sheet read. While `DASHBOARD_WORKER_REFRESH`
+ * and saved to `owner/dashboard/config.json`, unless the Worker's last read
+ * of the Sheet itself succeeded (#212), in which case the pushed copy is
+ * ignored so it cannot replace the fuller Sheet read. While `DASHBOARD_WORKER_REFRESH`
  * is `on`, the Worker-owned sections already saved are kept and only the
  * Google sections are taken from the push; once the Worker also reads Google
  * (#212), it owns calendar and documents too and the push supplies only mail. Responses never echo stored
@@ -28,7 +28,7 @@
 import { OWNER_DASHBOARD_API, validateSnapshot } from "./owner-dashboard.ts";
 import { validateConfig } from "./owner-dashboard-sources.ts";
 import { googleConfigured, type GoogleEnv } from "./owner-dashboard-google.ts";
-import { CONFIG_KEY, INGEST_TIMESTAMP_META, SNAPSHOT_KEY, WORKER_SECTIONS, workerRefreshOn } from "./owner-dashboard-keys.ts";
+import { CONFIG_KEY, INGEST_TIMESTAMP_META, SNAPSHOT_KEY, STATE_KEY, WORKER_SECTIONS, workerRefreshOn } from "./owner-dashboard-keys.ts";
 
 export { INGEST_TIMESTAMP_META, SNAPSHOT_KEY };
 
@@ -77,6 +77,13 @@ function sameText(a: string, b: string): boolean {
   let diff = 0;
   for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
+}
+
+/** True when the Worker's last configuration Sheet read succeeded (#212), per its saved refresh state. */
+async function sheetReadOk(bucket: R2Bucket): Promise<boolean> {
+  const object = await bucket.get(STATE_KEY);
+  const state = object ? await object.json<{ google?: { configReadAt?: string | null; error?: string | null } }>().catch(() => null) : null;
+  return Boolean(state?.google?.configReadAt) && !state?.google?.error;
 }
 
 /**
@@ -143,7 +150,8 @@ export async function ownerDashboardIngest(
     customMetadata: { [INGEST_TIMESTAMP_META]: timestamp },
   });
   if (!stored) return reply({ error: "Another push was saved at the same time. The next refresh will try again." }, 409);
-  // Once the Worker reads the Sheet itself (#212), its read wins over the pushed copy.
-  if (config?.ok && !googleConfigured(env)) await env.BUCKET.put(CONFIG_KEY, JSON.stringify(config.config), { httpMetadata: { contentType: "application/json" } });
+  // While the Worker's own Sheet reads succeed (#212), they win over the pushed copy;
+  // until the first good read, or while reads fail, the push keeps the mappings current.
+  if (config?.ok && !(googleConfigured(env) && await sheetReadOk(env.BUCKET))) await env.BUCKET.put(CONFIG_KEY, JSON.stringify(config.config), { httpMetadata: { contentType: "application/json" } });
   return reply({ ok: true, refreshedAt: check.snapshot.refreshedAt }, 200);
 }

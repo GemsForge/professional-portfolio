@@ -510,3 +510,11 @@ test('Google: while the Worker reads Google and refreshes, a push keeps its cale
   assert.equal(sections.documents.value.folders.length, 1, 'Worker folders kept');
   assert.equal(sections.mail.value.followUpCount, 3, 'mail still comes from the push until slice C');
 });
+
+test('Google: until a Sheet read succeeds, or while reads fail, an Apps Script push still updates the mappings', async () => {
+  const env = envWith(undefined, google);
+  await run('cloudflare', env, googleUpstream({ grant: 'revoked' }).fetcher);
+  const fresh = { ...config, highlights: [] };
+  assert.equal((await pushWith(env, { refreshedAt: '2026-12-07T15:00:00Z', sections: {}, config: fresh })).status, 200);
+  assert.deepEqual(env.BUCKET.json(CONFIG_KEY).highlights, [], 'pushed mappings saved while the Sheet read is failing');
+});
