@@ -23,12 +23,21 @@ const wikiFolders = [
 ];
 let wikiLoaded = false;
 
-/** Shows one owner workflow and preserves the selected step in the page URL. */
+/**
+ * Shows one owner workflow and preserves the selected step in the page URL.
+ * Step controls are the studio navigation links (lib/studio-nav.ts) carrying
+ * data-workspace-step; the selected one is marked as the current page, and the
+ * phone menu summary names it.
+ */
 function selectStep(stepName, updateUrl = true) {
-  stepButtons.forEach((button) => {
-    const selected = button.dataset.workspaceStep === stepName;
-    if (selected) button.setAttribute("aria-current", "step");
-    else button.removeAttribute("aria-current");
+  stepButtons.forEach((control) => {
+    const selected = control.dataset.workspaceStep === stepName;
+    if (selected) control.setAttribute("aria-current", "page");
+    else control.removeAttribute("aria-current");
+    if (selected) {
+      const current = document.querySelector(".studio-menu-current");
+      if (current) current.textContent = control.textContent.trim();
+    }
   });
   stepPanels.forEach((panel) => {
     panel.hidden = panel.dataset.workspacePanel !== stepName;
@@ -270,8 +279,13 @@ wikiForm.addEventListener("submit", async (event) => {
   }
 });
 
-stepButtons.forEach((button) => {
-  button.addEventListener("click", () => selectStep(button.dataset.workspaceStep));
+// Plain clicks switch panels in place; modified clicks (new tab or window) keep normal link behaviour.
+stepButtons.forEach((control) => {
+  control.addEventListener("click", (event) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    selectStep(control.dataset.workspaceStep);
+  });
 });
 
 const requestedStep = new URLSearchParams(window.location.search).get("step");

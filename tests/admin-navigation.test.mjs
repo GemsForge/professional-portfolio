@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { adminPageRequest } from '../lib/media-server.ts';
+import { adminPageRequest, ownerPageGate } from '../lib/media-server.ts';
+import { ASSETS_MANAGER_PATH, isStudioPath, resolveStudioRoute } from '../lib/studio-routes.ts';
+import { renderStudioNav, studioNavCurrentLabel } from '../lib/studio-nav.ts';
+import { summarizeStudioStats, studioNextActions } from '../lib/studio-stats.ts';
+import { AVAILABLE_STUDIO_TOOLS, PLANNED_STUDIO_TOOLS, STUDIO_TOOLS, plannedStudioTool } from '../lib/studio-tools.ts';
 
 const site = 'https://www.gemsforge.com';
 const ownerHeaders = {
@@ -93,3 +97,146 @@ test('generated footer links to Admin without client-side identity checks', asyn
 function adminRequest(path, headers) {
   return ownerRequest(path, headers);
 }
+
+const route = (path) => resolveStudioRoute(new URL(`${site}${path}`));
+
+test('studio routes: /admin is the workspace home and the asset manager keeps its deep links', () => {
+  assert.deepEqual(route('/admin'), { kind: 'app', returnTo: '/admin' });
+  // Footer and bookmarked /admin/ links reach the home through one redirect.
+  assert.deepEqual(route('/admin/'), { kind: 'redirect', location: `${site}/admin` });
+  assert.deepEqual(route('/admin/assets/'), { kind: 'assets', returnTo: '/admin/assets/' });
+  assert.deepEqual(route('/admin/assets'), { kind: 'redirect', location: `${site}/admin/assets/` });
+  // Links written before the workspace home existed still open the right manager step.
+  assert.deepEqual(route('/admin/?step=wiki-uploader'), { kind: 'redirect', location: `${site}/admin/assets/?step=wiki-uploader` });
+  assert.deepEqual(route('/admin/?step=wiki-uploader&folder=handbooks%2Fgit'), {
+    kind: 'redirect', location: `${site}/admin/assets/?step=wiki-uploader&folder=handbooks%2Fgit`,
+  });
+  assert.deepEqual(route('/admin/assets/?step=wiki-uploader'), { kind: 'assets', returnTo: '/admin/assets/?step=wiki-uploader' });
+  // React owner routes keep the established no-trailing-slash form.
+  assert.deepEqual(route('/admin/knowledge/'), { kind: 'redirect', location: `${site}/admin/knowledge` });
+  assert.deepEqual(route('/admin/knowledge/handbooks/'), { kind: 'redirect', location: `${site}/admin/knowledge/handbooks` });
+  assert.deepEqual(route('/admin/handbooks'), { kind: 'app', returnTo: '/admin/handbooks' });
+  assert.deepEqual(route('/admin/brand-kit/'), { kind: 'redirect', location: `${site}/admin/brand-kit` });
+  assert.deepEqual(route('/admin/knowledge/read?id=abc'), { kind: 'app', returnTo: '/admin/knowledge/read?id=abc' });
+});
+
+test('every studio destination is owner-gated for anonymous and non-owner visitors', () => {
+  assert.equal(isStudioPath('/admin'), true);
+  assert.equal(isStudioPath('/admin/anything/else'), true);
+  assert.equal(isStudioPath('/administrator/'), false);
+  assert.equal(isStudioPath('/knowledge/'), false);
+  const otherHeaders = { 'oai-authenticated-user-id': 'other-user-id', 'oai-authenticated-user-email': 'other@example.com' };
+  const destinations = ['/admin', '/admin/assets/', '/admin/unknown-tool', ...STUDIO_TOOLS.map((tool) => tool.href)];
+  for (const path of destinations) {
+    assert.ok(isStudioPath(new URL(`${site}${path}`).pathname), `${path} must live under /admin`);
+    const decision = route(path);
+    if (decision.kind === 'redirect') continue; // Redirects render nothing; their target is checked below.
+    const anonymous = ownerPageGate(ownerRequest(path, {}), decision.returnTo);
+    assert.equal(anonymous?.status, 302, `${path} redirects anonymous visitors to sign in`);
+    assert.equal(new URL(anonymous.headers.get('location')).searchParams.get('return_to'), decision.returnTo);
+    assert.equal(ownerPageGate(ownerRequest(path, otherHeaders), decision.returnTo)?.status, 403, `${path} denies non-owners`);
+    assert.equal(ownerPageGate(ownerRequest(path), decision.returnTo), null, `${path} opens for the owner`);
+  }
+  for (const tool of STUDIO_TOOLS) {
+    const decision = route(tool.href);
+    assert.notEqual(decision.kind, 'redirect', `${tool.label} links to its canonical URL`);
+  }
+});
+
+test('studio registry separates available tools from planned ones', () => {
+  assert.deepEqual(AVAILABLE_STUDIO_TOOLS.map((tool) => tool.id), ['project-assets', 'wiki-uploader', 'dev-wiki']);
+  assert.deepEqual(PLANNED_STUDIO_TOOLS.map((tool) => [tool.id, tool.href, tool.issue]), [
+    ['site-content', '/admin/site-content', 158],
+    ['brand-kit', '/admin/brand-kit', 159],
+    ['templates', '/admin/templates', 160],
+  ]);
+  assert.equal(new Set(STUDIO_TOOLS.map((tool) => tool.id)).size, STUDIO_TOOLS.length);
+  assert.ok(AVAILABLE_STUDIO_TOOLS.every((tool) => tool.href.startsWith(ASSETS_MANAGER_PATH) || tool.href.startsWith('/admin/knowledge')));
+  assert.ok(PLANNED_STUDIO_TOOLS.every((tool) => tool.plannedScope?.length));
+  assert.equal(plannedStudioTool('project-assets'), undefined);
+  assert.equal(plannedStudioTool('brand-kit')?.label, 'Brand kit');
+});
+
+test('one studio navigation renderer serves every studio page', () => {
+  const nav = renderStudioNav('brand-kit');
+  assert.match(nav, /^<nav class="studio-nav" aria-label="Studio workspace">/);
+  assert.match(nav, /<a class="studio-brand" href="\/admin"><img src="\/assets\/gemsforge-crest\.webp" alt=""/);
+  assert.match(nav, /<details class="studio-menu" open>/, 'menu is open without scripts');
+  assert.match(nav, /<span class="studio-menu-current">Brand kit<\/span>/);
+  assert.equal((nav.match(/aria-current="page"/g) || []).length, 1);
+  assert.match(nav, /<a class="studio-nav-link" href="\/admin\/brand-kit" aria-current="page">/);
+  assert.equal((nav.match(/studio-chip-planned">.*?<\/svg>Planned</g) || []).length, PLANNED_STUDIO_TOOLS.length);
+  assert.match(nav, /<p class="studio-nav-heading" id="studio-nav-available">Available tools<\/p>/);
+  assert.match(nav, /<p class="studio-nav-heading" id="studio-nav-planned">Planned<\/p>/);
+  for (const tool of STUDIO_TOOLS) assert.ok(nav.includes(`href="${tool.href.replace('&', '&amp;')}"`), `${tool.label} is in the nav`);
+  // The asset manager's panel switch relies on these attributes.
+  const assets = renderStudioNav('wiki-uploader');
+  assert.match(assets, /href="\/admin\/assets\/" data-workspace-step="project-assets"/);
+  assert.match(assets, /href="\/admin\/assets\/\?step=wiki-uploader" aria-current="page" data-workspace-step="wiki-uploader"/);
+  assert.doesNotMatch(assets, /Walkthrough uploader|href="\/knowledge\/"/, 'no dead or public-only links');
+  assert.match(renderStudioNav('home'), /href="\/admin" aria-current="page"><svg class="studio-icon"[^>]*aria-hidden="true"[^>]*>.*?<\/svg><span class="studio-nav-label">Studio home/);
+  assert.equal(studioNavCurrentLabel('unknown'), 'Studio home');
+});
+
+test('studio home status lines count drafts and stay blank when an API is unavailable', () => {
+  assert.deepEqual(summarizeStudioStats(null, null), {});
+  assert.deepEqual(summarizeStudioStats(
+    [{ published: false }, { published: true }, { published: false }],
+    [{ published: false }, { published: true }, {}],
+  ), {
+    'project-assets': '2 drafts waiting to publish · 1 live',
+    'wiki-uploader': '1 draft reference waiting to publish',
+    'dev-wiki': '2 published references',
+  });
+  assert.deepEqual(summarizeStudioStats([{ published: true }], []), {
+    'project-assets': '1 attachment live, no drafts waiting',
+    'wiki-uploader': 'No draft references waiting',
+    'dev-wiki': '0 published references',
+  });
+});
+
+test('studio home attention list shows only waiting work and never claims all clear without data', () => {
+  const paths = { assets: '/admin/assets/', wikiUploader: '/admin/assets/?step=wiki-uploader' };
+  assert.deepEqual(studioNextActions(null, null, paths), { status: 'unavailable' });
+  assert.deepEqual(studioNextActions([{ published: true }], [{}, { published: true }], paths), { status: 'ready', items: [], partial: false });
+  const next = studioNextActions(
+    [{ published: false }, { published: true }],
+    [{ published: false }, { published: false }, {}],
+    paths,
+  );
+  assert.equal(next.status, 'ready');
+  assert.equal(next.partial, false);
+  assert.deepEqual(next.items.map((item) => [item.id, item.count, item.title, item.href]), [
+    ['publish-references', 2, '2 draft wiki references', paths.wikiUploader],
+    ['publish-assets', 1, '1 project asset draft', paths.assets],
+  ]);
+  const partial = studioNextActions(null, [{ published: false }], paths);
+  assert.equal(partial.status === 'ready' && partial.partial, true, 'one unreadable API is flagged');
+});
+
+test('studio pages label planned tools and every owner surface links back to the studio home', async () => {
+  const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
+  const [workspace, manager, directory, worker] = await Promise.all([
+    read('../components/studio-workspace.tsx'),
+    read('../lib/image-manager.html'),
+    read('../components/knowledge-directory.tsx'),
+    read('../build/sites-worker.ts'),
+  ]);
+  assert.match(workspace, /aria-label="Studio workspace"/);
+  assert.match(workspace, /renderStudioNavInner\(activeId\)/);
+  assert.match(workspace, /<PlannedChip \/>/);
+  assert.match(workspace, /Not available yet\./);
+  assert.doesNotMatch(workspace, /<form\b|fetch\(/, 'planned pages must not edit or publish anything');
+  for (const id of ['site-content', 'brand-kit', 'templates']) {
+    const page = await read(`../app/admin/${id}/page.tsx`);
+    assert.match(page, new RegExp(`plannedStudioTool\\("${id}"\\)`));
+    assert.match(page, /robots: \{ index: false, follow: false \}/);
+  }
+  assert.match(manager, /<!--STUDIO_NAV-->/);
+  assert.match(manager, /<!--STUDIO_NAV_STYLES-->/);
+  assert.doesNotMatch(manager, /data-workspace-step="walkthrough-uploader"|class="ws-side"/);
+  assert.match(worker, /renderStudioNav\("wiki-uploader"\)/);
+  assert.equal((directory.match(/<a href="\/admin">Studio home<\/a>/g) || []).length, 2);
+  assert.doesNotMatch(directory, /href=\{?["`]\/admin\/\?step=/, 'wiki links point at the asset manager directly');
+  assert.match(worker, /if\(isStudioPath\(url\.pathname\)\)/);
+});

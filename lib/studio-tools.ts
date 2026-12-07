@@ -1,0 +1,140 @@
+/**
+ * Owner studio workspace tool registry.
+ *
+ * The studio home (`/admin/`), its navigation, and the planned-tool pages all
+ * read this one list so a tool's label, destination, and availability are
+ * declared once. `status: "available"` means the tool works today;
+ * `status: "planned"` means it only has a placeholder page under `/admin/`
+ * that explains the plan and links its story. Never mark a tool available
+ * until its route and owner API exist and are verified.
+ *
+ * Every `href` must stay under `/admin/` (or the owner Dev Wiki at
+ * `/admin/knowledge`) so the worker's owner gate in `build/sites-worker.ts`
+ * protects it.
+ */
+
+import { ASSETS_MANAGER_PATH } from "./studio-routes.ts";
+import type { StudioIconName } from "./studio-icons.ts";
+
+/** Whether a studio tool works today or is only a planned destination. */
+export type StudioToolStatus = "available" | "planned";
+
+/** One owner workspace destination shown on the studio home and navigation. */
+export interface StudioTool {
+  /** Stable identifier; planned tools also use it as their route segment. */
+  id: string;
+  /** Short navigation label. */
+  label: string;
+  /** One sentence describing what the owner can do there. */
+  description: string;
+  /** Owner-gated destination. */
+  href: string;
+  /** Icon shown beside the label in the nav, on its card, and on its button. */
+  icon: StudioIconName;
+  /** Availability shown in navigation and cards. */
+  status: StudioToolStatus;
+  /** For available tools: verb-led card button text that names the first thing to do there. */
+  actionLabel?: string;
+  /** GitHub story that delivers or tracks the tool. */
+  issue?: number;
+  /**
+   * For tools that are a step of Manage Project Assets: the `data-workspace-step`
+   * value `public/assets/manage-project-assets.js` uses to switch panels in place
+   * instead of reloading the page.
+   */
+  workspaceStep?: "project-assets" | "wiki-uploader";
+  /** For planned tools: what the first slice will include, shown on its placeholder page. */
+  plannedScope?: readonly string[];
+}
+
+
+/** Public repository used for story links on planned-tool pages. */
+export const STUDIO_ISSUE_BASE = "https://github.com/GemsForge/professional-portfolio/issues/";
+
+export const STUDIO_TOOLS: readonly StudioTool[] = [
+  {
+    id: "project-assets",
+    icon: "assets",
+    label: "Project assets",
+    description: "Upload, publish, and place screenshots, videos, and PDFs on portfolio projects.",
+    href: ASSETS_MANAGER_PATH,
+    status: "available",
+    actionLabel: "Upload a project asset",
+    workspaceStep: "project-assets",
+  },
+  {
+    id: "wiki-uploader",
+    icon: "upload",
+    label: "Wiki uploader",
+    description: "Add reference files to the Developer Wiki and publish or remove saved references.",
+    href: `${ASSETS_MANAGER_PATH}?step=wiki-uploader`,
+    status: "available",
+    actionLabel: "Add a wiki reference",
+    workspaceStep: "wiki-uploader",
+  },
+  {
+    id: "dev-wiki",
+    icon: "wiki",
+    label: "Dev Wiki library",
+    description: "Browse the owner view of handbooks, governance, delivery references, and tool assets.",
+    href: "/admin/knowledge",
+    status: "available",
+    actionLabel: "Browse the Dev Wiki",
+  },
+  {
+    id: "site-content",
+    icon: "content",
+    label: "Site content",
+    description: "Edit approved homepage text and images with a private draft, preview, publish, and restore.",
+    href: "/admin/site-content",
+    status: "planned",
+    issue: 158,
+    plannedScope: [
+      "Owner-only draft editing of approved homepage fields",
+      "Desktop and phone preview on the real page before publishing",
+      "Publish and restore an earlier published version",
+      "Image selection from the existing project assets library",
+    ],
+  },
+  {
+    id: "brand-kit",
+    icon: "brand",
+    label: "Brand kit",
+    description: "See the current GemsForge palette, logo, voice, and audience rules with their source version.",
+    href: "/admin/brand-kit",
+    status: "planned",
+    issue: 159,
+    plannedScope: [
+      "Read-only view of the company Drive BRAND.md with its version",
+      "Correspondence, review copy, and client-only final asset rules",
+      "The four contact-address roles and platform treatments",
+      "Email, review copy, and document previews",
+    ],
+  },
+  {
+    id: "templates",
+    icon: "templates",
+    label: "Templates",
+    description: "Turn saved message templates into branded client email drafts to copy or export.",
+    href: "/admin/templates",
+    status: "planned",
+    issue: 160,
+    plannedScope: [
+      "The “What I need from you” email as the first template",
+      "Validated client and project fields with a live preview",
+      "Copy or export HTML and plain text, with no automatic send",
+      "Visible template and brand-guide version",
+    ],
+  },
+];
+
+/** Tools that work today, in navigation order. */
+export const AVAILABLE_STUDIO_TOOLS = STUDIO_TOOLS.filter((tool) => tool.status === "available");
+
+/** Tools with a placeholder destination only, in navigation order. */
+export const PLANNED_STUDIO_TOOLS = STUDIO_TOOLS.filter((tool) => tool.status === "planned");
+
+/** Looks up a planned tool by id; returns undefined for unknown or available tools. */
+export function plannedStudioTool(id: string): StudioTool | undefined {
+  return PLANNED_STUDIO_TOOLS.find((tool) => tool.id === id);
+}

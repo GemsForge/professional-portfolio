@@ -711,12 +711,15 @@ export function KnowledgeDirectory({
           </p>
           {activeModule ? (
             <nav className="library-links" aria-label="Module navigation">
+              <a href="/admin">Studio home</a>
               <a href="/admin/knowledge/">All modules</a>
-              <a href="/admin/?step=wiki-uploader">Manage references</a>
+              <a href="/admin/assets/?step=wiki-uploader">Manage references</a>
             </nav>
           ) : (
             !publicMode && (
               <nav className="library-links" aria-label="Library tools">
+                {/* Owner views link back to the studio workspace home (#157). */}
+                <a href="/admin">Studio home</a>
                 <a href="/admin/knowledge/assets/">Tool assets</a>
                 <a href="/api/knowledge/export">Download document backup</a>
               </nav>
@@ -912,7 +915,7 @@ export function KnowledgeDirectory({
                 return (
                   <a
                     className="library-card"
-                    href={`/admin/?step=wiki-uploader&folder=${encodeURIComponent(folder.path)}`}
+                    href={`/admin/assets/?step=wiki-uploader&folder=${encodeURIComponent(folder.path)}`}
                     key={folder.path}>
                     <h3>{folder.label}</h3>
                     <p>{folder.description}</p>
