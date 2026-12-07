@@ -48,6 +48,7 @@ Secrets never go in the configuration. That includes Cloudflare API tokens, Acce
 | Visual theme (signature greens, type) | `static-source/assets/redesign.css`, brand kit (#159) | Move tokens into site configuration once `GemsForge/ui` publishes a token contract |
 | Project list and media folders | `lib/project-registry.ts` | Move into site configuration |
 | Career identity (résumé, LinkedIn, GitHub) | Homepage defaults in `lib/homepage-content.ts` | Already editable per environment through #158; the built defaults remain GemsForge's |
+| Production deploy workflow: environment URL and smoke-check host (`https://www.gemsforge.com`) | `.github/workflows/deploy-production.yml` | Read the production URL from the active site configuration in the deploy workflow; until then, edit these two values for a new site |
 | `.openai/hosting.json` `project_id` | Retired Sites project | Not used for Cloudflare deployments; ignore it |
 
 ## Setting up a new site
