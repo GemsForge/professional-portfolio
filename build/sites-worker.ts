@@ -3,6 +3,7 @@ import { LEGACY_REDIRECTS } from "../scripts/site-metadata.mjs";
 import manager from "../lib/image-manager.html?raw";
 import {adminPageRequest,mediaRequest,ownerPageGate} from "../lib/media-server";
 import {knowledgeRequest,publicKnowledgeRequest} from "../lib/knowledge-server";
+import { isStudioPath, resolveStudioRoute } from "../lib/studio-routes";
 import {PROJECT_OPTIONS_HTML} from "../lib/project-registry.ts";
 import walkthroughSteps from "../lib/walkthrough-steps.json";
 import handler from "vinext/server/fetch-handler";
@@ -24,6 +25,20 @@ function privateOwnerPage(response: Response) {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
+/**
+ * Serves an owner studio request using the rules in `lib/studio-routes.ts`.
+ * Canonical redirects happen first; every rendered route then passes the
+ * owner gate, and React responses are marked private and unindexed.
+ */
+function ownerWorkspaceRequest(request: Request, url: URL, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
+  const route = resolveStudioRoute(url);
+  if (route.kind === 'redirect') return Response.redirect(route.location, 308);
+  if (route.kind === 'assets') return adminPageRequest(request, managerPage, route.returnTo);
+  const gate = ownerPageGate(request, route.returnTo);
+  if (gate) return gate;
+  return handler.fetch(request, env, ctx).then(privateOwnerPage);
+}
+
 const site = {
   fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
     const url = new URL(request.url);
@@ -38,37 +53,11 @@ const site = {
     if(url.pathname === '/api/media' || url.pathname.startsWith('/api/media/')) {
       return mediaRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'no-store'}}));
     }
-    if(url.pathname === '/admin' || url.pathname === '/admin/') {
-      return adminPageRequest(request,managerPage);
-    }
-    // Keep the legacy handbook tool URL owner-gated while reusing the current directory page.
-    if(url.pathname === '/admin/handbooks' || url.pathname === '/admin/handbooks/') {
-      if (url.pathname.endsWith('/')) {
-        url.pathname = url.pathname.slice(0, -1);
-        return Response.redirect(url.toString(), 308);
-      }
-      const gate = ownerPageGate(request, '/admin/handbooks');
-      if (gate) return gate;
-      return handler.fetch(request, env, ctx).then(privateOwnerPage);
-    }
-    if(url.pathname === '/admin/knowledge' || url.pathname === '/admin/knowledge/') {
-      if (url.pathname === '/admin/knowledge/') {
-        url.pathname = '/admin/knowledge';
-        return Response.redirect(url.toString(), 308);
-      }
-      const gate = ownerPageGate(request, '/admin/knowledge');
-      if (gate) return gate;
-      return handler.fetch(request, env, ctx).then(privateOwnerPage);
-    }
-    // Apply the same owner-only cache and identity gate to each module route.
-    if (url.pathname.startsWith('/admin/knowledge/')) {
-      if (url.pathname.endsWith('/')) {
-        url.pathname = url.pathname.slice(0, -1);
-        return Response.redirect(url.toString(), 308);
-      }
-      const gate = ownerPageGate(request, url.pathname);
-      if (gate) return gate;
-      return handler.fetch(request, env, ctx).then(privateOwnerPage);
+    // Owner studio workspace. Every /admin route is owner-only: the shared gate
+    // runs before any page renders, including unknown paths, which then 404
+    // privately instead of falling through to public routes.
+    if(isStudioPath(url.pathname)) {
+      return ownerWorkspaceRequest(request, url, env, ctx);
     }
     // Wiki documents are public; owner-only upload and management routes remain under /admin/knowledge/.
     if(url.pathname.startsWith('/knowledge/') && url.pathname !== '/knowledge/') {
