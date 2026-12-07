@@ -1,0 +1,119 @@
+/**
+ * Signed snapshot ingest for the owner dashboard (#210, phase 1).
+ *
+ * Apps Script posts each refreshed snapshot here after `refreshDashboard()`.
+ * The route is reachable without owner sign-in (Apps Script has no session),
+ * so every request must prove it holds the shared secret:
+ *
+ * - `X-Dashboard-Timestamp`: Unix time in seconds when the push was signed.
+ * - `X-Dashboard-Signature`: lowercase hex HMAC-SHA256, keyed with the
+ *   `DASHBOARD_INGEST_SECRET` Worker secret, over `<timestamp>.<raw body>`.
+ *
+ * Rejected, with nothing stored: a missing secret (503), a non-POST (405), a
+ * body over {@link MAX_INGEST_BYTES} (413), a missing or malformed signature
+ * (401), a timestamp more than {@link MAX_SKEW_SECONDS} from now (401), a
+ * timestamp not newer than the last accepted push, which blocks replays (409),
+ * a push that lost a race with another one (409, via a conditional R2 write),
+ * and JSON that fails `validateSnapshot` (422). Responses never echo stored
+ * data. The endpoint is temporary: it goes away once the Worker reads Google
+ * itself (#212).
+ */
+import { OWNER_DASHBOARD_API, validateSnapshot } from "./owner-dashboard.ts";
+
+/** R2 key of the one stored snapshot. Never served by a public route; re-exported by `owner-dashboard-server.ts`. */
+export const SNAPSHOT_KEY = "owner/dashboard/snapshot.json";
+/** Path Apps Script posts to. */
+export const OWNER_DASHBOARD_INGEST_API = `${OWNER_DASHBOARD_API}/ingest`;
+/** Largest accepted body. Today's snapshot is well under 64 KB. */
+export const MAX_INGEST_BYTES = 256 * 1024;
+/** Allowed clock difference between Apps Script and the Worker (5 minutes). */
+export const MAX_SKEW_SECONDS = 300;
+/** R2 custom metadata key holding the timestamp of the last accepted push. */
+export const INGEST_TIMESTAMP_META = "ingestTimestamp";
+
+const HEADERS = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" };
+const reply = (body: unknown, status: number) => Response.json(body, { status, headers: HEADERS });
+const TOO_LARGE = Symbol("too large");
+
+/** Reads the body as text, stopping at `limit` bytes even when no Content-Length is sent. */
+async function readBody(request: Request, limit: number): Promise<string | typeof TOO_LARGE> {
+  const declared = Number(request.headers.get("Content-Length"));
+  if (Number.isFinite(declared) && declared > limit) return TOO_LARGE;
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) { await reader.cancel().catch(() => undefined); return TOO_LARGE; }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder().decode(bytes);
+}
+
+/** Lowercase hex HMAC-SHA256 of `message` keyed with `secret`. Exported for tests and the runbook. */
+export async function signIngest(secret: string, timestamp: string, body: string): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${timestamp}.${body}`));
+  return [...new Uint8Array(mac)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** Constant-time comparison of two equal-format strings, so timing does not leak how much of a signature matched. */
+function sameText(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/**
+ * Handles `POST /api/owner-dashboard/ingest`. `now` is injectable for tests.
+ * On success the snapshot replaces the stored one and the response is
+ * `{ ok: true, refreshedAt }`.
+ */
+export async function ownerDashboardIngest(
+  request: Request,
+  env: { BUCKET?: R2Bucket; DASHBOARD_INGEST_SECRET?: string },
+  now: () => number = Date.now,
+): Promise<Response> {
+  if (request.method !== "POST") return reply({ error: "Send the snapshot with POST." }, 405);
+  const secret = env.DASHBOARD_INGEST_SECRET;
+  if (!secret || !env.BUCKET) return reply({ error: "Snapshot ingest is not set up." }, 503);
+
+  const body = await readBody(request, MAX_INGEST_BYTES);
+  if (body === TOO_LARGE) return reply({ error: "The snapshot is too large." }, 413);
+
+  const timestamp = request.headers.get("X-Dashboard-Timestamp") ?? "";
+  const signature = (request.headers.get("X-Dashboard-Signature") ?? "").toLowerCase();
+  if (!/^\d{9,11}$/.test(timestamp) || !/^[0-9a-f]{64}$/.test(signature)) return reply({ error: "The push is not signed." }, 401);
+  if (Math.abs(now() / 1000 - Number(timestamp)) > MAX_SKEW_SECONDS) return reply({ error: "The push is too old or from the future." }, 401);
+  // Check the signature before parsing, so unsigned input is never parsed.
+  if (!sameText(await signIngest(secret, timestamp, body), signature)) return reply({ error: "The signature does not match." }, 401);
+
+  // Replay guard: a push must be newer than the last accepted one.
+  const current = await env.BUCKET.head(SNAPSHOT_KEY);
+  const last = Number(current?.customMetadata?.[INGEST_TIMESTAMP_META] ?? 0);
+  if (Number(timestamp) <= last) return reply({ error: "This push was already received or is older than the saved one." }, 409);
+
+  let raw: unknown;
+  try { raw = JSON.parse(body); } catch { return reply({ error: "The snapshot is not valid JSON." }, 422); }
+  const check = validateSnapshot(raw);
+  if (!check.ok) return reply({ error: `The snapshot was rejected: ${check.error}` }, 422);
+
+  // Store the validated form, not the raw body, so unknown sections are dropped.
+  // The write is conditional on the object the replay check read (its etag, or
+  // "no object yet"), so when two pushes race, the loser's write fails instead
+  // of replacing a newer snapshot with an older one.
+  const stored = await env.BUCKET.put(SNAPSHOT_KEY, JSON.stringify(check.snapshot), {
+    onlyIf: current ? { etagMatches: current.etag } : new Headers({ "If-None-Match": "*" }),
+    httpMetadata: { contentType: "application/json" },
+    customMetadata: { [INGEST_TIMESTAMP_META]: timestamp },
+  });
+  if (!stored) return reply({ error: "Another push was saved at the same time. The next refresh will try again." }, 409);
+  return reply({ ok: true, refreshedAt: check.snapshot.refreshedAt }, 200);
+}

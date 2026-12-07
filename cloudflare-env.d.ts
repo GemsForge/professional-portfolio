@@ -14,5 +14,7 @@ declare namespace Cloudflare {
     TURNSTILE_SECRET_KEY?: string;
     /** Salt for the hashed rate-limit key (Worker secret, never in Git). */
     INQUIRY_HASH_SALT?: string;
+    /** Shared HMAC key for Apps Script snapshot pushes (#210; Worker secret, never in Git). See docs/owner-dashboard-ingest.md. */
+    DASHBOARD_INGEST_SECRET?: string;
   }
 }

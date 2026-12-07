@@ -76,7 +76,8 @@ test('the dashboard is an owner studio route and its API answers no data to anyo
   assert.equal(response.headers.get('X-Robots-Tag'), 'noindex, nofollow');
   assert.equal((await response.json()).snapshot.sections.projects.value.activeCount, 2);
   assert.equal((await call(env, { method: 'POST' })).status, 405, 'read-only');
-  assert.equal((await call(env, { path: '/ingest' })).status, 404, 'no ingest route in this story');
+  assert.equal((await call(env, { path: '/other' })).status, 404, 'unknown dashboard paths are not found');
+  assert.equal((await call(env, { path: '/ingest' })).status, 405, 'ingest (#210) only accepts signed POSTs');
 });
 
 test('before the first refresh the API says so, and an unreadable snapshot is an error, not zeros', async () => {
