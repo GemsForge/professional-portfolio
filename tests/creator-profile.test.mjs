@@ -23,7 +23,8 @@ test("social profile shows the résumé-backed header, experience highlights, an
   assert.equal(PORTFOLIO_POSTS.filter(({ category }) => category === "project").length, 7);
 
   const profile = html.slice(html.indexOf('<section class="sp-profile"'), html.indexOf('<section id="highlights"'));
-  assert.match(profile, /<h1 id="creator-name">Diamond Brown<\/h1>/);
+  // The name sits in an owner-editable slot (#158); the built-in default is unchanged.
+  assert.match(profile, /<h1 id="creator-name"><!--home:name-->Diamond Brown<!--\/home:name--><\/h1>/);
   // Contact and Résumé live in the highlights row (#131), so the header has no duplicate buttons.
   assert.doesNotMatch(profile, /class="sp-button/);
   const highlightRow = html.slice(html.indexOf('<section id="highlights"'), html.indexOf('<nav class="sp-sections"'));
