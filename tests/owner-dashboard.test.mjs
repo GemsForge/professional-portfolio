@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
-  OWNER_DASHBOARD_API, ageText, dateText, freshness, friendlyError, kpiCards, nextUpRows, projectFilters, recentActivity,
+  OWNER_DASHBOARD_API, ageText, siteHealthSummary, dateText, freshness, friendlyError, kpiCards, nextUpRows, projectFilters, recentActivity,
   refreshStatus, safeUrl, section, sectionNote, todayItems, validateSnapshot,
 } from '../lib/owner-dashboard.ts';
 import { SNAPSHOT_KEY, ownerDashboardRequest } from '../lib/owner-dashboard-server.ts';
@@ -196,6 +196,21 @@ test('a stale KPI card says why and how old its data is; a current card says not
   assert.equal(ageText('2026-03-11T13:30:00Z', now), 'under an hour old');
   assert.equal(ageText('2026-03-11T09:00:00Z', now), '5 h old');
   assert.equal(ageText('2026-03-10T13:00:00Z', now), '1 day old');
+});
+
+test('QA: unknown site health is never shown as clear or as up', () => {
+  const failed = snapshot();
+  failed.sections.cloudflare = { value: null, updatedAt: null, error: 'timeout' };
+  failed.sections.mail = { value: { followUpCount: 0 }, updatedAt: '2026-03-11T13:57:00Z', error: null };
+  failed.sections.tasks.value.tasks = [];
+  const today = todayItems(failed, now);
+  assert.ok(today.some((item) => item.text === 'Cloudflare not connected' && item.tone === 'quiet'), JSON.stringify(today));
+
+  const cloud = (sites, hostedCount = 3) => ({ value: { hostedCount, sites }, updatedAt: null, error: null });
+  assert.equal(siteHealthSummary(cloud([{ up: true }, { up: null }, {}])), '1 up · 2 not checked');
+  assert.equal(siteHealthSummary(cloud([{ up: true }, { up: true }])), '2 up');
+  assert.equal(siteHealthSummary(cloud([])), '3 hosted');
+  assert.equal(siteHealthSummary(cloud([], null)), 'Count unavailable');
 });
 
 test('only https links are rendered, and dates use the owner’s time zone', () => {
