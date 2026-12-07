@@ -51,6 +51,8 @@ function ItemTitle({ title, url }: { title: string; url: string | null }) {
 }
 
 const summaryFor = (part: Section, healthy: string) => (part.error ? (part.updatedAt ? "Last good data" : "Unavailable") : healthy);
+/** Count summary such as "3 active"; an unreadable count says so instead of showing 0. */
+const countText = (value: number | null, words: string) => (value === null ? "Count unavailable" : `${value} ${words}`);
 
 /**
  * Owner dashboard (#209): the scan-first review page ported from the Apps
@@ -116,7 +118,7 @@ export function OwnerDashboard() {
   const workerErrors = num(field(cloud.value, "errorCount"));
   const folders = list(field(documents.value, "folders"));
   const active = list(field(projects.value, "projects"));
-  const nextUp = nextUpRows(snapshot);
+  const nextUp = nextUpRows(snapshot, now);
 
   return (
     <div className="dash">
@@ -161,7 +163,7 @@ export function OwnerDashboard() {
           </ul>
         </Panel>
 
-        <Panel id="dash-projects" title="Projects in motion" summary={summaryFor(projects, `${num(field(projects.value, "activeCount")) ?? 0} active`)} summaryTone={projects.error ? "warn" : undefined}
+        <Panel id="dash-projects" title="Projects in motion" summary={summaryFor(projects, countText(num(field(projects.value, "activeCount")), "active"))} summaryTone={projects.error ? "warn" : undefined}
           part={projects} name="The Notion project list" source={{ href: safeUrl(field(projects.value, "sourceUrl")), label: "Open Notion projects" }}>
           <ul className="dash-list">
             {active.length ? active.map((project, index) => {
@@ -214,7 +216,7 @@ export function OwnerDashboard() {
         </Panel>
 
         <Panel id="dash-sites" title="Site health" summaryTone={down ? "bad" : cloud.error || workerErrors ? "warn" : undefined}
-          summary={summaryFor(cloud, down ? `${down} down` : workerErrors ? `${workerErrors} Worker error${workerErrors === 1 ? "" : "s"}` : `${num(field(cloud.value, "hostedCount")) ?? 0} up`)}
+          summary={summaryFor(cloud, down ? `${down} down` : workerErrors ? `${workerErrors} Worker error${workerErrors === 1 ? "" : "s"}` : countText(num(field(cloud.value, "hostedCount")), "up"))}
           part={cloud} name="Cloudflare" source={{ href: safeUrl(field(cloud.value, "sourceUrl")), label: "Open Cloudflare" }}>
           <ul className="dash-list">
             {sites.length ? sites.map((site, index) => {

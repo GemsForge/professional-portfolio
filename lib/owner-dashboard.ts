@@ -146,9 +146,14 @@ export function sectionNote(part: Section, name: string): { text: string; stale:
   return { text: part.updatedAt ? `Updated ${dateText(part.updatedAt)}` : "No source data yet", stale: false };
 }
 
-/** Header status: when the snapshot refreshed and how many sources need attention. */
+/**
+ * Header status: when the snapshot refreshed and how many sources need
+ * attention. A section the snapshot omits counts as needing attention (it
+ * reads as "Not configured"), so "all sources current" is only claimed when
+ * every expected section is present and error-free.
+ */
 export function refreshStatus(snapshot: DashboardSnapshot | null): { text: string; failures: number } {
-  const failures = snapshot ? SECTION_NAMES.filter((name) => snapshot.sections[name]?.error).length : 0;
+  const failures = snapshot ? SECTION_NAMES.filter((name) => section(snapshot, name).error).length : 0;
   const label = snapshot?.refreshedAt ? `Refreshed ${dateText(snapshot.refreshedAt)}` : "No snapshot saved yet";
   const suffix = failures ? ` · ${failures} ${failures === 1 ? "source needs" : "sources need"} attention` : snapshot?.refreshedAt ? " · all sources current" : "";
   return { text: label + suffix, failures };
@@ -234,10 +239,16 @@ export interface KpiCard {
   sourceUrl: string | null;
 }
 
+/**
+ * Builds one KPI card. A failed source is stale ("Last good" or
+ * "Unavailable"); a source that loaded but has no readable count is also
+ * shown as unavailable, never as a confirmed zero ("Clear").
+ */
 function card(id: string, label: string, part: Section, value: number | null, detail: string, clear: string, need: string | null, sourceUrl: string | null): KpiCard {
   const base = { id, label, value, detail, freshness: freshness(part), sourceUrl };
   if (part.error) return { ...base, tone: "stale", chip: { text: part.updatedAt ? "Last good" : "Unavailable", tone: "quiet" } };
-  if (need && (value ?? 0) > 0) return { ...base, tone: "attention", chip: { text: need, tone: "warn" } };
+  if (value === null) return { ...base, tone: "stale", chip: { text: "Unavailable", tone: "quiet" } };
+  if (need && value > 0) return { ...base, tone: "attention", chip: { text: need, tone: "warn" } };
   return { ...base, tone: "healthy", chip: { text: clear, tone: "ok" } };
 }
 
@@ -268,10 +279,19 @@ export function kpiCards(snapshot: DashboardSnapshot | null): KpiCard[] {
 
 export interface NextUpRow { title: string; url: string | null; at: string; category: string }
 
-/** Tasks due and upcoming events together, soonest first (overdue tasks lead), at most six. */
-export function nextUpRows(snapshot: DashboardSnapshot | null): NextUpRow[] {
+/**
+ * Tasks due and upcoming events together, soonest first (overdue tasks lead),
+ * at most six. Events that already started (timed) or fell on an earlier day
+ * (all-day) are dropped so they never take a slot; overdue tasks stay.
+ */
+export function nextUpRows(snapshot: DashboardSnapshot | null, now: Date): NextUpRow[] {
+  const today = dayKey(now);
+  const upcoming = (at: string) => {
+    const date = toDate(at);
+    return Boolean(date) && (date!.dateOnly ? dayKey(date!.date) >= today : date!.date > now);
+  };
   const tasks = list(field(section(snapshot, "tasks").value, "tasks")).map((task) => ({ title: str(task.title), url: safeUrl(task.url), at: str(task.due), category: str(task.source) || "Task" }));
-  const events = list(field(section(snapshot, "calendar").value, "events")).map((event) => ({ title: str(event.title), url: safeUrl(event.url), at: str(event.at), category: str(event.category) || "Event" }));
+  const events = list(field(section(snapshot, "calendar").value, "events")).map((event) => ({ title: str(event.title), url: safeUrl(event.url), at: str(event.at), category: str(event.category) || "Event" })).filter((event) => upcoming(event.at));
   return [...tasks, ...events]
     .filter((row) => toDate(row.at))
     .sort((a, b) => toDate(a.at)!.date.getTime() - toDate(b.at)!.date.getTime())

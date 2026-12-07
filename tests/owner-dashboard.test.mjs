@@ -154,11 +154,37 @@ test('stale notes explain the failure in plain words and keep the raw error for 
 });
 
 test('panels: Next up merges tasks and events by time; Recent progress keeps 14 days and filters by project', () => {
-  assert.deepEqual(nextUpRows(snapshot()).map((row) => row.title), ['Send kickoff agenda', 'Review invoice draft', 'Design review', 'Planning call', 'Publish spring post']);
+  assert.deepEqual(nextUpRows(snapshot(), now).map((row) => row.title), ['Send kickoff agenda', 'Review invoice draft', 'Design review', 'Planning call', 'Publish spring post']);
   const recent = recentActivity(snapshot(), now);
   assert.deepEqual(recent.map((row) => row.title), ['Deployed www.example-lantern.test', 'Add date picker', 'Signed second retainer']);
   assert.equal(recent[2].project, 'Other', 'items without a project group under Other');
   assert.deepEqual(projectFilters(recent).map((filter) => `${filter.label} · ${filter.count}`), ['All · 3', 'Lantern Booking App · 2', 'Other · 1']);
+});
+
+test('QA: past events leave Next up, unreadable counts are not "Clear", and missing sections are not "current"', () => {
+  const data = snapshot();
+  data.sections.calendar.value.events.push(
+    { id: 'old', title: 'Yesterday standup', at: '2026-03-10T14:00:00Z' },
+    { id: 'early', title: 'Earlier today', at: '2026-03-11T13:00:00Z' },
+    { id: 'allday', title: 'Past all-day', at: '2026-03-10' },
+  );
+  const titles = nextUpRows(data, now).map((row) => row.title);
+  for (const gone of ['Yesterday standup', 'Earlier today', 'Past all-day']) assert.ok(!titles.includes(gone), gone);
+  assert.ok(titles.includes('Send kickoff agenda'), 'overdue tasks still lead');
+
+  const blank = snapshot();
+  delete blank.sections.tasks.value.dueCount;
+  const tasks = kpiCards(blank).find((kpi) => kpi.id === 'tasks');
+  assert.equal(tasks.value, null);
+  assert.deepEqual(tasks.chip, { text: 'Unavailable', tone: 'quiet' });
+  assert.equal(tasks.tone, 'stale');
+
+  const partial = snapshot();
+  partial.sections.mail = { value: null, updatedAt: null, error: null };
+  delete partial.sections.documents;
+  const status = refreshStatus(partial);
+  assert.equal(status.failures, 1, 'the omitted section counts');
+  assert.doesNotMatch(status.text, /all sources current/);
 });
 
 test('only https links are rendered, and dates use the owner’s time zone', () => {
