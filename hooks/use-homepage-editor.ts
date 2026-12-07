@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   DEFAULT_HOMEPAGE_CONTENT,
   SITE_CONTENT_API,
+  hasUnpublishedChanges,
   requestJson,
   sameHomepageContent,
   validateHomepageContent,
@@ -18,7 +19,6 @@ export interface HomepageHistoryItem {
   versionId: string;
   publishedAt: string;
   restoredFrom?: string;
-  name: string;
 }
 
 /** An image from the owner media library that can be the profile photo. */
@@ -34,6 +34,8 @@ export interface LibraryImage {
 export type EditorStatus = "loading" | "ready" | "saving" | "publishing" | "restoring" | "uploading" | "error";
 
 const JSON_HEADERS = { Accept: "application/json", "Content-Type": "application/json" };
+/** Media library folder whose draft images a homepage publish makes public (matches `lib/site-content-server.ts`). */
+const HOMEPAGE_MEDIA_FOLDER = "homepage";
 
 /** Saved homepage state plus media library images (`null` when the library could not be read). */
 interface EditorState {
@@ -116,10 +118,20 @@ export function useHomepageEditor() {
    * True when the working copy differs from the saved draft (or the published
    * version when no draft exists). Compared with `sameHomepageContent`, which
    * treats a missing `hiddenPosts` (saved before #93) as `[]`, matching
-   * `restoreDiscardsWork`.
+   * `describeRestoreLoss` and `hasUnpublishedChanges`.
    */
   const baseline = draft?.content ?? published?.content ?? DEFAULT_HOMEPAGE_CONTENT;
   const dirty = !sameHomepageContent(content, baseline);
+  /**
+   * True when Publish has work to do; see hasUnpublishedChanges. An unpublished
+   * photo counts only when it is in the Homepage folder: like the server's
+   * `prepareAvatar`, publishing never makes a project-folder draft public, so
+   * such a photo alone gives Publish nothing it could do.
+   */
+  const publishable = hasUnpublishedChanges({
+    dirty, draft, published,
+    photoUnpublished: images.some((image) => !image.published && image.project === HOMEPAGE_MEDIA_FOLDER && image.url === content.avatar.src),
+  });
 
   const fail = (error?: string, fieldErrors?: HomepageFieldError[]) => {
     setErrors(fieldErrors ?? []);
@@ -127,18 +139,28 @@ export function useHomepageEditor() {
     setStatus("ready");
   };
 
-  /** Validates locally, then saves the working copy as the private draft. Returns true on success. */
-  const saveDraft = async () => {
+  /**
+   * Validates locally, then saves the working copy as the private draft.
+   * Sends the savedAt of the draft this editor loaded, so the server refuses
+   * (409) to overwrite a draft saved in another tab or window.
+   *
+   * @returns The saved draft, or null when the save failed.
+   */
+  const saveDraft = async (): Promise<HomepageDraft | null> => {
     const local = validateHomepageContent(content);
     if (!local.ok) {
       fail("Fix the highlighted fields and try again.", local.errors);
-      return false;
+      return null;
     }
     setStatus("saving");
-    const { data, error, errors: fieldErrors } = await requestJson<{ draft: HomepageDraft }>(SITE_CONTENT_API, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ content: local.content }) });
+    const { data, error, errors: fieldErrors } = await requestJson<{ draft: HomepageDraft }>(SITE_CONTENT_API, {
+      method: "PUT",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ content: local.content, baseSavedAt: draft?.savedAt ?? null }),
+    });
     if (!data) {
       fail(error, fieldErrors);
-      return false;
+      return null;
     }
     setDraft(data.draft);
     setContent(data.draft.content);
@@ -146,28 +168,53 @@ export function useHomepageEditor() {
     setPreviewKey((key) => key + 1);
     setMessage("Draft saved. Visitors still see the published homepage.");
     setStatus("ready");
-    return true;
+    return data.draft;
   };
 
-  /** Saves any unsaved changes, then publishes the draft to visitors. */
+  /**
+   * Saves any unsaved changes, then publishes that exact draft to visitors.
+   * Does nothing when the draft already matches the live page.
+   */
   const publishDraft = async () => {
-    if ((dirty || !draft) && !(await saveDraft())) return;
+    if (!publishable) {
+      setMessage("Nothing new to publish. The draft already matches the live homepage.");
+      return;
+    }
+    const current = dirty || !draft ? await saveDraft() : draft;
+    if (!current) return;
     setStatus("publishing");
-    const { data, error, errors: fieldErrors } = await requestJson<{ published: HomepageVersion }>(`${SITE_CONTENT_API}/publish`, { method: "POST", headers: JSON_HEADERS });
+    const { data, error, errors: fieldErrors } = await requestJson<{ published: HomepageVersion; unchanged?: boolean }>(`${SITE_CONTENT_API}/publish`, {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ savedAt: current.savedAt }),
+    });
     if (!data) return fail(error, fieldErrors);
     setErrors([]);
-    setMessage("Published. Visitors now see this homepage.");
+    setMessage(data.unchanged ? "Nothing new to publish. The draft already matches the live homepage." : "Published. Visitors now see this homepage.");
     await load();
     setPreviewKey((key) => key + 1);
   };
 
-  /** Publishes an earlier version again and loads it into the editor. */
+  /**
+   * Publishes an earlier version again and loads it into the editor. Sends the
+   * savedAt of the loaded draft, so the server refuses (409) to replace a draft
+   * saved in another tab or window that the owner never saw. If such a draft is
+   * saved while the restore runs, the version is still published but the newer
+   * draft is kept (`draftChanged`); the server's warning is shown and the editor
+   * reloads to that draft.
+   */
   const restoreVersion = async (versionId: string) => {
     setStatus("restoring");
-    const { data, error, errors: fieldErrors } = await requestJson<{ published: HomepageVersion }>(`${SITE_CONTENT_API}/restore`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ versionId }) });
+    const { data, error, errors: fieldErrors } = await requestJson<{ published: HomepageVersion; draftChanged?: boolean; warning?: string }>(`${SITE_CONTENT_API}/restore`, {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ versionId, baseSavedAt: draft?.savedAt ?? null }),
+    });
     if (!data) return fail(error, fieldErrors);
     setErrors([]);
-    setMessage("Restored and published. Visitors now see that version.");
+    setMessage(data.draftChanged
+      ? data.warning ?? "Restored and published, but the draft changed in another tab or window, so that newer draft was kept."
+      : "Restored and published. Visitors now see that version.");
     await load();
     setPreviewKey((key) => key + 1);
   };
@@ -197,7 +244,7 @@ export function useHomepageEditor() {
   };
 
   return {
-    content, setContent, draft, published, versions, images, errors, status, message, previewKey, dirty,
+    content, setContent, draft, published, versions, images, errors, status, message, previewKey, dirty, publishable,
     saveDraft, publishDraft, restoreVersion, uploadImage, retry,
   };
 }

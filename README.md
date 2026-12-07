@@ -38,6 +38,40 @@ and `[label](url new-tab)`. Run `npm run build` (or
 The project name, pre-title, lead, and banner image are shared with project
 cards and stay in `scripts/project-catalog.mts`.
 
+## Brand kit
+
+**Brand kit** (`/admin/brand-kit`, #159) is a read-only owner view of the company Drive `BRAND.md`. It shows:
+
+- the signature-greens palette and its approved contrast pairs
+- logo, type, and voice rules
+- the three audience rules (correspondence, review copy, final client asset)
+- the four contact-address roles and the platform treatments
+- email, review copy, and document previews
+
+The data lives in `lib/brand-guide.ts`. `BRAND_SOURCE` records the Drive file and the revision it mirrors.
+
+**Single source of truth and update path:**
+
+1. Change `BRAND.md` in Drive first.
+2. In one commit, update `lib/brand-guide.ts` and set `BRAND_SOURCE.modifiedTime` to the new Drive revision and `reconciledOn` to today.
+3. Run `npm run test:admin`. It recomputes every contrast pair, checks the preview colors, and checks the audience and contact roles.
+
+The studio never writes to Drive, Gmail templates, Canva, or mail signatures. Owner editing stays off until #161 decides where brand data lives. If the studio ever writes brand data, it must write to the same source and keep a reversible history.
+
+## Client email templates
+
+**Templates** (`/admin/templates`, #160) writes the "What I need from you" client email in the studio. It:
+
+- takes the client, project, checklist, and deadline fields, and checks each one (length, required lines, HTTPS links only)
+- previews the email in a sandboxed frame at desktop and phone widths
+- copies it as formatted email or plain text, or downloads the HTML
+
+The template lives in `lib/email-templates.ts`. `WHAT_I_NEED_SOURCE` names the captured Gmail draft and the Drive generator it mirrors. Every color in the email is read from `BRAND_PALETTE` in `lib/brand-guide.ts` (`EMAIL_COLORS`), so a palette update reaches the email, and a test fails if the HTML contains any other color. The server page passes the form only the sender address and BRAND.md revision it displays; the client bundle does not include the brand guide's contact list.
+
+Every value is escaped, so typed text cannot add markup, links, or attributes. The email has no signature block: Gmail adds the owner's signature on send. The generator keeps nothing: it does not save drafts, call an API, or send mail. The owner pastes the result into Gmail and sends it there.
+
+To change the template, update the Drive capture first, then `lib/email-templates.ts`, then run `npm run test:admin`.
+
 ## Editing homepage content
 
 Open **Site content** (`/admin/site-content`) from the studio. It edits the homepage profile header (the name heading, role, focus line, highlight lines, location, profile links, and profile photo) and which project posts appear in the homepage grid. Text is plain text; markup, unsupported fields, and links other than site paths, `https://` addresses, and `mailto:` are rejected with a message beside the field.
@@ -55,7 +89,7 @@ Each environment keeps its own homepage content. A version published on staging 
 
 ## Image workflow
 
-Visit `/admin` (labeled **Admin** in the footer). Cloudflare Access redirects you to its sign-in page; sign in with the owner identity that the Access application allows. After sign-in, the Worker verifies the Access token and server authorization still allows only the owner email configured for this project; every `/admin` route passes the same owner gate, and unknown ones answer a private 404. See [docs/cloudflare-deployment.md](docs/cloudflare-deployment.md) for the Access application setup. The studio workspace home links to every owner tool. Open **Project assets** (`/admin/assets/`). Older `/admin/?step=…` and `?folder=…` links redirect to `/admin/assets/` with the same query. The page separates portfolio attachments and the Wiki Page Uploader into two steps. Visitors can browse all public pages and published images without signing in.
+Visit `/admin` (labeled **Admin** in the footer). Cloudflare Access redirects you to its sign-in page; sign in with the owner identity that the Access application allows. After sign-in, the Worker verifies the Access token and server authorization still allows only the owner emails listed in `OWNER_EMAILS` (`lib/media-server.ts`): `diamondbrown79@gmail.com` and `forgekeeper@gemsforge.com` (#190). Keep that list in step with the Access **Owner only** policy on production and staging; an address Access admits but the list lacks sees "This workspace is available only to the portfolio owner." every `/admin` route passes the same owner gate, and unknown ones answer a private 404. See [docs/cloudflare-deployment.md](docs/cloudflare-deployment.md) for the Access application setup. The studio workspace home links to every owner tool. Open **Project assets** (`/admin/assets/`). Older `/admin/?step=…` and `?folder=…` links redirect to `/admin/assets/` with the same query. The page separates portfolio attachments and the Wiki Page Uploader into two steps. Visitors can browse all public pages and published images without signing in.
 
 Choose a project, upload a PNG/JPEG/WebP image (10 MB maximum), and add alt text and an optional caption. Uploads start as drafts. Review and select **Publish image** to make them visible in the project's gallery. **Unpublish** removes them from the gallery; previously cached image responses may remain available for up to 60 seconds. **Delete image** permanently deletes its stored data.
 

@@ -379,26 +379,57 @@ export async function requestJson<T>(url: string, init?: RequestInit, fetchImpl:
  * True when two content objects would publish the same homepage. A missing
  * `hiddenPosts` (versions and drafts saved before #93) counts as `[]`, so an
  * older draft is not reported as changed after a post is unchecked and checked
- * again. Used for the editor's unsaved-changes state and by `restoreDiscardsWork`.
+ * again. Used for the editor's unsaved-changes state and by the unpublished-work
+ * helpers below (`hasUnpublishedChanges`, `describeRestoreLoss`).
  */
 export function sameHomepageContent(a: HomepageContent, b: HomepageContent): boolean {
   const normal = (content: HomepageContent) => JSON.stringify({ ...content, hiddenPosts: content.hiddenPosts ?? [] });
   return normal(a) === normal(b);
 }
 
-/**
- * True when restoring an earlier version would throw away the owner's work:
- * unsaved edits, or a saved draft that differs from what visitors see now.
- * Restore replaces the draft with the restored version, so the editor asks first.
- */
-export function restoreDiscardsWork({ dirty, draft, published }: {
+/** Editor state the unpublished-work helpers compare. */
+export interface EditorWork {
+  /** Working copy differs from the saved draft. */
   dirty: boolean;
+  /** The last saved private draft, or null when none has been saved. */
   draft: Pick<HomepageDraft, "content"> | null;
+  /** The version visitors see now, or null when nothing is published (the built-in content is live). */
   published: Pick<HomepageVersion, "content"> | null;
-}): boolean {
-  if (dirty) return true;
-  if (!draft) return false;
-  return !sameHomepageContent(draft.content, published?.content ?? DEFAULT_HOMEPAGE_CONTENT);
+  /**
+   * The draft's photo is an unpublished media library image in the Homepage
+   * folder, for example one unpublished in Project assets after it went live.
+   * Publishing again makes it visible, so there is still something to publish.
+   * Callers leave this false for project-folder drafts, which publish refuses.
+   */
+  photoUnpublished?: boolean;
+}
+
+/** True when a saved draft exists and differs from what visitors see now. */
+function draftDiffersFromLive({ draft, published }: EditorWork): boolean {
+  return !!draft && !sameHomepageContent(draft.content, published?.content ?? DEFAULT_HOMEPAGE_CONTENT);
+}
+
+/**
+ * True when there is something to publish: unsaved edits, or a saved draft
+ * that differs from the live page, or a photo that is no longer published.
+ * Publish is disabled otherwise, so the history repeats the live version
+ * only to bring back its photo.
+ */
+export function hasUnpublishedChanges(work: EditorWork): boolean {
+  return work.dirty || draftDiffersFromLive(work) || !!work.photoUnpublished;
+}
+
+/**
+ * Names the work restoring an earlier version would throw away, for the
+ * confirmation prompt, or returns null when nothing would be lost. Restore
+ * replaces the draft with the restored version, so unsaved edits and a draft
+ * that differs from the live page are both lost.
+ */
+export function describeRestoreLoss(work: EditorWork): string | null {
+  const draft = draftDiffersFromLive(work);
+  if (work.dirty && draft) return "your unsaved changes and your saved draft";
+  if (work.dirty) return "your unsaved changes";
+  return draft ? "your saved draft" : null;
 }
 
 /** Escapes text for HTML element content and double-quoted attributes. */
