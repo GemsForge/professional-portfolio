@@ -123,13 +123,16 @@ export function StudioHome() {
           {AVAILABLE_STUDIO_TOOLS.map((tool) => <StudioToolCard key={tool.id} tool={tool} />)}
         </ul>
       </div>
-      <div className="studio-section" aria-labelledby="studio-planned-heading">
-        <h2 id="studio-planned-heading">Planned</h2>
-        <p className="studio-section-note">These destinations hold the plan only. Nothing here changes the public site.</p>
-        <ul className="studio-cards">
-          {PLANNED_STUDIO_TOOLS.map((tool) => <StudioToolCard key={tool.id} tool={tool} />)}
-        </ul>
-      </div>
+      {/* Shown only while some tool is still planned. */}
+      {PLANNED_STUDIO_TOOLS.length ? (
+        <div className="studio-section" aria-labelledby="studio-planned-heading">
+          <h2 id="studio-planned-heading">Planned</h2>
+          <p className="studio-section-note">These destinations hold the plan only. Nothing here changes the public site.</p>
+          <ul className="studio-cards">
+            {PLANNED_STUDIO_TOOLS.map((tool) => <StudioToolCard key={tool.id} tool={tool} />)}
+          </ul>
+        </div>
+      ) : null}
     </StudioShell>
   );
 }

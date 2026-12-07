@@ -107,14 +107,9 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     label: "Templates",
     description: "Turn saved message templates into branded client email drafts to copy or export.",
     href: "/admin/templates",
-    status: "planned",
+    status: "available",
+    actionLabel: "Write a client email",
     issue: 160,
-    plannedScope: [
-      "The “What I need from you” email as the first template",
-      "Validated client and project fields with a live preview",
-      "Copy or export HTML and plain text, with no automatic send",
-      "Visible template and brand-guide version",
-    ],
   },
 ];
 
