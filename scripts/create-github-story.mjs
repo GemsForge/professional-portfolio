@@ -1,6 +1,12 @@
 import { execFileSync } from "node:child_process";
+import { policy, validateSubject } from "./commit-policy.mjs";
 
-const usage = `Usage: node scripts/create-github-story.mjs --title "..." [options]
+const usage = `Usage: node scripts/create-github-story.mjs --title "type(scope): ..." [options]
+
+Title types and scopes come from scripts/commit-policy.json, so the issue title
+can be reused unchanged as the commit subject and PR title.
+  Types:  ${policy.types.join(", ")}
+  Scopes: ${policy.scopes.join(", ")}
 
 Options:
   --body TEXT              Markdown issue body
@@ -19,15 +25,48 @@ const valueAfter = (args, index, option) => {
   return value;
 };
 const parseList = (value) => value ? [...new Set(value.split(",").map((item) => item.trim()).filter(Boolean))] : [];
-const typeLabels = new Map([["feat","feature"],["fix","fix"],["refactor","refactor"],["test","testing"],["docs","documentation"],["chore","chore"],["ci","ci"]]);
-const scopeLabels = new Set(["api","ci","database","infrastructure","model","schema","security","service","swift","testing","ui","vapor"]);
-export function inferLabels(title, explicitLabels = []) {
-  const match = /^(feat|fix|refactor|test|docs|chore|ci)\(([a-z0-9-]+)\):\s+/.exec(title);
+/**
+ * Repository label applied for each commit-policy type. Every type in
+ * `commit-policy.json` must have an entry here; the tests enforce that.
+ */
+export const typeLabels = new Map([["feat","feature"],["fix","fix"],["refactor","refactor"],["test","testing"],["docs","documentation"],["chore","chore"]]);
+
+/**
+ * Validates a story title against the commit policy and returns its labels.
+ *
+ * Types and scopes are read from `scripts/commit-policy.json` (the same rules
+ * `commit-policy.mjs` enforces on commits and PR titles), so any title this
+ * accepts can be reused unchanged as a commit subject and PR title. Each scope
+ * doubles as the scope label, which must exist in the repository label catalog.
+ * Scopes are required for every type, including `docs`, even though the commit
+ * policy exempts `docs`, so the inferred scope label is always a known one.
+ *
+ * @param {string} title - Story title without the issue number, e.g. `fix(build): repair toggle`.
+ * @param {string[]} [explicitLabels] - Extra labels appended after the inferred ones.
+ * @param {{ types: string[], scopes: string[] }} [rules] - Policy rules; defaults to `commit-policy.json`.
+ * @returns {string[]} De-duplicated labels: type label, scope label, then explicit labels.
+ * @throws {Error} When the title is malformed, uses a type or scope outside the
+ *   policy, or would otherwise fail `validateSubject` once numbered.
+ */
+export function inferLabels(title, explicitLabels = [], rules = policy) {
+  const match = /^([a-z]+)\(([a-z][a-z0-9-]*)\):\s+\S/.exec(title);
   if (!match) throw new Error("Title must use type(scope): short imperative description.");
-  if (!scopeLabels.has(match[2])) throw new Error(`Unknown story scope '${match[2]}'. Use an existing scope label.`);
+  if (!rules.types.includes(match[1]) || !typeLabels.has(match[1])) throw new Error(`Unknown story type '${match[1]}'. Allowed types: ${rules.types.join(", ")}.`);
+  if (!rules.scopes.includes(match[2])) throw new Error(`Unknown story scope '${match[2]}'. Allowed scopes: ${rules.scopes.join(", ")}.`);
+  // Check the numbered form the script will create, with a placeholder issue
+  // number, so description rules (lowercase start, no control characters) match too.
+  const subjectErrors = validateSubject(title.replace(/^([^:]+):\s+/, "$1: #1 "), { ...policy, ...rules });
+  if (subjectErrors.length) throw new Error(`Title would fail the commit policy: ${subjectErrors.join(" ")}`);
   return [...new Set([typeLabels.get(match[1]), match[2], ...explicitLabels])];
 }
-const parseArgs = (args) => {
+/**
+ * Parses CLI arguments into story options.
+ * @param {string[]} args - Arguments after the script path.
+ * @returns {object} Options for `createStory`, or `{ help: true }` for `--help`.
+ * @throws {Error} On unknown options, missing values, an invalid title (checked
+ *   first, against the commit policy), a missing milestone, or no repository.
+ */
+export const parseArgs = (args) => {
   const options = { labels: [], assignees: [], blockedBy: [], blocking: [] };
   for (let index = 0; index < args.length; index += 1) {
     const option = args[index];
@@ -45,6 +84,9 @@ const parseArgs = (args) => {
     else options.repo = value;
   }
   if (!options.title) throw new Error("--title is required.");
+  // Validate the title before other required options, so a bad type or scope is
+  // reported (with the allowed values) even on a dry check without --milestone.
+  inferLabels(options.title);
   if (!options.milestone) throw new Error("--milestone is required; select a milestone from the target repository.");
   options.repo ||= process.env.GITHUB_REPOSITORY;
   if (!options.repo || !/^[^/]+\/[^/]+$/.test(options.repo)) throw new Error("Set GITHUB_REPOSITORY or supply --repo OWNER/REPOSITORY.");
