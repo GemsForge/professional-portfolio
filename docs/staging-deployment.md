@@ -4,15 +4,15 @@ The portfolio has an isolated staging site that updates automatically when
 work merges into the `staging` branch (#162). It follows the tax client site's
 lifecycle (`GemsForge-LLC/tax-client-platform`, `docs/deployment/staging.md`
 and `release-flow.md`), adapted so `main` stays the production branch.
-Production is still deployed by hand from `main`, as described in
-[cloudflare-deployment.md](cloudflare-deployment.md), until #163 lands.
+Releases from `staging` to production are covered in
+[release-flow.md](release-flow.md).
 
 ```mermaid
 flowchart LR
   F["ci/N-… or feat/N-… branch"] -- "PR + checks" --> S["staging branch"]
   S -- "Deploy staging Worker (automatic)" --> SS["portfolio-staging.gemsforge.com"]
   S -- "release PR (#163)" --> M["main"]
-  M -- "manual deploy today" --> P["gemsforge.com"]
+  M -- "Deploy production Worker (gated)" --> P["gemsforge.com"]
 ```
 
 ## How it is wired
@@ -33,34 +33,46 @@ flowchart LR
   `scripts/smoke-check.mjs`, and writes the commit and Worker version to the
   run summary.
 
-## One-time setup (needs owner approval)
+## One-time setup
 
-Each step creates or changes a Cloudflare resource, a GitHub setting or a
-secret, so it needs explicit approval before running.
+Done on 2026-12-07 with owner approval. The first deploy (run
+[47754362199](https://github.com/GemsForge/professional-portfolio/actions/runs/47754362199))
+passed its smoke checks on the second attempt: a brand-new custom domain can
+take a few minutes to get DNS and a certificate, longer than the smoke check's
+retries, so rerun the failed job if the very first run reports `fetch failed`.
+Repeat
+only when rebuilding the account; each step changes a Cloudflare resource, a
+GitHub setting or a secret and needs explicit approval.
 
-1. **Cloudflare resources** in the owner's account:
-   - R2 bucket: `npx wrangler r2 bucket create gemsforge-portfolio-staging`.
-   - Zero Trust → Access: a self-hosted application for
-     `portfolio-staging.gemsforge.com` covering the owner paths (`/admin`,
-     `/api/media`, `/api/knowledge`), allowing only the owner. Note its
-     Audience (AUD) tag. It must not be the production application.
+1. **Cloudflare resources** in the owner's account (the one holding the
+   `gemsforge.com` zone):
+   - R2 bucket `gemsforge-portfolio-staging` (created).
+   - Zero Trust → Access application `gemsforge-portfolio-staging` for
+     `portfolio-staging.gemsforge.com/admin`, using the shared reusable
+     **Owner only** policy (created). It mirrors the production application,
+     which also covers only `/admin`; the Worker's own owner gate protects the
+     owner APIs. Its Audience (AUD) tag is in `CF_STAGING_ACCESS_AUD`.
    - The Worker and its custom domain are created by the first deploy.
-2. **API token**: a Cloudflare API token scoped to this account with Workers
-   Scripts edit, Workers Routes edit, Workers R2 Storage read and Zone DNS
-   edit on `gemsforge.com`.
-3. **GitHub `staging` environment** (Settings → Environments → New):
+2. **API token** (created by the owner as `gemsforge-portfolio-staging`): in
+   Cloudflare → My Profile → API Tokens, start from the **Edit Cloudflare
+   Workers** template, limit the account policy to the owner's account, and
+   limit the zone policy to `gemsforge.com` with Workers Routes edit, DNS edit
+   and Zone read. Save it straight into GitHub as the `staging` environment's
+   `CLOUDFLARE_API_TOKEN` secret with
+   `gh secret set CLOUDFLARE_API_TOKEN -e staging` (it prompts without echoing).
+   Do not paste it anywhere else. Production has its own token with the same
+   permissions, so either can be revoked alone.
+3. **GitHub `staging` environment** (created):
    - Variables: `CF_STAGING_WORKER_NAME=gemsforge-portfolio-staging`,
      `STAGING_ALLOWED_HOST=portfolio-staging.gemsforge.com`,
      `CF_STAGING_R2_BUCKET_NAME=gemsforge-portfolio-staging`,
-     `CF_STAGING_ACCESS_AUD=<staging AUD tag>`.
-   - Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
-   - Deployment branches: `staging` plus any branch you want to try by hand.
-4. **Branch**: create `staging` from `main` and push it, then add `staging`
-   to the `ALLOWED_BASE_BRANCHES` repository variable (`main,staging`) so
-   PRs may target it.
-5. **Switch on**: set the repository variable
-   `CF_STAGING_DEPLOY_ENABLED=true`. Until it is `true` the workflow skips,
-   so merging this setup is harmless.
+     `CF_STAGING_ACCESS_AUD`.
+   - Secrets: `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (both set).
+   - Deployment branches: `staging`, `feat/*`, `fix/*`, `ci/*`.
+4. **Branch**: `staging` exists, and the `ALLOWED_BASE_BRANCHES` repository
+   variable is `main,staging`.
+5. **Switch**: the repository variable `CF_STAGING_DEPLOY_ENABLED` is `true`.
+   Set it to `false` to stop staging deploys.
 
 ## Day to day
 

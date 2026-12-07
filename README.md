@@ -81,6 +81,7 @@ Node.js 22.13+ is required. `npm run build` prepares static content then builds 
 
 For the production deployment sequence, source-of-truth rules, rollback, and
 post-deploy verification, see [the Cloudflare deployment runbook](docs/cloudflare-deployment.md). The
-isolated staging site and its automatic deploys are covered in [the staging runbook](docs/staging-deployment.md).
+isolated staging site and its automatic deploys are covered in [the staging runbook](docs/staging-deployment.md), and
+promoting staging to production in [the release flow](docs/release-flow.md).
 
 No application credentials belong in source. Hosted owner sign-in is provided by Cloudflare Access; `lib/cloudflare-access.ts` derives the identity headers from the verified Access token. Only the owner workspace requires sign-in. Browser-level visual/accessibility and hosted owner-login walkthroughs remain to be verified.
