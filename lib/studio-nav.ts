@@ -1,0 +1,72 @@
+/**
+ * The owner studio navigation, rendered once as HTML so the React studio pages
+ * (`components/studio-workspace.tsx`) and the static Manage Project Assets page
+ * (`lib/image-manager.html`, filled in by `build/sites-worker.ts`) show the
+ * identical menu from the same tool registry (`lib/studio-tools.ts`).
+ *
+ * Markup contract (styled by `components/studio-nav.css`, enhanced by
+ * `public/assets/studio-nav.js`):
+ * - `<details class="studio-menu" open>` wraps the lists. It is open by
+ *   default, so without scripts every link is visible; the script collapses it
+ *   on narrow screens and keeps it open on wide ones, where its summary is hidden.
+ * - Available and planned tools are separate labelled lists; every planned link
+ *   carries a visible "Planned" text chip.
+ * - The current page's link has `aria-current="page"`.
+ * - Links for steps of the asset manager carry `data-workspace-step` so that
+ *   page can switch panels in place.
+ */
+import { STUDIO_HOME_PATH } from "./studio-routes.ts";
+import { AVAILABLE_STUDIO_TOOLS, PLANNED_STUDIO_TOOLS, type StudioTool } from "./studio-tools.ts";
+import { studioIconSvg, type StudioIconName } from "./studio-icons.ts";
+
+/** Id used for the studio home in `activeId`. */
+export const STUDIO_HOME_ID = "home";
+
+const escapeHtml = (value: string) =>
+  value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
+
+/** Visible label of the current page, shown in the collapsed phone menu summary. */
+export function studioNavCurrentLabel(activeId: string): string {
+  if (activeId === STUDIO_HOME_ID) return "Studio home";
+  return [...AVAILABLE_STUDIO_TOOLS, ...PLANNED_STUDIO_TOOLS].find((tool) => tool.id === activeId)?.label ?? "Studio home";
+}
+
+function link(href: string, label: string, icon: StudioIconName, active: boolean, extra = "", step?: string) {
+  const current = active ? ' aria-current="page"' : "";
+  const stepAttr = step ? ` data-workspace-step="${escapeHtml(step)}"` : "";
+  return `<li><a class="studio-nav-link" href="${escapeHtml(href)}"${current}${stepAttr}>${studioIconSvg(icon)}<span class="studio-nav-label">${escapeHtml(label)}</span>${extra}</a></li>`;
+}
+
+/** Visible "Planned" status chip with its clock icon; also used by the React pages. */
+export const PLANNED_CHIP_HTML = `<span class="studio-chip studio-chip-planned">${studioIconSvg("planned", "studio-chip-icon")}Planned</span>`;
+
+const toolLink = (tool: StudioTool, activeId: string) =>
+  link(tool.href, tool.label, tool.icon, tool.id === activeId,
+    tool.status === "planned" ? ` ${PLANNED_CHIP_HTML}` : "",
+    tool.workspaceStep);
+
+/**
+ * Returns the inner HTML of the studio `<nav>`: brand link, phone menu
+ * disclosure, and the tool lists. Every value is escaped.
+ *
+ * @param activeId Tool id of the current page, or `"home"` for the studio home.
+ */
+export function renderStudioNavInner(activeId: string): string {
+  return [
+    `<a class="studio-brand" href="${STUDIO_HOME_PATH}"><img src="/assets/gemsforge-crest.webp" alt="" width="32" height="32"><span>GemsForge studio</span></a>`,
+    `<details class="studio-menu" open>`,
+    `<summary class="studio-menu-summary"><span class="studio-menu-label">Studio menu</span><span class="studio-menu-current">${escapeHtml(studioNavCurrentLabel(activeId))}</span></summary>`,
+    `<ul class="studio-nav-list">${link(STUDIO_HOME_PATH, "Studio home", "home", activeId === STUDIO_HOME_ID)}</ul>`,
+    `<p class="studio-nav-heading" id="studio-nav-available">Available tools</p>`,
+    `<ul class="studio-nav-list" aria-labelledby="studio-nav-available">${AVAILABLE_STUDIO_TOOLS.map((tool) => toolLink(tool, activeId)).join("")}</ul>`,
+    `<p class="studio-nav-heading" id="studio-nav-planned">Planned</p>`,
+    `<ul class="studio-nav-list" aria-labelledby="studio-nav-planned">${PLANNED_STUDIO_TOOLS.map((tool) => toolLink(tool, activeId)).join("")}</ul>`,
+    `<ul class="studio-nav-list studio-nav-footer">${link("/", "View portfolio", "portfolio", false)}${link("/signout-with-chatgpt?return_to=%2F", "Sign out", "signout", false)}</ul>`,
+    `</details>`,
+  ].join("");
+}
+
+/** Returns the complete studio `<nav>` element for static pages. */
+export function renderStudioNav(activeId: string): string {
+  return `<nav class="studio-nav" aria-label="Studio workspace">${renderStudioNavInner(activeId)}</nav>`;
+}

@@ -1,0 +1,55 @@
+"use client";
+
+import { useStudioNextActions } from "@/hooks/use-studio-stats";
+import { StudioIcon } from "@/components/studio-icon";
+
+/**
+ * "Needs your attention" panel at the top of the studio home. Lists only work
+ * that is waiting on the owner (unpublished assets and wiki references), each
+ * with one verb-led button to where it can be done. While loading, and when the
+ * owner APIs cannot be read, it says so plainly rather than showing "all clear".
+ */
+export function StudioNextActions() {
+  const next = useStudioNextActions();
+  return (
+    <section className="studio-attention" aria-labelledby="studio-attention-heading">
+      <h2 id="studio-attention-heading"><StudioIcon name="attention" className="studio-icon studio-heading-icon" />Needs your attention</h2>
+      <div aria-live="polite">
+        {next.status === "loading" ? (
+          <p className="studio-attention-note">Checking for drafts waiting to publish…</p>
+        ) : next.status === "unavailable" ? (
+          <p className="studio-attention-note studio-attention-status">
+            <StudioIcon name="alert" />
+            <span>Couldn&apos;t check for waiting drafts right now. Open Project assets or the Wiki uploader to see them.</span>
+          </p>
+        ) : next.items.length === 0 ? (
+          <p className="studio-attention-note studio-attention-status studio-attention-clear">
+            <StudioIcon name="available" />
+            <span>
+              <strong>Nothing waiting.</strong> Every upload and wiki reference is published.
+              {next.partial ? " One tool couldn't be checked, so open it to confirm." : ""}
+            </span>
+          </p>
+        ) : (
+          <>
+            <ul className="studio-attention-list">
+              {next.items.map((item) => (
+                <li key={item.id} className="studio-attention-item">
+                  <span className="studio-attention-count" aria-hidden="true">{item.count}</span>
+                  <div className="studio-attention-text">
+                    <h3>{item.title}</h3>
+                    <p>{item.detail}</p>
+                  </div>
+                  <a className="studio-button" href={item.href}><StudioIcon name="publish" /><span>{item.actionLabel}</span></a>
+                </li>
+              ))}
+            </ul>
+            {next.partial ? (
+              <p className="studio-attention-note">One tool couldn&apos;t be checked, so this list may be incomplete.</p>
+            ) : null}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
