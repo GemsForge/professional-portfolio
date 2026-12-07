@@ -141,6 +141,16 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     actionLabel: "Open the inbox",
     issue: 167,
   },
+  {
+    id: "dashboard",
+    icon: "dashboard",
+    label: "Dashboard",
+    description: "See what needs you today: tasks, mail follow-ups, projects in motion, recent progress, and site health in one read-only view.",
+    href: "/admin/dashboard",
+    status: "available",
+    actionLabel: "Open the dashboard",
+    issue: 209,
+  },
 ];
 
 /** Tools that work today, in navigation order. */

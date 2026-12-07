@@ -1,0 +1,364 @@
+/**
+ * Owner dashboard rules (#209), shared by the Worker read API
+ * (`lib/owner-dashboard-server.ts`) and the `/admin/dashboard` page. Pure and
+ * isomorphic, so every rule is unit tested with `node --test`.
+ *
+ * The snapshot keeps the shape the Apps Script dashboard writes today
+ * (Owner Dashboard Architecture, D2 and D4): `{ refreshedAt, sections }`, where
+ * each section is `{ value, updatedAt, error }`. A section that failed keeps
+ * its last good `value` and `updatedAt` and carries an `error`; the page then
+ * shows that value with a stale note, never a zero. A missing section reads as
+ * "Not configured".
+ *
+ * Section values come from an outside writer, so the page reads them through
+ * the defensive accessors below instead of trusting their types.
+ */
+
+/** Owner-only read API. */
+export const OWNER_DASHBOARD_API = "/api/owner-dashboard";
+
+/** Dates and "today" use the owner's time zone, as the Apps Script page did. */
+export const DASHBOARD_TIME_ZONE = "America/New_York";
+
+export const SECTION_NAMES = ["projects", "tasks", "calendar", "mail", "cloudflare", "documents", "activity"] as const;
+export type SectionName = (typeof SECTION_NAMES)[number];
+
+export interface Section {
+  value: unknown;
+  /** Time of the last successful load (kept when a later load fails). */
+  updatedAt: string | null;
+  /** Null on success; otherwise why the last load failed. */
+  error: string | null;
+}
+
+export interface DashboardSnapshot {
+  refreshedAt: string | null;
+  sections: Partial<Record<SectionName, Section>>;
+}
+
+/** Limits from the Apps Script page; see the Owner Dashboard Architecture. */
+export const DASHBOARD_LIMITS = { today: 5, nextUp: 6, recentDays: 14, recentPage: 10, errorLength: 300 } as const;
+
+const DAY_MS = 86_400_000;
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isIsoOrNull = (value: unknown) => value === null || (typeof value === "string" && !Number.isNaN(Date.parse(value)));
+
+/**
+ * Checks the stored snapshot's outer shape: `refreshedAt`, and for each known
+ * section a `{ value, updatedAt, error }` wrapper. Unknown section names are
+ * dropped. Values are not checked here; the accessors read them safely.
+ */
+export function validateSnapshot(input: unknown): { ok: true; snapshot: DashboardSnapshot } | { ok: false; error: string } {
+  if (!isRecord(input)) return { ok: false, error: "it is not a JSON object." };
+  if (!isIsoOrNull(input.refreshedAt ?? null)) return { ok: false, error: "refreshedAt is not a date." };
+  if (!isRecord(input.sections)) return { ok: false, error: "sections is missing." };
+  const sections: DashboardSnapshot["sections"] = {};
+  for (const name of SECTION_NAMES) {
+    const raw = input.sections[name];
+    if (raw === undefined) continue;
+    if (!isRecord(raw) || !("value" in raw)) return { ok: false, error: `the ${name} section has no value.` };
+    if (!isIsoOrNull(raw.updatedAt ?? null)) return { ok: false, error: `the ${name} section has an invalid update time.` };
+    const error = raw.error ?? null;
+    if (error !== null && typeof error !== "string") return { ok: false, error: `the ${name} section has an invalid error.` };
+    sections[name] = { value: raw.value ?? null, updatedAt: (raw.updatedAt as string | null) ?? null, error: error === null ? null : error.slice(0, DASHBOARD_LIMITS.errorLength) };
+  }
+  return { ok: true, snapshot: { refreshedAt: (input.refreshedAt as string | null) ?? null, sections } };
+}
+
+/** A section, or the "Not configured" stand-in when the snapshot lacks it. */
+export function section(snapshot: DashboardSnapshot | null, name: SectionName): Section {
+  return snapshot?.sections[name] ?? { value: null, updatedAt: null, error: "Not configured" };
+}
+
+/* ---------- Defensive accessors for values written outside this repo ---------- */
+
+/** Field of an object value, or undefined. */
+export const field = (value: unknown, key: string): unknown => (isRecord(value) ? value[key] : undefined);
+/** A finite number, or null (so a missing count never renders as 0). */
+export const num = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
+/** A string, or "". */
+export const str = (value: unknown): string => (typeof value === "string" ? value : "");
+/** An array of objects, or []. */
+export const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter(isRecord) : []);
+/** Only https links are rendered; anything else becomes null (no link). */
+export function safeUrl(value: unknown): string | null {
+  const text = str(value);
+  try {
+    return new URL(text).protocol === "https:" ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+/* ---------- Dates ---------- */
+
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Parses an ISO time or a `YYYY-MM-DD` date (read as noon in the owner's zone). */
+export function toDate(value: unknown): { date: Date; dateOnly: boolean } | null {
+  const text = str(value);
+  if (!text) return null;
+  const dateOnly = DATE_ONLY.test(text);
+  const date = new Date(dateOnly ? `${text}T12:00:00-05:00` : text);
+  return Number.isNaN(date.getTime()) ? null : { date, dateOnly };
+}
+
+const format = (date: Date, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { timeZone: DASHBOARD_TIME_ZONE, ...options }).format(date);
+
+/** "Mar 9" for dates, "Mar 11, 2:30 PM" for times, in the owner's time zone. */
+export function dateText(value: unknown): string {
+  if (!value) return "Time unknown";
+  const parsed = toDate(value);
+  if (!parsed) return "Date unavailable";
+  return format(parsed.date, parsed.dateOnly ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+/** `YYYY-MM-DD` of an instant in the owner's time zone, for "today" comparisons. */
+export function dayKey(date: Date): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: DASHBOARD_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
+
+/** Clock time in the owner's time zone ("2:30 PM"). */
+export const timeText = (date: Date) => format(date, { hour: "numeric", minute: "2-digit" });
+
+/* ---------- Freshness and errors ---------- */
+
+/** Plain-language reason a source failed; the raw error stays available as a tooltip. */
+export function friendlyError(error: string, name: string): string {
+  // Match HTTP status codes only ("HTTP 404", "status 403", "returned code 401",
+  // "404 Not Found"), not the same digits inside a date, id, or count.
+  if (/\b(?:HTTP|status|code)\s*:?\s*404\b|\b404 Not Found\b/i.test(error)) return `${name} isn’t shared with the dashboard yet.`;
+  if (/\b(?:HTTP|status|code)\s*:?\s*40[13]\b|\b40[13] (?:Unauthorized|Forbidden)\b/i.test(error)) return `${name} refused access. Check its token.`;
+  if (/Not configured/i.test(error)) return `${name} is not set up yet.`;
+  if (/label/i.test(error)) return error;
+  return `Couldn’t refresh ${name}. Showing the last saved data.`;
+}
+
+/** Freshness line for a card: when the data was loaded, and whether it is stale. */
+export function freshness(part: Section): string {
+  if (part.error) return part.updatedAt ? `Last good ${dateText(part.updatedAt)}` : "No saved data";
+  return part.updatedAt ? `Updated ${dateText(part.updatedAt)}` : "No saved data";
+}
+
+/** Note under a panel: the stale note with its last good time, or when it was updated. */
+export function sectionNote(part: Section, name: string): { text: string; stale: boolean; title?: string } {
+  if (part.error) {
+    return { text: friendlyError(part.error, name) + (part.updatedAt ? ` Last good data: ${dateText(part.updatedAt)}.` : ""), stale: true, title: `Needs refresh: ${part.error}` };
+  }
+  return { text: part.updatedAt ? `Updated ${dateText(part.updatedAt)}` : "No source data yet", stale: false };
+}
+
+/**
+ * Header status: when the snapshot refreshed and how many sources need
+ * attention. A section the snapshot omits counts as needing attention (it
+ * reads as "Not configured"), so "all sources current" is only claimed when
+ * every expected section is present and error-free.
+ */
+export function refreshStatus(snapshot: DashboardSnapshot | null): { text: string; failures: number } {
+  const failures = snapshot ? SECTION_NAMES.filter((name) => section(snapshot, name).error).length : 0;
+  const label = snapshot?.refreshedAt ? `Refreshed ${dateText(snapshot.refreshedAt)}` : "No snapshot saved yet";
+  const suffix = failures ? ` · ${failures} ${failures === 1 ? "source needs" : "sources need"} attention` : snapshot?.refreshedAt ? " · all sources current" : "";
+  return { text: label + suffix, failures };
+}
+
+/* ---------- Today line ---------- */
+
+export type Tone = "ok" | "warn" | "bad" | "quiet";
+export interface TodayItem { text: string; tone: Tone; url: string | null }
+
+/**
+ * Up to five things that need the owner today, most urgent first: sites down,
+ * overdue tasks, tasks due today, the next timed event today or tomorrow,
+ * emails to answer, then Worker errors. A failed source shows a grey
+ * "not connected" item rather than disappearing.
+ */
+export function todayItems(snapshot: DashboardSnapshot | null, now: Date): TodayItem[] {
+  const items: TodayItem[] = [];
+  const tasks = section(snapshot, "tasks");
+  const calendar = section(snapshot, "calendar");
+  const mail = section(snapshot, "mail");
+  const cloud = section(snapshot, "cloudflare");
+  const cloudUrl = safeUrl(field(cloud.value, "sourceUrl"));
+  const sites = list(field(cloud.value, "sites"));
+
+  const down = sites.filter((site) => site.up === false);
+  if (down.length === 1) items.push({ text: `${str(down[0].hostname)} is down`, tone: "bad", url: cloudUrl });
+  else if (down.length > 1) items.push({ text: `${down.length} sites are down`, tone: "bad", url: cloudUrl });
+  // A failed Cloudflare refresh means site health is unknown, so it never reads as "nothing needs you".
+  if (cloud.error && !down.length) items.push({ text: "Cloudflare not connected", tone: "quiet", url: cloudUrl ?? "https://dash.cloudflare.com/" });
+
+  if (tasks.error) {
+    items.push({ text: "Notion tasks not connected", tone: "quiet", url: safeUrl(field(tasks.value, "sourceUrl")) });
+  } else {
+    const today = dayKey(now);
+    const tasksUrl = safeUrl(field(tasks.value, "sourceUrl"));
+    const dated = list(field(tasks.value, "tasks")).map((task) => ({ task, at: toDate(task.due) })).filter((row) => row.at);
+    const overdue = dated.filter((row) => dayKey(row.at!.date) < today);
+    const dueToday = dated.filter((row) => dayKey(row.at!.date) === today);
+    if (overdue.length === 1) items.push({ text: `Overdue: ${str(overdue[0].task.title)}`, tone: "bad", url: safeUrl(overdue[0].task.url) });
+    else if (overdue.length > 1) items.push({ text: `${overdue.length} overdue tasks`, tone: "bad", url: tasksUrl });
+    if (dueToday.length === 1) items.push({ text: `Due today: ${str(dueToday[0].task.title)}`, tone: "warn", url: safeUrl(dueToday[0].task.url) });
+    else if (dueToday.length > 1) items.push({ text: `${dueToday.length} tasks due today`, tone: "warn", url: tasksUrl });
+  }
+
+  const next = list(field(calendar.value, "events"))
+    .map((event) => ({ event, at: toDate(event.at) }))
+    .filter((row) => row.at && !row.at.dateOnly && row.at.date > now)
+    .sort((a, b) => a.at!.date.getTime() - b.at!.date.getTime())[0];
+  if (next) {
+    const key = dayKey(next.at!.date);
+    const isToday = key === dayKey(now);
+    if (isToday || key === dayKey(new Date(now.getTime() + DAY_MS))) {
+      items.push({ text: `${isToday ? "" : "Tomorrow "}${timeText(next.at!.date)} · ${str(next.event.title)}`, tone: "ok", url: safeUrl(next.event.url) });
+    }
+  }
+
+  if (mail.error) items.push({ text: "Gmail not connected", tone: "quiet", url: "https://mail.google.com/" });
+  else {
+    const count = num(field(mail.value, "followUpCount")) ?? 0;
+    if (count > 0) items.push({ text: count === 1 ? "1 email to answer" : `${count} emails to answer`, tone: "warn", url: safeUrl(field(mail.value, "sourceUrl")) });
+  }
+
+  const erroring = sites.filter((site) => site.up !== false && (num(site.errors) ?? 0) > 0);
+  if (erroring.length === 1) {
+    const count = num(erroring[0].errors)!;
+    items.push({ text: `${str(erroring[0].worker) || str(erroring[0].hostname)} has ${count} Worker error${count === 1 ? "" : "s"}`, tone: "warn", url: cloudUrl });
+  } else if (erroring.length > 1) items.push({ text: `${erroring.length} sites logged Worker errors`, tone: "warn", url: cloudUrl });
+
+  return items.slice(0, DASHBOARD_LIMITS.today);
+}
+
+/* ---------- KPI cards ---------- */
+
+export interface KpiCard {
+  id: string;
+  label: string;
+  /** Null when the source never produced a value; shown as "—", never 0. */
+  value: number | null;
+  detail: string;
+  /** healthy, attention (needs the owner), or stale (last load failed). */
+  tone: "healthy" | "attention" | "stale";
+  chip: { text: string; tone: Tone };
+  freshness: string;
+  /**
+   * Short line shown on a stale card, such as "Gmail refused access · 2 days
+   * old", so the reason and age are visible without opening the panel. Null
+   * when the card is current.
+   */
+  staleNote: string | null;
+  sourceUrl: string | null;
+}
+
+/** How old saved data is, in plain words ("2 days old"), or "no saved data". */
+export function ageText(updatedAt: string | null, now: Date): string {
+  const at = updatedAt ? Date.parse(updatedAt) : NaN;
+  if (Number.isNaN(at)) return "no saved data";
+  const hours = Math.max(0, Math.floor((now.getTime() - at) / 3_600_000));
+  if (hours < 1) return "under an hour old";
+  if (hours < 24) return `${hours} h old`;
+  const days = Math.floor(hours / 24);
+  return `${days} ${days === 1 ? "day" : "days"} old`;
+}
+
+/**
+ * Builds one KPI card. A failed source is stale ("Last good" or
+ * "Unavailable"); a source that loaded but has no readable count is also
+ * shown as unavailable, never as a confirmed zero ("Clear").
+ */
+function card(id: string, label: string, part: Section, value: number | null, detail: string, clear: string, need: string | null, sourceUrl: string | null, name: string, now: Date): KpiCard {
+  const base = { id, label, value, detail, freshness: freshness(part), staleNote: null, sourceUrl };
+  if (part.error) {
+    // First sentence of the plain-language reason, then the data's age.
+    const reason = friendlyError(part.error, name).split(/\.\s/)[0].replace(/\.$/, "");
+    return { ...base, tone: "stale", chip: { text: part.updatedAt ? "Last good" : "Unavailable", tone: "quiet" }, staleNote: `${reason} · ${ageText(part.updatedAt, now)}` };
+  }
+  if (value === null) return { ...base, tone: "stale", chip: { text: "Unavailable", tone: "quiet" }, staleNote: `${name} sent no count` };
+  if (need && value > 0) return { ...base, tone: "attention", chip: { text: need, tone: "warn" } };
+  return { ...base, tone: "healthy", chip: { text: clear, tone: "ok" } };
+}
+
+/**
+ * The five KPI cards in review order: active projects, tasks due, Gmail
+ * follow-ups, hosted sites, and site errors (Worker errors in 24 hours plus
+ * sites down, the fifth card of the Owner Dashboard Architecture review order).
+ */
+export function kpiCards(snapshot: DashboardSnapshot | null, now: Date = new Date()): KpiCard[] {
+  const projects = section(snapshot, "projects");
+  const tasks = section(snapshot, "tasks");
+  const mail = section(snapshot, "mail");
+  const cloud = section(snapshot, "cloudflare");
+  const cloudUrl = safeUrl(field(cloud.value, "sourceUrl"));
+  const errors = num(field(cloud.value, "errorCount"));
+  const down = num(field(cloud.value, "downCount"));
+  // A missing part is unknown, not zero: a partial total that adds up to 0 is
+  // shown as unavailable rather than "Healthy", and the detail names what is missing.
+  const known = (errors ?? 0) + (down ?? 0);
+  const partial = errors === null || down === null;
+  const siteProblems = errors === null && down === null ? null : partial && known === 0 ? null : known;
+  const siteDetail = !partial ? "Worker errors in 24 h plus sites down" : errors === null ? "Sites down · Worker errors unavailable" : "Worker errors in 24 h · sites down unavailable";
+  return [
+    card("projects", "Active projects", projects, num(field(projects.value, "activeCount")), "In progress", "Current", null, safeUrl(field(projects.value, "sourceUrl")), "Notion", now),
+    card("tasks", "Tasks due · 7 days", tasks, num(field(tasks.value, "dueCount")), "Assigned to me", "Clear", "Needs attention", safeUrl(field(tasks.value, "sourceUrl")), "Notion", now),
+    card("mail", "Mail follow-ups", mail, num(field(mail.value, "followUpCount")), "Labeled for action", "Clear", "Needs reply", safeUrl(field(mail.value, "sourceUrl")), "Gmail", now),
+    card("sites", "Hosted sites", cloud, num(field(cloud.value, "hostedCount")), "Production hostnames", "Tracked", null, cloudUrl, "Cloudflare", now),
+    card("site-errors", "Site errors", cloud, siteProblems, siteDetail, "Healthy", "Needs a look", cloudUrl, "Cloudflare", now),
+  ];
+}
+
+/* ---------- Panels ---------- */
+
+/**
+ * Healthy-state summary for the Site health panel. Counts only sites a check
+ * confirmed up, and names unchecked ones, so "3 up" is never claimed for
+ * sites nobody checked. Without a site list it reports the hosted count as
+ * "hosted", not "up".
+ */
+export function siteHealthSummary(cloud: Section): string {
+  const sites = list(field(cloud.value, "sites"));
+  if (!sites.length) {
+    const hosted = num(field(cloud.value, "hostedCount"));
+    return hosted === null ? "Count unavailable" : `${hosted} hosted`;
+  }
+  const up = sites.filter((site) => site.up === true).length;
+  const unchecked = sites.filter((site) => site.up !== true && site.up !== false).length;
+  return unchecked ? `${up} up · ${unchecked} not checked` : `${up} up`;
+}
+
+export interface NextUpRow { title: string; url: string | null; at: string; category: string }
+
+/**
+ * Tasks due and upcoming events together, soonest first (overdue tasks lead),
+ * at most six. Events that already started (timed) or fell on an earlier day
+ * (all-day) are dropped so they never take a slot; overdue tasks stay.
+ */
+export function nextUpRows(snapshot: DashboardSnapshot | null, now: Date): NextUpRow[] {
+  const today = dayKey(now);
+  const upcoming = (at: string) => {
+    const date = toDate(at);
+    return Boolean(date) && (date!.dateOnly ? dayKey(date!.date) >= today : date!.date > now);
+  };
+  const tasks = list(field(section(snapshot, "tasks").value, "tasks")).map((task) => ({ title: str(task.title), url: safeUrl(task.url), at: str(task.due), category: str(task.source) || "Task" }));
+  const events = list(field(section(snapshot, "calendar").value, "events")).map((event) => ({ title: str(event.title), url: safeUrl(event.url), at: str(event.at), category: str(event.category) || "Event" })).filter((event) => upcoming(event.at));
+  return [...tasks, ...events]
+    .filter((row) => toDate(row.at))
+    .sort((a, b) => toDate(a.at)!.date.getTime() - toDate(b.at)!.date.getTime())
+    .slice(0, DASHBOARD_LIMITS.nextUp);
+}
+
+export interface ActivityRow { title: string; url: string | null; at: string; category: string; project: string }
+
+/** Activity from the last 14 days, newest first as saved; items without a project group under "Other". */
+export function recentActivity(snapshot: DashboardSnapshot | null, now: Date): ActivityRow[] {
+  const since = now.getTime() - DASHBOARD_LIMITS.recentDays * DAY_MS;
+  return list(field(section(snapshot, "activity").value, "items"))
+    .filter((item) => (toDate(item.at)?.date.getTime() ?? -Infinity) >= since)
+    .map((item) => ({ title: str(item.title), url: safeUrl(item.url), at: str(item.at), category: str(item.category) || "Update", project: str(item.project) || "Other" }));
+}
+
+/** Project filter chips: "All" first, then projects by count (then name). Hidden by the page when fewer than two projects. */
+export function projectFilters(rows: ActivityRow[]): { value: string; label: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const row of rows) counts.set(row.project, (counts.get(row.project) ?? 0) + 1);
+  const projects = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name, count]) => ({ value: name, label: name, count }));
+  return [{ value: "", label: "All", count: rows.length }, ...projects];
+}
