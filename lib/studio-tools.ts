@@ -97,14 +97,9 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     label: "Brand kit",
     description: "See the current GemsForge palette, logo, voice, and audience rules with their source version.",
     href: "/admin/brand-kit",
-    status: "planned",
+    status: "available",
+    actionLabel: "Open the brand kit",
     issue: 159,
-    plannedScope: [
-      "Read-only view of the company Drive BRAND.md with its version",
-      "Correspondence, review copy, and client-only final asset rules",
-      "The four contact-address roles and platform treatments",
-      "Email, review copy, and document previews",
-    ],
   },
   {
     id: "templates",
