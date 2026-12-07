@@ -59,6 +59,12 @@ async function restore(env, versionId) {
   const baseSavedAt = stored ? (await stored.json()).savedAt : null;
   return call(env, `${API}/restore`, { method: 'POST', body: { versionId, baseSavedAt } });
 }
+/** Publishes the way the editor does: naming the savedAt of the draft currently stored. */
+async function publishDraft(env) {
+  const stored = await env.BUCKET.get('site-content/homepage/draft.json');
+  const savedAt = stored ? (await stored.json()).savedAt : null;
+  return call(env, `${API}/publish`, { method: 'POST', body: { savedAt } });
+}
 const edited = (patch = {}) => ({ ...structuredClone(DEFAULT_HOMEPAGE_CONTENT), ...patch });
 
 test('the built-in content renders exactly the homepage source, so slots and defaults cannot drift', () => {
@@ -130,11 +136,11 @@ test('drafts stay private until published, and restore publishes an earlier vers
   assert.equal(preview.headers.get('x-robots-tag'), 'noindex, nofollow');
   assert.equal(preview.headers.get('content-security-policy'), "frame-ancestors 'self'");
 
-  const published = await (await call(env, `${API}/publish`, { method: 'POST' })).json();
+  const published = await (await publishDraft(env)).json();
   assert.match(await publishedHomepage(env, pages['/']), /<!--home:role-->First role<!--\/home:role-->/);
 
   await save(env, edited({ role: 'Second role' }));
-  await call(env, `${API}/publish`, { method: 'POST' });
+  await publishDraft(env);
   await save(env, edited({ role: 'Unpublished idea' }));
   assert.match(await publishedHomepage(env, pages['/']), /Second role/);
   assert.doesNotMatch(await publishedHomepage(env, pages['/']), /Unpublished idea/);
@@ -171,13 +177,13 @@ test('a media library photo is published with the homepage and must still exist'
   const avatar = { src: `/api/media/${id}`, alt: 'Diamond at a desk.' };
   await save(env, edited({ avatar }));
   assert.equal((await (await env.BUCKET.get(`portfolio/records/${id}.json`)).json()).published, false, 'draft keeps the photo private');
-  assert.equal((await call(env, `${API}/publish`, { method: 'POST' })).status, 200);
+  assert.equal((await publishDraft(env)).status, 200);
   assert.equal((await (await env.BUCKET.get(`portfolio/records/${id}.json`)).json()).published, true);
   assert.match(await publishedHomepage(env, pages['/']), new RegExp(`<img class="sp-avatar" src="/api/media/${id}" alt="Diamond at a desk."`));
 
   await env.BUCKET.delete(`portfolio/records/${id}.json`);
   await save(env, edited({ avatar, role: 'Changed' }));
-  const missing = await call(env, `${API}/publish`, { method: 'POST' });
+  const missing = await publishDraft(env);
   assert.equal(missing.status, 400);
   assert.match((await missing.json()).errors[0].message, /removed from the media library/);
 });
@@ -199,7 +205,7 @@ test('a draft image from a project folder is refused instead of being published 
   const id = '22222222-2222-4333-8444-555555555555';
   await env.BUCKET.put(`portfolio/records/${id}.json`, JSON.stringify({ id, project: 'auralogbook', alt: 'Screen', published: false, contentType: 'image/png', kind: 'image' }));
   await save(env, edited({ avatar: { src: `/api/media/${id}`, alt: 'Screen.' } }));
-  const response = await call(env, `${API}/publish`, { method: 'POST' });
+  const response = await publishDraft(env);
   assert.equal(response.status, 400);
   assert.match((await response.json()).errors[0].message, /unpublished draft in a project folder/);
   assert.equal((await (await env.BUCKET.get(`portfolio/records/${id}.json`)).json()).published, false, 'the project draft stays private');
@@ -207,7 +213,7 @@ test('a draft image from a project folder is refused instead of being published 
 
   // An already published project image may be reused as-is.
   await env.BUCKET.put(`portfolio/records/${id}.json`, JSON.stringify({ id, project: 'auralogbook', alt: 'Screen', published: true, contentType: 'image/png', kind: 'image' }));
-  assert.equal((await call(env, `${API}/publish`, { method: 'POST' })).status, 200);
+  assert.equal((await publishDraft(env)).status, 200);
 });
 
 test('the live homepage falls back to the built-in portrait when its photo is unpublished or deleted', async () => {
@@ -216,7 +222,7 @@ test('the live homepage falls back to the built-in portrait when its photo is un
   const key = `portfolio/records/${id}.json`;
   await env.BUCKET.put(key, JSON.stringify({ id, project: 'homepage', alt: 'Portrait', published: false, contentType: 'image/png', kind: 'image' }));
   await save(env, edited({ role: 'Photo role', avatar: { src: `/api/media/${id}`, alt: 'New photo.' } }));
-  assert.equal((await call(env, `${API}/publish`, { method: 'POST' })).status, 200);
+  assert.equal((await publishDraft(env)).status, 200);
   const builtIn = '<img class="sp-avatar" src="/assets/profile-avatar-320.jpg" alt="Diamond Brown smiling at the camera."';
   assert.match(await publishedHomepage(env, pages['/']), new RegExp(`src="/api/media/${id}"`));
 
@@ -292,11 +298,11 @@ test('a draft saved in another tab is not overwritten, and publish sends only th
 test('publishing content that is already live adds no version', async () => {
   const env = { BUCKET: new Bucket() };
   await save(env, edited());
-  const builtIn = await (await call(env, `${API}/publish`, { method: 'POST' })).json();
+  const builtIn = await (await publishDraft(env)).json();
   assert.equal(builtIn.unchanged, true, 'the built-in content is already what visitors see');
   await save(env, edited({ role: 'New role' }));
-  assert.equal((await call(env, `${API}/publish`, { method: 'POST' })).status, 200);
-  const again = await (await call(env, `${API}/publish`, { method: 'POST' })).json();
+  assert.equal((await publishDraft(env)).status, 200);
+  const again = await (await publishDraft(env)).json();
   assert.equal(again.unchanged, true);
   const state = await (await call(env, API)).json();
   assert.equal(state.versions.length, 1);
@@ -313,7 +319,7 @@ test('the published homepage is reused for 30 seconds, and a publish in this iso
   await publishedHomepage(env, pages['/'], start + PUBLISHED_CACHE_MS - 1);
   assert.equal(reads, 1, 'second visit inside the window skips R2');
   await save(env, edited({ role: 'Cached role' }));
-  await call(env, `${API}/publish`, { method: 'POST' });
+  await publishDraft(env);
   assert.match(await publishedHomepage(env, pages['/'], start + 1), /Cached role/, 'publish clears the cache');
   // A change made by another isolate appears once the window passes.
   const record = JSON.parse(new TextDecoder().decode(env.BUCKET.data.get('site-content/homepage/published.json').bytes));
@@ -344,13 +350,15 @@ test('the editor focuses the error summary and the row that replaces a removed o
   assert.match(editor, /focusAfterRender\(fieldId\(`highlights\.\$\{Math\.min\(index, content\.highlights\.length - 2\)\}`\)\)/);
   assert.match(editor, /focusAfterRender\(fieldId\(`links\.\$\{Math\.min\(index, content\.links\.length - 2\)\}\.label`\)\)/);
   assert.match(editor, /disabled=\{busy \|\| !publishable\}/);
+  assert.match(editor, /Publishing makes it public again\./, 'a hidden photo is called out before it is re-shared (#187 review)');
+  assert.match(editor, /aria-describedby=\{publishHint \? "home-publish-hint" : undefined\}/);
 });
 
 
 test('restore and first saves do not replace a draft saved in another tab (#187 review)', async () => {
   const env = { BUCKET: new Bucket() };
   await save(env, edited({ role: 'Live' }));
-  const live = await (await call(env, `${API}/publish`, { method: 'POST' })).json();
+  const live = await (await publishDraft(env)).json();
   const seen = (await (await call(env, API)).json()).draft.savedAt;
   await save(env, edited({ role: 'Saved in tab A' }));
   // Tab B still shows the older draft, so its restore must not discard tab A's.
@@ -391,9 +399,9 @@ test('two first saves that both saw no draft cannot both succeed', async () => {
 test('a draft saved while a restore publishes is kept, and the restore reports it', async () => {
   const env = { BUCKET: new Bucket() };
   await save(env, edited({ role: 'Live' }));
-  const live = await (await call(env, `${API}/publish`, { method: 'POST' })).json();
+  const live = await (await publishDraft(env)).json();
   await save(env, edited({ role: 'Second' }));
-  await call(env, `${API}/publish`, { method: 'POST' });
+  await publishDraft(env);
   // Another tab saves a draft after restore checked baseSavedAt but before it writes the draft.
   const put = env.BUCKET.put.bind(env.BUCKET);
   let raced = false;
@@ -417,7 +425,7 @@ test('a draft saved while a restore publishes is kept, and the restore reports i
 test('a published-content read that overlaps a publish is not cached', async () => {
   const env = { BUCKET: new Bucket() };
   await save(env, edited({ role: 'Old role' }));
-  await call(env, `${API}/publish`, { method: 'POST' });
+  await publishDraft(env);
   const start = Date.now() + 10 * PUBLISHED_CACHE_MS;
   // The visitor's read gets the old record, then stalls until a publish has finished.
   const get = env.BUCKET.get.bind(env.BUCKET);
@@ -431,7 +439,7 @@ test('a published-content read that overlaps a publish is not cached', async () 
   const visit = publishedHomepage(env, pages['/'], start);
   await atGate;
   await save(env, edited({ role: 'New role' }));
-  assert.equal((await call(env, `${API}/publish`, { method: 'POST' })).status, 200);
+  assert.equal((await publishDraft(env)).status, 200);
   release();
   assert.match(await visit, /Old role/, 'the overlapping visit may still see what it read');
   assert.match(await publishedHomepage(env, pages['/'], start + 1), /New role/, 'the next visit is not served the stale read from cache');
@@ -443,14 +451,59 @@ test('publishing the live content again brings back a photo that was unpublished
   await env.BUCKET.put('portfolio/records/0f6b1c2e-1111-4a2b-9c3d-123456789abc.json', JSON.stringify({ project: 'homepage', published: false, kind: 'image' }));
   const withPhoto = edited({ avatar: { ...DEFAULT_HOMEPAGE_CONTENT.avatar, src: photo } });
   await save(env, withPhoto);
-  assert.equal((await call(env, `${API}/publish`, { method: 'POST' })).status, 200);
+  assert.equal((await publishDraft(env)).status, 200);
   // The owner hides the photo in Project assets; visitors see the built-in portrait.
   const record = JSON.parse(new TextDecoder().decode(env.BUCKET.data.get('portfolio/records/0f6b1c2e-1111-4a2b-9c3d-123456789abc.json').bytes));
   await env.BUCKET.put('portfolio/records/0f6b1c2e-1111-4a2b-9c3d-123456789abc.json', JSON.stringify({ ...record, published: false }));
-  const again = await (await call(env, `${API}/publish`, { method: 'POST' })).json();
+  const again = await (await publishDraft(env)).json();
   assert.notEqual(again.unchanged, true, 'not treated as nothing to publish');
   const after = JSON.parse(new TextDecoder().decode(env.BUCKET.data.get('portfolio/records/0f6b1c2e-1111-4a2b-9c3d-123456789abc.json').bytes));
   assert.equal(after.published, true, 'the Homepage-folder photo is public again');
+});
+
+/**
+ * Whether the live photo can still be loaded decides if republishing the live
+ * content is a no-op (#202 review): a hidden Homepage-folder photo is
+ * republished, a built-in `/assets/` photo never needs it, and a deleted media
+ * image is refused rather than reported as already live.
+ */
+test('republishing live content depends on whether its photo can still be loaded (#202 review)', async () => {
+  const versions = async (env) => (await (await call(env, API)).json()).versions.length;
+
+  // A built-in photo is always loadable, so identical content is unchanged and adds no version.
+  const assetEnv = { BUCKET: new Bucket() };
+  await save(assetEnv, edited({ role: 'Asset role', avatar: { src: '/assets/profile-avatar-320.jpg', alt: 'Built-in portrait.' } }));
+  assert.equal((await publishDraft(assetEnv)).status, 200);
+  const assetAgain = await (await publishDraft(assetEnv)).json();
+  assert.equal(assetAgain.unchanged, true, 'an /assets/ photo with identical content is unchanged');
+  assert.equal(await versions(assetEnv), 1);
+
+  // A Homepage-folder photo unpublished since is not loadable, so the same content publishes again.
+  const id = '44444444-2222-4333-8444-555555555555';
+  const key = `portfolio/records/${id}.json`;
+  const hiddenEnv = { BUCKET: new Bucket() };
+  await hiddenEnv.BUCKET.put(key, JSON.stringify({ id, project: 'homepage', alt: 'Portrait', published: false, contentType: 'image/png', kind: 'image' }));
+  await save(hiddenEnv, edited({ role: 'Photo role', avatar: { src: `/api/media/${id}`, alt: 'Portrait.' } }));
+  assert.equal((await publishDraft(hiddenEnv)).status, 200);
+  const record = await (await hiddenEnv.BUCKET.get(key)).json();
+  await hiddenEnv.BUCKET.put(key, JSON.stringify({ ...record, published: false }));
+  const hiddenAgain = await publishDraft(hiddenEnv);
+  assert.equal(hiddenAgain.status, 200);
+  assert.notEqual((await hiddenAgain.json()).unchanged, true, 'a hidden photo is not reported unchanged');
+  assert.equal(await versions(hiddenEnv), 2, 'the live content was published again');
+  assert.equal((await (await hiddenEnv.BUCKET.get(key)).json()).published, true, 'the photo is public again');
+  const visibleAgain = await (await publishDraft(hiddenEnv)).json();
+  assert.equal(visibleAgain.unchanged, true, 'once visible again, the same content is unchanged');
+
+  // A deleted media image is not loadable either: publishing is refused, not reported unchanged.
+  await hiddenEnv.BUCKET.delete(key);
+  const deleted = await publishDraft(hiddenEnv);
+  const deletedBody = await deleted.json();
+  assert.notEqual(deletedBody.unchanged, true, 'a deleted photo is not reported unchanged');
+  assert.equal(deleted.status, 400);
+  assert.ok(deletedBody.errors.some((error) => error.field === 'avatar.src'), 'the missing photo is named');
+  assert.equal(await versions(hiddenEnv), 2, 'nothing new was published');
+  assert.doesNotMatch(await publishedHomepage(hiddenEnv, pages['/'], Date.now() + PUBLISHED_CACHE_MS), /\/api\/media\//, 'visitors get the built-in portrait');
 });
 
 /* Editable project posts (#93): the owner chooses which project posts the homepage grid shows. */
@@ -491,11 +544,11 @@ test('post visibility is a draft until published, and restoring an earlier versi
   const env = { BUCKET: new Bucket() };
   // Publish a real change first: publishing content that is already live adds no version (#187).
   await save(env, edited({ role: 'First role' }));
-  const before = await (await call(env, `${API}/publish`, { method: 'POST' })).json();
+  const before = await (await publishDraft(env)).json();
   await save(env, edited({ hiddenPosts: ['dev-wiki'] }));
   assert.match(await publishedHomepage(env, pages['/']), /data-post-view="dev-wiki"/, 'a saved draft does not hide the post');
   assert.doesNotMatch(await (await call(env, `${API}/preview?source=draft`)).text(), /data-post-view="dev-wiki"/, 'the draft preview hides it');
-  await call(env, `${API}/publish`, { method: 'POST' });
+  await publishDraft(env);
   assert.doesNotMatch(await publishedHomepage(env, pages['/']), /data-post-(?:link|view)="dev-wiki"/);
   await restore(env, before.published.versionId);
   assert.match(await publishedHomepage(env, pages['/']), /data-post-view="dev-wiki"/);
@@ -537,7 +590,7 @@ test('toggling posts always returns the hidden list in grid order', () => {
 test('a stored version naming a post that no longer exists still publishes, renders, and restores', async () => {
   const env = { BUCKET: new Bucket() };
   await save(env, edited({ role: 'Live role', hiddenPosts: ['dev-wiki'] }));
-  const first = await (await call(env, `${API}/publish`, { method: 'POST' })).json();
+  const first = await (await publishDraft(env)).json();
   // Simulate a post renamed after it was hidden: rewrite the stored version and published copy.
   for (const key of ['site-content/homepage/published.json', `site-content/homepage/versions/${first.published.versionId}.json`]) {
     const stored = await (await env.BUCKET.get(key)).json();
@@ -553,7 +606,7 @@ test('a stored version naming a post that no longer exists still publishes, rend
   assert.deepEqual(loaded.published.content.hiddenPosts, ['dev-wiki'], 'the editor loads without the stale slug');
 
   await save(env, edited({ role: 'Newer role' }));
-  await call(env, `${API}/publish`, { method: 'POST' });
+  await publishDraft(env);
   const restored = await restore(env, first.published.versionId);
   assert.equal(restored.status, 200);
   const body = await restored.json();
@@ -588,4 +641,27 @@ test('homepage posts and the media registry name the same projects', () => {
   const notPosts = ['homepage'];
   const registry = PROJECT_REGISTRY.map((project) => project.slug).filter((slug) => !notPosts.includes(slug));
   assert.deepEqual([...registry].sort(), HOMEPAGE_POSTS.map((post) => post.slug).sort());
+});
+
+test('publish refuses a request that does not name the draft it is publishing (#187 review)', async () => {
+  const env = { BUCKET: new Bucket() };
+  await save(env, edited({ role: 'Reviewed role' }));
+  assert.equal((await call(env, `${API}/publish`, { method: 'POST' })).status, 409, 'no body');
+  assert.equal((await call(env, `${API}/publish`, { method: 'POST', body: {} })).status, 409, 'no savedAt');
+  assert.equal((await call(env, `${API}/publish`, { method: 'POST', body: { savedAt: 42 } })).status, 409, 'savedAt that is not a string');
+  assert.doesNotMatch(await publishedHomepage(env, pages['/']), /Reviewed role/, 'nothing was published');
+  assert.equal((await publishDraft(env)).status, 200);
+});
+
+test('the editor warns when the photo may be hidden and rechecks the live page on return (#187 review)', async () => {
+  const hook = await readFile(new URL('../hooks/use-homepage-editor.ts', import.meta.url), 'utf8');
+  const editor = await readFile(new URL('../components/homepage-editor.tsx', import.meta.url), 'utf8');
+  assert.match(hook, /const photoUnknown = !libraryLoaded && MEDIA_IMAGE_PATTERN\.test\(content\.avatar\.src\)/);
+  assert.match(hook, /photoUnpublished: photoHidden \|\| photoUnknown/, 'an unknown photo keeps Publish available');
+  assert.match(editor, /cannot tell whether the profile photo is hidden\. If it is, publishing makes it public again\./);
+  assert.match(hook, /addEventListener\("visibilitychange", refreshLive\)/);
+  assert.match(hook, /addEventListener\("focus", refreshLive\)/);
+  const refresh = hook.slice(hook.indexOf('const refreshLive'), hook.indexOf('document.addEventListener("visibilitychange"'));
+  assert.match(refresh, /setPublished\(data\.published\)/);
+  assert.doesNotMatch(refresh, /setContent|setDraft/, 'returning to the tab keeps unsaved edits and the loaded draft');
 });
