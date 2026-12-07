@@ -78,6 +78,18 @@ flowchart LR
   branch-protection setting on `main`. It is not yet configured and needs a
   separately approved change.
 
+### Current setup (2026-12-07, owner-approved)
+
+- GitHub `production` environment: deployments from `main` only; secret
+  `CLOUDFLARE_ACCOUNT_ID` set. **`CLOUDFLARE_API_TOKEN` is still to be added
+  by the owner**, with the same permissions as the staging token (see
+  [staging-deployment.md](staging-deployment.md), step 2). A separate token
+  per environment lets either be revoked alone.
+- `CF_PRODUCTION_ASSETS_READY` and `CF_PRODUCTION_DEPLOY_ENABLED` are `true`.
+  The first production run happens when this workflow first reaches `main`
+  through a release PR. Until the token is added, that run fails at
+  **Deploy** and the live site is unchanged.
+
 ## Rollback
 
 - **Code**: Cloudflare → Workers → `gemsforge-portfolio` → Deployments →
