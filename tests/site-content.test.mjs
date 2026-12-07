@@ -448,3 +448,48 @@ test('publishing the live content again brings back a photo that was unpublished
   const after = JSON.parse(new TextDecoder().decode(env.BUCKET.data.get('portfolio/records/0f6b1c2e-1111-4a2b-9c3d-123456789abc.json').bytes));
   assert.equal(after.published, true, 'the Homepage-folder photo is public again');
 });
+
+/**
+ * Whether the live photo can still be loaded decides if republishing the live
+ * content is a no-op (#202 review): a hidden Homepage-folder photo is
+ * republished, a built-in `/assets/` photo never needs it, and a deleted media
+ * image is refused rather than reported as already live.
+ */
+test('republishing live content depends on whether its photo can still be loaded (#202 review)', async () => {
+  const versions = async (env) => (await (await call(env, API)).json()).versions.length;
+
+  // A built-in photo is always loadable, so identical content is unchanged and adds no version.
+  const assetEnv = { BUCKET: new Bucket() };
+  await save(assetEnv, edited({ role: 'Asset role', avatar: { src: '/assets/profile-avatar-320.jpg', alt: 'Built-in portrait.' } }));
+  assert.equal((await call(assetEnv, `${API}/publish`, { method: 'POST' })).status, 200);
+  const assetAgain = await (await call(assetEnv, `${API}/publish`, { method: 'POST' })).json();
+  assert.equal(assetAgain.unchanged, true, 'an /assets/ photo with identical content is unchanged');
+  assert.equal(await versions(assetEnv), 1);
+
+  // A Homepage-folder photo unpublished since is not loadable, so the same content publishes again.
+  const id = '44444444-2222-4333-8444-555555555555';
+  const key = `portfolio/records/${id}.json`;
+  const hiddenEnv = { BUCKET: new Bucket() };
+  await hiddenEnv.BUCKET.put(key, JSON.stringify({ id, project: 'homepage', alt: 'Portrait', published: false, contentType: 'image/png', kind: 'image' }));
+  await save(hiddenEnv, edited({ role: 'Photo role', avatar: { src: `/api/media/${id}`, alt: 'Portrait.' } }));
+  assert.equal((await call(hiddenEnv, `${API}/publish`, { method: 'POST' })).status, 200);
+  const record = await (await hiddenEnv.BUCKET.get(key)).json();
+  await hiddenEnv.BUCKET.put(key, JSON.stringify({ ...record, published: false }));
+  const hiddenAgain = await call(hiddenEnv, `${API}/publish`, { method: 'POST' });
+  assert.equal(hiddenAgain.status, 200);
+  assert.notEqual((await hiddenAgain.json()).unchanged, true, 'a hidden photo is not reported unchanged');
+  assert.equal(await versions(hiddenEnv), 2, 'the live content was published again');
+  assert.equal((await (await hiddenEnv.BUCKET.get(key)).json()).published, true, 'the photo is public again');
+  const visibleAgain = await (await call(hiddenEnv, `${API}/publish`, { method: 'POST' })).json();
+  assert.equal(visibleAgain.unchanged, true, 'once visible again, the same content is unchanged');
+
+  // A deleted media image is not loadable either: publishing is refused, not reported unchanged.
+  await hiddenEnv.BUCKET.delete(key);
+  const deleted = await call(hiddenEnv, `${API}/publish`, { method: 'POST' });
+  const deletedBody = await deleted.json();
+  assert.notEqual(deletedBody.unchanged, true, 'a deleted photo is not reported unchanged');
+  assert.equal(deleted.status, 400);
+  assert.ok(deletedBody.errors.some((error) => error.field === 'avatar.src'), 'the missing photo is named');
+  assert.equal(await versions(hiddenEnv), 2, 'nothing new was published');
+  assert.doesNotMatch(await publishedHomepage(hiddenEnv, pages['/'], Date.now() + PUBLISHED_CACHE_MS), /\/api\/media\//, 'visitors get the built-in portrait');
+});
