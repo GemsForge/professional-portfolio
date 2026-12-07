@@ -5,8 +5,8 @@ import { siApple, siDotnet, siMui, siMoq, siOpenjdk, siPostgresql, siSpotify, si
 // transpiler or JSX dependency is needed for this build-time-only module.
 import { renderDependencyGroup } from "./auralogbook-dependencies.mts";
 import { applySocialMetadata, renderRobots, renderSitemap } from "./site-metadata.mjs";
-import { HOME_PROJECT_SLUGS, PORTFOLIO_POSTS, PROJECTS, renderProjectCard } from "./project-catalog.mts";
-import { renderCaseStudyPages } from "./render-case-studies.mjs";
+import { HOME_PROJECT_SLUGS, PORTFOLIO_POSTS, PROJECTS, renderProjectCards } from "./project-catalog.mts";
+import { renderCaseStudyPages, renderProductMarkup } from "./render-case-studies.mjs";
 import { applySiteRedesign } from "./site-redesign.mjs";
 
 const source = path.resolve("static-source");
@@ -139,7 +139,8 @@ function renderCreatorGrid() {
     const pinned = index === 0 ? "Pinned. " : "";
     const label = `${pinned}${post.title}. ${post.eyebrow}. ${post.caption}`;
     const tile = `<a class="creator-post-tile tile-${post.slug}" href="${fallback}" data-post-link="${post.slug}" aria-label="Open post: ${attr(label)}">${renderTileVisual(post, index)}<span class="sp-tile-bar">${TILE_TITLES[post.slug] ?? post.title}</span></a>`;
-    return tile + (FEATURE_TILES[post.slug] ?? []).join("");
+    // Owner-hideable slot (#93, lib/homepage-content.ts): hiding a post removes its tile and its feature tiles.
+    return `<!--post:${post.slug}-->${tile}${(FEATURE_TILES[post.slug] ?? []).join("")}<!--/post:${post.slug}-->`;
   }).join("");
 }
 
@@ -184,9 +185,15 @@ function renderPostViews() {
     const opening = allReal ? { src: steps[0].screenshot.src, alt: steps[0].screenshot.alt } : { src: post.image, alt: post.imageAlt };
     const zoomLabel = `Open ${post.title} walkthrough image in the enlarged viewer`;
     const visual = `<figure class="post-main-visual${allReal ? " is-step-screenshot" : ""}"><div class="post-visual-stage"><button type="button" class="post-image-zoom" data-post-image-zoom aria-label="${attr(zoomLabel)}"><img src="${attr(opening.src)}" alt="${attr(opening.alt)}" width="960" height="960"></button>${visualHotspots}</div>${stepNav}</figure>`;
-    return `<article class="post-story" data-post-view="${post.slug}" aria-labelledby="post-title-${post.slug}" hidden><template class="post-visual-template">${visual}</template><div class="post-story-topline"><span>${post.eyebrow}</span></div><h2 id="post-title-${post.slug}">${post.title}</h2><p class="post-lead">${post.caption}</p>${actions}${facts}${decisionsSection}${techSection}${mobileVisualSlot}${walkthrough}<nav class="post-sequence" aria-label="Browse other posts"><button type="button" data-adjacent-post="previous">Previous post</button><button type="button" data-adjacent-post="next">Next post</button></nav></article>`;
+    // Owner-hideable slot (#93): removed together with the post's grid tile.
+    return `<!--postview:${post.slug}--><article class="post-story" data-post-view="${post.slug}" aria-labelledby="post-title-${post.slug}" hidden><template class="post-visual-template">${visual}</template><div class="post-story-topline"><span>${post.eyebrow}</span></div><h2 id="post-title-${post.slug}">${post.title}</h2><p class="post-lead">${post.caption}</p>${actions}${facts}${decisionsSection}${techSection}${mobileVisualSlot}${walkthrough}<nav class="post-sequence" aria-label="Browse other posts"><button type="button" data-adjacent-post="previous">Previous post</button><button type="button" data-adjacent-post="next">Next post</button></nav></article><!--/postview:${post.slug}-->`;
   }).join("");
 }
+
+// Shipped & Selling products (#153): rendered once from content/products/. The section goes on the Projects
+// page only. A product's "Live · For sale" badge goes on its project card on every route that renders project
+// cards (/, /portfolio/, /portfolio/projects/); see renderProjectCards for which pages have cards today.
+const productMarkup = await renderProductMarkup(Object.keys(PROJECTS));
 
 async function visit(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -220,11 +227,12 @@ async function visit(directory) {
         }
       }
 
-      for (const project of projects) {
-        text = text.replace(
-          new RegExp(`<article class="project"><a href="/portfolio/projects/${project.slug}/"[\\s\\S]*?<\\/article>`),
-          renderProjectCard(project),
-        );
+      // Badges follow the card: any project card rendered on these routes gets its product badge. The homepage and
+      // /portfolio/ currently have no card placeholders (they show the creator grid), so only the Projects page is marked.
+      text = renderProjectCards(text, projects, productMarkup.badges);
+      if (route === "/portfolio/projects/") {
+        if (!text.includes("<!--products-->")) throw new Error("The Projects page has no <!--products--> slot.");
+        text = text.replace("<!--products-->", productMarkup.showcase);
       }
     }
 

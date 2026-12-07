@@ -1,13 +1,17 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useHomepageEditor, type LibraryImage } from "@/hooks/use-homepage-editor";
 import {
   DEFAULT_HOMEPAGE_CONTENT,
+  HIDDEN_POSTS_LABEL,
   HOMEPAGE_FIELD_LABELS,
+  HOMEPAGE_POSTS,
   HOMEPAGE_LIMITS,
   SITE_CONTENT_API,
-  restoreDiscardsWork,
+  describeRestoreLoss,
+  isLastVisiblePost,
+  togglePostHidden,
   type HomepageContent,
   type HomepageFieldError,
 } from "@/lib/homepage-content";
@@ -16,6 +20,14 @@ import {
 const fieldId = (field: string) => `home-${field.replace(/\./g, "-")}`;
 /** Id of the inline error shown under a field. */
 const errorId = (field: string) => `${fieldId(field)}-error`;
+
+/**
+ * Moves keyboard focus to an element after React has applied the current
+ * update, for example to the row that took the place of a removed one.
+ */
+function focusAfterRender(id: string) {
+  requestAnimationFrame(() => document.getElementById(id)?.focus());
+}
 
 /** Formats an ISO time for the owner's locale, e.g. "Dec 7, 2026, 3:04 PM". */
 function when(iso: string) {
@@ -62,7 +74,8 @@ function GroupError({ field, errors }: { field: string; errors: HomepageFieldErr
 }
 
 /**
- * Owner editor for the homepage profile header (#158): edit approved fields,
+ * Owner editor for the homepage (#158, #93): edit the profile header fields
+ * and choose which project posts appear in the grid,
  * save a private draft, preview it on the real page at desktop or phone width,
  * publish it, or restore an earlier published version.
  *
@@ -71,19 +84,24 @@ function GroupError({ field, errors }: { field: string; errors: HomepageFieldErr
  */
 export function HomepageEditor() {
   const editor = useHomepageEditor();
-  const { content, setContent, errors, status, message, published, draft, versions, images, previewKey, dirty } = editor;
+  const { content, setContent, errors, status, message, published, draft, versions, images, previewKey, dirty, publishable } = editor;
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
   const busy = status !== "ready";
+  const summaryRef = useRef<HTMLDivElement>(null);
+
+  // Errors only change after Save, Publish, Restore, or Upload, so focusing the
+  // summary then tells keyboard and screen-reader users what to fix.
+  useEffect(() => {
+    if (errors.length) summaryRef.current?.focus();
+  }, [errors]);
 
   const update = <K extends keyof HomepageContent>(key: K, value: HomepageContent[K]) =>
     setContent((current) => ({ ...current, [key]: value }));
 
   /** Restores a version, asking first when that would replace a draft or unsaved edits. */
   const restore = (versionId: string, publishedAt: string) => {
-    if (restoreDiscardsWork({ dirty, draft, published })) {
-      const lost = dirty ? "your unsaved changes and saved draft" : "your saved draft";
-      if (!window.confirm(`Restoring the version from ${when(publishedAt)} publishes it now and replaces ${lost}. Continue?`)) return;
-    }
+    const lost = describeRestoreLoss({ dirty, draft, published });
+    if (lost && !window.confirm(`Restoring the version from ${when(publishedAt)} publishes it now and replaces ${lost}. Continue?`)) return;
     void editor.restoreVersion(versionId);
   };
 
@@ -114,7 +132,7 @@ export function HomepageEditor() {
       </dl>
 
       {errors.length ? (
-        <div className="home-error-summary" role="alert" aria-labelledby="home-error-heading" tabIndex={-1}>
+        <div className="home-error-summary" role="alert" aria-labelledby="home-error-heading" tabIndex={-1} ref={summaryRef}>
           <h2 id="home-error-heading">Fix {errors.length === 1 ? "this field" : `these ${errors.length} fields`}</h2>
           <ul>
             {errors.map((error) => <li key={error.field + error.message}><a href={`#${fieldId(error.field)}`}>{error.message}</a></li>)}
@@ -144,7 +162,11 @@ export function HomepageEditor() {
                   errors={errors}
                   onChange={(value) => update("highlights", content.highlights.map((item, i) => (i === index ? value : item)))}
                 />
-                <button type="button" className="home-remove" disabled={content.highlights.length === 1} onClick={() => update("highlights", content.highlights.filter((_, i) => i !== index))}>
+                <button type="button" className="home-remove" disabled={content.highlights.length === 1} onClick={() => {
+                  update("highlights", content.highlights.filter((_, i) => i !== index));
+                  // Focus the line that moved into this place, or the new last line.
+                  focusAfterRender(fieldId(`highlights.${Math.min(index, content.highlights.length - 2)}`));
+                }}>
                   Remove highlight {index + 1}
                 </button>
               </div>
@@ -165,7 +187,10 @@ export function HomepageEditor() {
                 <div className="home-row home-link-row" key={index}>
                   <TextField field={`links.${index}.label`} label={`Link ${index + 1} text`} value={link.label} max={HOMEPAGE_LIMITS.linkLabel} errors={errors} onChange={(label) => setLink({ label })} />
                   <TextField field={`links.${index}.href`} label={`Link ${index + 1} address`} value={link.href} max={HOMEPAGE_LIMITS.href} errors={errors} onChange={(href) => setLink({ href })} />
-                  <button type="button" className="home-remove" disabled={content.links.length === 1} onClick={() => update("links", content.links.filter((_, i) => i !== index))}>
+                  <button type="button" className="home-remove" disabled={content.links.length === 1} onClick={() => {
+                    update("links", content.links.filter((_, i) => i !== index));
+                    focusAfterRender(fieldId(`links.${Math.min(index, content.links.length - 2)}.label`));
+                  }}>
                     Remove link {index + 1}
                   </button>
                 </div>
@@ -186,11 +211,24 @@ export function HomepageEditor() {
             onUpload={(file) => void editor.uploadImage(file)}
           />
 
+          <PostVisibility
+            hidden={content.hiddenPosts ?? []}
+            errors={errors}
+            onChange={(hiddenPosts) => update("hiddenPosts", hiddenPosts)}
+          />
+
           <div className="home-actions">
             <button type="submit" className="studio-button" disabled={busy}>{status === "saving" ? "Saving…" : "Save draft"}</button>
-            <button type="button" className="studio-button studio-button-secondary" disabled={busy} onClick={() => void editor.publishDraft()}>
+            <button
+              type="button"
+              className="studio-button studio-button-secondary"
+              disabled={busy || !publishable}
+              aria-describedby={publishable ? undefined : "home-publish-hint"}
+              onClick={() => void editor.publishDraft()}
+            >
               {status === "publishing" ? "Publishing…" : dirty ? "Save and publish" : "Publish draft"}
             </button>
+            {publishable ? null : <p className="home-hint" id="home-publish-hint">Nothing to publish: the draft matches the live homepage.</p>}
             <button type="button" className="home-reset" disabled={busy} onClick={() => setContent(draft?.content ?? published?.content ?? DEFAULT_HOMEPAGE_CONTENT)}>
               Discard unsaved changes
             </button>
@@ -300,6 +338,43 @@ function AvatarPicker({ images, content, errors, busy, onSelect, onAlt, onUpload
           }}
         />
       </div>
+    </fieldset>
+  );
+}
+
+/**
+ * Project post visibility (#93): one checkbox per homepage project post.
+ * Unchecking hides the post's grid tile and viewer story after the next
+ * publish; it never deletes the post or its case study. The server refuses
+ * hiding every post, and the last checked box is disabled to match.
+ *
+ * @param hidden Slugs currently hidden, from `HomepageContent.hiddenPosts`.
+ * @param errors Current validation errors; any keyed `hiddenPosts` show above the list.
+ * @param onChange Receives the new hidden slug list in grid order (see `togglePostHidden`).
+ */
+function PostVisibility({ hidden, errors, onChange }: {
+  hidden: string[];
+  errors: HomepageFieldError[];
+  onChange: (hidden: string[]) => void;
+}) {
+  return (
+    <fieldset className="home-group" id={fieldId("hiddenPosts")} tabIndex={-1} aria-describedby="home-posts-hint">
+      <legend>{HIDDEN_POSTS_LABEL}</legend>
+      <p className="home-hint" id="home-posts-hint">Unchecked posts leave the homepage grid when you publish. Their case studies stay online, and you can show them again at any time.</p>
+      <GroupError field="hiddenPosts" errors={errors} />
+      <ul className="home-checks">
+        {HOMEPAGE_POSTS.map((post) => {
+          const shown = !hidden.includes(post.slug);
+          return (
+            <li key={post.slug}>
+              <label>
+                <input type="checkbox" checked={shown} disabled={isLastVisiblePost(hidden, post.slug)} onChange={(event) => onChange(togglePostHidden(hidden, post.slug, event.target.checked))} />
+                {post.label}
+              </label>
+            </li>
+          );
+        })}
+      </ul>
     </fieldset>
   );
 }
