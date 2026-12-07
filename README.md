@@ -14,7 +14,7 @@ Manage Project Assets: https://www.gemsforge.com/admin/assets/
 - `build/sites-worker.ts`: the Cloudflare Worker entry point (Vinext); serves the portfolio and owner workspace behind the Cloudflare Access bridge.
 - `lib/media-server.ts`: server-side owner authorization and persistent image APIs.
 - `app/admin/page.tsx`, `components/studio-workspace.tsx`, and `lib/studio-tools.ts`: the owner studio workspace home at `/admin` and its navigation. `lib/studio-tools.ts` is the single list of studio tools and marks each one available or planned; planned tools (Brand kit, Templates) have owner-only placeholder pages under `/admin/` and no editing behavior.
-- `app/admin/site-content/page.tsx`, `components/homepage-editor.tsx`, and `hooks/use-homepage-editor.ts`: the owner **Site content** editor for the homepage profile header (#158). `lib/homepage-content.ts` holds the editable field schema, validation, and rendering; `lib/site-content-server.ts` holds the owner-only API. See "Editing homepage content" below.
+- `app/admin/site-content/page.tsx`, `components/homepage-editor.tsx`, and `hooks/use-homepage-editor.ts`: the owner **Site content** editor for the homepage profile header (#158) and which project posts the homepage grid shows (#93). `lib/homepage-content.ts` holds the editable field schema, validation, and rendering; `lib/site-content-server.ts` holds the owner-only API. See "Editing homepage content" below.
 - `lib/studio-routes.ts`: routing rules for every `/admin` path, applied by the worker after its owner gate.
 - `lib/studio-nav.ts`, `components/studio-nav.css`, and `public/assets/studio-nav.js`: the one studio navigation shown on the studio pages and on Manage Project Assets (the worker inserts it there), collapsing into a Studio menu on phones.
 - `lib/studio-stats.ts` and `hooks/use-studio-stats.ts`: read-only draft and published counts on the studio home cards, from the existing owner APIs.
@@ -38,9 +38,55 @@ and `[label](url new-tab)`. Run `npm run build` (or
 The project name, pre-title, lead, and banner image are shared with project
 cards and stay in `scripts/project-catalog.mts`.
 
+## Listing products for sale
+
+The Projects page can show a **Shipped & selling** section for GemsForge products that are live and for sale (#153). Add each approved product to `PRODUCTS` in `content/products/index.ts`. Fields are documented in `content/products/types.ts`:
+
+- `slug`, `name`, `pitch` (140 characters or fewer), `platform`, `launched` (`YYYY-MM`), `priceModel`, and `purchaseUrl` (`https://` only) are required.
+- `projectSlug` (optional) adds a "Live · For sale" badge to that project's card. Each project can carry only one product badge, so the build stops if two products name the same `projectSlug`.
+- `proof` (optional) shows one approved quote, user count, or rating.
+
+The **Shipped & selling** section appears only on the Projects page (`/portfolio/projects/`). The badge follows the project card: `scripts/prepare-pages.mjs` applies it on every route that can render project cards (`/`, `/portfolio/`, and `/portfolio/projects/`) through `renderProjectCards` in `scripts/project-catalog.mts`. Today only the Projects page has project cards; the homepage and its `/portfolio/` alias show the creator post grid instead, so they show no badge. If project cards return to the homepage, their badges appear there with no further change.
+
+The list starts empty, so the page shows nothing until products are added. Publish only owner-approved copy. Never list revenue figures or customer identities without an explicit owner decision. The build checks every entry and stops on a bad slug, date, or link. Purchase links open in a new tab with `rel="noopener noreferrer"`. Storefront links can go stale, so recheck them when a product moves.
+
+## Brand kit
+
+**Brand kit** (`/admin/brand-kit`, #159) is a read-only owner view of the company Drive `BRAND.md`. It shows:
+
+- the signature-greens palette and its approved contrast pairs
+- logo, type, and voice rules
+- the three audience rules (correspondence, review copy, final client asset)
+- the four contact-address roles and the platform treatments
+- email, review copy, and document previews
+
+The data lives in `lib/brand-guide.ts`. `BRAND_SOURCE` records the Drive file and the revision it mirrors.
+
+**Single source of truth and update path:**
+
+1. Change `BRAND.md` in Drive first.
+2. In one commit, update `lib/brand-guide.ts` and set `BRAND_SOURCE.modifiedTime` to the new Drive revision and `reconciledOn` to today.
+3. Run `npm run test:admin`. It recomputes every contrast pair, checks the preview colors, and checks the audience and contact roles.
+
+The studio never writes to Drive, Gmail templates, Canva, or mail signatures. Owner editing stays off until #161 decides where brand data lives. If the studio ever writes brand data, it must write to the same source and keep a reversible history.
+
+## Client email templates
+
+**Templates** (`/admin/templates`, #160) writes the "What I need from you" client email in the studio. It:
+
+- takes the client, project, checklist, and deadline fields, and checks each one (length, required lines, HTTPS links only, and no example checklist row left unedited)
+- previews the email in a sandboxed frame at desktop and phone widths
+- copies it as formatted email or plain text, or downloads the HTML
+
+The template lives in `lib/email-templates.ts`. `WHAT_I_NEED_SOURCE` names the captured Gmail draft and the Drive generator it mirrors. Every color in the email is read from `BRAND_PALETTE` in `lib/brand-guide.ts` (`EMAIL_COLORS`), so a palette update reaches the email, and a test fails if the HTML contains any other color. The server page passes the form only the sender address and BRAND.md revision it displays; the client bundle does not include the brand guide's contact list.
+
+Every value is escaped, so typed text cannot add markup, links, or attributes. The email has no signature block: Gmail adds the owner's signature on send. The generator keeps nothing: it does not save drafts, call an API, or send mail. The owner pastes the result into Gmail and sends it there.
+
+To change the template, update the Drive capture first, then `lib/email-templates.ts`, then run `npm run test:admin`.
+
 ## Editing homepage content
 
-Open **Site content** (`/admin/site-content`) from the studio. The first slice edits the homepage profile header only: the name heading, role, focus line, highlight lines, location, profile links, and profile photo. Text is plain text; markup, unsupported fields, and links other than site paths, `https://` addresses, and `mailto:` are rejected with a message beside the field.
+Open **Site content** (`/admin/site-content`) from the studio. It edits the homepage profile header (the name heading, role, focus line, highlight lines, location, profile links, and profile photo) and which project posts appear in the homepage grid. Text is plain text; markup, unsupported fields, and links other than site paths, `https://` addresses, and `mailto:` are rejected with a message beside the field.
 
 - **Save draft** stores a private draft. Visitors never see drafts, and the draft API and preview answer only the owner.
 - **Preview** shows the saved draft on the real homepage at desktop or phone (375px) width.
@@ -49,11 +95,13 @@ Open **Site content** (`/admin/site-content`) from the studio. The first slice e
 
 The profile photo can be the built-in portrait, a published media library image, or an image in the library's **Homepage** folder, including a new upload (private until published). Unpublished drafts from project folders are not offered and are refused on publish, because publishing them would also add them to that project's gallery. If the live photo is later unpublished or deleted, visitors see the built-in portrait instead. If the editor cannot load the saved content, it shows the reason and a **Try again** button instead of the form. Content is stored in the R2 `BUCKET` under `site-content/homepage/`. Each field fills a `<!--home:FIELD-->` slot in `static-source/index.html`; the markup inside a slot is the default shown until a version is published, and the worker falls back to it if stored content cannot be read.
 
+**Project posts on the homepage** (#93) has one checkbox per project post. Unchecking a post hides its grid tile (and any feature tile that follows it) and its story in the post viewer once the draft is published; the post's case study page, the Projects index, and the post's media stay online. At least one post must stay visible. Hiding is part of the same draft, preview, publish, and restore flow as the profile fields, so restoring an earlier version also restores which posts were shown. The build wraps each post in `<!--post:SLUG-->` and `<!--postview:SLUG-->` slots (`scripts/prepare-pages.mjs`); `HOMEPAGE_POSTS` in `lib/homepage-content.ts` must list the catalog's project posts in grid order, which `tests/site-content.test.mjs` checks. Versions published before #93 show every post. Recovery: if a post disappears unexpectedly, re-check it and publish, or restore the last version that showed it. Editing a post's own text, images, or walkthrough still happens in `scripts/project-catalog.mts`.
+
 Each environment keeps its own homepage content. A version published on staging (`portfolio-staging.gemsforge.com`) changes only staging, and a release to production moves code, not content: publish the same change again in the production studio. Promoting reviewed content between environments is #164. See [docs/release-flow.md](docs/release-flow.md#content-is-not-code).
 
 ## Image workflow
 
-Visit `/admin` (labeled **Admin** in the footer). Cloudflare Access redirects you to its sign-in page; sign in with the owner identity that the Access application allows. After sign-in, the Worker verifies the Access token and server authorization still allows only the owner emails listed in `OWNER_EMAILS` (`lib/media-server.ts`): `diamondbrown79@gmail.com` and `forgekeeper@gemsforge.com` (#190). Keep that list in step with the Access **Owner only** policy on production and staging; an address Access admits but the list lacks sees "This workspace is available only to the portfolio owner." every `/admin` route passes the same owner gate, and unknown ones answer a private 404. See [docs/cloudflare-deployment.md](docs/cloudflare-deployment.md) for the Access application setup. The studio workspace home links to every owner tool. Open **Project assets** (`/admin/assets/`). Older `/admin/?step=…` and `?folder=…` links redirect to `/admin/assets/` with the same query. The page separates portfolio attachments and the Wiki Page Uploader into two steps. Visitors can browse all public pages and published images without signing in.
+Visit `/admin` (labeled **Admin** in the footer). Cloudflare Access redirects you to its sign-in page; sign in with the owner identity that the Access application allows. After sign-in, the Worker verifies the Access token and server authorization still allows only the owner emails listed in `ownerEmails` in `lib/site-config.mjs` (read by `OWNER_EMAILS` in `lib/media-server.ts`): `diamondbrown79@gmail.com` and `forgekeeper@gemsforge.com` (#190). Keep that list in step with the Access **Owner only** policy on production and staging; an address Access admits but the list lacks sees "This workspace is available only to the portfolio owner." every `/admin` route passes the same owner gate, and unknown ones answer a private 404. See [docs/cloudflare-deployment.md](docs/cloudflare-deployment.md) for the Access application setup. The studio workspace home links to every owner tool. Open **Project assets** (`/admin/assets/`). Older `/admin/?step=…` and `?folder=…` links redirect to `/admin/assets/` with the same query. The page separates portfolio attachments and the Wiki Page Uploader into two steps. Visitors can browse all public pages and published images without signing in.
 
 Choose a project, upload a PNG/JPEG/WebP image (10 MB maximum), and add alt text and an optional caption. Uploads start as drafts. Review and select **Publish image** to make them visible in the project's gallery. **Unpublish** removes them from the gallery; previously cached image responses may remain available for up to 60 seconds. **Delete image** permanently deletes its stored data.
 

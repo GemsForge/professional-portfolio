@@ -6,11 +6,13 @@ import { ASSETS_MANAGER_PATH, isStudioPath, resolveStudioRoute } from '../lib/st
 import { renderStudioNav, studioNavCurrentLabel } from '../lib/studio-nav.ts';
 import { summarizeStudioStats, studioNextActions } from '../lib/studio-stats.ts';
 import { AVAILABLE_STUDIO_TOOLS, PLANNED_STUDIO_TOOLS, STUDIO_TOOLS, plannedStudioTool } from '../lib/studio-tools.ts';
+// Owner requests use the active site's first owner, so they pass for any site (#165).
+import { SITE_CONFIG } from '../lib/site-config.mjs';
 
 const site = 'https://www.gemsforge.com';
 const ownerHeaders = {
   'oai-authenticated-user-id': 'owner-site-id',
-  'oai-authenticated-user-email': 'diamondbrown79@gmail.com',
+  'oai-authenticated-user-email': SITE_CONFIG.ownerEmails[0],
 };
 const ownerRequest = (path, headers = ownerHeaders, method = 'GET') =>
   new Request(`${site}${path}`, { method, headers });
@@ -38,8 +40,10 @@ test('Manage Project Assets remains protected and does not expose identity data'
 
 // #190: Cloudflare Access admits both owner addresses, so the Worker must too.
 test('every owner email opens the studio and any other identity is refused', async () => {
-  assert.deepEqual([...OWNER_EMAILS].sort(), ['diamondbrown79@gmail.com', 'forgekeeper@gemsforge.com']);
-  for (const email of ['diamondbrown79@gmail.com', 'Forgekeeper@GemsForge.com']) {
+  // GemsForge's exact list is pinned in tests/site-config.test.mjs; here the
+  // Worker must admit every owner of the active site, in any letter case.
+  assert.deepEqual([...OWNER_EMAILS].sort(), [...SITE_CONFIG.ownerEmails].sort());
+  for (const email of [...SITE_CONFIG.ownerEmails, SITE_CONFIG.ownerEmails.at(-1).toUpperCase()]) {
     const headers = { 'oai-authenticated-user-id': 'owner-site-id', 'oai-authenticated-user-email': email };
     assert.equal(isOwner(ownerRequest('/admin/site-content', headers)), true, email);
     assert.equal(ownerPageGate(ownerRequest('/admin/site-content', headers)), null, email);
@@ -166,16 +170,14 @@ test('every studio destination is owner-gated for anonymous and non-owner visito
 });
 
 test('studio registry separates available tools from planned ones', () => {
-  assert.deepEqual(AVAILABLE_STUDIO_TOOLS.map((tool) => tool.id), ['project-assets', 'wiki-uploader', 'dev-wiki', 'site-content']);
-  assert.deepEqual(PLANNED_STUDIO_TOOLS.map((tool) => [tool.id, tool.href, tool.issue]), [
-    ['brand-kit', '/admin/brand-kit', 159],
-    ['templates', '/admin/templates', 160],
-  ]);
+  assert.deepEqual(AVAILABLE_STUDIO_TOOLS.map((tool) => tool.id), ['project-assets', 'wiki-uploader', 'dev-wiki', 'site-content', 'content-promotion', 'booking', 'brand-kit', 'templates']);
+  assert.deepEqual(PLANNED_STUDIO_TOOLS, [], 'every studio tool is available (#159, #160, #164, #168)');
   assert.equal(new Set(STUDIO_TOOLS.map((tool) => tool.id)).size, STUDIO_TOOLS.length);
-  assert.ok(AVAILABLE_STUDIO_TOOLS.every((tool) => tool.href.startsWith(ASSETS_MANAGER_PATH) || tool.href.startsWith('/admin/knowledge') || tool.href === '/admin/site-content'));
+  assert.ok(AVAILABLE_STUDIO_TOOLS.every((tool) => tool.href.startsWith(ASSETS_MANAGER_PATH) || tool.href.startsWith('/admin/knowledge') || ['/admin/site-content', '/admin/content-promotion', '/admin/booking', '/admin/brand-kit', '/admin/templates'].includes(tool.href)));
   assert.ok(PLANNED_STUDIO_TOOLS.every((tool) => tool.plannedScope?.length));
   assert.equal(plannedStudioTool('project-assets'), undefined);
-  assert.equal(plannedStudioTool('brand-kit')?.label, 'Brand kit');
+  assert.equal(plannedStudioTool('brand-kit'), undefined, 'the brand kit is available (#159)');
+  assert.equal(plannedStudioTool('templates'), undefined, 'templates is available (#160)');
 });
 
 test('one studio navigation renderer serves every studio page', () => {
@@ -188,7 +190,7 @@ test('one studio navigation renderer serves every studio page', () => {
   assert.match(nav, /<a class="studio-nav-link" href="\/admin\/brand-kit" aria-current="page">/);
   assert.equal((nav.match(/studio-chip-planned">.*?<\/svg>Planned</g) || []).length, PLANNED_STUDIO_TOOLS.length);
   assert.match(nav, /<p class="studio-nav-heading" id="studio-nav-available">Available tools<\/p>/);
-  assert.match(nav, /<p class="studio-nav-heading" id="studio-nav-planned">Planned<\/p>/);
+  assert.doesNotMatch(nav, /studio-nav-planned/, 'no empty Planned group when nothing is planned');
   for (const tool of STUDIO_TOOLS) assert.ok(nav.includes(`href="${tool.href.replace('&', '&amp;')}"`), `${tool.label} is in the nav`);
   // The asset manager's panel switch relies on these attributes.
   const assets = renderStudioNav('wiki-uploader');
@@ -246,13 +248,9 @@ test('studio pages label planned tools and every owner surface links back to the
   assert.match(workspace, /aria-label="Studio workspace"/);
   assert.match(workspace, /renderStudioNavInner\(activeId\)/);
   assert.match(workspace, /<PlannedChip \/>/);
-  assert.match(workspace, /Not available yet\./);
+  assert.doesNotMatch(workspace, /PlannedStudioToolPage/, 'the unused planned-tool placeholder page was removed (#160)');
   assert.doesNotMatch(workspace, /<form\b|fetch\(/, 'planned pages must not edit or publish anything');
-  for (const id of ['brand-kit', 'templates']) {
-    const page = await read(`../app/admin/${id}/page.tsx`);
-    assert.match(page, new RegExp(`plannedStudioTool\\("${id}"\\)`));
-    assert.match(page, /robots: \{ index: false, follow: false \}/);
-  }
+  assert.match(workspace, /PLANNED_STUDIO_TOOLS\.length \?/, 'the home hides the Planned section when nothing is planned');
   assert.match(manager, /<!--STUDIO_NAV-->/);
   assert.match(manager, /<!--STUDIO_NAV_STYLES-->/);
   assert.doesNotMatch(manager, /data-workspace-step="walkthrough-uploader"|class="ws-side"/);

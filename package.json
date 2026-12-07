@@ -13,14 +13,14 @@
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
     "prebuild": "node scripts/prepare-pages.mjs",
-    "test:admin": "node --test tests/admin-navigation.test.mjs tests/site-content.test.mjs",
+    "test:admin": "node --test tests/admin-navigation.test.mjs tests/site-content.test.mjs tests/brand-kit.test.mjs tests/email-templates.test.mjs tests/content-promotion.test.mjs",
     "test:knowledge": "node --test tests/knowledge-directory.test.mjs",
     "test:media": "node --test tests/media.test.mjs",
-    "test:contact": "node --test tests/contact-page.test.mjs",
-    "test:portfolio": "node --test tests/project-maps.test.mjs tests/project-order.test.mjs tests/auralogbook-architecture.test.mjs tests/notion-project-responsibilities.test.mjs tests/shared-shell.test.mjs tests/creator-profile.test.mjs tests/aura-docs-sync.test.mjs tests/projects-redesign.test.mjs tests/case-studies.test.mjs tests/theme-toggle.test.mjs",
+    "test:contact": "node --test tests/contact-page.test.mjs tests/booking.test.mjs",
+    "test:portfolio": "node --test tests/project-maps.test.mjs tests/project-order.test.mjs tests/auralogbook-architecture.test.mjs tests/notion-project-responsibilities.test.mjs tests/shared-shell.test.mjs tests/creator-profile.test.mjs tests/aura-docs-sync.test.mjs tests/projects-redesign.test.mjs tests/case-studies.test.mjs tests/theme-toggle.test.mjs tests/products.test.mjs",
     "test:about": "node --test tests/about-page.test.mjs",
     "test:metadata": "node --test tests/site-metadata.test.mjs",
-    "test:deploy": "node --test tests/deploy-target.test.mjs tests/release-check.test.mjs"
+    "test:deploy": "node --test tests/deploy-target.test.mjs tests/release-check.test.mjs tests/site-config.test.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

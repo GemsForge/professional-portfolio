@@ -59,8 +59,9 @@ export function renderStudioNavInner(activeId: string): string {
     `<ul class="studio-nav-list">${link(STUDIO_HOME_PATH, "Studio home", "home", activeId === STUDIO_HOME_ID)}</ul>`,
     `<p class="studio-nav-heading" id="studio-nav-available">Available tools</p>`,
     `<ul class="studio-nav-list" aria-labelledby="studio-nav-available">${AVAILABLE_STUDIO_TOOLS.map((tool) => toolLink(tool, activeId)).join("")}</ul>`,
-    `<p class="studio-nav-heading" id="studio-nav-planned">Planned</p>`,
-    `<ul class="studio-nav-list" aria-labelledby="studio-nav-planned">${PLANNED_STUDIO_TOOLS.map((tool) => toolLink(tool, activeId)).join("")}</ul>`,
+    // The Planned group only appears while some tool is still planned.
+    PLANNED_STUDIO_TOOLS.length ? `<p class="studio-nav-heading" id="studio-nav-planned">Planned</p>` : "",
+    PLANNED_STUDIO_TOOLS.length ? `<ul class="studio-nav-list" aria-labelledby="studio-nav-planned">${PLANNED_STUDIO_TOOLS.map((tool) => toolLink(tool, activeId)).join("")}</ul>` : "",
     `<ul class="studio-nav-list studio-nav-footer">${link("/", "View portfolio", "portfolio", false)}${link("/signout-with-chatgpt?return_to=%2F", "Sign out", "signout", false)}</ul>`,
     `</details>`,
   ].join("");
