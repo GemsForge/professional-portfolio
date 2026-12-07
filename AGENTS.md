@@ -6,7 +6,7 @@ Read the repository README and local policy documents before making changes. The
 
 Work from an issue-numbered branch when required. Preserve unrelated work. Never claim checks or deployment are complete without evidence. Stop after implementation and verification with a delivery report. Merge, deploy, close, Project mutation, secrets, credentials, and destructive cleanup require explicit approval.
 
-Before final verification or handoff, inspect the pull request target branch, fetch its latest remote state, and rebase the issue branch onto that target. Do not assume the target is named `main` or `master`; use the repository and PR configuration. Resolve conflicts, rerun relevant checks, force-push with lease, and verify that the PR head matches the pushed commit.
+Before final verification or handoff, inspect the pull request target branch, fetch its latest remote state, and merge that target into the issue branch. Do not assume the target is named `main` or `master`; use the repository and PR configuration. Do not rebase or force-push a shared branch. Resolve conflicts, rerun relevant checks, push normally, and verify that the PR head matches the pushed commit.
 
 ## PO routing and team awareness
 
