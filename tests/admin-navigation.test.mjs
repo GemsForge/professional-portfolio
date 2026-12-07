@@ -166,13 +166,13 @@ test('every studio destination is owner-gated for anonymous and non-owner visito
 });
 
 test('studio registry separates available tools from planned ones', () => {
-  assert.deepEqual(AVAILABLE_STUDIO_TOOLS.map((tool) => tool.id), ['project-assets', 'wiki-uploader', 'dev-wiki', 'site-content']);
+  assert.deepEqual(AVAILABLE_STUDIO_TOOLS.map((tool) => tool.id), ['project-assets', 'wiki-uploader', 'dev-wiki', 'site-content', 'booking']);
   assert.deepEqual(PLANNED_STUDIO_TOOLS.map((tool) => [tool.id, tool.href, tool.issue]), [
     ['brand-kit', '/admin/brand-kit', 159],
     ['templates', '/admin/templates', 160],
   ]);
   assert.equal(new Set(STUDIO_TOOLS.map((tool) => tool.id)).size, STUDIO_TOOLS.length);
-  assert.ok(AVAILABLE_STUDIO_TOOLS.every((tool) => tool.href.startsWith(ASSETS_MANAGER_PATH) || tool.href.startsWith('/admin/knowledge') || tool.href === '/admin/site-content'));
+  assert.ok(AVAILABLE_STUDIO_TOOLS.every((tool) => tool.href.startsWith(ASSETS_MANAGER_PATH) || tool.href.startsWith('/admin/knowledge') || tool.href === '/admin/site-content' || tool.href === '/admin/booking'));
   assert.ok(PLANNED_STUDIO_TOOLS.every((tool) => tool.plannedScope?.length));
   assert.equal(plannedStudioTool('project-assets'), undefined);
   assert.equal(plannedStudioTool('brand-kit')?.label, 'Brand kit');

@@ -92,6 +92,16 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     issue: 158,
   },
   {
+    id: "booking",
+    icon: "publish",
+    label: "Booking link",
+    description: "Show, change, or turn off the Book a call button on the Contact page, with a private preview before it goes live.",
+    href: "/admin/booking",
+    status: "available",
+    actionLabel: "Set up the booking button",
+    issue: 168,
+  },
+  {
     id: "brand-kit",
     icon: "brand",
     label: "Brand kit",
