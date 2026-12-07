@@ -182,4 +182,9 @@
 .bp-doc-title{padding-bottom:8px;border-bottom:3px solid #365e3c;font:700 20px/1.2 Georgia,serif}
 .bp-doc-h{font:700 16px Georgia,serif;color:#365e3c}
 .bp-doc-muted{color:#5f6b66;font-size:13px}
-@media (max-width:640px){.brand-table thead{display:none}.brand-table tr{display:grid;padding:8px 0;border-bottom:1px solid var(--line)}.brand-table th,.brand-table td{padding:4px 0;border:0}.brand-source dl div,.brand-facts div{grid-template-columns:1fr}}
+/* Narrow screens keep real tables (headers and table semantics intact) and
+   scroll them sideways inside the focusable, labelled .brand-table-scroll
+   region rather than restyling rows into grids. */
+.brand-table-scroll{max-width:100%;overflow-x:auto;border-radius:8px}
+.brand-table-scroll:focus-visible{outline:3px solid var(--accent-text);outline-offset:2px}
+@media (max-width:640px){.brand-table{min-width:560px}.brand-source dl div,.brand-facts div{grid-template-columns:1fr}}
