@@ -16,7 +16,9 @@
  * a push that lost a race with another one (409, via a conditional R2 write),
  * and JSON that fails `validateSnapshot` (422). An optional `config` field
  * carries the Sheet mappings for the Worker refresh (#211); it is validated
- * and saved to `owner/dashboard/config.json`. While `DASHBOARD_WORKER_REFRESH`
+ * and saved to `owner/dashboard/config.json`, unless the Worker's last read
+ * of the Sheet itself succeeded (#212), in which case the pushed copy is
+ * ignored so it cannot replace the fuller Sheet read. While `DASHBOARD_WORKER_REFRESH`
  * is `on`, the Worker-owned sections already saved are kept and only the
  * Google sections are taken from the push. Responses never echo stored
  * data. The endpoint is temporary: it goes away once the Worker reads Google
@@ -24,7 +26,8 @@
  */
 import { OWNER_DASHBOARD_API, validateSnapshot } from "./owner-dashboard.ts";
 import { validateConfig } from "./owner-dashboard-sources.ts";
-import { CONFIG_KEY, INGEST_TIMESTAMP_META, SNAPSHOT_KEY, WORKER_SECTIONS, workerRefreshOn } from "./owner-dashboard-keys.ts";
+import { googleConfigured, type GoogleEnv } from "./owner-dashboard-google.ts";
+import { CONFIG_KEY, INGEST_TIMESTAMP_META, SNAPSHOT_KEY, STATE_KEY, WORKER_SECTIONS, workerRefreshOn } from "./owner-dashboard-keys.ts";
 
 export { INGEST_TIMESTAMP_META, SNAPSHOT_KEY };
 
@@ -75,6 +78,13 @@ function sameText(a: string, b: string): boolean {
   return diff === 0;
 }
 
+/** True when the Worker's last configuration Sheet read succeeded (#212), per its saved refresh state. */
+async function sheetReadOk(bucket: R2Bucket): Promise<boolean> {
+  const object = await bucket.get(STATE_KEY);
+  const state = object ? await object.json<{ google?: { configReadAt?: string | null; error?: string | null } }>().catch(() => null) : null;
+  return Boolean(state?.google?.configReadAt) && !state?.google?.error;
+}
+
 /**
  * Handles `POST /api/owner-dashboard/ingest`. `now` is injectable for tests.
  * On success the snapshot replaces the stored one and the response is
@@ -82,7 +92,7 @@ function sameText(a: string, b: string): boolean {
  */
 export async function ownerDashboardIngest(
   request: Request,
-  env: { BUCKET?: R2Bucket; DASHBOARD_INGEST_SECRET?: string; DASHBOARD_WORKER_REFRESH?: string },
+  env: { BUCKET?: R2Bucket; DASHBOARD_INGEST_SECRET?: string; DASHBOARD_WORKER_REFRESH?: string } & GoogleEnv,
   now: () => number = Date.now,
 ): Promise<Response> {
   if (request.method !== "POST") return reply({ error: "Send the snapshot with POST." }, 405);
@@ -137,6 +147,8 @@ export async function ownerDashboardIngest(
     customMetadata: { [INGEST_TIMESTAMP_META]: timestamp },
   });
   if (!stored) return reply({ error: "Another push was saved at the same time. The next refresh will try again." }, 409);
-  if (config?.ok) await env.BUCKET.put(CONFIG_KEY, JSON.stringify(config.config), { httpMetadata: { contentType: "application/json" } });
+  // While the Worker's own Sheet reads succeed (#212), they win over the pushed copy;
+  // until the first good read, or while reads fail, the push keeps the mappings current.
+  if (config?.ok && !(googleConfigured(env) && await sheetReadOk(env.BUCKET))) await env.BUCKET.put(CONFIG_KEY, JSON.stringify(config.config), { httpMetadata: { contentType: "application/json" } });
   return reply({ ok: true, refreshedAt: check.snapshot.refreshedAt }, 200);
 }

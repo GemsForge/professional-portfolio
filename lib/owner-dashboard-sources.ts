@@ -8,8 +8,10 @@
  * uptime check). Every request is read-only. Google sources (calendar, mail,
  * Drive) stay with Apps Script until #212.
  *
- * The Sheet mappings arrive with the signed Apps Script push (#210) and are
- * validated by {@link validateConfig}; the Sheet stays the source of truth.
+ * The Sheet mappings arrive with the signed Apps Script push (#210), or the
+ * Worker reads the Sheet itself once Google access is set up (#212). Either
+ * way they are validated by {@link validateConfig}; the Sheet stays the
+ * source of truth.
  *
  * Every outbound request goes through a {@link Budget} so one cron run stays
  * under the Workers Free limit of 50 subrequests. Error messages match the
@@ -32,8 +34,15 @@ export interface TaskSourceRow {
 }
 /** One Highlights tab row. */
 export interface HighlightRow { Date: string; Title: string; Category: string; URL: string; Pinned: string }
+/** One enabled Calendars tab row (read by the Worker from #212). */
+export interface CalendarRow { CalendarId: string; Label: string }
+/** One enabled DriveFolders tab row (read by the Worker from #212). */
+export interface FolderRow { FolderId: string; Label: string }
 
-/** The mappings the Worker needs, as pushed by Apps Script with each snapshot. */
+/**
+ * The mappings the Worker needs: pushed by Apps Script with each snapshot
+ * (#210), or read from the configuration Sheet by the Worker itself (#212).
+ */
 export interface DashboardConfig {
   /** Notion data source of the projects list. */
   notionProjectSource: string;
@@ -42,6 +51,9 @@ export interface DashboardConfig {
   projects: ProjectRow[];
   taskSources: TaskSourceRow[];
   highlights: HighlightRow[];
+  /** Calendars and Drive folders; empty when the mappings came from an Apps Script push, which does not send them. */
+  calendars: CalendarRow[];
+  folders: FolderRow[];
 }
 
 const LIMITS = { rows: 200, text: 300 } as const;
@@ -77,6 +89,8 @@ export function validateConfig(raw: unknown): { ok: true; config: DashboardConfi
         projects: rowsOf<ProjectRow>(raw.projects, ["NotionPageId", "GitHubRepo", "GitHubProjectId", "ProductionHostname", "CloudflareWorker", "CloudflareAccountId"], "projects"),
         taskSources: rowsOf<TaskSourceRow>(raw.taskSources, ["DataSourceId", "Label", "AssigneeProperty", "StatusProperty", "DueProperty", "TitleProperty", "DoneStatuses"], "taskSources"),
         highlights: rowsOf<HighlightRow>(raw.highlights, ["Date", "Title", "Category", "URL", "Pinned"], "highlights"),
+        calendars: rowsOf<CalendarRow>(raw.calendars, ["CalendarId", "Label"], "calendars"),
+        folders: rowsOf<FolderRow>(raw.folders, ["FolderId", "Label"], "folders"),
       },
     };
   } catch (error) {

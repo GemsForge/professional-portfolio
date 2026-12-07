@@ -6,6 +6,8 @@ import { Budget, validateConfig, githubToken } from '../lib/owner-dashboard-sour
 import { ownerDashboardIngest, signIngest, OWNER_DASHBOARD_INGEST_API } from '../lib/owner-dashboard-ingest.ts';
 import { ownerDashboardRequest, OWNER_DASHBOARD_REFRESH_API } from '../lib/owner-dashboard-server.ts';
 import { cronsFor, dashboardRefreshVarsFor, DASHBOARD_REFRESH_CRON } from '../scripts/deploy-target.mjs';
+import { GOOGLE_SCOPES, configFromTabs, tabRows } from '../lib/owner-dashboard-google.ts';
+import { SCOPES as CONSENT_SCOPES } from '../scripts/google-consent.mjs';
 
 /**
  * Worker refresh (#211): ports of the Notion, GitHub and Cloudflare loaders,
@@ -295,4 +297,129 @@ test('the on-demand refresh is owner-only, same-origin, and returns a summary, n
     const body = await response.json();
     assert.deepEqual(Object.keys(body).sort(), ['errors', 'group', 'requests']);
   } finally { globalThis.fetch = original; }
+});
+
+/* ---------- Google access and the configuration Sheet (#212, slice A) ---------- */
+
+const SHEET = 'sheet-test-id';
+const google = { GOOGLE_CLIENT_ID: 'cid-test', GOOGLE_CLIENT_SECRET: 'csecret-test', GOOGLE_REFRESH_TOKEN: 'r-test', DASHBOARD_CONFIG_SHEET_ID: SHEET };
+const [lanternRow, harborRow] = config.projects;
+/** Sheet tabs as the Sheets API returns them: header row first, trailing empty cells omitted. */
+const sheetTabs = {
+  Projects: [
+    ['NotionPageId', 'GitHubRepo', 'GitHubProjectId', 'CloudflareWorker', 'ProductionHostname', 'Enabled', 'Notes', 'CloudflareAccountId'],
+    [lanternRow.NotionPageId, lanternRow.GitHubRepo, lanternRow.GitHubProjectId, lanternRow.CloudflareWorker, lanternRow.ProductionHostname, 'yes', 'Audited', 'acct-a'],
+    [harborRow.NotionPageId, harborRow.GitHubRepo, '', '', harborRow.ProductionHostname, 'Yes'],
+    ['aaaaaaaa-0000-0000-0000-000000000009', 'example-org/retired', '', '', 'old.example.test', 'no'],
+    [],
+  ],
+  NotionTasks: [['DataSourceId', 'Label', 'AssigneeProperty', 'StatusProperty', 'DueProperty', 'TitleProperty', 'DoneStatuses', 'Enabled'], [TASKS_DS, 'Client work', 'Assignee', 'Status', 'Due', 'Name', '', 'yes']],
+  Calendars: [['CalendarId', 'Label', 'Enabled', 'Notes'], ['work@example.test', 'Studio', 'yes'], ['off@example.test', 'Old', 'no']],
+  DriveFolders: [['FolderId', 'Label', 'Enabled'], ['folder-1', 'Dev Wiki', 'yes']],
+  Highlights: [['Date', 'Title', 'Category', 'URL', 'Pinned'], ['2026-12-01', 'Signed second retainer', '', 'https://www.notion.so/h1', 'yes']],
+  Settings: [['Key', 'Value'], ['NotionProjectSource', PROJECTS_DS], ['ProjectsLink', 'https://www.notion.so/example-projects'], ['TasksLink', 'https://www.notion.so/example-tasks']],
+};
+
+/** Fake Google token endpoint and Sheets API in front of the other fake sources. */
+function googleUpstream({ grant = 'ok', tabs = sheetTabs } = {}) {
+  const base = upstream();
+  const fetcher = async (url, init = {}) => {
+    if (url === 'https://oauth2.googleapis.com/token') {
+      base.calls.push({ url, init });
+      return grant === 'revoked' ? Response.json({ error: 'invalid_grant' }, { status: 400 }) : Response.json({ access_token: 'a-test', expires_in: 3599 });
+    }
+    if (url.startsWith(`https://sheets.googleapis.com/v4/spreadsheets/${SHEET}`)) {
+      base.calls.push({ url, init });
+      assert.equal(init.headers.Authorization, 'Bearer a-test');
+      if (url.includes('values:batchGet')) {
+        const ranges = new URL(url).searchParams.getAll('ranges').map((range) => range.replace(/^'|'$/g, ''));
+        return Response.json({ valueRanges: ranges.map((range) => ({ values: tabs[range] })) });
+      }
+      return Response.json({ sheets: Object.keys(tabs).map((title) => ({ properties: { title } })) });
+    }
+    return base.fetcher(url, init);
+  };
+  return { fetcher, calls: base.calls };
+}
+const googleCalls = (calls) => calls.filter((call) => /googleapis\.com/.test(call.url));
+
+test('Google: with no saved mappings, the Worker reads the configuration Sheet itself and refreshes', async () => {
+  const env = envWith({}, google);
+  const { fetcher, calls } = googleUpstream();
+  const result = await run('notion', env, fetcher);
+  assert.equal(result.skipped, undefined);
+  assert.deepEqual(result.errors, {});
+  assert.equal(googleCalls(calls).length, 3, 'token, tab list, one batch read');
+  const token = new URLSearchParams(calls.find((call) => call.url.includes('oauth2')).init.body);
+  assert.deepEqual([token.get('grant_type'), token.get('refresh_token')], ['refresh_token', 'r-test']);
+  const saved = env.BUCKET.json(CONFIG_KEY);
+  assert.deepEqual(saved.projects.map((row) => row.GitHubRepo), ['example-org/lantern', 'other-org/harbor'], 'disabled and blank rows dropped');
+  assert.equal(saved.projects[1].CloudflareAccountId, '', 'omitted trailing cells read as blank');
+  assert.deepEqual(saved.calendars, [{ CalendarId: 'work@example.test', Label: 'Studio' }]);
+  assert.deepEqual(saved.folders, [{ FolderId: 'folder-1', Label: 'Dev Wiki' }]);
+  assert.equal(saved.notionProjectSource, PROJECTS_DS, 'Settings tab supplies the values Apps Script keeps in code');
+  assert.equal(env.BUCKET.json(SNAPSHOT_KEY).sections.projects.value.activeCount, 2);
+  const stored = [...env.BUCKET.objects.values()].map((object) => object.text).join('');
+  for (const secret of ['r-test', 'a-test', 'csecret-test']) assert.equal(stored.includes(secret), false, `${secret} is never saved`);
+});
+
+test('Google: only the Cloudflare tick re-reads the Sheet; other ticks use the saved mappings', async () => {
+  const env = envWith(undefined, google);
+  const github = googleUpstream();
+  await run('github', env, github.fetcher);
+  assert.equal(googleCalls(github.calls).length, 0);
+  const cloud = googleUpstream();
+  const result = await run('cloudflare', env, cloud.fetcher);
+  assert.deepEqual(result.errors, {});
+  assert.equal(googleCalls(cloud.calls).length, 3);
+  assert.ok(result.requests <= 45);
+  assert.deepEqual(env.BUCKET.json(CONFIG_KEY).calendars, [{ CalendarId: 'work@example.test', Label: 'Studio' }]);
+});
+
+test('Google: a revoked grant keeps the saved mappings and shows a stale note, not a failed page', async () => {
+  const env = envWith(undefined, google);
+  const result = await run('cloudflare', env, googleUpstream({ grant: 'revoked' }).fetcher);
+  assert.equal(result.errors.config, 'Google access has expired or was revoked. Run the consent helper again.');
+  assert.equal(result.errors.cloudflare, undefined, 'the rest of the run still refreshes');
+  assert.deepEqual(env.BUCKET.json(CONFIG_KEY), config, 'saved mappings untouched');
+  const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
+  assert.equal(sections.cloudflare.error, null);
+  assert.ok(sections.activity.value.partialSources.includes('Configuration Sheet'));
+  await run('cloudflare', env, googleUpstream().fetcher);
+  assert.equal(env.BUCKET.json(SNAPSHOT_KEY).sections.activity.value.partialSources.includes('Configuration Sheet'), false, 'the note clears after a good read');
+});
+
+test('Google: a missing tab fails the read with the Apps Script wording, and nothing runs without mappings', async () => {
+  const withoutCalendars = Object.fromEntries(Object.entries(sheetTabs).filter(([name]) => name !== 'Calendars'));
+  const env = envWith({}, google);
+  const result = await run('notion', env, googleUpstream({ tabs: withoutCalendars }).fetcher);
+  assert.equal(result.errors.config, 'Missing configuration tab: Calendars');
+  assert.match(result.skipped, /No valid configuration/);
+  assert.equal(env.BUCKET.objects.has(SNAPSHOT_KEY), false);
+});
+
+test('Google: without a Settings tab, values Apps Script keeps in code come from the saved mappings', () => {
+  const tabs = Object.fromEntries(Object.entries(sheetTabs).filter(([name]) => name !== 'Settings').map(([name, values]) => [name, tabRows(values)]));
+  const check = configFromTabs(tabs, { ...config, calendars: [], folders: [] });
+  assert.equal(check.ok, true);
+  assert.equal(check.config.notionProjectSource, PROJECTS_DS);
+  assert.equal(check.config.sourceLinks.tasks, config.sourceLinks.tasks);
+  assert.deepEqual(GOOGLE_SCOPES, CONSENT_SCOPES, 'the Worker and the consent helper ask for the same read-only scopes');
+});
+
+test('Google: once the Worker reads the Sheet, an Apps Script push no longer replaces the mappings', async () => {
+  const env = envWith(undefined, google);
+  await run('cloudflare', env, googleUpstream().fetcher);
+  const before = env.BUCKET.json(CONFIG_KEY);
+  const response = await pushWith(env, { refreshedAt: '2026-12-07T15:00:00Z', sections: {}, config: { ...config, highlights: [] } });
+  assert.equal(response.status, 200);
+  assert.deepEqual(env.BUCKET.json(CONFIG_KEY), before);
+});
+
+test('Google: until a Sheet read succeeds, or while reads fail, an Apps Script push still updates the mappings', async () => {
+  const env = envWith(undefined, google);
+  await run('cloudflare', env, googleUpstream({ grant: 'revoked' }).fetcher);
+  const fresh = { ...config, highlights: [] };
+  assert.equal((await pushWith(env, { refreshedAt: '2026-12-07T15:00:00Z', sections: {}, config: fresh })).status, 200);
+  assert.deepEqual(env.BUCKET.json(CONFIG_KEY).highlights, [], 'pushed mappings saved while the Sheet read is failing');
 });
