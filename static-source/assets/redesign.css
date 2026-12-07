@@ -275,3 +275,18 @@ body.rd .footer a:hover{color:var(--rd-ink);text-decoration:underline}
 .case-figure-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;margin:24px 0}
 .case-figure-row .case-figure{margin:0}
 .case-figure-row img{display:block;width:100%;max-width:280px;height:auto;margin:0 auto;border-radius:18px}
+
+/* Shipped & Selling (#153). The badge uses the forest band colors, which stay dark in every theme (cream on forest, 13:1). */
+.rd-for-sale{display:inline-flex;align-self:flex-start;align-items:center;padding:4px 10px;border-radius:999px;background:var(--rd-forest);color:var(--rd-on-forest);font:700 11px var(--rd-mono);letter-spacing:.06em;text-transform:uppercase}
+body.rd .rd-products{padding:28px 0 8px}
+body.rd .rd-products h2{margin:6px 0 16px;font-size:28px}
+body.rd .rd-product-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:18px}
+body.rd .rd-product{display:flex;flex-direction:column;gap:12px;min-width:0;padding:22px;border:1px solid var(--rd-line);border-radius:20px;background:var(--rd-surface)}
+body.rd .rd-product h3{margin:0;font-size:23px;line-height:1.15}
+body.rd .rd-product p{margin:0;color:var(--rd-muted);line-height:1.5;overflow-wrap:anywhere}
+body.rd .rd-product-facts{display:grid;gap:6px;margin:0}
+body.rd .rd-product-facts div{display:flex;flex-wrap:wrap;gap:6px}
+body.rd .rd-product-facts dt{font:600 11px/1.8 var(--rd-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--rd-gold-ink)}
+body.rd .rd-product-facts dd{margin:0}
+body.rd .rd-product-proof-label{font-weight:700;color:var(--rd-ink)}
+body.rd .rd-product .rd-btn{align-self:flex-start;margin-top:auto;max-width:100%;white-space:normal}

@@ -12,6 +12,8 @@ Gem Life UI architecture notes.
 - `lib/` owns data access, server integration, validation, and non-visual helpers.
 - `public/` owns files served directly to the browser.
 - `content/case-studies/` owns the text of each case study as typed data (`types.ts` defines the shapes). It holds no markup; inline formatting uses the small Markdown subset documented in `types.ts`.
+- `content/products/` owns the Shipped & Selling product list (#153) as typed data; `types.ts` documents each field.
+- `components/products/` owns the product section and the "Live · For sale" card badge. Same static rendering rules as `components/case-studies/` (rendered by `renderProductMarkup` in `scripts/render-case-studies.mjs`).
 - `components/case-studies/` owns the case study layouts. They are React components rendered to static HTML at build time (`scripts/render-case-studies.mjs`), so they may import only `react`, each other and `content/case-studies/` by relative path with explicit `.ts`/`.tsx` extensions, and types from elsewhere; catalog data arrives as props.
 - `static-source/` owns the remaining editable HTML pages and brand assets used by the site generator.
 - `scripts/` owns build, installation, and source-generation tooling.
