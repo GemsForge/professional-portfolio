@@ -1,0 +1,62 @@
+# Release guard for production (#163).
+#
+# Every PR into `main` is a release. It passes only when its head commit is
+# exactly a commit that is on `staging` and was deployed to staging
+# successfully. That pins the reviewed staging SHA: a release PR cannot carry
+# commits that never ran on staging.
+#
+# Make "Release guard" a required status check on `main` once staging is live.
+# Before the `staging` branch exists the guard reports a notice and passes, so
+# PRs opened before the one-time setup are not blocked.
+name: Release guard
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+  deployments: read
+
+jobs:
+  staging-verified:
+    name: Release guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require a commit verified on staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if ! gh api "repos/$REPO/branches/staging" --silent 2>/dev/null; then
+            echo "::notice title=Release guard inactive::The staging branch does not exist yet; see docs/cloudflare-deployment.md."
+            exit 0
+          fi
+
+          # 1. The release head must already be on staging (identical or behind its tip).
+          status=$(gh api "repos/$REPO/compare/$HEAD_SHA...staging" --jq .status)
+          if [ "$status" != "identical" ] && [ "$status" != "ahead" ]; then
+            echo "::error title=Not a staging commit::$HEAD_SHA is not on staging (compare: $status). Cut the release branch from a deployed staging commit."
+            exit 1
+          fi
+
+          # 2. That exact commit must have a successful staging deployment.
+          verified=""
+          for id in $(gh api "repos/$REPO/deployments?environment=staging&sha=$HEAD_SHA&per_page=100" --jq '.[].id'); do
+            state=$(gh api "repos/$REPO/deployments/$id/statuses?per_page=1" --jq '.[0].state // ""')
+            if [ "$state" = "success" ]; then verified="$id"; break; fi
+          done
+          if [ -z "$verified" ]; then
+            echo "::error title=Not verified on staging::$HEAD_SHA has no successful staging deployment. Wait for the staging Deploy run (including its smoke check) to pass."
+            exit 1
+          fi
+
+          {
+            echo "### Release guard"
+            echo ""
+            echo "Release head \`$HEAD_SHA\` is on \`staging\` and staging deployment $verified succeeded."
+          } >> "$GITHUB_STEP_SUMMARY"
