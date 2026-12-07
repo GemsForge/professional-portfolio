@@ -90,6 +90,10 @@
  */
 .home-editor{display:grid;gap:24px}
 .home-status{min-height:1.5em;margin:0;font-weight:600}
+/* Failed first load: replaces the form so it cannot show misleading built-in content. */
+.home-load-error{display:grid;gap:12px;justify-items:start;padding:16px 18px;border-left:4px solid #b3261e;border-radius:0 10px 10px 0;background:var(--surface)}
+.home-load-error h2{font-size:20px}
+.home-load-error p{margin:0}
 .home-status:empty{min-height:0}
 .home-state{display:flex;flex-wrap:wrap;gap:8px 32px;margin:0}
 .home-state div{display:grid;gap:2px}
