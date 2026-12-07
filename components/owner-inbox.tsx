@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { INQUIRY_STATUSES, LIMITS, OWNER_INQUIRY_API, REPLY_FROM, STATUS_LABELS, replyComposeUrl, type InquiryStatus } from "@/lib/inquiry-content";
 import type { Inquiry, InquiryEvent } from "@/lib/inquiry-server";
 import { requestJson } from "@/lib/homepage-content";
@@ -30,6 +30,8 @@ export function OwnerInbox() {
   const [message, setMessage] = useState("");
   const [setup, setSetup] = useState(false);
   const [busy, setBusy] = useState(true);
+  /** Detail heading; focus moves here when a message opens, so keyboard and screen reader users land on it (the list sits above it on phones). */
+  const detailHeading = useRef<HTMLHeadingElement>(null);
 
   const load = useCallback(async (status: Filter, q: string) => {
     const params = new URLSearchParams();
@@ -53,14 +55,15 @@ export function OwnerInbox() {
     return () => { active = false; };
   }, [load]);
 
-  /** Loads one message; `notice` is announced afterwards (for example a save confirmation). */
-  const open = async (id: string, notice = "") => {
+  /** Loads one message; `notice` is announced afterwards (for example a save confirmation). `focus` moves focus to the message. */
+  const open = async (id: string, notice = "", focus = false) => {
     const { data, error } = await requestJson<{ inquiry: Inquiry; events: InquiryEvent[] }>(`${OWNER_INQUIRY_API}/${id}`, { headers: { Accept: "application/json" }, cache: "no-store" });
     if (!data) { setMessage(error ?? "Could not open that message."); return; }
     setSelected(data);
     setNextAction(data.inquiry.nextAction);
     setNote("");
     setMessage(notice);
+    if (focus) requestAnimationFrame(() => detailHeading.current?.focus());
   };
 
   /** Sends one change, then refreshes the message and the list. */
@@ -127,7 +130,7 @@ export function OwnerInbox() {
             <ul className="inbox-list">
               {items.map((item) => (
                 <li key={item.id}>
-                  <button type="button" className="inbox-item" aria-current={item.id === inquiry?.id ? "true" : undefined} onClick={() => void open(item.id)}>
+                  <button type="button" className="inbox-item" aria-current={item.id === inquiry?.id ? "true" : undefined} onClick={() => void open(item.id, "", true)}>
                     <span className="inbox-item-top"><strong>{item.name}</strong><span className={`inbox-badge inbox-badge-${item.status}`}>{STATUS_LABELS[item.status]}</span></span>
                     <span>{item.topic} · {when(item.createdAt)}</span>
                     {item.nextAction ? <span className="inbox-next">Next: {item.nextAction}</span> : null}
@@ -141,7 +144,7 @@ export function OwnerInbox() {
         <section aria-labelledby="inbox-detail-heading" className="inbox-detail">
           {inquiry ? (
             <>
-              <h2 id="inbox-detail-heading">{inquiry.name}</h2>
+              <h2 id="inbox-detail-heading" ref={detailHeading} tabIndex={-1}>{inquiry.name}</h2>
               <dl className="home-state">
                 <div><dt>Email</dt><dd>{inquiry.email}</dd></div>
                 <div><dt>About</dt><dd>{inquiry.topic}</dd></div>
