@@ -1,0 +1,282 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { useHomepageEditor, type LibraryImage } from "@/hooks/use-homepage-editor";
+import {
+  DEFAULT_HOMEPAGE_CONTENT,
+  HOMEPAGE_FIELD_LABELS,
+  HOMEPAGE_LIMITS,
+  SITE_CONTENT_API,
+  type HomepageContent,
+  type HomepageFieldError,
+} from "@/lib/homepage-content";
+
+/** Input id for a field path such as `links.1.href`; error summary links target it. */
+const fieldId = (field: string) => `home-${field.replace(/\./g, "-")}`;
+/** Id of the inline error shown under a field. */
+const errorId = (field: string) => `${fieldId(field)}-error`;
+
+/** Formats an ISO time for the owner's locale, e.g. "Dec 7, 2026, 3:04 PM". */
+function when(iso: string) {
+  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+/**
+ * Text input bound to one homepage field, with its label, character limit,
+ * and inline error wired up for assistive technology.
+ */
+function TextField({ field, label, value, max, errors, onChange, hint }: {
+  field: string;
+  label: string;
+  value: string;
+  max: number;
+  errors: HomepageFieldError[];
+  onChange: (value: string) => void;
+  hint?: string;
+}) {
+  const error = errors.find((item) => item.field === field);
+  const hintId = `${fieldId(field)}-hint`;
+  return (
+    <div className="home-field">
+      <label htmlFor={fieldId(field)}>{label}</label>
+      {hint ? <p className="home-hint" id={hintId}>{hint}</p> : null}
+      <input
+        id={fieldId(field)}
+        type="text"
+        value={value}
+        maxLength={max + 20}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={[hint ? hintId : "", error ? errorId(field) : ""].filter(Boolean).join(" ") || undefined}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {error ? <p className="home-error" id={errorId(field)}>{error.message}</p> : null}
+    </div>
+  );
+}
+
+/** Inline error for a list or group (highlights, links, photo). */
+function GroupError({ field, errors }: { field: string; errors: HomepageFieldError[] }) {
+  const error = errors.find((item) => item.field === field);
+  return error ? <p className="home-error" id={errorId(field)}>{error.message}</p> : null;
+}
+
+/**
+ * Owner editor for the homepage profile header (#158): edit approved fields,
+ * save a private draft, preview it on the real page at desktop or phone width,
+ * publish it, or restore an earlier published version.
+ *
+ * Text is plain text only. The profile photo comes from the media library or
+ * a new upload into its Homepage folder. Nothing reaches visitors until Publish.
+ */
+export function HomepageEditor() {
+  const editor = useHomepageEditor();
+  const { content, setContent, errors, status, message, published, draft, versions, images, previewKey, dirty } = editor;
+  const [device, setDevice] = useState<"desktop" | "phone">("desktop");
+  const busy = status !== "ready";
+
+  const update = <K extends keyof HomepageContent>(key: K, value: HomepageContent[K]) =>
+    setContent((current) => ({ ...current, [key]: value }));
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    void editor.saveDraft();
+  };
+
+  if (status === "loading") return <p role="status">Loading homepage content…</p>;
+
+  return (
+    <div className="home-editor">
+      <p className="home-status" role="status" aria-live="polite">{message}</p>
+      <dl className="home-state">
+        <div><dt>Visitors see</dt><dd>{published ? `Version published ${when(published.publishedAt)}` : "The built-in homepage (nothing published yet)"}</dd></div>
+        <div><dt>Draft</dt><dd>{dirty ? "Unsaved changes" : draft ? `Saved ${when(draft.savedAt)}` : "No draft saved"}</dd></div>
+      </dl>
+
+      {errors.length ? (
+        <div className="home-error-summary" role="alert" aria-labelledby="home-error-heading" tabIndex={-1}>
+          <h2 id="home-error-heading">Fix {errors.length === 1 ? "this field" : `these ${errors.length} fields`}</h2>
+          <ul>
+            {errors.map((error) => <li key={error.field + error.message}><a href={`#${fieldId(error.field)}`}>{error.message}</a></li>)}
+          </ul>
+        </div>
+      ) : null}
+
+      <div className="home-columns">
+        <form className="home-form" onSubmit={onSubmit} aria-labelledby="home-form-heading" noValidate>
+          <h2 id="home-form-heading">Profile header</h2>
+          <p className="home-hint">Plain text only. Links must be a site path (such as /about/), an https:// address, or mailto:.</p>
+
+          <TextField field="name" label={HOMEPAGE_FIELD_LABELS.name} value={content.name} max={HOMEPAGE_LIMITS.name} errors={errors} onChange={(value) => update("name", value)} />
+          <TextField field="role" label={HOMEPAGE_FIELD_LABELS.role} value={content.role} max={HOMEPAGE_LIMITS.role} errors={errors} onChange={(value) => update("role", value)} />
+          <TextField field="focus" label={HOMEPAGE_FIELD_LABELS.focus} value={content.focus} max={HOMEPAGE_LIMITS.focus} errors={errors} onChange={(value) => update("focus", value)} />
+
+          <fieldset className="home-group" aria-describedby={errors.some((e) => e.field === "highlights") ? errorId("highlights") : undefined}>
+            <legend>{HOMEPAGE_FIELD_LABELS.highlights}</legend>
+            <GroupError field="highlights" errors={errors} />
+            {content.highlights.map((line, index) => (
+              <div className="home-row" key={index}>
+                <TextField
+                  field={`highlights.${index}`}
+                  label={`Highlight ${index + 1}`}
+                  value={line}
+                  max={HOMEPAGE_LIMITS.highlight}
+                  errors={errors}
+                  onChange={(value) => update("highlights", content.highlights.map((item, i) => (i === index ? value : item)))}
+                />
+                <button type="button" className="home-remove" disabled={content.highlights.length === 1} onClick={() => update("highlights", content.highlights.filter((_, i) => i !== index))}>
+                  Remove highlight {index + 1}
+                </button>
+              </div>
+            ))}
+            <button type="button" className="studio-button studio-button-secondary" disabled={content.highlights.length >= HOMEPAGE_LIMITS.highlights} onClick={() => update("highlights", [...content.highlights, ""])}>
+              Add a highlight
+            </button>
+          </fieldset>
+
+          <TextField field="location" label={HOMEPAGE_FIELD_LABELS.location} value={content.location} max={HOMEPAGE_LIMITS.location} errors={errors} onChange={(value) => update("location", value)} />
+
+          <fieldset className="home-group">
+            <legend>{HOMEPAGE_FIELD_LABELS.links}</legend>
+            <GroupError field="links" errors={errors} />
+            {content.links.map((link, index) => {
+              const setLink = (patch: Partial<typeof link>) => update("links", content.links.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+              return (
+                <div className="home-row home-link-row" key={index}>
+                  <TextField field={`links.${index}.label`} label={`Link ${index + 1} text`} value={link.label} max={HOMEPAGE_LIMITS.linkLabel} errors={errors} onChange={(label) => setLink({ label })} />
+                  <TextField field={`links.${index}.href`} label={`Link ${index + 1} address`} value={link.href} max={HOMEPAGE_LIMITS.href} errors={errors} onChange={(href) => setLink({ href })} />
+                  <button type="button" className="home-remove" disabled={content.links.length === 1} onClick={() => update("links", content.links.filter((_, i) => i !== index))}>
+                    Remove link {index + 1}
+                  </button>
+                </div>
+              );
+            })}
+            <button type="button" className="studio-button studio-button-secondary" disabled={content.links.length >= HOMEPAGE_LIMITS.links} onClick={() => update("links", [...content.links, { label: "", href: "" }])}>
+              Add a link
+            </button>
+          </fieldset>
+
+          <AvatarPicker
+            images={images}
+            content={content}
+            errors={errors}
+            busy={busy}
+            onSelect={(src) => update("avatar", { ...content.avatar, src })}
+            onAlt={(alt) => update("avatar", { ...content.avatar, alt })}
+            onUpload={(file) => void editor.uploadImage(file)}
+          />
+
+          <div className="home-actions">
+            <button type="submit" className="studio-button" disabled={busy}>{status === "saving" ? "Saving…" : "Save draft"}</button>
+            <button type="button" className="studio-button studio-button-secondary" disabled={busy} onClick={() => void editor.publishDraft()}>
+              {status === "publishing" ? "Publishing…" : dirty ? "Save and publish" : "Publish draft"}
+            </button>
+            <button type="button" className="home-reset" disabled={busy} onClick={() => setContent(draft?.content ?? published?.content ?? DEFAULT_HOMEPAGE_CONTENT)}>
+              Discard unsaved changes
+            </button>
+          </div>
+        </form>
+
+        <section className="home-preview" aria-labelledby="home-preview-heading">
+          <h2 id="home-preview-heading">Preview</h2>
+          <p className="home-hint">Shows the last saved draft on the real homepage. Save to refresh it.</p>
+          <div className="home-device" role="group" aria-label="Preview width">
+            <button type="button" aria-pressed={device === "desktop"} onClick={() => setDevice("desktop")}>Desktop</button>
+            <button type="button" aria-pressed={device === "phone"} onClick={() => setDevice("phone")}>Phone (375px)</button>
+          </div>
+          <div className={`home-frame home-frame-${device}`}>
+            <iframe
+              key={previewKey}
+              title={`Homepage draft preview, ${device} width`}
+              src={`${SITE_CONTENT_API}/preview?source=${draft ? "draft" : "published"}&v=${previewKey}`}
+            />
+          </div>
+          <a className="studio-card-link" href={`${SITE_CONTENT_API}/preview?source=draft`} target="_blank" rel="noopener">Open the draft preview in a new tab</a>
+        </section>
+      </div>
+
+      <section className="home-history" aria-labelledby="home-history-heading">
+        <h2 id="home-history-heading">Published versions</h2>
+        {versions.length ? (
+          <ol>
+            {versions.map((version) => {
+              const live = version.versionId === published?.versionId;
+              return (
+                <li key={version.versionId}>
+                  <span>
+                    <strong>{when(version.publishedAt)}</strong>
+                    {version.restoredFrom ? " · restored from an earlier version" : ""}
+                    {live ? <span className="studio-chip studio-chip-live">Live</span> : null}
+                  </span>
+                  {live ? null : (
+                    <button type="button" className="studio-button studio-button-secondary" disabled={busy} onClick={() => void editor.restoreVersion(version.versionId)}>
+                      Restore the version from {when(version.publishedAt)}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        ) : <p className="home-hint">Nothing has been published yet. Visitors see the built-in homepage.</p>}
+        <p className="home-hint">Restoring publishes that version again as a new version. It changes only homepage text and the photo choice, never media files or code.</p>
+      </section>
+    </div>
+  );
+}
+
+/**
+ * Profile photo chooser: the built-in portrait or any media library image,
+ * plus upload into the library's Homepage folder. Choices are radio buttons
+ * so the group is keyboard operable; alt text is required.
+ */
+function AvatarPicker({ images, content, errors, busy, onSelect, onAlt, onUpload }: {
+  images: LibraryImage[];
+  content: HomepageContent;
+  errors: HomepageFieldError[];
+  busy: boolean;
+  onSelect: (src: string) => void;
+  onAlt: (alt: string) => void;
+  onUpload: (file: File) => void;
+}) {
+  const options = [{ url: DEFAULT_HOMEPAGE_CONTENT.avatar.src, label: "Built-in portrait" }, ...images.map((image) => ({ url: image.url, label: image.alt }))];
+  return (
+    <fieldset className="home-group" id={fieldId("avatar.src")} tabIndex={-1}>
+      <legend>{HOMEPAGE_FIELD_LABELS.avatar}</legend>
+      <GroupError field="avatar.src" errors={errors} />
+      <div className="home-images">
+        {options.map((option) => (
+          <label key={option.url} className="home-image-option">
+            <input type="radio" name="home-avatar" value={option.url} checked={content.avatar.src === option.url} onChange={() => onSelect(option.url)} />
+            {/* eslint-disable-next-line @next/next/no-img-element -- owner thumbnails come from the private media API */}
+            <img src={option.url} alt="" width={64} height={64} loading="lazy" />
+            <span>{option.label}</span>
+          </label>
+        ))}
+      </div>
+      <TextField
+        field="avatar.alt"
+        label="Profile photo alt text"
+        hint="Describe the photo for people who cannot see it."
+        value={content.avatar.alt}
+        max={HOMEPAGE_LIMITS.alt}
+        errors={errors}
+        onChange={onAlt}
+      />
+      <div className="home-field">
+        <label htmlFor="home-avatar-upload">Upload a new photo</label>
+        <p className="home-hint" id="home-avatar-upload-hint">PNG, JPEG, or WebP. It is saved to the media library&rsquo;s Homepage folder and stays private until you publish.</p>
+        <input
+          id="home-avatar-upload"
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          aria-describedby="home-avatar-upload-hint"
+          disabled={busy}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) onUpload(file);
+            event.target.value = "";
+          }}
+        />
+      </div>
+    </fieldset>
+  );
+}

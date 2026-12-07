@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import {
+  DEFAULT_HOMEPAGE_CONTENT,
+  HOMEPAGE_FIELDS,
+  applyHomepageContent,
+  linkError,
+  validateHomepageContent,
+} from '../lib/homepage-content.ts';
+import { publishedHomepage, siteContentRequest } from '../lib/site-content-server.ts';
+
+/**
+ * Homepage content editing (#158): validation, owner-only access, draft and
+ * public separation, publish, restore, and the media library photo.
+ */
+
+/** In-memory stand-in for the R2 bucket with etag-conditional writes. */
+class Bucket {
+  data = new Map(); version = 0;
+  async put(key, value, options = {}) { const old = this.data.get(key); if (options.onlyIf && old?.etag !== options.onlyIf.etagMatches) return null; const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value; const etag = String(++this.version); this.data.set(key, { bytes, etag }); return { etag }; }
+  async get(key) { const item = this.data.get(key); return item ? { etag: item.etag, body: item.bytes, json: async () => JSON.parse(new TextDecoder().decode(item.bytes)) } : null; }
+  async list({ prefix }) { return { objects: [...this.data.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }; }
+  async delete(keys) { for (const k of Array.isArray(keys) ? keys : [keys]) this.data.delete(k); }
+}
+
+const site = 'https://www.gemsforge.com';
+const API = '/api/site-content/homepage';
+const owner = { 'oai-authenticated-user-id': 'owner-site-id', 'oai-authenticated-user-email': 'diamondbrown79@gmail.com', Origin: site };
+const other = { 'oai-authenticated-user-id': 'other', 'oai-authenticated-user-email': 'other@example.com', Origin: site };
+const homeSource = await readFile(new URL('../static-source/index.html', import.meta.url), 'utf8');
+const pages = JSON.parse(await readFile(new URL('../lib/static-pages.json', import.meta.url), 'utf8'));
+const context = { homeHtml: pages['/'] };
+
+function call(env, path, { method = 'GET', body, headers = owner } = {}) {
+  const init = { method, headers: { ...headers, ...(body ? { 'Content-Type': 'application/json' } : {}) } };
+  if (body) init.body = JSON.stringify(body);
+  return siteContentRequest(new Request(site + path, init), env, context);
+}
+const edited = (patch = {}) => ({ ...structuredClone(DEFAULT_HOMEPAGE_CONTENT), ...patch });
+
+test('the built-in content renders exactly the homepage source, so slots and defaults cannot drift', () => {
+  assert.equal(applyHomepageContent(homeSource, DEFAULT_HOMEPAGE_CONTENT), homeSource);
+  assert.equal(applyHomepageContent(pages['/'], DEFAULT_HOMEPAGE_CONTENT), pages['/']);
+  for (const field of HOMEPAGE_FIELDS) {
+    assert.equal((homeSource.match(new RegExp(`<!--home:${field}-->`, 'g')) || []).length, 1, `${field} slot`);
+  }
+  assert.deepEqual(validateHomepageContent(DEFAULT_HOMEPAGE_CONTENT), { ok: true, content: DEFAULT_HOMEPAGE_CONTENT });
+});
+
+test('applied content is escaped and keeps the homepage layout and its slot markers', () => {
+  const html = applyHomepageContent(homeSource, edited({ name: 'Diamond "D" Brown & Co', links: [{ label: 'Email', href: 'mailto:hello@example.com' }, { label: 'Site', href: 'https://example.com/a?b=1&c=2' }] }));
+  assert.match(html, /<h1 id="creator-name"><!--home:name-->Diamond &quot;D&quot; Brown &amp; Co<!--\/home:name--><\/h1>/);
+  assert.match(html, /<a href="mailto:hello@example.com">Email<\/a><a href="https:\/\/example.com\/a\?b=1&amp;c=2" target="_blank" rel="noopener noreferrer">Site<\/a>/);
+  assert.equal(applyHomepageContent(html, DEFAULT_HOMEPAGE_CONTENT), homeSource, 'rendering again restores the defaults');
+  assert.throws(() => applyHomepageContent('<main></main>', DEFAULT_HOMEPAGE_CONTENT), /no name slot/);
+});
+
+test('invalid links, unsupported fields, and unsafe markup are rejected with field paths', () => {
+  const result = validateHomepageContent({
+    ...edited(),
+    script: 'x',
+    role: '<script>alert(1)</script>',
+    highlights: ['ok', ''],
+    links: [{ label: 'Bad', href: 'javascript:alert(1)' }, { label: 'Proto', href: '//evil.example' }],
+    avatar: { src: 'https://evil.example/a.png', alt: '' },
+  });
+  assert.equal(result.ok, false);
+  const fields = result.errors.map((error) => error.field);
+  for (const field of ['script', 'role', 'highlights.1', 'links.0.href', 'links.1.href', 'avatar.src', 'avatar.alt']) assert.ok(fields.includes(field), `${field} rejected`);
+  assert.match(result.errors.find((error) => error.field === 'role').message, /plain text/);
+  assert.equal(validateHomepageContent(edited({ highlights: Array(7).fill('x') })).ok, false);
+  assert.equal(validateHomepageContent(edited({ name: 'x'.repeat(61) })).ok, false);
+  assert.equal(linkError('/about/'), null);
+  assert.equal(linkError('https://github.com/GemsForge'), null);
+  assert.equal(linkError('mailto:diamond@example.com'), null);
+  assert.match(linkError('http://example.com'), /only site paths/);
+  assert.match(linkError('data:text/html,hi'), /only site paths/);
+  assert.match(linkError('/a" onclick="x'), /quotes/);
+});
+
+test('anonymous visitors and other users cannot read drafts, preview, or change content', async () => {
+  const env = { BUCKET: new Bucket() };
+  for (const path of [API, `${API}/preview`]) {
+    assert.equal((await call(env, path, { headers: {} })).status, 401);
+    assert.equal((await call(env, path, { headers: other })).status, 403);
+  }
+  assert.equal((await call(env, API, { method: 'PUT', body: { content: edited() }, headers: other })).status, 403);
+  assert.equal((await call(env, `${API}/publish`, { method: 'POST', headers: { 'Origin': site } })).status, 401);
+  assert.equal((await call(env, API, { method: 'PUT', body: { content: edited() }, headers: { ...owner, Origin: 'https://elsewhere.example' } })).status, 403);
+  assert.equal(env.BUCKET.data.size, 0);
+});
+
+test('drafts stay private until published, and restore publishes an earlier version again', async () => {
+  const env = { BUCKET: new Bucket() };
+  assert.equal(await publishedHomepage(env, pages['/']), pages['/'], 'nothing published: built page');
+  assert.equal((await call(env, `${API}/publish`, { method: 'POST' })).status, 409, 'publish needs a saved draft');
+
+  const first = await call(env, API, { method: 'PUT', body: { content: edited({ role: 'First role' }) } });
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('cache-control'), 'private, no-store');
+  assert.doesNotMatch(await publishedHomepage(env, pages['/']), /First role/, 'saving a draft does not publish');
+  const preview = await call(env, `${API}/preview?source=draft`);
+  assert.match(await preview.text(), /<!--home:role-->First role<!--\/home:role-->/);
+  assert.equal(preview.headers.get('x-robots-tag'), 'noindex, nofollow');
+  assert.equal(preview.headers.get('content-security-policy'), "frame-ancestors 'self'");
+
+  const published = await (await call(env, `${API}/publish`, { method: 'POST' })).json();
+  assert.match(await publishedHomepage(env, pages['/']), /<!--home:role-->First role<!--\/home:role-->/);
+
+  await call(env, API, { method: 'PUT', body: { content: edited({ role: 'Second role' }) } });
+  await call(env, `${API}/publish`, { method: 'POST' });
+  await call(env, API, { method: 'PUT', body: { content: edited({ role: 'Unpublished idea' }) } });
+  assert.match(await publishedHomepage(env, pages['/']), /Second role/);
+  assert.doesNotMatch(await publishedHomepage(env, pages['/']), /Unpublished idea/);
+
+  const state = await (await call(env, API)).json();
+  assert.equal(state.versions.length, 2);
+  assert.equal(state.draft.content.role, 'Unpublished idea');
+  assert.equal(state.published.content.role, 'Second role');
+
+  assert.equal((await call(env, `${API}/restore`, { method: 'POST', body: { versionId: '../../secret' } })).status, 400);
+  const restored = await (await call(env, `${API}/restore`, { method: 'POST', body: { versionId: published.published.versionId } })).json();
+  assert.equal(restored.published.restoredFrom, published.published.versionId);
+  assert.equal(restored.draft.content.role, 'First role');
+  assert.match(await publishedHomepage(env, pages['/']), /First role/);
+  assert.equal((await (await call(env, API)).json()).versions.length, 3, 'restore adds a version instead of rewriting history');
+});
+
+test('invalid drafts are rejected and a broken published record falls back to the built page', async () => {
+  const env = { BUCKET: new Bucket() };
+  const response = await call(env, API, { method: 'PUT', body: { content: edited({ focus: '<b>bold</b>' }) } });
+  assert.equal(response.status, 400);
+  const body = await response.json();
+  assert.equal(body.errors[0].field, 'focus');
+  assert.equal(env.BUCKET.data.size, 0);
+  await env.BUCKET.put('site-content/homepage/published.json', JSON.stringify({ content: { name: '<script>' } }));
+  assert.equal(await publishedHomepage(env, pages['/']), pages['/']);
+  assert.equal(await publishedHomepage({}, pages['/']), pages['/']);
+});
+
+test('a media library photo is published with the homepage and must still exist', async () => {
+  const env = { BUCKET: new Bucket() };
+  const id = '11111111-2222-4333-8444-555555555555';
+  await env.BUCKET.put(`portfolio/records/${id}.json`, JSON.stringify({ id, project: 'homepage', alt: 'Portrait', published: false, contentType: 'image/png', kind: 'image' }));
+  const avatar = { src: `/api/media/${id}`, alt: 'Diamond at a desk.' };
+  await call(env, API, { method: 'PUT', body: { content: edited({ avatar }) } });
+  assert.equal((await (await env.BUCKET.get(`portfolio/records/${id}.json`)).json()).published, false, 'draft keeps the photo private');
+  assert.equal((await call(env, `${API}/publish`, { method: 'POST' })).status, 200);
+  assert.equal((await (await env.BUCKET.get(`portfolio/records/${id}.json`)).json()).published, true);
+  assert.match(await publishedHomepage(env, pages['/']), new RegExp(`<img class="sp-avatar" src="/api/media/${id}" alt="Diamond at a desk."`));
+
+  await env.BUCKET.delete(`portfolio/records/${id}.json`);
+  await call(env, API, { method: 'PUT', body: { content: edited({ avatar, role: 'Changed' }) } });
+  const missing = await call(env, `${API}/publish`, { method: 'POST' });
+  assert.equal(missing.status, 400);
+  assert.match((await missing.json()).errors[0].message, /removed from the media library/);
+});
+
+test('the worker serves published content on the homepage and keeps the API owner-only', async () => {
+  const [worker, editor, hook] = await Promise.all([
+    readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../components/homepage-editor.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../hooks/use-homepage-editor.ts', import.meta.url), 'utf8'),
+  ]);
+  assert.match(worker, /if\(route==='\/'\|\|route==='\/portfolio\/'\) return publishedHomepage\(env,page\)/);
+  assert.match(worker, /return siteContentRequest\(request,env,\{homeHtml:/);
+  assert.doesNotMatch(editor + hook, /from "[^"]*site-content-server/, 'the client bundle never imports the server module');
+  assert.doesNotMatch(editor, /dangerouslySetInnerHTML/);
+});

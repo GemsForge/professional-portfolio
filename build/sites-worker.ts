@@ -5,6 +5,7 @@ import studioNavCss from "../components/studio-nav.css?raw";
 import { renderStudioNav } from "../lib/studio-nav";
 import {adminPageRequest,mediaRequest,ownerPageGate} from "../lib/media-server";
 import {knowledgeRequest,publicKnowledgeRequest} from "../lib/knowledge-server";
+import { SITE_CONTENT_API, publishedHomepage, siteContentRequest } from "../lib/site-content-server";
 import { isStudioPath, resolveStudioRoute } from "../lib/studio-routes";
 import {PROJECT_OPTIONS_HTML} from "../lib/project-registry.ts";
 import walkthroughSteps from "../lib/walkthrough-steps.json";
@@ -64,6 +65,10 @@ const site = {
     if(url.pathname === '/api/knowledge' || url.pathname.startsWith('/api/knowledge/')) {
       return knowledgeRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}}));
     }
+    // Owner-only homepage content API (#158); drafts and previews never leave it.
+    if(url.pathname === SITE_CONTENT_API || url.pathname.startsWith(SITE_CONTENT_API + '/')) {
+      return siteContentRequest(request,env,{homeHtml:(pages as Record<string,string>)['/']}).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
     if(url.pathname === '/api/media' || url.pathname.startsWith('/api/media/')) {
       return mediaRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'no-store'}}));
     }
@@ -86,7 +91,13 @@ const site = {
     const legacyTarget = (LEGACY_REDIRECTS as Record<string,string>)[route];
     if (legacyTarget) return Response.redirect(new URL(legacyTarget, url).toString(), 301);
     const page = (pages as Record<string,string>)[route];
-    if(page && (request.method==='GET'||request.method==='HEAD')) return new Response(request.method==='HEAD'?null:page,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=0, must-revalidate'}});
+    if(page && (request.method==='GET'||request.method==='HEAD')) {
+      const headers={'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=0, must-revalidate'};
+      if(request.method==='HEAD') return new Response(null,{headers});
+      // The homepage and its /portfolio/ alias carry the owner's published profile content (#158).
+      if(route==='/'||route==='/portfolio/') return publishedHomepage(env,page).then((html)=>new Response(html,{headers}));
+      return new Response(page,{headers});
+    }
     let binding = ctx.props?.CONNECTORS;
     // Local preview emulates the same request-scoped capability. This branch and
     // the auxiliary service binding are absent from production builds.

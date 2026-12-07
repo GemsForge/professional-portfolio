@@ -13,6 +13,9 @@ export const PROJECT_REGISTRY = [
   { slug: "dynamic-folder-structures", label: "Dynamic folder structures" },
   { slug: "notion-api-shortcuts", label: "Notion API integration" },
   { slug: "dev-wiki", label: "GemsForge DevWiki" },
+  // Images for the editable homepage (#158). No public gallery reads this folder;
+  // an image becomes public when a homepage version that uses it is published.
+  { slug: "homepage", label: "Homepage" },
 ] as const;
 
 export const PROJECTS = PROJECT_REGISTRY.map(({ slug }) => slug) as [string, ...string[]];

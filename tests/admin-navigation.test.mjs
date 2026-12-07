@@ -149,14 +149,13 @@ test('every studio destination is owner-gated for anonymous and non-owner visito
 });
 
 test('studio registry separates available tools from planned ones', () => {
-  assert.deepEqual(AVAILABLE_STUDIO_TOOLS.map((tool) => tool.id), ['project-assets', 'wiki-uploader', 'dev-wiki']);
+  assert.deepEqual(AVAILABLE_STUDIO_TOOLS.map((tool) => tool.id), ['project-assets', 'wiki-uploader', 'dev-wiki', 'site-content']);
   assert.deepEqual(PLANNED_STUDIO_TOOLS.map((tool) => [tool.id, tool.href, tool.issue]), [
-    ['site-content', '/admin/site-content', 158],
     ['brand-kit', '/admin/brand-kit', 159],
     ['templates', '/admin/templates', 160],
   ]);
   assert.equal(new Set(STUDIO_TOOLS.map((tool) => tool.id)).size, STUDIO_TOOLS.length);
-  assert.ok(AVAILABLE_STUDIO_TOOLS.every((tool) => tool.href.startsWith(ASSETS_MANAGER_PATH) || tool.href.startsWith('/admin/knowledge')));
+  assert.ok(AVAILABLE_STUDIO_TOOLS.every((tool) => tool.href.startsWith(ASSETS_MANAGER_PATH) || tool.href.startsWith('/admin/knowledge') || tool.href === '/admin/site-content'));
   assert.ok(PLANNED_STUDIO_TOOLS.every((tool) => tool.plannedScope?.length));
   assert.equal(plannedStudioTool('project-assets'), undefined);
   assert.equal(plannedStudioTool('brand-kit')?.label, 'Brand kit');
@@ -232,7 +231,7 @@ test('studio pages label planned tools and every owner surface links back to the
   assert.match(workspace, /<PlannedChip \/>/);
   assert.match(workspace, /Not available yet\./);
   assert.doesNotMatch(workspace, /<form\b|fetch\(/, 'planned pages must not edit or publish anything');
-  for (const id of ['site-content', 'brand-kit', 'templates']) {
+  for (const id of ['brand-kit', 'templates']) {
     const page = await read(`../app/admin/${id}/page.tsx`);
     assert.match(page, new RegExp(`plannedStudioTool\\("${id}"\\)`));
     assert.match(page, /robots: \{ index: false, follow: false \}/);
