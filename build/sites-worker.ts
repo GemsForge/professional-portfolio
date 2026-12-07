@@ -1,25 +1,128 @@
 import pages from "../lib/static-pages.json";
+import { LEGACY_REDIRECTS } from "../scripts/site-metadata.mjs";
 import manager from "../lib/image-manager.html?raw";
-import {adminPageRequest,mediaRequest} from "../lib/media-server";
+import studioNavCss from "../components/studio-nav.css?raw";
+import { renderStudioNav } from "../lib/studio-nav";
+import {adminPageRequest,mediaRequest,ownerPageGate} from "../lib/media-server";
+import {knowledgeRequest,publicKnowledgeRequest} from "../lib/knowledge-server";
+import { SITE_CONTENT_API, publishedHomepage, siteContentRequest } from "../lib/site-content-server";
+import { PROMOTION_API } from "../lib/content-package";
+import { contentPromotionRequest } from "../lib/content-promotion-server";
+import { BOOKING_API } from "../lib/booking-content";
+import { bookingRequest, publishedContactPage } from "../lib/booking-server";
+import { isStudioPath, resolveStudioRoute } from "../lib/studio-routes";
+import { INQUIRY_API, OWNER_INQUIRY_API, contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from "../lib/inquiry-server";
 import {PROJECT_OPTIONS_HTML} from "../lib/project-registry.ts";
+import walkthroughSteps from "../lib/walkthrough-steps.json";
 import handler from "vinext/server/fetch-handler";
 import { runWithConnectorBinding } from "../lib/connector-context";
 import type { ConnectorBinding } from "../lib/connector-contract.mjs";
+import { accessAuthRedirect, withAccessIdentity } from "../lib/cloudflare-access";
 
-const managerPage = manager.replace("<!--PROJECT_OPTIONS-->", PROJECT_OPTIONS_HTML);
+// Step titles come from the build; "<" is escaped so the JSON cannot close its script tag.
+const WALKTHROUGH_STEPS_JSON = JSON.stringify(walkthroughSteps).replace(/</g, "\\u003c");
+const managerPage = manager
+  .replace("<!--PROJECT_OPTIONS-->", PROJECT_OPTIONS_HTML)
+  .replace("<!--WALKTHROUGH_STEPS-->", `<script id="walkthrough-steps" type="application/json">${WALKTHROUGH_STEPS_JSON}</script>`)
+  .replace("<!--STUDIO_NAV_STYLES-->", () => `<style>${studioNavCss}</style>`);
 
-export default {
+/**
+ * Manage Project Assets with the shared studio navigation (lib/studio-nav.ts),
+ * marking the requested step as the current page. Both variants are built once.
+ */
+const managerPages = {
+  "project-assets": managerPage.replace("<!--STUDIO_NAV-->", () => renderStudioNav("project-assets")),
+  "wiki-uploader": managerPage.replace("<!--STUDIO_NAV-->", () => renderStudioNav("wiki-uploader")),
+};
+
+/** Prevents owner-only HTML from being cached or indexed after the identity gate. */
+function privateOwnerPage(response: Response) {
+  const headers = new Headers(response.headers);
+  headers.set('Cache-Control', 'private, no-store');
+  headers.set('X-Robots-Tag', 'noindex, nofollow');
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+/**
+ * Serves an owner studio request using the rules in `lib/studio-routes.ts`.
+ * Canonical redirects happen first; every rendered route then passes the
+ * owner gate, and React responses are marked private and unindexed.
+ */
+function ownerWorkspaceRequest(request: Request, url: URL, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
+  const route = resolveStudioRoute(url);
+  if (route.kind === 'redirect') return Response.redirect(route.location, 308);
+  if (route.kind === 'assets') return adminPageRequest(request, managerPages[url.searchParams.get('step') === 'wiki-uploader' ? 'wiki-uploader' : 'project-assets'], route.returnTo);
+  const gate = ownerPageGate(request, route.returnTo);
+  if (gate) return gate;
+  // Unknown owner paths stay private and answer 404 instead of the public home page.
+  if (route.kind === 'notFound') return new Response('Not found.', { status: 404, headers: { 'Cache-Control': 'private, no-store', 'Content-Type': 'text/plain; charset=utf-8', 'X-Robots-Tag': 'noindex, nofollow' } });
+  return handler.fetch(request, env, ctx).then(privateOwnerPage);
+}
+
+const site = {
   fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
     const url = new URL(request.url);
+    // Public Wiki reads share a read-only endpoint; uploads and mutations stay on the owner API.
+    if(url.pathname === '/api/public/knowledge' || url.pathname.startsWith('/api/public/knowledge/')) {
+      return publicKnowledgeRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
+    // Keep the knowledge API out of static routes so authorization runs on every request.
+    if(url.pathname === '/api/knowledge' || url.pathname.startsWith('/api/knowledge/')) {
+      return knowledgeRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
+    // Owner-only booking link setting (#168); drafts and previews never leave it.
+    if(url.pathname === BOOKING_API || url.pathname.startsWith(BOOKING_API + '/')) {
+      return bookingRequest(request,env,{contactHtml:(pages as Record<string,string>)['/contact/']}).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
+    // Owner-only homepage content API (#158); drafts and previews never leave it.
+    if(url.pathname === SITE_CONTENT_API || url.pathname.startsWith(SITE_CONTENT_API + '/')) {
+      return siteContentRequest(request,env,{homeHtml:(pages as Record<string,string>)['/']}).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
+    // Owner-only content promotion between environments (#164); imports land as drafts only.
+    if(url.pathname === PROMOTION_API || url.pathname.startsWith(PROMOTION_API + '/')) {
+      const deploy = env as unknown as DeployVars;
+      return contentPromotionRequest(request,env,{deployTarget:deploy.DEPLOY_TARGET,deploySha:deploy.DEPLOY_SHA}).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
+    // Contact form submissions (#167): public, but the response never returns stored data.
+    if(url.pathname === INQUIRY_API) {
+      return inquiryPublicRequest(request,env).catch(()=>Response.json({error:'Your message could not be sent. Please use Email Diamond instead.'},{status:500,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
+    // Owner inbox API (#167); every request is owner-checked inside.
+    if(url.pathname === OWNER_INQUIRY_API || url.pathname.startsWith(OWNER_INQUIRY_API + '/')) {
+      return inquiryOwnerRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
     if(url.pathname === '/api/media' || url.pathname.startsWith('/api/media/')) {
       return mediaRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'no-store'}}));
     }
-    if(url.pathname === '/admin' || url.pathname === '/admin/') {
-      return adminPageRequest(request,managerPage);
+    // Owner studio workspace. Every /admin route is owner-only: the shared gate
+    // runs before any page renders, including unknown paths, which then 404
+    // privately instead of falling through to public routes.
+    if(isStudioPath(url.pathname)) {
+      return ownerWorkspaceRequest(request, url, env, ctx);
+    }
+    // Wiki documents are public; owner-only upload and management routes remain under /admin/knowledge/.
+    if(url.pathname.startsWith('/knowledge/') && url.pathname !== '/knowledge/') {
+      if (url.pathname.endsWith('/')) {
+        url.pathname = url.pathname.slice(0, -1);
+        return Response.redirect(url.toString(), 308);
+      }
+      return handler.fetch(request, env, ctx);
     }
     const route = url.pathname.endsWith('/') ? url.pathname : url.pathname + '/';
+    // Retired public routes keep inbound links working via a permanent redirect.
+    const legacyTarget = (LEGACY_REDIRECTS as Record<string,string>)[route];
+    if (legacyTarget) return Response.redirect(new URL(legacyTarget, url).toString(), 301);
     const page = (pages as Record<string,string>)[route];
-    if(page && (request.method==='GET'||request.method==='HEAD')) return new Response(request.method==='HEAD'?null:page,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=0, must-revalidate'}});
+    if(page && (request.method==='GET'||request.method==='HEAD')) {
+      const headers={'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=0, must-revalidate'};
+      if(request.method==='HEAD') return new Response(null,{headers});
+      // The homepage and its /portfolio/ alias carry the owner's published profile content (#158).
+      if(route==='/'||route==='/portfolio/') return publishedHomepage(env,page).then((html)=>new Response(html,{headers}));
+      // The Contact page carries the owner's published booking button, if any (#168), and the
+      // message form once the inbox is fully set up (#167); each fills its own comment slot.
+      if(route==='/contact/') return publishedContactPage(env,page).then((html)=>new Response(contactPageWithInquiryForm(env,html),{headers}));
+      return new Response(page,{headers});
+    }
     let binding = ctx.props?.CONNECTORS;
     // Local preview emulates the same request-scoped capability. This branch and
     // the auxiliary service binding are absent from production builds.
@@ -42,3 +145,44 @@ export default {
     return runWithConnectorBinding(binding, () => handler.fetch(request, env, ctx));
   },
 };
+
+/**
+ * Self-hosted entry point. Outside local dev (where the Sites Vite plugin mocks
+ * identity), every request passes through the Cloudflare Access bridge: spoofed
+ * `oai-authenticated-user-*` headers are stripped and trusted ones are derived
+ * from a verified Access JWT. ChatGPT sign-in/out paths map to Access.
+ */
+export default {
+  async fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
+    if (import.meta.env.DEV) return site.fetch(request, env, ctx);
+    const deploy = env as unknown as DeployVars;
+    const url = new URL(request.url);
+    // Lets smoke checks confirm which commit and environment a host serves (#162).
+    if (url.pathname === '/__version') {
+      return Response.json(
+        { target: deploy.DEPLOY_TARGET || 'production', sha: deploy.DEPLOY_SHA || null },
+        { headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } },
+      );
+    }
+    const redirect = accessAuthRedirect(url);
+    const response = redirect ?? await site.fetch(await withAccessIdentity(request, env), env, ctx);
+    return deploy.DEPLOY_TARGET === 'staging' ? noIndex(response) : response;
+  },
+  /**
+   * Daily cron (`triggers.crons` in vite.config.ts): applies the #167 inbox
+   * retention rules. Does nothing until the `INQUIRIES_DB` database exists.
+   */
+  async scheduled(_controller: ScheduledController, env: Cloudflare.Env, ctx: ExecutionContext) {
+    if (env.INQUIRIES_DB) ctx.waitUntil(purgeExpiredInquiries(env.INQUIRIES_DB).then(() => undefined));
+  },
+};
+
+/** Build-time Worker vars written by `scripts/deploy-target.mjs`. */
+type DeployVars = { DEPLOY_TARGET?: string; DEPLOY_SHA?: string };
+
+/** Keeps every staging response, including redirects, out of search indexes. */
+function noIndex(response: Response) {
+  const copy = new Response(response.body, response);
+  copy.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  return copy;
+}

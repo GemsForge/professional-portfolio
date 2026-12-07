@@ -1,0 +1,389 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useHomepageEditor, type LibraryImage } from "@/hooks/use-homepage-editor";
+import {
+  DEFAULT_HOMEPAGE_CONTENT,
+  HIDDEN_POSTS_LABEL,
+  HOMEPAGE_FIELD_LABELS,
+  HOMEPAGE_POSTS,
+  HOMEPAGE_LIMITS,
+  SITE_CONTENT_API,
+  describeRestoreLoss,
+  isLastVisiblePost,
+  togglePostHidden,
+  type HomepageContent,
+  type HomepageFieldError,
+} from "@/lib/homepage-content";
+
+/** Input id for a field path such as `links.1.href`; error summary links target it. */
+const fieldId = (field: string) => `home-${field.replace(/\./g, "-")}`;
+/** Id of the inline error shown under a field. */
+const errorId = (field: string) => `${fieldId(field)}-error`;
+
+/**
+ * Moves keyboard focus to an element after React has applied the current
+ * update, for example to the row that took the place of a removed one.
+ */
+function focusAfterRender(id: string) {
+  requestAnimationFrame(() => document.getElementById(id)?.focus());
+}
+
+/** Formats an ISO time for the owner's locale, e.g. "Dec 7, 2026, 3:04 PM". */
+function when(iso: string) {
+  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+/**
+ * Text input bound to one homepage field, with its label, character limit,
+ * and inline error wired up for assistive technology.
+ */
+function TextField({ field, label, value, max, errors, onChange, hint }: {
+  field: string;
+  label: string;
+  value: string;
+  max: number;
+  errors: HomepageFieldError[];
+  onChange: (value: string) => void;
+  hint?: string;
+}) {
+  const error = errors.find((item) => item.field === field);
+  const hintId = `${fieldId(field)}-hint`;
+  return (
+    <div className="home-field">
+      <label htmlFor={fieldId(field)}>{label}</label>
+      {hint ? <p className="home-hint" id={hintId}>{hint}</p> : null}
+      <input
+        id={fieldId(field)}
+        type="text"
+        value={value}
+        maxLength={max + 20}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={[hint ? hintId : "", error ? errorId(field) : ""].filter(Boolean).join(" ") || undefined}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {error ? <p className="home-error" id={errorId(field)}>{error.message}</p> : null}
+    </div>
+  );
+}
+
+/** Inline error for a list or group (highlights, links, photo). */
+function GroupError({ field, errors }: { field: string; errors: HomepageFieldError[] }) {
+  const error = errors.find((item) => item.field === field);
+  return error ? <p className="home-error" id={errorId(field)}>{error.message}</p> : null;
+}
+
+/**
+ * Owner editor for the homepage (#158, #93): edit the profile header fields
+ * and choose which project posts appear in the grid,
+ * save a private draft, preview it on the real page at desktop or phone width,
+ * publish it, or restore an earlier published version.
+ *
+ * Text is plain text only. The profile photo comes from the media library or
+ * a new upload into its Homepage folder. Nothing reaches visitors until Publish.
+ */
+export function HomepageEditor() {
+  const editor = useHomepageEditor();
+  const { content, setContent, errors, status, message, published, draft, versions, images, previewKey, dirty, publishable, photoHidden, photoUnknown } = editor;
+  const [device, setDevice] = useState<"desktop" | "phone">("desktop");
+  const busy = status !== "ready";
+  const summaryRef = useRef<HTMLDivElement>(null);
+  // Explains a disabled Publish, or warns that publishing re-shares a photo hidden in Project assets
+  // (or one whose visibility is unknown because the media library could not be loaded).
+  const publishHint = !publishable
+    ? "Nothing to publish: the draft matches the live homepage."
+    : photoHidden
+      ? "The profile photo is hidden from visitors. Publishing makes it public again."
+      : photoUnknown
+        ? "The media library could not be loaded, so this page cannot tell whether the profile photo is hidden. If it is, publishing makes it public again."
+        : null;
+
+  // Errors only change after Save, Publish, Restore, or Upload, so focusing the
+  // summary then tells keyboard and screen-reader users what to fix.
+  useEffect(() => {
+    if (errors.length) summaryRef.current?.focus();
+  }, [errors]);
+
+  const update = <K extends keyof HomepageContent>(key: K, value: HomepageContent[K]) =>
+    setContent((current) => ({ ...current, [key]: value }));
+
+  /** Restores a version, asking first when that would replace a draft or unsaved edits. */
+  const restore = (versionId: string, publishedAt: string) => {
+    const lost = describeRestoreLoss({ dirty, draft, published });
+    if (lost && !window.confirm(`Restoring the version from ${when(publishedAt)} publishes it now and replaces ${lost}. Continue?`)) return;
+    void editor.restoreVersion(versionId);
+  };
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    void editor.saveDraft();
+  };
+
+  if (status === "loading") return <p role="status">Loading homepage content…</p>;
+  // Without the saved state the form would show built-in content and wrongly
+  // claim nothing is published, so a failed first load shows only this panel.
+  if (status === "error") {
+    return (
+      <div className="home-load-error" role="alert">
+        <h2>The homepage content could not be loaded</h2>
+        <p>{message || "Could not load the homepage content."} Nothing was changed.</p>
+        <button type="button" className="studio-button" onClick={() => void editor.retry()}>Try again</button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="home-editor">
+      <p className="home-status" role="status" aria-live="polite">{message}</p>
+      <dl className="home-state">
+        <div><dt>Visitors see</dt><dd>{published ? `Version published ${when(published.publishedAt)}` : "The built-in homepage (nothing published yet)"}</dd></div>
+        <div><dt>Draft</dt><dd>{dirty ? "Unsaved changes" : draft ? `Saved ${when(draft.savedAt)}` : "No draft saved"}</dd></div>
+      </dl>
+
+      {errors.length ? (
+        <div className="home-error-summary" role="alert" aria-labelledby="home-error-heading" tabIndex={-1} ref={summaryRef}>
+          <h2 id="home-error-heading">Fix {errors.length === 1 ? "this field" : `these ${errors.length} fields`}</h2>
+          <ul>
+            {errors.map((error) => <li key={error.field + error.message}><a href={`#${fieldId(error.field)}`}>{error.message}</a></li>)}
+          </ul>
+        </div>
+      ) : null}
+
+      <div className="home-columns">
+        <form className="home-form" onSubmit={onSubmit} aria-labelledby="home-form-heading" noValidate>
+          <h2 id="home-form-heading">Profile header</h2>
+          <p className="home-hint">Plain text only. Links must be a site path (such as /about/), an https:// address, or mailto:.</p>
+
+          <TextField field="name" label={HOMEPAGE_FIELD_LABELS.name} value={content.name} max={HOMEPAGE_LIMITS.name} errors={errors} onChange={(value) => update("name", value)} />
+          <TextField field="role" label={HOMEPAGE_FIELD_LABELS.role} value={content.role} max={HOMEPAGE_LIMITS.role} errors={errors} onChange={(value) => update("role", value)} />
+          <TextField field="focus" label={HOMEPAGE_FIELD_LABELS.focus} value={content.focus} max={HOMEPAGE_LIMITS.focus} errors={errors} onChange={(value) => update("focus", value)} />
+
+          <fieldset className="home-group" aria-describedby={errors.some((e) => e.field === "highlights") ? errorId("highlights") : undefined}>
+            <legend>{HOMEPAGE_FIELD_LABELS.highlights}</legend>
+            <GroupError field="highlights" errors={errors} />
+            {content.highlights.map((line, index) => (
+              <div className="home-row" key={index}>
+                <TextField
+                  field={`highlights.${index}`}
+                  label={`Highlight ${index + 1}`}
+                  value={line}
+                  max={HOMEPAGE_LIMITS.highlight}
+                  errors={errors}
+                  onChange={(value) => update("highlights", content.highlights.map((item, i) => (i === index ? value : item)))}
+                />
+                <button type="button" className="home-remove" disabled={content.highlights.length === 1} onClick={() => {
+                  update("highlights", content.highlights.filter((_, i) => i !== index));
+                  // Focus the line that moved into this place, or the new last line.
+                  focusAfterRender(fieldId(`highlights.${Math.min(index, content.highlights.length - 2)}`));
+                }}>
+                  Remove highlight {index + 1}
+                </button>
+              </div>
+            ))}
+            <button type="button" className="studio-button studio-button-secondary" disabled={content.highlights.length >= HOMEPAGE_LIMITS.highlights} onClick={() => update("highlights", [...content.highlights, ""])}>
+              Add a highlight
+            </button>
+          </fieldset>
+
+          <TextField field="location" label={HOMEPAGE_FIELD_LABELS.location} value={content.location} max={HOMEPAGE_LIMITS.location} errors={errors} onChange={(value) => update("location", value)} />
+
+          <fieldset className="home-group">
+            <legend>{HOMEPAGE_FIELD_LABELS.links}</legend>
+            <GroupError field="links" errors={errors} />
+            {content.links.map((link, index) => {
+              const setLink = (patch: Partial<typeof link>) => update("links", content.links.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+              return (
+                <div className="home-row home-link-row" key={index}>
+                  <TextField field={`links.${index}.label`} label={`Link ${index + 1} text`} value={link.label} max={HOMEPAGE_LIMITS.linkLabel} errors={errors} onChange={(label) => setLink({ label })} />
+                  <TextField field={`links.${index}.href`} label={`Link ${index + 1} address`} value={link.href} max={HOMEPAGE_LIMITS.href} errors={errors} onChange={(href) => setLink({ href })} />
+                  <button type="button" className="home-remove" disabled={content.links.length === 1} onClick={() => {
+                    update("links", content.links.filter((_, i) => i !== index));
+                    focusAfterRender(fieldId(`links.${Math.min(index, content.links.length - 2)}.label`));
+                  }}>
+                    Remove link {index + 1}
+                  </button>
+                </div>
+              );
+            })}
+            <button type="button" className="studio-button studio-button-secondary" disabled={content.links.length >= HOMEPAGE_LIMITS.links} onClick={() => update("links", [...content.links, { label: "", href: "" }])}>
+              Add a link
+            </button>
+          </fieldset>
+
+          <AvatarPicker
+            images={images}
+            content={content}
+            errors={errors}
+            busy={busy}
+            onSelect={(src) => update("avatar", { ...content.avatar, src })}
+            onAlt={(alt) => update("avatar", { ...content.avatar, alt })}
+            onUpload={(file) => void editor.uploadImage(file)}
+          />
+
+          <PostVisibility
+            hidden={content.hiddenPosts ?? []}
+            errors={errors}
+            onChange={(hiddenPosts) => update("hiddenPosts", hiddenPosts)}
+          />
+
+          <div className="home-actions">
+            <button type="submit" className="studio-button" disabled={busy}>{status === "saving" ? "Saving…" : "Save draft"}</button>
+            <button
+              type="button"
+              className="studio-button studio-button-secondary"
+              disabled={busy || !publishable}
+              aria-describedby={publishHint ? "home-publish-hint" : undefined}
+              onClick={() => void editor.publishDraft()}
+            >
+              {status === "publishing" ? "Publishing…" : dirty ? "Save and publish" : "Publish draft"}
+            </button>
+            {publishHint ? <p className="home-hint" id="home-publish-hint">{publishHint}</p> : null}
+            <button type="button" className="home-reset" disabled={busy} onClick={() => setContent(draft?.content ?? published?.content ?? DEFAULT_HOMEPAGE_CONTENT)}>
+              Discard unsaved changes
+            </button>
+          </div>
+        </form>
+
+        <section className="home-preview" aria-labelledby="home-preview-heading">
+          <h2 id="home-preview-heading">Preview</h2>
+          <p className="home-hint">Shows the last saved draft on the real homepage. Save to refresh it.</p>
+          <div className="home-device" role="group" aria-label="Preview width">
+            <button type="button" aria-pressed={device === "desktop"} onClick={() => setDevice("desktop")}>Desktop</button>
+            <button type="button" aria-pressed={device === "phone"} onClick={() => setDevice("phone")}>Phone (375px)</button>
+          </div>
+          <div className={`home-frame home-frame-${device}`}>
+            <iframe
+              key={previewKey}
+              title={`Homepage draft preview, ${device} width`}
+              src={`${SITE_CONTENT_API}/preview?source=${draft ? "draft" : "published"}&v=${previewKey}`}
+            />
+          </div>
+          <a className="studio-card-link" href={`${SITE_CONTENT_API}/preview?source=draft`} target="_blank" rel="noopener">Open the draft preview in a new tab</a>
+        </section>
+      </div>
+
+      <section className="home-history" aria-labelledby="home-history-heading">
+        <h2 id="home-history-heading">Published versions</h2>
+        {versions.length ? (
+          <ol>
+            {versions.map((version) => {
+              const live = version.versionId === published?.versionId;
+              return (
+                <li key={version.versionId}>
+                  <span>
+                    <strong>{when(version.publishedAt)}</strong>
+                    {version.restoredFrom ? " · restored from an earlier version" : ""}
+                    {live ? <span className="studio-chip studio-chip-live">Live</span> : null}
+                  </span>
+                  {live ? null : (
+                    <button type="button" className="studio-button studio-button-secondary" disabled={busy} onClick={() => restore(version.versionId, version.publishedAt)}>
+                      Restore the version from {when(version.publishedAt)}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        ) : <p className="home-hint">Nothing has been published yet. Visitors see the built-in homepage.</p>}
+        <p className="home-hint">Restoring publishes that version again as a new version and replaces your draft with it (you are asked first if that would lose work). It changes only homepage text and the photo choice, never media files or code.</p>
+      </section>
+    </div>
+  );
+}
+
+/**
+ * Profile photo chooser: the built-in portrait, published media library
+ * images, and Homepage folder images, plus upload into that folder. Choices are radio buttons
+ * so the group is keyboard operable; alt text is required.
+ */
+function AvatarPicker({ images, content, errors, busy, onSelect, onAlt, onUpload }: {
+  images: LibraryImage[];
+  content: HomepageContent;
+  errors: HomepageFieldError[];
+  busy: boolean;
+  onSelect: (src: string) => void;
+  onAlt: (alt: string) => void;
+  onUpload: (file: File) => void;
+}) {
+  // Project drafts are left out: publishing the homepage would also put them in that project's gallery.
+  const usable = images.filter((image) => image.published || image.project === "homepage");
+  const options = [{ url: DEFAULT_HOMEPAGE_CONTENT.avatar.src, label: "Built-in portrait" }, ...usable.map((image) => ({ url: image.url, label: image.alt }))];
+  return (
+    <fieldset className="home-group" id={fieldId("avatar.src")} tabIndex={-1}>
+      <legend>{HOMEPAGE_FIELD_LABELS.avatar}</legend>
+      <GroupError field="avatar.src" errors={errors} />
+      <div className="home-images">
+        {options.map((option) => (
+          <label key={option.url} className="home-image-option">
+            <input type="radio" name="home-avatar" value={option.url} checked={content.avatar.src === option.url} onChange={() => onSelect(option.url)} />
+            {/* eslint-disable-next-line @next/next/no-img-element -- owner thumbnails come from the private media API */}
+            <img src={option.url} alt="" width={64} height={64} loading="lazy" />
+            <span>{option.label}</span>
+          </label>
+        ))}
+      </div>
+      <TextField
+        field="avatar.alt"
+        label="Profile photo alt text"
+        hint="Describe the photo for people who cannot see it."
+        value={content.avatar.alt}
+        max={HOMEPAGE_LIMITS.alt}
+        errors={errors}
+        onChange={onAlt}
+      />
+      <div className="home-field">
+        <label htmlFor="home-avatar-upload">Upload a new photo</label>
+        <p className="home-hint" id="home-avatar-upload-hint">PNG, JPEG, or WebP. It is saved to the media library&rsquo;s Homepage folder and stays private until you publish.</p>
+        <input
+          id="home-avatar-upload"
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          aria-describedby="home-avatar-upload-hint"
+          disabled={busy}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) onUpload(file);
+            event.target.value = "";
+          }}
+        />
+      </div>
+    </fieldset>
+  );
+}
+
+/**
+ * Project post visibility (#93): one checkbox per homepage project post.
+ * Unchecking hides the post's grid tile and viewer story after the next
+ * publish; it never deletes the post or its case study. The server refuses
+ * hiding every post, and the last checked box is disabled to match.
+ *
+ * @param hidden Slugs currently hidden, from `HomepageContent.hiddenPosts`.
+ * @param errors Current validation errors; any keyed `hiddenPosts` show above the list.
+ * @param onChange Receives the new hidden slug list in grid order (see `togglePostHidden`).
+ */
+function PostVisibility({ hidden, errors, onChange }: {
+  hidden: string[];
+  errors: HomepageFieldError[];
+  onChange: (hidden: string[]) => void;
+}) {
+  return (
+    <fieldset className="home-group" id={fieldId("hiddenPosts")} tabIndex={-1} aria-describedby="home-posts-hint">
+      <legend>{HIDDEN_POSTS_LABEL}</legend>
+      <p className="home-hint" id="home-posts-hint">Unchecked posts leave the homepage grid when you publish. Their case studies stay online, and you can show them again at any time.</p>
+      <GroupError field="hiddenPosts" errors={errors} />
+      <ul className="home-checks">
+        {HOMEPAGE_POSTS.map((post) => {
+          const shown = !hidden.includes(post.slug);
+          return (
+            <li key={post.slug}>
+              <label>
+                <input type="checkbox" checked={shown} disabled={isLastVisiblePost(hidden, post.slug)} onChange={(event) => onChange(togglePostHidden(hidden, post.slug, event.target.checked))} />
+                {post.label}
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+    </fieldset>
+  );
+}

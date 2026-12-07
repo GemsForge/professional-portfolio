@@ -1,0 +1,126 @@
+# Deploys the isolated portfolio staging Worker (#162), modeled on the tax
+# client site's deploy-staging workflow. Production is never touched: the build
+# runs with DEPLOY_TARGET=staging, and scripts/deploy-target.mjs refuses any
+# staging setting that matches a production Worker, host, bucket or Access app.
+name: Deploy staging Worker
+
+on:
+  # Every merge into staging updates the staging site.
+  push:
+    branches: [staging]
+  # Manual runs put a reviewed branch on staging to try it before merging.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Job-level conditions cannot read environment variables, so the on/off
+    # switch is a repository variable. Leave it unset until staging exists.
+    if: ${{ vars.CF_STAGING_DEPLOY_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: staging
+      url: https://${{ vars.STAGING_ALLOWED_HOST }}
+    env:
+      DEPLOY_TARGET: staging
+      DEPLOY_SHA: ${{ github.sha }}
+      CF_STAGING_WORKER_NAME: ${{ vars.CF_STAGING_WORKER_NAME }}
+      STAGING_ALLOWED_HOST: ${{ vars.STAGING_ALLOWED_HOST }}
+      CF_STAGING_R2_BUCKET_NAME: ${{ vars.CF_STAGING_R2_BUCKET_NAME }}
+      CF_STAGING_ACCESS_AUD: ${{ vars.CF_STAGING_ACCESS_AUD }}
+      # Owner inbox (#167): this environment's D1 database and Turnstile site key; unset keeps it off.
+      INQUIRIES_DB_ID: ${{ vars.INQUIRIES_DB_ID }}
+      TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+      WRANGLER_SEND_METRICS: "false"
+
+    steps:
+      - name: Check out the selected branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run checks before deploying
+        run: |
+          npm run lint
+          npm run test:admin
+          npm run test:knowledge
+          npm run test:media
+          npm run test:contact
+          npm run test:about
+          npm run test:metadata
+          npm run test:portfolio
+          npm run test:deploy
+
+      - name: Build for staging
+        run: npm run build
+
+      - name: Confirm the build targets staging only
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import { PRODUCTION_TARGET } from "./scripts/deploy-target.mjs";
+            const config = JSON.parse(readFileSync("dist/server/wrangler.json", "utf8"));
+            const hosts = (config.routes ?? []).map((route) => route.pattern);
+            const buckets = (config.r2_buckets ?? []).map((bucket) => bucket.bucket_name);
+            const problems = [];
+            if (config.name !== process.env.CF_STAGING_WORKER_NAME) problems.push(`Worker name is ${config.name}`);
+            if (hosts.join() !== process.env.STAGING_ALLOWED_HOST) problems.push(`routes are ${hosts.join()}`);
+            if (buckets.some((name) => name === PRODUCTION_TARGET.bucketName)) problems.push("uses the production bucket");
+            if (config.vars?.DEPLOY_TARGET !== "staging") problems.push("DEPLOY_TARGET is not staging");
+            if (problems.length) { console.error(problems.join("\n")); process.exit(1); }
+            console.log(`Deploying ${config.name} to ${hosts.join()} with bucket ${buckets.join()}.`);
+          '
+
+      - name: Deploy the staging Worker
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          # Wrangler reads the generated config through .wrangler/deploy/config.json.
+          # pipefail makes a Wrangler failure fail this step; without it the step
+          # took tee's exit status and reported a failed deploy as passed (#199).
+          set -o pipefail
+          npx wrangler deploy 2>&1 | tee wrangler-deploy.log
+          version=$(grep -oE 'Current Version ID: [0-9a-f-]+' wrangler-deploy.log | awk '{print $4}' || true)
+          if [ -z "$version" ]; then
+            echo "::error::Wrangler finished without reporting a Worker version, so the deploy cannot be confirmed."
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Run staging smoke checks
+        run: |
+          # Custom-domain changes can take a few seconds to serve the new version.
+          for attempt in 1 2 3 4 5; do
+            if node scripts/smoke-check.mjs "https://${STAGING_ALLOWED_HOST}" --target staging --sha "${DEPLOY_SHA}"; then exit 0; fi
+            echo "Attempt ${attempt} failed; retrying in 15 seconds."
+            sleep 15
+          done
+          exit 1
+
+      - name: Record the deployment
+        if: always()
+        run: |
+          {
+            echo "### Staging deployment"
+            echo "- Branch: \`${GITHUB_REF_NAME}\`"
+            echo "- Commit: \`${DEPLOY_SHA}\`"
+            echo "- Worker: \`${CF_STAGING_WORKER_NAME}\` version \`${{ steps.deploy.outputs.version || 'not deployed' }}\`"
+            echo "- URL: https://${STAGING_ALLOWED_HOST}"
+            echo "- Result: ${{ job.status }}"
+          } >> "$GITHUB_STEP_SUMMARY"
