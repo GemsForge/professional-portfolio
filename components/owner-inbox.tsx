@@ -30,17 +30,23 @@ export function OwnerInbox() {
   const [message, setMessage] = useState("");
   const [setup, setSetup] = useState(false);
   const [busy, setBusy] = useState(true);
+  /** `before` cursor for the next, older page, or null when the list is complete. */
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   /** Detail heading; focus moves here when a message opens, so keyboard and screen reader users land on it (the list sits above it on phones). */
   const detailHeading = useRef<HTMLHeadingElement>(null);
 
-  const load = useCallback(async (status: Filter, q: string) => {
+  /** Loads the first page, or with `before` appends the next, older page (50 per page). */
+  const load = useCallback(async (status: Filter, q: string, before?: string) => {
     const params = new URLSearchParams();
     if (status !== "open") params.set("status", status);
     if (q.trim()) params.set("q", q.trim());
+    if (before) params.set("before", before);
     const response = await fetch(`${OWNER_INQUIRY_API}?${params}`, { headers: { Accept: "application/json" }, cache: "no-store" }).catch(() => null);
-    const body = response ? await response.json().catch(() => ({})) as { inquiries?: Inquiry[]; counts?: Record<string, number>; error?: string; setup?: boolean } : {};
+    const body = response ? await response.json().catch(() => ({})) as { inquiries?: Inquiry[]; nextCursor?: string | null; counts?: Record<string, number>; error?: string; setup?: boolean } : {};
     if (response?.ok && body.inquiries) {
-      setItems(body.inquiries);
+      const page = body.inquiries;
+      setItems((current) => (before ? [...current, ...page.filter((item) => !current.some((seen) => seen.id === item.id))] : page));
+      setNextCursor(body.nextCursor ?? null);
       setCounts(body.counts ?? {});
     } else {
       setSetup(Boolean(body.setup));
@@ -125,7 +131,7 @@ export function OwnerInbox() {
 
       <div className="inbox-columns">
         <section aria-labelledby="inbox-list-heading">
-          <h2 id="inbox-list-heading">Messages ({items.length})</h2>
+          <h2 id="inbox-list-heading">Messages ({items.length}{nextCursor ? "+" : ""})</h2>
           {items.length ? (
             <ul className="inbox-list">
               {items.map((item) => (
@@ -139,6 +145,10 @@ export function OwnerInbox() {
               ))}
             </ul>
           ) : <p className="home-hint">{busy ? "Loading…" : "No messages match."}</p>}
+          {nextCursor ? (
+            <button type="button" className="studio-button studio-button-secondary" disabled={busy}
+              onClick={() => { setBusy(true); void load(filter, query, nextCursor); }}>Load older messages</button>
+          ) : null}
         </section>
 
         <section aria-labelledby="inbox-detail-heading" className="inbox-detail">

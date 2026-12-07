@@ -46,16 +46,19 @@ flowchart LR
 
 Do this for staging first, then for production.
 
-1. Create the database (one per environment):
+1. Create the database (one per environment, named `gemsforge-inquiries-<target>`, where the target is `staging` or `production`):
 
    ```bash
    npx wrangler d1 create gemsforge-inquiries-staging
    ```
 
-2. Apply the schema:
+2. Apply the schema. Wrangler finds the database by name, so this works before
+   any binding exists. Set `CLOUDFLARE_ACCOUNT_ID` to the GemsForge account if
+   wrangler asks which account to use. The migration only creates missing
+   tables and indexes, so running it again is safe:
 
    ```bash
-   npx wrangler d1 migrations apply gemsforge-inquiries-staging --remote
+   npx wrangler d1 execute gemsforge-inquiries-staging --remote --file=migrations/0001_inquiries.sql
    ```
 
 3. In the GitHub environment (`staging` or `production`), set two variables:

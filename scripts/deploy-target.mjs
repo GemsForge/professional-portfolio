@@ -131,7 +131,9 @@ const D1_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  * Owner inbox bindings (#167) for the environment being built. Both values are
  * non-secret identifiers set as GitHub environment variables, so staging and
  * production each point at their own database and Turnstile widget:
- * - `INQUIRIES_DB_ID`: the D1 database ID from `wrangler d1 create`.
+ * - `INQUIRIES_DB_ID`: the D1 database ID from `wrangler d1 create`. The binding
+ *   names it `gemsforge-inquiries-<target>` (from `DEPLOY_TARGET`), matching the
+ *   database the setup guide creates.
  * - `TURNSTILE_SITE_KEY`: the widget's public site key.
  * Missing values add nothing, which keeps the inbox switched off. A malformed
  * database ID throws so a deploy never binds the wrong thing. The Turnstile
@@ -141,12 +143,15 @@ const D1_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  * @returns {{ d1_databases: { binding: string, database_name: string, database_id: string }[], vars: Record<string, string> }}
  */
 export function inquiryConfigFor(env = {}) {
+  const target = (env.DEPLOY_TARGET || "production").trim().toLowerCase() === "staging" ? "staging" : "production";
   const id = (env.INQUIRIES_DB_ID ?? "").trim().toLowerCase();
   const siteKey = (env.TURNSTILE_SITE_KEY ?? "").trim();
   if (id && !D1_ID.test(id)) throw new Error("INQUIRIES_DB_ID must be the D1 database UUID from `wrangler d1 create`.");
   if (siteKey && !/^[0-9A-Za-z_-]{10,100}$/.test(siteKey)) throw new Error("TURNSTILE_SITE_KEY does not look like a Turnstile site key.");
   return {
-    d1_databases: id ? [{ binding: "INQUIRIES_DB", database_name: "gemsforge-inquiries", database_id: id }] : [],
+    // The name matches the database created for this target (docs/owner-inbox.md), so
+    // wrangler commands that read the generated config find the same database as its ID.
+    d1_databases: id ? [{ binding: "INQUIRIES_DB", database_name: `gemsforge-inquiries-${target}`, database_id: id }] : [],
     vars: siteKey ? { TURNSTILE_SITE_KEY: siteKey } : {},
   };
 }
