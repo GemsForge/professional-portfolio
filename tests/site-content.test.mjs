@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   DEFAULT_HOMEPAGE_CONTENT,
   HOMEPAGE_FIELDS,
+  HOMEPAGE_POSTS,
   applyHomepageContent,
   NETWORK_ERROR,
   linkError,
@@ -12,6 +13,7 @@ import {
   validateHomepageContent,
 } from '../lib/homepage-content.ts';
 import { publishedHomepage, siteContentRequest } from '../lib/site-content-server.ts';
+import { PORTFOLIO_POSTS } from '../scripts/project-catalog.mts';
 
 /**
  * Homepage content editing (#158): validation, owner-only access, draft and
@@ -251,3 +253,59 @@ test('a failed first load shows an error with a retry instead of a misleading fo
   assert.match(hook, /const retry = useCallback\(async \(\) => \{\s*setMessage\(""\);\s*setStatus\("loading"\);\s*apply\(await fetchEditorState\(\), true\);/);
 });
 
+
+/* Editable project posts (#93): the owner chooses which project posts the homepage grid shows. */
+
+test('every homepage project post is listed for the editor and has a tile and viewer slot', () => {
+  const catalog = PORTFOLIO_POSTS.filter((post) => post.category === 'project').map((post) => post.slug);
+  assert.deepEqual(HOMEPAGE_POSTS.map((post) => post.slug), catalog, 'editor list matches the grid order');
+  for (const slug of catalog) {
+    assert.match(pages['/'], new RegExp(`<!--post:${slug}--><a class="creator-post-tile tile-${slug}"`));
+    assert.match(pages['/'], new RegExp(`<!--postview:${slug}--><article class="post-story" data-post-view="${slug}"`));
+    assert.match(pages['/'], new RegExp(`<!--/postview:${slug}-->`));
+  }
+});
+
+test('hidden posts must be known, leave one post visible, and come back in grid order', () => {
+  assert.deepEqual(validateHomepageContent(edited({ hiddenPosts: undefined })).content.hiddenPosts, [], 'versions before #93 show every post');
+  const ordered = validateHomepageContent(edited({ hiddenPosts: ['hair-log', 'auralogbook', 'hair-log'] }));
+  assert.deepEqual(ordered.content.hiddenPosts, ['auralogbook', 'hair-log']);
+  for (const hiddenPosts of [['not-a-post'], 'auralogbook', [1], HOMEPAGE_POSTS.map((post) => post.slug)]) {
+    const result = validateHomepageContent(edited({ hiddenPosts }));
+    assert.equal(result.ok, false, JSON.stringify(hiddenPosts));
+    assert.deepEqual(result.errors.map((error) => error.field), ['hiddenPosts']);
+  }
+});
+
+test('hiding a post removes its tile, feature tiles, and viewer story and nothing else', () => {
+  const html = applyHomepageContent(pages['/'], validateHomepageContent(edited({ hiddenPosts: ['auralogbook'] })).content);
+  assert.doesNotMatch(html, /data-post-link="auralogbook"|data-post-view="auralogbook"/);
+  assert.doesNotMatch(html, /Quote post: at ADP/, 'the feature tile that follows the post goes with it');
+  for (const { slug } of HOMEPAGE_POSTS.slice(1)) {
+    assert.match(html, new RegExp(`data-post-link="${slug}"`));
+    assert.match(html, new RegExp(`data-post-view="${slug}"`));
+  }
+  assert.equal(applyHomepageContent(pages['/'], DEFAULT_HOMEPAGE_CONTENT), pages['/'], 'nothing hidden by default');
+});
+
+test('post visibility is a draft until published, and restoring an earlier version shows the posts again', async () => {
+  const env = { BUCKET: new Bucket() };
+  await call(env, API, { method: 'PUT', body: { content: edited({}) } });
+  const before = await (await call(env, `${API}/publish`, { method: 'POST' })).json();
+  await call(env, API, { method: 'PUT', body: { content: edited({ hiddenPosts: ['dev-wiki'] }) } });
+  assert.match(await publishedHomepage(env, pages['/']), /data-post-view="dev-wiki"/, 'a saved draft does not hide the post');
+  assert.doesNotMatch(await (await call(env, `${API}/preview?source=draft`)).text(), /data-post-view="dev-wiki"/, 'the draft preview hides it');
+  await call(env, `${API}/publish`, { method: 'POST' });
+  assert.doesNotMatch(await publishedHomepage(env, pages['/']), /data-post-(?:link|view)="dev-wiki"/);
+  await call(env, `${API}/restore`, { method: 'POST', body: { versionId: before.published.versionId } });
+  assert.match(await publishedHomepage(env, pages['/']), /data-post-view="dev-wiki"/);
+  const rejected = await call(env, API, { method: 'PUT', body: { content: edited({ hiddenPosts: HOMEPAGE_POSTS.map((post) => post.slug) }) } });
+  assert.equal(rejected.status, 400);
+});
+
+test('an older version without hidden posts does not count as different work before restore', () => {
+  const { hiddenPosts, ...older } = DEFAULT_HOMEPAGE_CONTENT;
+  assert.deepEqual(hiddenPosts, []);
+  assert.equal(restoreDiscardsWork({ dirty: false, draft: { content: DEFAULT_HOMEPAGE_CONTENT }, published: { content: older } }), false);
+  assert.equal(restoreDiscardsWork({ dirty: false, draft: { content: { ...DEFAULT_HOMEPAGE_CONTENT, hiddenPosts: ['hair-log'] } }, published: { content: older } }), true);
+});

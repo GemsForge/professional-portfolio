@@ -114,6 +114,10 @@
 .home-error{margin:0;color:#b3261e;font-size:14px;font-weight:600}
 .home-group{display:grid;gap:12px;margin:0;padding:14px;border:1px solid var(--line);border-radius:14px}
 .home-group > .studio-button{justify-self:start}
+/* Project post visibility checklist (#93): large touch targets, wraps to two columns when there is room. */
+.home-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin:0;padding:0;list-style:none}
+.home-checks label{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:400}
+.home-checks input{width:20px;height:20px;flex:none}
 .home-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:end}
 .home-link-row{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto}
 .home-remove,.home-reset,.home-device button{min-height:44px;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:transparent;color:var(--ink);font:inherit;font-size:14px;cursor:pointer}

@@ -4,7 +4,9 @@ import { useState, type FormEvent } from "react";
 import { useHomepageEditor, type LibraryImage } from "@/hooks/use-homepage-editor";
 import {
   DEFAULT_HOMEPAGE_CONTENT,
+  HIDDEN_POSTS_LABEL,
   HOMEPAGE_FIELD_LABELS,
+  HOMEPAGE_POSTS,
   HOMEPAGE_LIMITS,
   SITE_CONTENT_API,
   restoreDiscardsWork,
@@ -62,7 +64,8 @@ function GroupError({ field, errors }: { field: string; errors: HomepageFieldErr
 }
 
 /**
- * Owner editor for the homepage profile header (#158): edit approved fields,
+ * Owner editor for the homepage (#158, #93): edit the profile header fields
+ * and choose which project posts appear in the grid,
  * save a private draft, preview it on the real page at desktop or phone width,
  * publish it, or restore an earlier published version.
  *
@@ -186,6 +189,12 @@ export function HomepageEditor() {
             onUpload={(file) => void editor.uploadImage(file)}
           />
 
+          <PostVisibility
+            hidden={content.hiddenPosts ?? []}
+            errors={errors}
+            onChange={(hiddenPosts) => update("hiddenPosts", hiddenPosts)}
+          />
+
           <div className="home-actions">
             <button type="submit" className="studio-button" disabled={busy}>{status === "saving" ? "Saving…" : "Save draft"}</button>
             <button type="button" className="studio-button studio-button-secondary" disabled={busy} onClick={() => void editor.publishDraft()}>
@@ -300,6 +309,47 @@ function AvatarPicker({ images, content, errors, busy, onSelect, onAlt, onUpload
           }}
         />
       </div>
+    </fieldset>
+  );
+}
+
+/**
+ * Project post visibility (#93): one checkbox per homepage project post.
+ * Unchecking hides the post's grid tile and viewer story after the next
+ * publish; it never deletes the post or its case study. The server refuses
+ * hiding every post, and the last checked box is disabled to match.
+ *
+ * @param hidden Slugs currently hidden, from `HomepageContent.hiddenPosts`.
+ * @param onChange Receives the new hidden slug list in grid order.
+ */
+function PostVisibility({ hidden, errors, onChange }: {
+  hidden: string[];
+  errors: HomepageFieldError[];
+  onChange: (hidden: string[]) => void;
+}) {
+  const visibleCount = HOMEPAGE_POSTS.length - hidden.length;
+  const toggle = (slug: string, show: boolean) => {
+    const next = show ? hidden.filter((item) => item !== slug) : [...hidden, slug];
+    onChange(HOMEPAGE_POSTS.map((post) => post.slug as string).filter((item) => next.includes(item)));
+  };
+  return (
+    <fieldset className="home-group" id={fieldId("hiddenPosts")} tabIndex={-1} aria-describedby="home-posts-hint">
+      <legend>{HIDDEN_POSTS_LABEL}</legend>
+      <p className="home-hint" id="home-posts-hint">Unchecked posts leave the homepage grid when you publish. Their case studies stay online, and you can show them again at any time.</p>
+      <GroupError field="hiddenPosts" errors={errors} />
+      <ul className="home-checks">
+        {HOMEPAGE_POSTS.map((post) => {
+          const shown = !hidden.includes(post.slug);
+          return (
+            <li key={post.slug}>
+              <label>
+                <input type="checkbox" checked={shown} disabled={shown && visibleCount === 1} onChange={(event) => toggle(post.slug, event.target.checked)} />
+                {post.label}
+              </label>
+            </li>
+          );
+        })}
+      </ul>
     </fieldset>
   );
 }
