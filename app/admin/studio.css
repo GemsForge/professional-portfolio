@@ -1,0 +1,84 @@
+/*
+ * Owner studio workspace (/admin/ and planned-tool pages).
+ * Page layout and content styles; navigation and chips are in components/studio-nav.css.
+ * Reuses site.css tokens (--bg, --surface, --ink, --muted, --line, --accent-text,
+ * --focus) and the forest sidebar treatment of Manage Project Assets
+ * (lib/image-manager.html) so the two owner surfaces read as one workspace.
+ * Overrides the site's large marketing h1/h2/h3 and section padding inside the studio only.
+ */
+.studio-page{padding-top:32px;padding-bottom:56px}
+/* Navigation and chip styles live in components/studio-nav.css, shared with Manage Project Assets. */
+.studio-layout{display:grid;grid-template-columns:256px minmax(0,1fr);border:1px solid var(--line);border-radius:24px;overflow:hidden;background:var(--surface);box-shadow:var(--shadow-soft)}
+
+/* Main content */
+.studio-main{min-width:0;padding:clamp(20px,3vw,36px);background:var(--bg)}
+.studio-main h1{margin:6px 0 10px;font-size:clamp(32px,4vw,44px);letter-spacing:-1px;line-height:1.1}
+.studio-main h2{margin:0 0 12px;font-size:22px;letter-spacing:-.3px;line-height:1.25}
+.studio-main h3{margin:0;font-size:18px;letter-spacing:-.2px;line-height:1.3}
+.studio-intro{padding-bottom:20px;margin-bottom:24px;border-bottom:1px solid var(--line)}
+.studio-intro .lead{max-width:640px;margin:0;font-size:17px}
+.studio-section{margin-bottom:32px}
+.studio-section-note{margin:-6px 0 14px;color:var(--muted);font-size:15px}
+
+/* Tool cards */
+.studio-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin:0;padding:0;list-style:none}
+.studio-card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+/* Planned cards recede: dashed stronger-line border, no fill, and a quieter link than available tools. */
+.studio-card.is-planned{border:1.5px dashed color-mix(in srgb,var(--muted) 70%,var(--bg));background:transparent}
+.studio-card.is-planned .studio-card-link{color:var(--muted);font-weight:600}
+.studio-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px}
+/* Icon tile: tool icon on a tinted square; planned tools get a muted, dashed tile. */
+.studio-card-icon{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:11px;background:var(--surface-3);color:var(--accent-text)}
+.studio-card.is-planned .studio-card-icon{background:transparent;border:1.5px dashed color-mix(in srgb,var(--muted) 60%,var(--bg));color:var(--muted)}
+.studio-icon-wrap{display:inline-flex;flex:none;line-height:0}
+.studio-icon{width:20px;height:20px}
+.studio-card p{flex:1;margin:0;color:var(--muted);font-size:15px;line-height:1.55}
+/* Live counts from the owner APIs (components/studio-tool-stats.tsx); empty until loaded. */
+.studio-card .studio-stats{flex:none;margin:0;color:var(--ink);font-size:14px;font-weight:600;min-height:1.5em}
+.studio-card .studio-stats:empty{min-height:0}
+.studio-card-link{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--accent-text);font-size:15px;font-weight:700;text-decoration:underline;text-underline-offset:4px}
+
+/* Verb-led buttons on the home: solid for waiting work, outlined on tool cards. */
+.studio-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;align-self:flex-start;min-height:44px;padding:10px 18px;border:1.5px solid var(--accent-text);border-radius:10px;background:var(--accent-text);color:var(--bg);font-size:15px;font-weight:700;line-height:1.2;text-align:center;text-decoration:none}
+.studio-button:hover{background:color-mix(in srgb,var(--accent-text) 85%,var(--ink));border-color:color-mix(in srgb,var(--accent-text) 85%,var(--ink))}
+.studio-button-secondary{background:transparent;color:var(--accent-text)}
+.studio-button-secondary:hover{background:var(--surface-3);border-color:var(--accent-text)}
+
+/* Needs your attention (components/studio-next-actions.tsx): only work waiting on the owner. */
+.studio-attention{margin:0 0 32px;padding:18px 20px;border:1px solid var(--line);border-left:4px solid var(--studio-gold);border-radius:0 16px 16px 0;background:var(--surface)}
+.studio-attention h2{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.studio-heading-icon{color:var(--studio-planned-ink)}
+.studio-attention-status{display:flex;align-items:flex-start;gap:10px}
+.studio-attention-status .studio-icon{margin-top:2px}
+.studio-attention-clear .studio-icon{color:var(--accent-text)}
+.studio-attention-note{margin:0;color:var(--muted);font-size:15px}
+.studio-attention-clear strong{color:var(--ink)}
+.studio-attention-list{display:grid;margin:0;padding:0;list-style:none}
+.studio-attention-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;padding:12px 0;border-top:1px solid var(--line)}
+.studio-attention-item:first-child{border-top:0;padding-top:2px}
+.studio-attention-count{display:grid;place-items:center;min-width:44px;height:44px;padding:0 8px;border-radius:12px;background:var(--studio-planned-bg);color:var(--studio-planned-ink);font-size:20px;font-weight:800}
+.studio-attention-text h3{font-size:17px}
+.studio-attention-text p{margin:2px 0 0;color:var(--muted);font-size:14px;line-height:1.5}
+.studio-attention-list + .studio-attention-note{margin-top:10px}
+
+/* Planned-tool page */
+.studio-notice{display:flex;align-items:flex-start;gap:12px;margin-bottom:28px;padding:14px 16px;border-left:4px solid var(--studio-gold);border-radius:0 10px 10px 0;background:var(--surface)}
+.studio-notice p{margin:0;font-size:15px}
+.studio-scope{margin:0;padding-left:22px;color:var(--muted);font-size:16px}
+.studio-scope li{padding:3px 0}
+.studio-actions{display:flex;flex-wrap:wrap;gap:4px 24px}
+
+/* Phone and tablet: the navigation stacks above the content (its collapsed menu is in studio-nav.css). */
+@media (max-width:900px){
+  .studio-layout{grid-template-columns:1fr;border-radius:18px}
+}
+@media (max-width:600px){
+  .studio-page{padding-top:16px;padding-left:12px;padding-right:12px}
+  .studio-main{padding:18px 16px}
+  .studio-cards{grid-template-columns:1fr}
+  .studio-attention{padding:16px}
+  .studio-attention-item{grid-template-columns:auto minmax(0,1fr)}
+  .studio-attention-item .studio-button{grid-column:1 / -1;width:100%}
+}
+
+.studio-button .studio-icon,.studio-card-link .studio-icon{width:18px;height:18px}
