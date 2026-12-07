@@ -23,7 +23,8 @@ import {
 } from "@/lib/owner-dashboard";
 import { requestJson } from "@/lib/homepage-content";
 
-const RECENT_PAGE = 10;
+/** Recent items shown before "Show all"; kept short so the panel never dominates the page. */
+const RECENT_PAGE = 5;
 
 /** One panel: heading, a summary chip, an optional source link, its stale or updated note, then its list. */
 function Panel({ id, title, summary, summaryTone, part, name, source, wide, children }: {
@@ -95,7 +96,7 @@ export function OwnerDashboard() {
 
   const status = refreshStatus(snapshot);
   const today = todayItems(snapshot, now);
-  const cards = kpiCards(snapshot);
+  const cards = kpiCards(snapshot, now);
   const projects = section(snapshot, "projects");
   const tasks = section(snapshot, "tasks");
   const calendar = section(snapshot, "calendar");
@@ -146,8 +147,9 @@ export function OwnerDashboard() {
               <span className={`dash-chip dash-chip-${kpi.chip.tone}`}>{kpi.chip.text}</span>
             </span>
             <strong className="dash-kpi-value">{kpi.value ?? "—"}</strong>
-            {/* The banner already says when everything refreshed, so a card only repeats its date when that data is stale. */}
-            <span className="dash-kpi-detail">{kpi.detail}{kpi.tone === "stale" ? ` · ${kpi.freshness}` : ""}</span>
+            <span className="dash-kpi-detail">{kpi.detail}</span>
+            {/* The banner already says when everything refreshed; a stale card says why and how old its data is. */}
+            {kpi.staleNote ? <span className="dash-kpi-stale-note" title={kpi.freshness}>{kpi.staleNote}</span> : null}
             {kpi.sourceUrl ? <a className="dash-source" href={kpi.sourceUrl} target="_blank" rel="noopener noreferrer">Open source<span className="visually-hidden"> for {kpi.label.toLowerCase()} (opens in a new tab)</span></a> : null}
           </li>
         ))}
@@ -189,7 +191,45 @@ export function OwnerDashboard() {
           </ul>
         </Panel>
 
-        <Panel id="dash-recent" title="Recent progress" summary={summaryFor(activity, `${recentCount} recent ${recentCount === 1 ? "item" : "items"}`)} summaryTone={activity.error || partial ? "warn" : undefined}
+        <Panel id="dash-sites" title="Site health" summaryTone={down ? "bad" : cloud.error || workerErrors ? "warn" : undefined}
+          summary={summaryFor(cloud, down ? `${down} down` : workerErrors ? `${workerErrors} Worker error${workerErrors === 1 ? "" : "s"}` : countText(num(field(cloud.value, "hostedCount")), "up"))}
+          part={cloud} name="Cloudflare" source={{ href: safeUrl(field(cloud.value, "sourceUrl")), label: "Open Cloudflare" }}>
+          <ul className="dash-list">
+            {sites.length ? sites.map((site, index) => {
+              const errors = num(site.errors);
+              const http = num(site.httpStatus);
+              const health = site.up === true ? { text: `Up${http ? ` · ${http}` : ""}`, tone: "" } : site.up === false ? { text: `Down${http ? ` · ${http}` : ""}`, tone: "dash-chip-bad" } : { text: "Not checked", tone: "dash-chip-quiet" };
+              return (
+                <li key={str(site.hostname) || index}>
+                  <ItemTitle title={str(site.hostname)} url={safeUrl(site.url)} />
+                  <span className="dash-meta">
+                    <span className={`dash-chip ${health.tone}`}>{health.text}</span>
+                    <span>{errors === null ? str(site.monitoring) || "Worker errors unavailable" : `${errors} Worker error${errors === 1 ? "" : "s"} in 24 h`}</span>
+                    <span>{toDate(site.deployedAt) ? `Deployed ${dateText(site.deployedAt)}` : str(site.worker) ? "Deployment time unavailable" : "Hosted outside Cloudflare Workers"}</span>
+                  </span>
+                </li>
+              );
+            }) : <li className="dash-empty">No production sites mapped.</li>}
+          </ul>
+        </Panel>
+
+        <Panel id="dash-folders" title="Work folders" wide summary={summaryFor(documents, `${folders.length} ${folders.length === 1 ? "folder" : "folders"}`)} summaryTone={documents.error ? "warn" : undefined}
+          part={documents} name="Drive" source={{ href: safeUrl(field(documents.value, "sourceUrl")), label: "Open Drive" }}>
+          <ul className="dash-list dash-folders">
+            {folders.length ? folders.map((folder, index) => {
+              const files = list(folder.files).length;
+              return (
+                <li key={str(folder.label) || index}>
+                  <ItemTitle title={str(folder.label)} url={safeUrl(folder.url)} />
+                  <span className="dash-meta"><span>{files} recent file{files === 1 ? "" : "s"}</span></span>
+                </li>
+              );
+            }) : <li className="dash-empty">No folders selected.</li>}
+          </ul>
+        </Panel>
+
+        {/* Recent progress is the longest list, so it goes last at full width instead of stretching one column. */}
+        <Panel id="dash-recent" title="Recent progress" wide summary={summaryFor(activity, `${recentCount} recent ${recentCount === 1 ? "item" : "items"}`)} summaryTone={activity.error || partial ? "warn" : undefined}
           part={activity} name="Activity">
           <p className="dash-muted">Last 14 days{partial ? " · some sources could not be read, so counts may be incomplete" : ""}</p>
           {filters.length > 2 ? (
@@ -217,43 +257,6 @@ export function OwnerDashboard() {
           {filtered.length > RECENT_PAGE ? (
             <button type="button" className="dash-filter" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all ${filtered.length}`}</button>
           ) : null}
-        </Panel>
-
-        <Panel id="dash-sites" title="Site health" summaryTone={down ? "bad" : cloud.error || workerErrors ? "warn" : undefined}
-          summary={summaryFor(cloud, down ? `${down} down` : workerErrors ? `${workerErrors} Worker error${workerErrors === 1 ? "" : "s"}` : countText(num(field(cloud.value, "hostedCount")), "up"))}
-          part={cloud} name="Cloudflare" source={{ href: safeUrl(field(cloud.value, "sourceUrl")), label: "Open Cloudflare" }}>
-          <ul className="dash-list">
-            {sites.length ? sites.map((site, index) => {
-              const errors = num(site.errors);
-              const http = num(site.httpStatus);
-              const health = site.up === true ? { text: `Up${http ? ` · ${http}` : ""}`, tone: "" } : site.up === false ? { text: `Down${http ? ` · ${http}` : ""}`, tone: "dash-chip-bad" } : { text: "Not checked", tone: "dash-chip-quiet" };
-              return (
-                <li key={str(site.hostname) || index}>
-                  <ItemTitle title={str(site.hostname)} url={safeUrl(site.url)} />
-                  <span className="dash-meta">
-                    <span className={`dash-chip ${health.tone}`}>{health.text}</span>
-                    <span>{errors === null ? str(site.monitoring) || "Worker errors unavailable" : `${errors} Worker error${errors === 1 ? "" : "s"} in 24 h`}</span>
-                    <span>{toDate(site.deployedAt) ? `Deployed ${dateText(site.deployedAt)}` : str(site.worker) ? "Deployment time unavailable" : "Hosted outside Cloudflare Workers"}</span>
-                  </span>
-                </li>
-              );
-            }) : <li className="dash-empty">No production sites mapped.</li>}
-          </ul>
-        </Panel>
-
-        <Panel id="dash-folders" title="Work folders" wide summary={summaryFor(documents, `${folders.length} folders`)} summaryTone={documents.error ? "warn" : undefined}
-          part={documents} name="Drive" source={{ href: safeUrl(field(documents.value, "sourceUrl")), label: "Open Drive" }}>
-          <ul className="dash-list dash-folders">
-            {folders.length ? folders.map((folder, index) => {
-              const files = list(folder.files).length;
-              return (
-                <li key={str(folder.label) || index}>
-                  <ItemTitle title={str(folder.label)} url={safeUrl(folder.url)} />
-                  <span className="dash-meta"><span>{files} recent file{files === 1 ? "" : "s"}</span></span>
-                </li>
-              );
-            }) : <li className="dash-empty">No folders selected.</li>}
-          </ul>
         </Panel>
       </div>
     </div>
