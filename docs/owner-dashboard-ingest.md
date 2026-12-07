@@ -227,10 +227,11 @@ How it runs (`lib/owner-dashboard-google.ts`):
   push.
 - It reads the same tabs as `readConfig_` (Projects, NotionTasks, Calendars,
   DriveFolders, Highlights), keeps only `Enabled = yes` rows, and saves them
-  to `owner/dashboard/config.json`. An Apps Script push no longer replaces
-  that file.
-- The same tick then refreshes **calendar** (one request per enabled
-  calendar, 13 weeks back to 7 days ahead, as `loadCalendar_`) and
+  to `owner/dashboard/config.json`. While those reads succeed, an Apps Script
+  push no longer replaces that file; before the first good read, or while
+  reads fail, the pushed mappings are still saved.
+- The same tick then refreshes **calendar** (one request per page of each enabled
+  calendar, usually one, 13 weeks back to 7 days ahead, as `loadCalendar_`) and
   **documents** (one request per enabled folder, its three newest files, as
   `loadDocuments_`). An unreadable calendar or folder fails only its section,
   with its label in the note. While `DASHBOARD_WORKER_REFRESH` is `on`, a push
