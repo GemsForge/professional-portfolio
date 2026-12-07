@@ -18,12 +18,20 @@ interface Comparison {
 const JSON_HEADERS = { Accept: "application/json", "Content-Type": "application/json" };
 
 /**
+ * How to undo an import into a site that had never published: go back to the
+ * built page, as described in docs/release-flow.md ("Promoting reviewed content").
+ */
+const FIRST_PUBLISH_ROLLBACK = "Nothing was published here before, so there is no version to restore. To go back to the built page, delete site-content/homepage/published.json from this site's storage bucket (see the release runbook); visitors see the built page again within 30 seconds.";
+
+/**
  * Owner-only content promotion (#164): export this environment's published
  * homepage as a package, or review a package from another environment and
  * import it as a draft.
  *
  * Importing never publishes. The draft is previewed and published in Site
  * content, and the import record names the version to restore to roll back.
+ * When nothing was published before an import there is no version to restore,
+ * so the text points to `FIRST_PUBLISH_ROLLBACK` (docs/release-flow.md).
  * All checks (schema, links, identity of the source, media) run on the server
  * in `lib/content-promotion-server.ts`; this component only shows the results.
  */
@@ -86,7 +94,7 @@ export function ContentPromotion() {
     });
     if (data) {
       setComparison(null);
-      setMessage(`Imported as a draft. Visitors still see the published homepage. Preview and publish it in Site content.${data.record.replacesVersionId ? ` To undo after publishing, restore version ${data.record.replacesVersionId}.` : ""}`);
+      setMessage(`Imported as a draft. Visitors still see the published homepage. Preview and publish it in Site content.${data.record.replacesVersionId ? ` To undo after publishing, restore version ${data.record.replacesVersionId}.` : ` ${FIRST_PUBLISH_ROLLBACK}`}`);
       await load();
     } else {
       setComparison({ ...comparison, errors: errors?.length ? errors : [] });
@@ -143,6 +151,7 @@ export function ContentPromotion() {
                 </tbody>
               </table>
             )}
+            {canImport && !comparison.publishedVersionId ? <p className="home-hint">{FIRST_PUBLISH_ROLLBACK}</p> : null}
             {draft && canImport ? <p className="home-hint">Importing replaces the current homepage draft saved {new Date(draft.savedAt).toLocaleString()}.</p> : null}
             <div className="home-actions">
               <button type="button" className="studio-button" disabled={!canImport || busy} onClick={() => void importDraft()}>{busy ? "Working…" : "Import as draft"}</button>
@@ -159,8 +168,8 @@ export function ContentPromotion() {
             {imports.map((record) => (
               <li key={record.importId}>
                 <strong>{new Date(record.importedAt).toLocaleString()}</strong> by {record.reviewer}: {record.source.environment} version {record.source.versionId}.{" "}
-                {record.publishedAs ? `Published here as ${record.publishedAs}.` : "Not published yet."}{" "}
-                {record.replacesVersionId ? `Roll back by restoring ${record.replacesVersionId}.` : "Nothing was published here before this import."}
+                {record.publishedAs ? `Published here as ${record.publishedAs}.` : "Not published unchanged yet."}{" "}
+                {record.replacesVersionId ? `Roll back by restoring ${record.replacesVersionId}.` : FIRST_PUBLISH_ROLLBACK}
               </li>
             ))}
           </ul>

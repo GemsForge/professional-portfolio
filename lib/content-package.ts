@@ -17,7 +17,9 @@
  *   already exist, published, in the destination (checked by the server).
  */
 import {
+  HIDDEN_POSTS_LABEL,
   HOMEPAGE_FIELD_LABELS,
+  HOMEPAGE_POSTS,
   type HomepageContent,
   type HomepageFieldError,
   validateHomepageContent,
@@ -160,6 +162,7 @@ export function validateContentPackage(input: unknown, destination: Destination)
     errors.push({ field: "source.sha", message: "The package commit is not a Git SHA." });
   }
   if (typeof input.exportedAt !== "string" || Number.isNaN(Date.parse(input.exportedAt))) errors.push({ field: "exportedAt", message: "The package export time is missing." });
+  // Shape only here; the server also requires an owner email (`OWNER_EMAILS`), which this isomorphic module cannot import.
   if (typeof input.exportedBy !== "string" || !input.exportedBy.includes("@")) errors.push({ field: "exportedBy", message: "The package does not say who exported it." });
 
   const content = validateHomepageContent(input.content);
@@ -194,9 +197,10 @@ export function validateContentPackage(input: unknown, destination: Destination)
   };
 }
 
-/** Renders one field as readable text for the diff. */
+/** Renders one field as readable text for the diff; hidden posts (#93) are listed by their editor labels. */
 function fieldText(content: HomepageContent, field: keyof HomepageContent | "avatar.src" | "avatar.alt"): string {
   switch (field) {
+    case "hiddenPosts": return (content.hiddenPosts ?? []).map((slug) => HOMEPAGE_POSTS.find((post) => post.slug === slug)?.label ?? slug).join("\n");
     case "highlights": return content.highlights.join("\n");
     case "links": return content.links.map((link) => `${link.label} → ${link.href}`).join("\n");
     case "avatar.src": return content.avatar.src;
@@ -210,15 +214,16 @@ function fieldText(content: HomepageContent, field: keyof HomepageContent | "ava
  * Field-level comparison of the destination's live content with a package.
  * Only changed fields are returned, in homepage order; `before` is empty
  * when the destination has never published (it shows the built page).
+ * `hiddenPosts` lists the posts left out of the grid; missing counts as none.
  */
 export function diffHomepageContent(before: HomepageContent | null, after: HomepageContent): ContentDiffEntry[] {
-  const fields = ["name", "role", "focus", "highlights", "location", "links", "avatar.src", "avatar.alt"] as const;
+  const fields = ["name", "role", "focus", "highlights", "location", "links", "avatar.src", "avatar.alt", "hiddenPosts"] as const;
   const entries: ContentDiffEntry[] = [];
   for (const field of fields) {
     const was = before ? fieldText(before, field) : "";
     const now = fieldText(after, field);
     if (was === now) continue;
-    const label = field === "avatar.src" ? "Profile photo" : field === "avatar.alt" ? "Profile photo alt text" : HOMEPAGE_FIELD_LABELS[field];
+    const label = field === "avatar.src" ? "Profile photo" : field === "avatar.alt" ? "Profile photo alt text" : field === "hiddenPosts" ? `${HIDDEN_POSTS_LABEL} (hidden)` : HOMEPAGE_FIELD_LABELS[field];
     entries.push({ field, label, before: was, after: now });
   }
   return entries;

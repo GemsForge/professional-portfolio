@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { CONTENT_PACKAGE_SCHEMA, PROMOTION_API, diffHomepageContent, validateContentPackage } from '../lib/content-package.ts';
 import { contentPromotionRequest } from '../lib/content-promotion-server.ts';
-import { DEFAULT_HOMEPAGE_CONTENT } from '../lib/homepage-content.ts';
+import { DEFAULT_HOMEPAGE_CONTENT, HOMEPAGE_POSTS } from '../lib/homepage-content.ts';
 import { siteContentRequest } from '../lib/site-content-server.ts';
 
 /**
@@ -15,7 +15,16 @@ import { siteContentRequest } from '../lib/site-content-server.ts';
 /** In-memory stand-in for an R2 bucket with etag-conditional writes (same as site-content tests). */
 class Bucket {
   data = new Map(); version = 0;
-  async put(key, value, options = {}) { const old = this.data.get(key); if (options.onlyIf && old?.etag !== options.onlyIf.etagMatches) return null; const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value; const etag = String(++this.version); this.data.set(key, { bytes, etag }); return { etag }; }
+  async put(key, value, options = {}) {
+    const old = this.data.get(key);
+    // Match both R2 conditions used by the editor: an ETag or first-write-only.
+    if (options.onlyIf instanceof Headers && options.onlyIf.get('If-None-Match') === '*' && old) return null;
+    if (options.onlyIf && !(options.onlyIf instanceof Headers) && old?.etag !== options.onlyIf.etagMatches) return null;
+    const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value;
+    const etag = String(++this.version);
+    this.data.set(key, { bytes, etag });
+    return { etag };
+  }
   async get(key) { const item = this.data.get(key); return item ? { etag: item.etag, body: item.bytes, json: async () => JSON.parse(new TextDecoder().decode(item.bytes)) } : null; }
   async list({ prefix }) { return { objects: [...this.data.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }; }
   async delete(keys) { for (const k of Array.isArray(keys) ? keys : [keys]) this.data.delete(k); }
@@ -26,6 +35,8 @@ const prodSite = 'https://www.gemsforge.com';
 const ownerHeaders = (origin) => ({ 'oai-authenticated-user-id': 'owner-id', 'oai-authenticated-user-email': 'forgekeeper@gemsforge.com', Origin: origin });
 const pages = JSON.parse(await readFile(new URL('../lib/static-pages.json', import.meta.url), 'utf8'));
 const edited = (patch = {}) => ({ ...structuredClone(DEFAULT_HOMEPAGE_CONTENT), ...patch });
+/** A valid staging export used to exercise production import failures. */
+const testPackage = (patch = {}) => ({ schema: CONTENT_PACKAGE_SCHEMA, surface: 'homepage', source: { environment: 'staging', host: 'portfolio-staging.gemsforge.com', sha: null, versionId: '2026-12-07T10-00-00-000Z-abcdef12', publishedAt: '2026-12-07T10:00:00.000Z' }, exportedAt: '2026-12-07T11:00:00.000Z', exportedBy: 'forgekeeper@gemsforge.com', content: edited({ role: 'Staged' }), ...patch });
 
 function promote(env, site, target, path, { method = 'GET', body, headers = ownerHeaders(site) } = {}) {
   const init = { method, headers: { ...headers, ...(body ? { 'Content-Type': 'application/json' } : {}) } };
@@ -125,6 +136,55 @@ test('an import refuses to replace a draft that changed after the comparison', a
   assert.equal((await (await content(production, prodSite)).json()).draft.content.role, 'Live');
 });
 
+test('a first-draft race keeps the other tab’s draft and removes the rejected import audit', async () => {
+  class RacingBucket extends Bucket {
+    raced = false;
+    async put(key, value, options) {
+      // The other tab saves after import reads an empty draft, before its conditional write.
+      if (key.includes('/imports/') && !this.raced) {
+        this.raced = true;
+        await super.put('site-content/homepage/draft.json', JSON.stringify({ content: edited({ role: 'Other tab' }), savedAt: '2026-12-07T12:00:00.000Z' }));
+      }
+      return super.put(key, value, options);
+    }
+  }
+  const production = { BUCKET: new RacingBucket() };
+  const response = await promote(production, prodSite, 'production', '/import', { method: 'POST', body: { package: testPackage(), baseSavedAt: null } });
+  assert.equal(response.status, 409);
+  assert.equal((await (await content(production, prodSite)).json()).draft.content.role, 'Other tab');
+  assert.deepEqual((await (await promote(production, prodSite, 'production', '/imports')).json()).imports, []);
+});
+
+test('failed audit copy leaves the draft unchanged and permits a retry', async () => {
+  class FailingBucket extends Bucket {
+    failCopy = true;
+    async put(key, value, options) {
+      if (key.includes('/import-content/') && this.failCopy) {
+        this.failCopy = false;
+        throw new Error('storage copy failed');
+      }
+      return super.put(key, value, options);
+    }
+  }
+  const production = { BUCKET: new FailingBucket() };
+  const body = { package: testPackage(), baseSavedAt: null };
+  await assert.rejects(promote(production, prodSite, 'production', '/import', { method: 'POST', body }), /storage copy failed/);
+  assert.equal((await (await content(production, prodSite)).json()).draft, null);
+  assert.deepEqual((await (await promote(production, prodSite, 'production', '/imports')).json()).imports, []);
+  assert.equal((await promote(production, prodSite, 'production', '/import', { method: 'POST', body })).status, 201);
+});
+
+test('compare and import reject a package exported by a non-owner', async () => {
+  const production = { BUCKET: new Bucket() };
+  const body = { package: testPackage({ exportedBy: 'other@example.com' }), baseSavedAt: null };
+  for (const action of ['/compare', '/import']) {
+    const response = await promote(production, prodSite, 'production', action, { method: 'POST', body });
+    assert.equal(response.status, 422);
+    assert.ok((await response.json()).errors.some((error) => error.field === 'exportedBy'));
+  }
+  assert.equal((await (await content(production, prodSite)).json()).draft, null);
+});
+
 test('packages with an unsupported schema, the same environment, unsafe content, cross-environment links, or missing media are rejected', async () => {
   const destination = { environment: 'production', host: 'www.gemsforge.com' };
   const base = { schema: CONTENT_PACKAGE_SCHEMA, surface: 'homepage', source: { environment: 'staging', host: 'portfolio-staging.gemsforge.com', sha: 'abc1234', versionId: '2026-12-07T10-00-00-000Z-abcdef12', publishedAt: '2026-12-07T10:00:00.000Z' }, exportedAt: '2026-12-07T11:00:00.000Z', exportedBy: 'forgekeeper@gemsforge.com', content: edited() };
@@ -156,6 +216,9 @@ test('the diff lists only changed fields in homepage order, against the built pa
   const links = diffHomepageContent(edited(), edited({ links: [{ label: 'GitHub', href: 'https://github.com/GemCode' }] }));
   assert.deepEqual(links.map((e) => e.field), ['links']);
   assert.equal(links[0].after, 'GitHub → https://github.com/GemCode');
+  const hiddenPosts = diffHomepageContent(edited(), edited({ hiddenPosts: [HOMEPAGE_POSTS[0].slug] }));
+  assert.deepEqual(hiddenPosts.map((entry) => entry.field), ['hiddenPosts']);
+  assert.equal(hiddenPosts[0].after, HOMEPAGE_POSTS[0].label);
 });
 
 test('the worker routes the promotion API before the public pages', async () => {

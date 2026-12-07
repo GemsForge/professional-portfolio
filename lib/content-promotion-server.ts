@@ -12,7 +12,20 @@
  * #158 editor previews and publishes) and an audit record. It never writes
  * `published.json`, versions, or media, so production is unchanged until the
  * owner previews and publishes the draft. Rolling back is a restore of the
- * record's `replacesVersionId`, with no Worker rollback.
+ * record's `replacesVersionId`, with no Worker rollback. When nothing was
+ * published before (`replacesVersionId: null`), rolling back means returning
+ * to the built page; see docs/release-flow.md, "Promoting reviewed content".
+ *
+ * Import order: the audit record and content copy are written in sequence, then the
+ * draft is replaced under the editor's own conditional write
+ * (`draftUnchanged`), so an import can never leave a draft with no record. If
+ * the draft write loses a race (409) or fails, the audit objects are removed
+ * again on a best-effort basis. A cleanup failure can leave an orphaned
+ * record, so storage failures still need inspection before retrying.
+ *
+ * Identity: `isOwner` admits only verified owner emails, so the reviewer is
+ * always an owner, and a package is accepted only when its `exportedBy` is
+ * one of the same `OWNER_EMAILS`.
  */
 import {
   MAX_PACKAGE_BYTES,
@@ -26,8 +39,9 @@ import {
   type Destination,
   type ImportRecord,
 } from "./content-package.ts";
-import { MEDIA_IMAGE_PATTERN, type HomepageDraft, type HomepageFieldError, type HomepageVersion } from "./homepage-content.ts";
-import { isOwner } from "./media-server.ts";
+import { MEDIA_IMAGE_PATTERN, sameHomepageContent, type HomepageDraft, type HomepageFieldError, type HomepageVersion } from "./homepage-content.ts";
+import { OWNER_EMAILS, isOwner } from "./media-server.ts";
+import { draftUnchanged, nextSavedAt, readStored } from "./site-content-server.ts";
 
 /** Same keys as `lib/site-content-server.ts`; the tests assert they match. */
 export const HOMEPAGE_PREFIX = "site-content/homepage/";
@@ -38,6 +52,13 @@ const IMPORT_PREFIX = `${HOMEPAGE_PREFIX}imports/`;
 /** The exact imported draft, kept apart from the records so listing stays one key per import. */
 const IMPORT_CONTENT_PREFIX = `${HOMEPAGE_PREFIX}import-content/`;
 const HISTORY_LIMIT = 20;
+/**
+ * Most published versions read when matching imports to the version that
+ * published them. Only versions published at or after the oldest listed
+ * import are read, oldest first, so this bounds the request without missing a
+ * publish unless more than this many versions followed that import.
+ */
+const PUBLISHED_SCAN_LIMIT = 100;
 
 const PRIVATE_HEADERS = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" };
 
@@ -61,8 +82,8 @@ async function readJson<T>(bucket: R2Bucket, key: string): Promise<T | null> {
   return object ? object.json<T>() : null;
 }
 
-/** Newest-first records under a prefix whose keys sort by time. */
-async function recent<T>(bucket: R2Bucket, prefix: string, limit = HISTORY_LIMIT): Promise<T[]> {
+/** Every key under a prefix, sorted ascending (import and version keys sort by time). */
+async function keysUnder(bucket: R2Bucket, prefix: string): Promise<string[]> {
   const keys: string[] = [];
   let cursor: string | undefined;
   do {
@@ -70,8 +91,38 @@ async function recent<T>(bucket: R2Bucket, prefix: string, limit = HISTORY_LIMIT
     keys.push(...page.objects.map((object) => object.key));
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
-  const records = await Promise.all(keys.sort().reverse().slice(0, limit).map((key) => readJson<T>(bucket, key)));
+  return keys.sort();
+}
+
+/** Reads the given keys, dropping any that vanished meanwhile. */
+async function readAll<T>(bucket: R2Bucket, keys: string[]): Promise<T[]> {
+  const records = await Promise.all(keys.map((key) => readJson<T>(bucket, key)));
   return records.filter((record) => record !== null) as T[];
+}
+
+/** Turns an ISO time into the key-safe form used at the start of import and version ids. */
+const timeKey = (iso: string) => iso.replace(/[:.]/g, "-");
+
+/**
+ * Pairs each import with the first version published at or after it whose
+ * content is the imported content, compared after the same normalisation the
+ * editor applies when reading storage (`readStored`, `sameHomepageContent`).
+ * An import that was edited before publishing has no match, by design: the
+ * live page is then not the reviewed package.
+ */
+async function withPublishedAs(bucket: R2Bucket, imports: ImportRecord[]): Promise<ImportRecord[]> {
+  if (!imports.length) return [];
+  const oldest = timeKey(imports[imports.length - 1].importedAt);
+  const versionKeys = (await keysUnder(bucket, VERSION_PREFIX)).filter((key) => key.slice(VERSION_PREFIX.length) >= oldest);
+  const versions = await readAll<HomepageVersion>(bucket, versionKeys.slice(0, PUBLISHED_SCAN_LIMIT));
+  const cleanVersions = versions.map((version) => ({ version, clean: readStored(version.content) }));
+  const drafts = await Promise.all(imports.map((record) => readJson<ImportedDraft>(bucket, `${IMPORT_CONTENT_PREFIX}${record.importId}.json`)));
+  return imports.map((record, index) => {
+    const imported = drafts[index] ? readStored(drafts[index]!.content) : null;
+    const match = imported?.ok && cleanVersions.find(({ version, clean }) =>
+      version.publishedAt >= record.importedAt && clean.ok && sameHomepageContent(clean.content, imported.content));
+    return { ...record, publishedAs: match ? match.version.versionId : null };
+  });
 }
 
 /**
@@ -107,6 +158,10 @@ async function checkPackage(bucket: R2Bucket, input: unknown, destination: Desti
   const result = validateContentPackage(input, destination);
   if (!result.ok) return result;
   const errors = await mediaErrors(bucket, result.pkg);
+  // Only a package an owner exported may be promoted; the reviewer is already an owner (`isOwner`).
+  if (!OWNER_EMAILS.has(result.pkg.exportedBy.trim().toLowerCase())) {
+    errors.unshift({ field: "exportedBy", message: `${result.pkg.exportedBy} is not a portfolio owner. Only packages exported by an owner can be imported; export it again while signed in as an owner.` });
+  }
   return errors.length ? { ok: false as const, errors } : result;
 }
 
@@ -136,18 +191,9 @@ export async function contentPromotionRequest(request: Request, env: Cloudflare.
   }
 
   if (request.method === "GET" && action === "imports") {
-    const [imports, versions] = await Promise.all([
-      recent<ImportRecord>(bucket, IMPORT_PREFIX),
-      recent<HomepageVersion>(bucket, VERSION_PREFIX),
-    ]);
-    const drafts = await Promise.all(imports.map((record) => readJson<ImportedDraft>(bucket, `${IMPORT_CONTENT_PREFIX}${record.importId}.json`)));
-    const withPublished = imports.map((record, index) => {
-      const content = drafts[index]?.content;
-      // The first version published after the import with exactly the imported content.
-      const match = content && [...versions].reverse().find((version) => version.publishedAt >= record.importedAt && JSON.stringify(version.content) === JSON.stringify(content));
-      return { ...record, publishedAs: match ? match.versionId : null };
-    });
-    return json({ imports: withPublished, environment: destination.environment });
+    const importKeys = (await keysUnder(bucket, IMPORT_PREFIX)).reverse().slice(0, HISTORY_LIMIT);
+    const imports = await readAll<ImportRecord>(bucket, importKeys);
+    return json({ imports: await withPublishedAs(bucket, imports), environment: destination.environment });
   }
 
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
@@ -177,28 +223,44 @@ export async function contentPromotionRequest(request: Request, env: Cloudflare.
     if ((current?.savedAt ?? null) !== baseSavedAt) {
       return json({ error: "The homepage draft changed since you compared. Compare again before importing." }, 409);
     }
-    const now = new Date();
-    const importId = `${now.toISOString().replace(/[:.]/g, "-")}-${crypto.randomUUID().slice(0, 8)}`;
+    // Always later than the draft it replaces, so a stale editor tab's savedAt cannot match it.
+    // `importedAt` stays the real clock time, which `withPublishedAs` compares with publish times.
+    const importedAt = new Date().toISOString();
+    const savedAt = nextSavedAt(current?.savedAt ?? null, Date.parse(importedAt));
+    const importId = `${timeKey(importedAt)}-${crypto.randomUUID().slice(0, 8)}`;
     const draft: ImportedDraft = {
       content: checked.pkg.content,
-      savedAt: now.toISOString(),
+      savedAt,
       importedFrom: { importId, source: checked.pkg.source, reviewer },
     };
-    const written = await bucket.put(DRAFT_KEY, JSON.stringify(draft), draftObject ? { onlyIf: { etagMatches: draftObject.etag } } : undefined);
-    if (!written) return json({ error: "The homepage draft changed since you compared. Compare again before importing." }, 409);
     const record: ImportRecord = {
       importId,
-      importedAt: draft.savedAt,
+      importedAt,
       reviewer,
       source: checked.pkg.source,
       destination: destination.environment,
       replacesVersionId: published?.versionId ?? null,
       draftSavedAt: draft.savedAt,
     };
-    await Promise.all([
-      bucket.put(`${IMPORT_PREFIX}${importId}.json`, JSON.stringify(record)),
-      bucket.put(`${IMPORT_CONTENT_PREFIX}${importId}.json`, JSON.stringify(draft)),
-    ]);
+    // Audit first, then the draft under the editor's condition (the same etag,
+    // or still absent for a first draft). Write audit objects in sequence so a
+    // rejected write cannot finish after cleanup and leave an orphaned record.
+    // Cleanup is best effort and never hides the original storage failure.
+    const auditKeys = [`${IMPORT_PREFIX}${importId}.json`, `${IMPORT_CONTENT_PREFIX}${importId}.json`];
+    const discardAudit = () => bucket.delete(auditKeys).catch(() => undefined);
+    let written: R2Object | null;
+    try {
+      await bucket.put(auditKeys[0], JSON.stringify(record));
+      await bucket.put(auditKeys[1], JSON.stringify(draft));
+      written = await bucket.put(DRAFT_KEY, JSON.stringify(draft), { onlyIf: draftUnchanged(draftObject) });
+    } catch (error) {
+      await discardAudit();
+      throw error;
+    }
+    if (!written) {
+      await discardAudit();
+      return json({ error: "The homepage draft changed since you compared. Compare again before importing." }, 409);
+    }
     return json({ imported: true, draft, record }, 201);
   }
 
