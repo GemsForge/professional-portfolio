@@ -15,8 +15,8 @@
  *
  * Routes (all owner-only; writes also require a same-origin request):
  * - `GET    /api/site-content/homepage`          draft, published version, history, defaults
- * - `PUT    /api/site-content/homepage`          save the draft `{ content }`
- * - `POST   /api/site-content/homepage/publish`  publish the saved draft
+ * - `PUT    /api/site-content/homepage`          save the draft `{ content, baseSavedAt }` (409 if it changed elsewhere)
+ * - `POST   /api/site-content/homepage/publish`  publish the saved draft `{ savedAt }`; unchanged content is not republished
  * - `POST   /api/site-content/homepage/restore`  publish `{ versionId }` again
  * - `GET    /api/site-content/homepage/preview?source=draft|published`  the real homepage with that content
  */
@@ -51,6 +51,9 @@ export interface SiteContentContext {
   homeHtml: string;
 }
 
+/** Shown when the draft was saved, published, or restored elsewhere since the editor loaded it. */
+const DRAFT_CHANGED = "The draft changed in another tab or window. Copy any edits you want to keep, then reload to see the latest draft.";
+
 const PRIVATE_HEADERS = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" };
 function json(data: unknown, status = 200) {
   return Response.json(data, { status, headers: PRIVATE_HEADERS });
@@ -76,7 +79,7 @@ async function history(bucket: R2Bucket) {
   const versions = await Promise.all(recent.map((key) => readJson<HomepageVersion>(bucket, key)));
   return versions
     .filter((version): version is HomepageVersion => !!version)
-    .map(({ versionId, publishedAt, restoredFrom, content }) => ({ versionId, publishedAt, restoredFrom, name: content.name }));
+    .map(({ versionId, publishedAt, restoredFrom }) => ({ versionId, publishedAt, restoredFrom }));
 }
 
 /** Media library folder whose draft images the homepage may publish (see lib/project-registry.ts). */
@@ -123,6 +126,16 @@ async function withLoadableAvatar(bucket: R2Bucket, content: HomepageContent): P
   return record?.published && isImageRecord(record) ? content : { ...content, avatar: DEFAULT_HOMEPAGE_CONTENT.avatar };
 }
 
+/**
+ * How long one Worker isolate reuses the published homepage content before
+ * reading R2 again. Publishing or restoring clears it at once in the isolate
+ * that handled the request; other isolates pick up the change within this
+ * window, and a photo unpublished in Project assets falls back within it too.
+ */
+export const PUBLISHED_CACHE_MS = 30_000;
+/** Published content (null when nothing is published) per bucket, with the time it was read. */
+const publishedCache = new WeakMap<R2Bucket, { at: number; content: HomepageContent | null }>();
+
 /** Writes a new version and makes it the published homepage. */
 async function publish(bucket: R2Bucket, content: HomepageContent, restoredFrom?: string): Promise<HomepageVersion> {
   const now = new Date();
@@ -131,6 +144,7 @@ async function publish(bucket: R2Bucket, content: HomepageContent, restoredFrom?
   const body = JSON.stringify(version);
   await bucket.put(`${VERSION_PREFIX}${versionId}.json`, body);
   await bucket.put(PUBLISHED_KEY, body);
+  publishedCache.delete(bucket);
   return version;
 }
 
@@ -168,19 +182,33 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
   if (request.headers.get("Origin") !== url.origin) return json({ error: "Please submit from this website." }, 403);
 
   if (request.method === "PUT" && action === "") {
-    const body = await request.json().catch(() => null) as { content?: unknown } | null;
+    const body = await request.json().catch(() => null) as { content?: unknown; baseSavedAt?: unknown } | null;
     const result = validateHomepageContent(body?.content);
     if (!result.ok) return invalid(result.errors);
+    // The editor sends the savedAt of the draft it started from (null for none),
+    // so a save made in another tab or window is not silently overwritten.
+    const current = await bucket.get(DRAFT_KEY);
+    const currentSavedAt = current ? (await current.json<HomepageDraft>()).savedAt : null;
+    if ((body?.baseSavedAt ?? null) !== currentSavedAt) return json({ error: DRAFT_CHANGED }, 409);
     const draft: HomepageDraft = { content: result.content, savedAt: new Date().toISOString() };
-    await bucket.put(DRAFT_KEY, JSON.stringify(draft));
+    const saved = await bucket.put(DRAFT_KEY, JSON.stringify(draft), current ? { onlyIf: { etagMatches: current.etag } } : undefined);
+    if (!saved) return json({ error: DRAFT_CHANGED }, 409);
     return json({ saved: true, draft });
   }
 
   if (request.method === "POST" && action === "publish") {
+    const body = await request.json().catch(() => null) as { savedAt?: unknown } | null;
     const draft = await readJson<HomepageDraft>(bucket, DRAFT_KEY);
     if (!draft) return json({ error: "Save a draft before publishing." }, 409);
+    // Publish only the draft the owner is looking at, never one saved in another tab since.
+    if (typeof body?.savedAt === "string" && body.savedAt !== draft.savedAt) return json({ error: DRAFT_CHANGED }, 409);
     const result = validateHomepageContent(draft.content);
     if (!result.ok) return invalid(result.errors);
+    const live = await readJson<HomepageVersion>(bucket, PUBLISHED_KEY);
+    // Publishing what is already live would only add an identical version to the history.
+    if (JSON.stringify(result.content) === JSON.stringify(live?.content ?? DEFAULT_HOMEPAGE_CONTENT)) {
+      return json({ published: live, unchanged: true });
+    }
     const avatarError = await prepareAvatar(bucket, result.content);
     if (avatarError) return invalid([avatarError]);
     return json({ published: await publish(bucket, result.content) });
@@ -209,17 +237,24 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
 /**
  * The homepage HTML visitors receive: the built page with the published
  * content applied (and the built-in portrait if its photo can no longer be
- * served). Drafts are never read here. Any storage or content problem
+ * served). Drafts are never read here. The content is reused for
+ * `PUBLISHED_CACHE_MS` so most visits skip R2. Any storage or content problem
  * falls back to the built page, so an outage cannot take the homepage down.
+ *
+ * @param now Current time in milliseconds; injected by tests.
  */
-export async function publishedHomepage(env: Cloudflare.Env, homeHtml: string): Promise<string> {
+export async function publishedHomepage(env: Cloudflare.Env, homeHtml: string, now = Date.now()): Promise<string> {
   try {
-    if (!env.BUCKET) return homeHtml;
-    const published = await readJson<HomepageVersion>(env.BUCKET, PUBLISHED_KEY);
-    if (!published) return homeHtml;
-    const result = validateHomepageContent(published.content);
-    if (!result.ok) return homeHtml;
-    return applyHomepageContent(homeHtml, await withLoadableAvatar(env.BUCKET, result.content));
+    const bucket = env.BUCKET;
+    if (!bucket) return homeHtml;
+    let cached = publishedCache.get(bucket);
+    if (!cached || now - cached.at >= PUBLISHED_CACHE_MS) {
+      const published = await readJson<HomepageVersion>(bucket, PUBLISHED_KEY);
+      const result = published ? validateHomepageContent(published.content) : null;
+      cached = { at: now, content: result?.ok ? await withLoadableAvatar(bucket, result.content) : null };
+      publishedCache.set(bucket, cached);
+    }
+    return cached.content ? applyHomepageContent(homeHtml, cached.content) : homeHtml;
   } catch {
     return homeHtml;
   }

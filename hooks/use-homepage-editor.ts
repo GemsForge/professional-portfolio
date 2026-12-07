@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   DEFAULT_HOMEPAGE_CONTENT,
   SITE_CONTENT_API,
+  hasUnpublishedChanges,
   requestJson,
   validateHomepageContent,
   type HomepageContent,
@@ -17,7 +18,6 @@ export interface HomepageHistoryItem {
   versionId: string;
   publishedAt: string;
   restoredFrom?: string;
-  name: string;
 }
 
 /** An image from the owner media library that can be the profile photo. */
@@ -121,18 +121,28 @@ export function useHomepageEditor() {
     setStatus("ready");
   };
 
-  /** Validates locally, then saves the working copy as the private draft. Returns true on success. */
-  const saveDraft = async () => {
+  /**
+   * Validates locally, then saves the working copy as the private draft.
+   * Sends the savedAt of the draft this editor loaded, so the server refuses
+   * (409) to overwrite a draft saved in another tab or window.
+   *
+   * @returns The saved draft, or null when the save failed.
+   */
+  const saveDraft = async (): Promise<HomepageDraft | null> => {
     const local = validateHomepageContent(content);
     if (!local.ok) {
       fail("Fix the highlighted fields and try again.", local.errors);
-      return false;
+      return null;
     }
     setStatus("saving");
-    const { data, error, errors: fieldErrors } = await requestJson<{ draft: HomepageDraft }>(SITE_CONTENT_API, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ content: local.content }) });
+    const { data, error, errors: fieldErrors } = await requestJson<{ draft: HomepageDraft }>(SITE_CONTENT_API, {
+      method: "PUT",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ content: local.content, baseSavedAt: draft?.savedAt ?? null }),
+    });
     if (!data) {
       fail(error, fieldErrors);
-      return false;
+      return null;
     }
     setDraft(data.draft);
     setContent(data.draft.content);
@@ -140,17 +150,29 @@ export function useHomepageEditor() {
     setPreviewKey((key) => key + 1);
     setMessage("Draft saved. Visitors still see the published homepage.");
     setStatus("ready");
-    return true;
+    return data.draft;
   };
 
-  /** Saves any unsaved changes, then publishes the draft to visitors. */
+  /**
+   * Saves any unsaved changes, then publishes that exact draft to visitors.
+   * Does nothing when the draft already matches the live page.
+   */
   const publishDraft = async () => {
-    if ((dirty || !draft) && !(await saveDraft())) return;
+    if (!hasUnpublishedChanges({ dirty, draft, published })) {
+      setMessage("Nothing new to publish. The draft already matches the live homepage.");
+      return;
+    }
+    const current = dirty || !draft ? await saveDraft() : draft;
+    if (!current) return;
     setStatus("publishing");
-    const { data, error, errors: fieldErrors } = await requestJson<{ published: HomepageVersion }>(`${SITE_CONTENT_API}/publish`, { method: "POST", headers: JSON_HEADERS });
+    const { data, error, errors: fieldErrors } = await requestJson<{ published: HomepageVersion; unchanged?: boolean }>(`${SITE_CONTENT_API}/publish`, {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ savedAt: current.savedAt }),
+    });
     if (!data) return fail(error, fieldErrors);
     setErrors([]);
-    setMessage("Published. Visitors now see this homepage.");
+    setMessage(data.unchanged ? "Nothing new to publish. The draft already matches the live homepage." : "Published. Visitors now see this homepage.");
     await load();
     setPreviewKey((key) => key + 1);
   };

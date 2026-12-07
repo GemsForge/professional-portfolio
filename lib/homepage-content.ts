@@ -253,19 +253,44 @@ export async function requestJson<T>(url: string, init?: RequestInit, fetchImpl:
   return { error: body.error || "Something went wrong. Please try again.", errors: body.errors };
 }
 
-/**
- * True when restoring an earlier version would throw away the owner's work:
- * unsaved edits, or a saved draft that differs from what visitors see now.
- * Restore replaces the draft with the restored version, so the editor asks first.
- */
-export function restoreDiscardsWork({ dirty, draft, published }: {
+/** Editor state the unpublished-work helpers compare. */
+export interface EditorWork {
+  /** Working copy differs from the saved draft. */
   dirty: boolean;
   draft: Pick<HomepageDraft, "content"> | null;
   published: Pick<HomepageVersion, "content"> | null;
-}): boolean {
-  if (dirty) return true;
-  if (!draft) return false;
-  return JSON.stringify(draft.content) !== JSON.stringify(published?.content ?? DEFAULT_HOMEPAGE_CONTENT);
+}
+
+/** True when a saved draft exists and differs from what visitors see now. */
+function draftDiffersFromLive({ draft, published }: EditorWork): boolean {
+  return !!draft && JSON.stringify(draft.content) !== JSON.stringify(published?.content ?? DEFAULT_HOMEPAGE_CONTENT);
+}
+
+/**
+ * True when there is something to publish: unsaved edits, or a saved draft
+ * that differs from the live page. Publish is disabled otherwise, so the
+ * history never gains a version identical to the live one.
+ */
+export function hasUnpublishedChanges(work: EditorWork): boolean {
+  return work.dirty || draftDiffersFromLive(work);
+}
+
+/**
+ * Names the work restoring an earlier version would throw away, for the
+ * confirmation prompt, or returns null when nothing would be lost. Restore
+ * replaces the draft with the restored version, so unsaved edits and a draft
+ * that differs from the live page are both lost.
+ */
+export function describeRestoreLoss(work: EditorWork): string | null {
+  const draft = draftDiffersFromLive(work);
+  if (work.dirty && draft) return "your unsaved changes and your saved draft";
+  if (work.dirty) return "your unsaved changes";
+  return draft ? "your saved draft" : null;
+}
+
+/** True when restoring would lose unsaved edits or a draft that differs from the live page. */
+export function restoreDiscardsWork(work: EditorWork): boolean {
+  return describeRestoreLoss(work) !== null;
 }
 
 /** Escapes text for HTML element content and double-quoted attributes. */

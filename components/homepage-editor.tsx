@@ -1,13 +1,14 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useHomepageEditor, type LibraryImage } from "@/hooks/use-homepage-editor";
 import {
   DEFAULT_HOMEPAGE_CONTENT,
   HOMEPAGE_FIELD_LABELS,
   HOMEPAGE_LIMITS,
   SITE_CONTENT_API,
-  restoreDiscardsWork,
+  describeRestoreLoss,
+  hasUnpublishedChanges,
   type HomepageContent,
   type HomepageFieldError,
 } from "@/lib/homepage-content";
@@ -16,6 +17,14 @@ import {
 const fieldId = (field: string) => `home-${field.replace(/\./g, "-")}`;
 /** Id of the inline error shown under a field. */
 const errorId = (field: string) => `${fieldId(field)}-error`;
+
+/**
+ * Moves keyboard focus to an element after React has applied the current
+ * update, for example to the row that took the place of a removed one.
+ */
+function focusAfterRender(id: string) {
+  requestAnimationFrame(() => document.getElementById(id)?.focus());
+}
 
 /** Formats an ISO time for the owner's locale, e.g. "Dec 7, 2026, 3:04 PM". */
 function when(iso: string) {
@@ -74,16 +83,22 @@ export function HomepageEditor() {
   const { content, setContent, errors, status, message, published, draft, versions, images, previewKey, dirty } = editor;
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
   const busy = status !== "ready";
+  const publishable = hasUnpublishedChanges({ dirty, draft, published });
+  const summaryRef = useRef<HTMLDivElement>(null);
+
+  // Errors only change after Save, Publish, Restore, or Upload, so focusing the
+  // summary then tells keyboard and screen-reader users what to fix.
+  useEffect(() => {
+    if (errors.length) summaryRef.current?.focus();
+  }, [errors]);
 
   const update = <K extends keyof HomepageContent>(key: K, value: HomepageContent[K]) =>
     setContent((current) => ({ ...current, [key]: value }));
 
   /** Restores a version, asking first when that would replace a draft or unsaved edits. */
   const restore = (versionId: string, publishedAt: string) => {
-    if (restoreDiscardsWork({ dirty, draft, published })) {
-      const lost = dirty ? "your unsaved changes and saved draft" : "your saved draft";
-      if (!window.confirm(`Restoring the version from ${when(publishedAt)} publishes it now and replaces ${lost}. Continue?`)) return;
-    }
+    const lost = describeRestoreLoss({ dirty, draft, published });
+    if (lost && !window.confirm(`Restoring the version from ${when(publishedAt)} publishes it now and replaces ${lost}. Continue?`)) return;
     void editor.restoreVersion(versionId);
   };
 
@@ -114,7 +129,7 @@ export function HomepageEditor() {
       </dl>
 
       {errors.length ? (
-        <div className="home-error-summary" role="alert" aria-labelledby="home-error-heading" tabIndex={-1}>
+        <div className="home-error-summary" role="alert" aria-labelledby="home-error-heading" tabIndex={-1} ref={summaryRef}>
           <h2 id="home-error-heading">Fix {errors.length === 1 ? "this field" : `these ${errors.length} fields`}</h2>
           <ul>
             {errors.map((error) => <li key={error.field + error.message}><a href={`#${fieldId(error.field)}`}>{error.message}</a></li>)}
@@ -144,7 +159,11 @@ export function HomepageEditor() {
                   errors={errors}
                   onChange={(value) => update("highlights", content.highlights.map((item, i) => (i === index ? value : item)))}
                 />
-                <button type="button" className="home-remove" disabled={content.highlights.length === 1} onClick={() => update("highlights", content.highlights.filter((_, i) => i !== index))}>
+                <button type="button" className="home-remove" disabled={content.highlights.length === 1} onClick={() => {
+                  update("highlights", content.highlights.filter((_, i) => i !== index));
+                  // Focus the line that moved into this place, or the new last line.
+                  focusAfterRender(fieldId(`highlights.${Math.min(index, content.highlights.length - 2)}`));
+                }}>
                   Remove highlight {index + 1}
                 </button>
               </div>
@@ -165,7 +184,10 @@ export function HomepageEditor() {
                 <div className="home-row home-link-row" key={index}>
                   <TextField field={`links.${index}.label`} label={`Link ${index + 1} text`} value={link.label} max={HOMEPAGE_LIMITS.linkLabel} errors={errors} onChange={(label) => setLink({ label })} />
                   <TextField field={`links.${index}.href`} label={`Link ${index + 1} address`} value={link.href} max={HOMEPAGE_LIMITS.href} errors={errors} onChange={(href) => setLink({ href })} />
-                  <button type="button" className="home-remove" disabled={content.links.length === 1} onClick={() => update("links", content.links.filter((_, i) => i !== index))}>
+                  <button type="button" className="home-remove" disabled={content.links.length === 1} onClick={() => {
+                    update("links", content.links.filter((_, i) => i !== index));
+                    focusAfterRender(fieldId(`links.${Math.min(index, content.links.length - 2)}.label`));
+                  }}>
                     Remove link {index + 1}
                   </button>
                 </div>
@@ -188,9 +210,16 @@ export function HomepageEditor() {
 
           <div className="home-actions">
             <button type="submit" className="studio-button" disabled={busy}>{status === "saving" ? "Saving…" : "Save draft"}</button>
-            <button type="button" className="studio-button studio-button-secondary" disabled={busy} onClick={() => void editor.publishDraft()}>
+            <button
+              type="button"
+              className="studio-button studio-button-secondary"
+              disabled={busy || !publishable}
+              aria-describedby={publishable ? undefined : "home-publish-hint"}
+              onClick={() => void editor.publishDraft()}
+            >
               {status === "publishing" ? "Publishing…" : dirty ? "Save and publish" : "Publish draft"}
             </button>
+            {publishable ? null : <p className="home-hint" id="home-publish-hint">Nothing to publish: the draft matches the live homepage.</p>}
             <button type="button" className="home-reset" disabled={busy} onClick={() => setContent(draft?.content ?? published?.content ?? DEFAULT_HOMEPAGE_CONTENT)}>
               Discard unsaved changes
             </button>
