@@ -43,6 +43,10 @@ export function StudioNav({ activeId }: {
     <nav
       className="studio-nav"
       aria-label="Studio workspace"
+      // studio-nav.js may collapse the <details> menu before hydration on
+      // phones; that open state is the only expected difference, so React's
+      // innerHTML comparison is not a real mismatch.
+      suppressHydrationWarning
       dangerouslySetInnerHTML={{ __html: renderStudioNavInner(activeId) }}
     />
   );
