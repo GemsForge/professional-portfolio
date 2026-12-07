@@ -34,7 +34,7 @@ cards and stay in `scripts/project-catalog.mts`.
 
 ## Image workflow
 
-Visit `/admin/` (labeled **Admin** in the footer) and sign in with the ChatGPT account that owns this Site. Server authorization allows only the owner email verified for this project. The page separates portfolio attachments and the Wiki Page Uploader into two steps. Visitors can browse all public pages and published images without signing in.
+Visit `/admin/` (labeled **Admin** in the footer). Cloudflare Access redirects you to its sign-in page; sign in with the owner identity that the Access application allows. After sign-in, the Worker verifies the Access token and server authorization still allows only the owner email configured for this project. See [docs/cloudflare-deployment.md](docs/cloudflare-deployment.md) for the Access application setup. The page separates portfolio attachments and the Wiki Page Uploader into two steps. Visitors can browse all public pages and published images without signing in.
 
 Choose a project, upload a PNG/JPEG/WebP image (10 MB maximum), and add alt text and an optional caption. Uploads start as drafts. Review and select **Publish image** to make them visible in the project's gallery. **Unpublish** removes them from the gallery; previously cached image responses may remain available for up to 60 seconds. **Delete image** permanently deletes its stored data.
 
