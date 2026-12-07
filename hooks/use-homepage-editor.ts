@@ -6,6 +6,7 @@ import {
   SITE_CONTENT_API,
   hasUnpublishedChanges,
   requestJson,
+  sameHomepageContent,
   validateHomepageContent,
   type HomepageContent,
   type HomepageDraft,
@@ -113,9 +114,14 @@ export function useHomepageEditor() {
     return () => { active = false; };
   }, [apply]);
 
-  /** True when the working copy differs from the saved draft (or the published version when no draft exists). */
+  /**
+   * True when the working copy differs from the saved draft (or the published
+   * version when no draft exists). Compared with `sameHomepageContent`, which
+   * treats a missing `hiddenPosts` (saved before #93) as `[]`, matching
+   * `describeRestoreLoss` and `hasUnpublishedChanges`.
+   */
   const baseline = draft?.content ?? published?.content ?? DEFAULT_HOMEPAGE_CONTENT;
-  const dirty = JSON.stringify(content) !== JSON.stringify(baseline);
+  const dirty = !sameHomepageContent(content, baseline);
   /**
    * The selected photo is a Homepage-folder image visitors cannot see (for
    * example, one unpublished in Project assets). Publishing makes it public
