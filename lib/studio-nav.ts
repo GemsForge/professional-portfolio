@@ -17,6 +17,7 @@
  */
 import { STUDIO_HOME_PATH } from "./studio-routes.ts";
 import { AVAILABLE_STUDIO_TOOLS, PLANNED_STUDIO_TOOLS, type StudioTool } from "./studio-tools.ts";
+import { studioIconSvg, type StudioIconName } from "./studio-icons.ts";
 
 /** Id used for the studio home in `activeId`. */
 export const STUDIO_HOME_ID = "home";
@@ -30,15 +31,18 @@ export function studioNavCurrentLabel(activeId: string): string {
   return [...AVAILABLE_STUDIO_TOOLS, ...PLANNED_STUDIO_TOOLS].find((tool) => tool.id === activeId)?.label ?? "Studio home";
 }
 
-function link(href: string, label: string, active: boolean, extra = "", step?: string) {
+function link(href: string, label: string, icon: StudioIconName, active: boolean, extra = "", step?: string) {
   const current = active ? ' aria-current="page"' : "";
   const stepAttr = step ? ` data-workspace-step="${escapeHtml(step)}"` : "";
-  return `<li><a class="studio-nav-link" href="${escapeHtml(href)}"${current}${stepAttr}><span>${escapeHtml(label)}</span>${extra}</a></li>`;
+  return `<li><a class="studio-nav-link" href="${escapeHtml(href)}"${current}${stepAttr}>${studioIconSvg(icon)}<span class="studio-nav-label">${escapeHtml(label)}</span>${extra}</a></li>`;
 }
 
+/** Visible "Planned" status chip with its clock icon; also used by the React pages. */
+export const PLANNED_CHIP_HTML = `<span class="studio-chip studio-chip-planned">${studioIconSvg("planned", "studio-chip-icon")}Planned</span>`;
+
 const toolLink = (tool: StudioTool, activeId: string) =>
-  link(tool.href, tool.label, tool.id === activeId,
-    tool.status === "planned" ? ' <span class="studio-chip studio-chip-planned">Planned</span>' : "",
+  link(tool.href, tool.label, tool.icon, tool.id === activeId,
+    tool.status === "planned" ? ` ${PLANNED_CHIP_HTML}` : "",
     tool.workspaceStep);
 
 /**
@@ -52,12 +56,12 @@ export function renderStudioNavInner(activeId: string): string {
     `<a class="studio-brand" href="${STUDIO_HOME_PATH}"><img src="/assets/gemsforge-crest.webp" alt="" width="32" height="32"><span>GemsForge studio</span></a>`,
     `<details class="studio-menu" open>`,
     `<summary class="studio-menu-summary"><span class="studio-menu-label">Studio menu</span><span class="studio-menu-current">${escapeHtml(studioNavCurrentLabel(activeId))}</span></summary>`,
-    `<ul class="studio-nav-list">${link(STUDIO_HOME_PATH, "Studio home", activeId === STUDIO_HOME_ID)}</ul>`,
+    `<ul class="studio-nav-list">${link(STUDIO_HOME_PATH, "Studio home", "home", activeId === STUDIO_HOME_ID)}</ul>`,
     `<p class="studio-nav-heading" id="studio-nav-available">Available tools</p>`,
     `<ul class="studio-nav-list" aria-labelledby="studio-nav-available">${AVAILABLE_STUDIO_TOOLS.map((tool) => toolLink(tool, activeId)).join("")}</ul>`,
     `<p class="studio-nav-heading" id="studio-nav-planned">Planned</p>`,
     `<ul class="studio-nav-list" aria-labelledby="studio-nav-planned">${PLANNED_STUDIO_TOOLS.map((tool) => toolLink(tool, activeId)).join("")}</ul>`,
-    `<ul class="studio-nav-list studio-nav-footer">${link("/", "View portfolio", false)}${link("/signout-with-chatgpt?return_to=%2F", "Sign out", false)}</ul>`,
+    `<ul class="studio-nav-list studio-nav-footer">${link("/", "View portfolio", "portfolio", false)}${link("/signout-with-chatgpt?return_to=%2F", "Sign out", "signout", false)}</ul>`,
     `</details>`,
   ].join("");
 }
