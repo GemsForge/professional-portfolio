@@ -118,6 +118,11 @@ test('studio routes: /admin is the workspace home and the asset manager keeps it
   assert.deepEqual(route('/admin/handbooks'), { kind: 'app', returnTo: '/admin/handbooks' });
   assert.deepEqual(route('/admin/brand-kit/'), { kind: 'redirect', location: `${site}/admin/brand-kit` });
   assert.deepEqual(route('/admin/knowledge/read?id=abc'), { kind: 'app', returnTo: '/admin/knowledge/read?id=abc' });
+  // Unknown owner paths are gated, then 404; they never reach the public catch-all.
+  assert.deepEqual(route('/admin/unknown-tool'), { kind: 'notFound', returnTo: '/admin/unknown-tool' });
+  assert.deepEqual(route('/admin/unknown-tool/'), { kind: 'notFound', returnTo: '/admin/unknown-tool/' });
+  assert.deepEqual(route('/admin/knowledge/a/b'), { kind: 'notFound', returnTo: '/admin/knowledge/a/b' });
+  for (const tool of STUDIO_TOOLS) assert.notEqual(route(tool.href).kind, 'notFound', `${tool.href} is a known route`);
 });
 
 test('every studio destination is owner-gated for anonymous and non-owner visitors', () => {

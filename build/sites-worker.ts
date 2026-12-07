@@ -48,6 +48,8 @@ function ownerWorkspaceRequest(request: Request, url: URL, env: Cloudflare.Env, 
   if (route.kind === 'assets') return adminPageRequest(request, managerPages[url.searchParams.get('step') === 'wiki-uploader' ? 'wiki-uploader' : 'project-assets'], route.returnTo);
   const gate = ownerPageGate(request, route.returnTo);
   if (gate) return gate;
+  // Unknown owner paths stay private and answer 404 instead of the public home page.
+  if (route.kind === 'notFound') return new Response('Not found.', { status: 404, headers: { 'Cache-Control': 'private, no-store', 'Content-Type': 'text/plain; charset=utf-8', 'X-Robots-Tag': 'noindex, nofollow' } });
   return handler.fetch(request, env, ctx).then(privateOwnerPage);
 }
 

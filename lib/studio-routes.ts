@@ -21,12 +21,31 @@ export const STUDIO_HOME_PATH = "/admin";
  * - `redirect`: permanent (308) redirect to a canonical URL; no gate needed because nothing renders.
  * - `assets`: gate, then serve the Manage Project Assets HTML.
  * - `app`: gate, then render the React route (studio home, planned tools, owner Dev Wiki).
+ * - `notFound`: gate, then answer a private 404. Unknown owner paths must not
+ *   reach the React catch-all, which would render the public home page.
  * `returnTo` is the sign-in return path for the owner gate.
  */
 export type StudioRoute =
   | { kind: "redirect"; location: string }
   | { kind: "assets"; returnTo: string }
-  | { kind: "app"; returnTo: string };
+  | { kind: "app"; returnTo: string }
+  | { kind: "notFound"; returnTo: string };
+
+/**
+ * React owner routes that exist under `app/admin/`. Keep in step with that
+ * folder: a path not matched here is answered with a private 404.
+ * `/admin/knowledge/<module>` covers the `[module]` route and `uploader`.
+ */
+const STUDIO_APP_ROUTES: readonly RegExp[] = [
+  /^\/admin$/,
+  /^\/admin\/(handbooks|site-content|brand-kit|templates)$/,
+  /^\/admin\/knowledge(\/[^/]+)?$/,
+];
+
+/** True when `pathname` (no trailing slash) is a React route under `app/admin/`. */
+export function isStudioAppRoute(pathname: string): boolean {
+  return STUDIO_APP_ROUTES.some((pattern) => pattern.test(pathname));
+}
 
 /** True for `/admin` and every path below it; all of them are owner-only. */
 export function isStudioPath(pathname: string): boolean {
@@ -41,8 +60,8 @@ export function isStudioPath(pathname: string): boolean {
  *   it lived at `/admin/`, keep working by redirecting to `/admin/assets/` with
  *   the same query.
  * - `/admin/assets/` is the asset manager (trailing slash, like other static pages).
- * - Every other route is a React route without a trailing slash, matching the
- *   established `/admin/knowledge` routes.
+ * - Known React routes (`isStudioAppRoute`) have no trailing slash, matching
+ *   the established `/admin/knowledge` routes; any other path is `notFound`.
  */
 export function resolveStudioRoute(url: URL): StudioRoute {
   const { pathname, search, searchParams } = url;
@@ -54,6 +73,11 @@ export function resolveStudioRoute(url: URL): StudioRoute {
   }
   if (pathname === "/admin/assets") return { kind: "redirect", location: at(ASSETS_MANAGER_PATH) };
   if (pathname === ASSETS_MANAGER_PATH) return { kind: "assets", returnTo: ASSETS_MANAGER_PATH + search };
-  if (pathname.endsWith("/")) return { kind: "redirect", location: at(pathname.slice(0, -1)) };
+  if (pathname.endsWith("/")) {
+    const canonical = pathname.slice(0, -1);
+    // Only canonicalize routes that exist, so an unknown path 404s without a redirect hop.
+    return isStudioAppRoute(canonical) ? { kind: "redirect", location: at(canonical) } : { kind: "notFound", returnTo: pathname + search };
+  }
+  if (!isStudioAppRoute(pathname)) return { kind: "notFound", returnTo: pathname + search };
   return { kind: "app", returnTo: pathname + search };
 }
