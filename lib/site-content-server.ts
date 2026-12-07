@@ -73,8 +73,9 @@ function invalid(errors: HomepageFieldError[]) {
  * Unlike a save, a hidden post slug that is no longer a homepage post is
  * dropped rather than rejected, so renaming or removing a post cannot revert
  * the public homepage, block a restore, or stop the editor loading (#93).
+ * Content promotion (#164) uses it to compare imported and published content.
  */
-function readStored(content: unknown) {
+export function readStored(content: unknown) {
   return validateHomepageContent(content, { stored: true });
 }
 
@@ -180,17 +181,20 @@ let publishGeneration = 0;
 /**
  * R2 write condition that the draft is still the one just read: the same etag,
  * or still absent (`If-None-Match: *`) when there was none, so two first saves
- * cannot both succeed.
+ * cannot both succeed. Also used by content promotion imports (#164), which
+ * replace the same draft.
  */
-function draftUnchanged(current: R2Object | null): R2Conditional | Headers {
+export function draftUnchanged(current: R2Object | null): R2Conditional | Headers {
   return current ? { etagMatches: current.etag } : new Headers({ "If-None-Match": "*" });
 }
 
 /**
  * A savedAt for the next draft that is always later than the previous one, even
  * within the same millisecond, because the editor uses it to tell drafts apart.
+ * Content promotion imports (#164) use it too, so a stale editor tab cannot
+ * match an imported draft's savedAt.
  */
-function nextSavedAt(previous: string | null, now = Date.now()): string {
+export function nextSavedAt(previous: string | null, now = Date.now()): string {
   const last = previous ? Date.parse(previous) : NaN;
   return new Date(Number.isNaN(last) ? now : Math.max(now, last + 1)).toISOString();
 }
