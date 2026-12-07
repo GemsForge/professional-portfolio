@@ -32,6 +32,12 @@ export interface StudioTool {
   status: StudioToolStatus;
   /** GitHub story that delivers or tracks the tool. */
   issue?: number;
+  /**
+   * For tools that are a step of Manage Project Assets: the `data-workspace-step`
+   * value `public/assets/manage-project-assets.js` uses to switch panels in place
+   * instead of reloading the page.
+   */
+  workspaceStep?: "project-assets" | "wiki-uploader";
   /** For planned tools: what the first slice will include, shown on its placeholder page. */
   plannedScope?: readonly string[];
 }
@@ -47,6 +53,7 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     description: "Upload, publish, and place screenshots, videos, and PDFs on portfolio projects.",
     href: ASSETS_MANAGER_PATH,
     status: "available",
+    workspaceStep: "project-assets",
   },
   {
     id: "wiki-uploader",
@@ -54,6 +61,7 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     description: "Add reference files to the Developer Wiki and publish or remove saved references.",
     href: `${ASSETS_MANAGER_PATH}?step=wiki-uploader`,
     status: "available",
+    workspaceStep: "wiki-uploader",
   },
   {
     id: "dev-wiki",

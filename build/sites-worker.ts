@@ -1,6 +1,8 @@
 import pages from "../lib/static-pages.json";
 import { LEGACY_REDIRECTS } from "../scripts/site-metadata.mjs";
 import manager from "../lib/image-manager.html?raw";
+import studioNavCss from "../components/studio-nav.css?raw";
+import { renderStudioNav } from "../lib/studio-nav";
 import {adminPageRequest,mediaRequest,ownerPageGate} from "../lib/media-server";
 import {knowledgeRequest,publicKnowledgeRequest} from "../lib/knowledge-server";
 import { isStudioPath, resolveStudioRoute } from "../lib/studio-routes";
@@ -15,7 +17,17 @@ import { accessAuthRedirect, withAccessIdentity } from "../lib/cloudflare-access
 const WALKTHROUGH_STEPS_JSON = JSON.stringify(walkthroughSteps).replace(/</g, "\\u003c");
 const managerPage = manager
   .replace("<!--PROJECT_OPTIONS-->", PROJECT_OPTIONS_HTML)
-  .replace("<!--WALKTHROUGH_STEPS-->", `<script id="walkthrough-steps" type="application/json">${WALKTHROUGH_STEPS_JSON}</script>`);
+  .replace("<!--WALKTHROUGH_STEPS-->", `<script id="walkthrough-steps" type="application/json">${WALKTHROUGH_STEPS_JSON}</script>`)
+  .replace("<!--STUDIO_NAV_STYLES-->", () => `<style>${studioNavCss}</style>`);
+
+/**
+ * Manage Project Assets with the shared studio navigation (lib/studio-nav.ts),
+ * marking the requested step as the current page. Both variants are built once.
+ */
+const managerPages = {
+  "project-assets": managerPage.replace("<!--STUDIO_NAV-->", () => renderStudioNav("project-assets")),
+  "wiki-uploader": managerPage.replace("<!--STUDIO_NAV-->", () => renderStudioNav("wiki-uploader")),
+};
 
 /** Prevents owner-only HTML from being cached or indexed after the identity gate. */
 function privateOwnerPage(response: Response) {
@@ -33,7 +45,7 @@ function privateOwnerPage(response: Response) {
 function ownerWorkspaceRequest(request: Request, url: URL, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
   const route = resolveStudioRoute(url);
   if (route.kind === 'redirect') return Response.redirect(route.location, 308);
-  if (route.kind === 'assets') return adminPageRequest(request, managerPage, route.returnTo);
+  if (route.kind === 'assets') return adminPageRequest(request, managerPages[url.searchParams.get('step') === 'wiki-uploader' ? 'wiki-uploader' : 'project-assets'], route.returnTo);
   const gate = ownerPageGate(request, route.returnTo);
   if (gate) return gate;
   return handler.fetch(request, env, ctx).then(privateOwnerPage);

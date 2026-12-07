@@ -7,6 +7,7 @@
     <title>Manage Project Assets · GemsForge</title>
     <link rel="stylesheet" href="/assets/site.css">
     <script src="/assets/theme.js"></script>
+    <!--STUDIO_NAV_STYLES-->
     <style>
       /* ---- Design tokens (wireframe-exact set; fallback when site.css omits them) ---- */
       :root{
@@ -37,7 +38,7 @@
          Two-column grid: 220px sidebar | main area               */
       .ws{
         display:grid;
-        grid-template-columns:220px minmax(0,1fr);
+        grid-template-columns:240px minmax(0,1fr);
         min-height:640px;
         border:1px solid var(--line);
         border-radius:24px;
@@ -45,34 +46,7 @@
         box-shadow:var(--shadow);
         background:var(--surface)}
 
-      /* ---- Forest sidebar ---- */
-      .ws-side{
-        background:var(--forest);color:var(--on-forest);
-        display:flex;flex-direction:column;gap:4px;padding:22px 14px}
-      .ws-brand{
-        display:flex;align-items:center;gap:10px;
-        font:600 16px var(--display);
-        padding:2px 10px 18px;
-        border-bottom:1px solid rgba(184,205,180,.22);
-        margin-bottom:12px;
-        text-decoration:none;color:inherit}
-      .ws-brand img{border-radius:5px;flex-shrink:0}
-      /* Tab switcher buttons and nav anchor links share identical visual treatment */
-      .ws-side button,.ws-side a.ws-link{
-        display:block;width:100%;text-align:left;text-decoration:none;
-        background:none;border:0;border-radius:8px;
-        padding:10px 12px;
-        font:400 14px var(--body);
-        color:var(--on-forest-muted);
-        cursor:pointer}
-      .ws-side button:hover,.ws-side a.ws-link:hover{color:var(--on-forest)}
-      .ws-side button[aria-current="step"]{
-        background:var(--forest-2);color:var(--on-forest);font-weight:600}
-      .ws-side button:focus-visible,.ws-side a.ws-link:focus-visible{
-        outline:3px solid var(--gold);outline-offset:2px;border-radius:8px}
-      .ws-out{
-        margin-top:auto;font:12px var(--mono);
-        color:var(--on-forest-muted);padding:10px 12px}
+      /* The forest studio navigation is styled by components/studio-nav.css, inlined by the worker. */
 
       /* ---- Main workspace ---- */
       .ws-main{min-width:0;padding:24px;background:var(--bg)}
@@ -278,14 +252,9 @@
         border-radius:999px;font:600 13px var(--body);text-align:center}
       .ws-wiki-btn:hover{background:#d4b47a}
 
-      /* ======= Responsive — sidebar collapses to horizontal bar at ≤900px =======
-         Buttons and links get width:auto so they flow inline in the horizontal bar. */
+      /* ======= Responsive — studio navigation stacks above the workspace at ≤900px ======= */
       @media(max-width:900px){
         .ws{grid-template-columns:1fr}
-        .ws-side{flex-direction:row;flex-wrap:wrap;align-items:center;gap:2px 0;padding:12px}
-        .ws-side button,.ws-side a.ws-link{width:auto}
-        .ws-brand{padding-bottom:0;border-bottom:0;margin-bottom:0;margin-right:8px}
-        .ws-out{margin:0;margin-left:auto}
         .ws-form{grid-template-columns:1fr}
         .ws-content{grid-template-columns:1fr}
       }
@@ -296,7 +265,7 @@
         .marker-row{grid-template-columns:1fr}
       }
       @media(prefers-reduced-motion:reduce){
-        .ws-side button,.ws-side a.ws-link,.ws-btn-gold{transition:none}
+        .ws-btn-gold{transition:none}
       }
       /* Wiki reference table: inline publish/edit actions and the expandable edit row. */
       .ws-table{width:100%;border-collapse:collapse;font-size:13px}
@@ -339,15 +308,21 @@
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
-    <!-- Site header — matches the sp-topbar used on the main portfolio (index.html) -->
+    <!-- Site header: same markup and links as components/site-header.tsx so every studio page shares one header.
+         theme.js adds the theme toggle. -->
     <header class="sp-topbar">
       <nav class="sp-topbar-inner" aria-label="Portfolio navigation">
-        <a class="sp-handle" href="/" aria-label="Diamond Brown portfolio home">diamond.brown</a>
+        <a class="sp-handle" href="/" aria-label="Diamond Brown portfolio home">
+          <img class="sp-handle-avatar" src="/assets/profile-avatar-320.jpg" alt="" width="44" height="44">
+          <span>diamond.brown</span>
+        </a>
         <div class="sp-topbar-links">
+          <a href="/">Home</a>
           <a href="/portfolio/projects/">Projects</a>
           <a href="/about/">About</a>
           <a href="/assets/diamond-brown-resume.pdf">Résumé</a>
           <a href="/contact/">Contact</a>
+          <a href="/knowledge">Dev Wiki</a>
         </div>
       </nav>
     </header>
@@ -357,31 +332,10 @@
            and shows/hides [data-workspace-panel] sections. -->
       <div class="ws">
 
-        <!-- ---- Forest sidebar ---- -->
-        <aside class="ws-side" aria-label="Owner workspace navigation">
-          <a class="ws-brand" href="/" aria-label="GemsForge portfolio home">
-            <img src="/assets/gemsforge-crest.webp" alt="" width="40" height="40">
-            GemsForge
-          </a>
-          <!-- Returns to the studio workspace home; this manager now lives at /admin/assets/ (#157). -->
-          <a class="ws-link" href="/admin">Studio home</a>
-          <button type="button" data-workspace-step="project-assets"
-            aria-controls="project-assets-step" aria-current="step">
-            Project assets
-          </button>
-          <button type="button" data-workspace-step="wiki-uploader"
-            aria-controls="wiki-uploader-step">
-            Wiki uploader
-          </button>
-          <button type="button" data-workspace-step="walkthrough-uploader"
-            aria-controls="walkthrough-uploader-step">
-            Walkthrough uploader
-          </button>
-          <a class="ws-link" href="/knowledge/">Handbooks</a>
-          <a class="ws-link" href="/portfolio/projects/">View portfolio</a>
-          <a class="ws-link" href="/signout-with-chatgpt?return_to=%2F">Sign out</a>
-          <span class="ws-out">signed in · owner</span>
-        </aside>
+        <!-- Studio navigation: the worker replaces this marker with lib/studio-nav.ts output,
+             the same menu every studio page shows. Its Project assets and Wiki uploader links
+             carry data-workspace-step so manage-project-assets.js switches panels in place. -->
+        <!--STUDIO_NAV-->
 
         <!-- ---- Main workspace ---- -->
         <main id="main" class="ws-main">
@@ -679,6 +633,7 @@
     <!--WALKTHROUGH_STEPS-->
     <script type="module" src="/assets/image-manager.js"></script>
     <script type="module" src="/assets/manage-project-assets.js"></script>
+    <script src="/assets/studio-nav.js" defer></script>
 
     <!-- Augments each .managed-image article rendered by image-manager.js into the
          wireframe .ws-row grid:

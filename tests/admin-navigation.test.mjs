@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { adminPageRequest, ownerPageGate } from '../lib/media-server.ts';
 import { ASSETS_MANAGER_PATH, isStudioPath, resolveStudioRoute } from '../lib/studio-routes.ts';
+import { renderStudioNav, studioNavCurrentLabel } from '../lib/studio-nav.ts';
+import { summarizeStudioStats } from '../lib/studio-stats.ts';
 import { AVAILABLE_STUDIO_TOOLS, PLANNED_STUDIO_TOOLS, STUDIO_TOOLS, plannedStudioTool } from '../lib/studio-tools.ts';
 
 const site = 'https://www.gemsforge.com';
@@ -155,6 +157,44 @@ test('studio registry separates available tools from planned ones', () => {
   assert.equal(plannedStudioTool('brand-kit')?.label, 'Brand kit');
 });
 
+test('one studio navigation renderer serves every studio page', () => {
+  const nav = renderStudioNav('brand-kit');
+  assert.match(nav, /^<nav class="studio-nav" aria-label="Studio workspace">/);
+  assert.match(nav, /<a class="studio-brand" href="\/admin"><img src="\/assets\/gemsforge-crest\.webp" alt=""/);
+  assert.match(nav, /<details class="studio-menu" open>/, 'menu is open without scripts');
+  assert.match(nav, /<span class="studio-menu-current">Brand kit<\/span>/);
+  assert.equal((nav.match(/aria-current="page"/g) || []).length, 1);
+  assert.match(nav, /<a class="studio-nav-link" href="\/admin\/brand-kit" aria-current="page">/);
+  assert.equal((nav.match(/studio-chip-planned">Planned</g) || []).length, PLANNED_STUDIO_TOOLS.length);
+  assert.match(nav, /<p class="studio-nav-heading" id="studio-nav-available">Available tools<\/p>/);
+  assert.match(nav, /<p class="studio-nav-heading" id="studio-nav-planned">Planned<\/p>/);
+  for (const tool of STUDIO_TOOLS) assert.ok(nav.includes(`href="${tool.href.replace('&', '&amp;')}"`), `${tool.label} is in the nav`);
+  // The asset manager's panel switch relies on these attributes.
+  const assets = renderStudioNav('wiki-uploader');
+  assert.match(assets, /href="\/admin\/assets\/" data-workspace-step="project-assets"/);
+  assert.match(assets, /href="\/admin\/assets\/\?step=wiki-uploader" aria-current="page" data-workspace-step="wiki-uploader"/);
+  assert.doesNotMatch(assets, /Walkthrough uploader|href="\/knowledge\/"/, 'no dead or public-only links');
+  assert.match(renderStudioNav('home'), /href="\/admin" aria-current="page"><span>Studio home/);
+  assert.equal(studioNavCurrentLabel('unknown'), 'Studio home');
+});
+
+test('studio home status lines count drafts and stay blank when an API is unavailable', () => {
+  assert.deepEqual(summarizeStudioStats(null, null), {});
+  assert.deepEqual(summarizeStudioStats(
+    [{ published: false }, { published: true }, { published: false }],
+    [{ published: false }, { published: true }, {}],
+  ), {
+    'project-assets': '2 drafts waiting to publish · 1 live',
+    'wiki-uploader': '1 draft reference waiting to publish',
+    'dev-wiki': '2 published references',
+  });
+  assert.deepEqual(summarizeStudioStats([{ published: true }], []), {
+    'project-assets': '1 attachment live, no drafts waiting',
+    'wiki-uploader': 'No draft references waiting',
+    'dev-wiki': '0 published references',
+  });
+});
+
 test('studio pages label planned tools and every owner surface links back to the studio home', async () => {
   const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
   const [workspace, manager, directory, worker] = await Promise.all([
@@ -164,7 +204,7 @@ test('studio pages label planned tools and every owner surface links back to the
     read('../build/sites-worker.ts'),
   ]);
   assert.match(workspace, /aria-label="Studio workspace"/);
-  assert.match(workspace, /aria-current=\{active \? "page" : undefined\}/);
+  assert.match(workspace, /renderStudioNavInner\(activeId\)/);
   assert.match(workspace, /<PlannedChip \/>/);
   assert.match(workspace, /Not available yet\./);
   assert.doesNotMatch(workspace, /<form\b|fetch\(/, 'planned pages must not edit or publish anything');
@@ -173,7 +213,10 @@ test('studio pages label planned tools and every owner surface links back to the
     assert.match(page, new RegExp(`plannedStudioTool\\("${id}"\\)`));
     assert.match(page, /robots: \{ index: false, follow: false \}/);
   }
-  assert.match(manager, /<a class="ws-link" href="\/admin">Studio home<\/a>/);
+  assert.match(manager, /<!--STUDIO_NAV-->/);
+  assert.match(manager, /<!--STUDIO_NAV_STYLES-->/);
+  assert.doesNotMatch(manager, /data-workspace-step="walkthrough-uploader"|class="ws-side"/);
+  assert.match(worker, /renderStudioNav\("wiki-uploader"\)/);
   assert.equal((directory.match(/<a href="\/admin">Studio home<\/a>/g) || []).length, 2);
   assert.doesNotMatch(directory, /href=\{?["`]\/admin\/\?step=/, 'wiki links point at the asset manager directly');
   assert.match(worker, /if\(isStudioPath\(url\.pathname\)\)/);
