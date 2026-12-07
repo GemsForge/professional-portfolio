@@ -77,25 +77,48 @@ async function history(bucket: R2Bucket) {
     .map(({ versionId, publishedAt, restoredFrom, content }) => ({ versionId, publishedAt, restoredFrom, name: content.name }));
 }
 
+/** Media library folder whose draft images the homepage may publish (see lib/project-registry.ts). */
+const HOMEPAGE_MEDIA_FOLDER = "homepage";
+
+/** Fields of a media record that decide whether it can be the profile photo. */
+type MediaRecord = { project?: string; published?: boolean; contentType?: string; kind?: string };
+const isImageRecord = (record: MediaRecord) => (record.kind ? record.kind === "image" : (record.contentType || "").startsWith("image/"));
+
 /**
- * Confirms a media library avatar still exists and is an image, then publishes
- * it so visitors can load it. Built-in `/assets/` images need no check.
+ * Confirms a media library avatar still exists and is an image, then makes
+ * sure visitors can load it. Built-in `/assets/` images need no check.
  *
- * @returns A field error when the image is missing or not an image, otherwise null.
+ * Only drafts in the Homepage folder are published here. A draft from a
+ * project folder is refused, because publishing it would also add it to that
+ * project's public gallery; the owner publishes it there first.
+ *
+ * @returns A field error when the image cannot be used, otherwise null.
  */
 async function prepareAvatar(bucket: R2Bucket, content: HomepageContent): Promise<HomepageFieldError | null> {
   const id = MEDIA_IMAGE_PATTERN.exec(content.avatar.src)?.[1];
   if (!id) return null;
   const meta = await bucket.get(mediaRecordKey(id));
   if (!meta) return { field: "avatar.src", message: "That profile photo was removed from the media library. Choose another." };
-  const record = await meta.json<{ published?: boolean; contentType?: string; kind?: string }>();
-  const isImage = record.kind ? record.kind === "image" : (record.contentType || "").startsWith("image/");
-  if (!isImage) return { field: "avatar.src", message: "Choose an image for the profile photo." };
-  if (!record.published) {
-    const saved = await bucket.put(mediaRecordKey(id), JSON.stringify({ ...record, published: true }), { onlyIf: { etagMatches: meta.etag } });
-    if (!saved) return { field: "avatar.src", message: "The profile photo changed elsewhere. Try again." };
+  const record = await meta.json<MediaRecord>();
+  if (!isImageRecord(record)) return { field: "avatar.src", message: "Choose an image for the profile photo." };
+  if (record.published) return null;
+  if (record.project !== HOMEPAGE_MEDIA_FOLDER) {
+    return { field: "avatar.src", message: "That image is an unpublished draft in a project folder. Publish it in Project assets first, or upload the photo here." };
   }
-  return null;
+  const saved = await bucket.put(mediaRecordKey(id), JSON.stringify({ ...record, published: true }), { onlyIf: { etagMatches: meta.etag } });
+  return saved ? null : { field: "avatar.src", message: "The profile photo changed elsewhere. Try again." };
+}
+
+/**
+ * Returns content whose avatar visitors can load: a media library photo that
+ * was later unpublished, deleted, or replaced by a non-image falls back to the
+ * built-in portrait, so the live homepage never shows a broken image.
+ */
+async function withLoadableAvatar(bucket: R2Bucket, content: HomepageContent): Promise<HomepageContent> {
+  const id = MEDIA_IMAGE_PATTERN.exec(content.avatar.src)?.[1];
+  if (!id) return content;
+  const record = await readJson<MediaRecord>(bucket, mediaRecordKey(id));
+  return record?.published && isImageRecord(record) ? content : { ...content, avatar: DEFAULT_HOMEPAGE_CONTENT.avatar };
 }
 
 /** Writes a new version and makes it the published homepage. */
@@ -183,7 +206,8 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
 
 /**
  * The homepage HTML visitors receive: the built page with the published
- * content applied. Drafts are never read here. Any storage or content problem
+ * content applied (and the built-in portrait if its photo can no longer be
+ * served). Drafts are never read here. Any storage or content problem
  * falls back to the built page, so an outage cannot take the homepage down.
  */
 export async function publishedHomepage(env: Cloudflare.Env, homeHtml: string): Promise<string> {
@@ -192,7 +216,8 @@ export async function publishedHomepage(env: Cloudflare.Env, homeHtml: string): 
     const published = await readJson<HomepageVersion>(env.BUCKET, PUBLISHED_KEY);
     if (!published) return homeHtml;
     const result = validateHomepageContent(published.content);
-    return result.ok ? applyHomepageContent(homeHtml, result.content) : homeHtml;
+    if (!result.ok) return homeHtml;
+    return applyHomepageContent(homeHtml, await withLoadableAvatar(env.BUCKET, result.content));
   } catch {
     return homeHtml;
   }
