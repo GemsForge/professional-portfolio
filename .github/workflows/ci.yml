@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, staging]
 
 permissions:
   contents: read
@@ -28,4 +28,5 @@ jobs:
       - run: npm run test:about
       - run: npm run test:metadata
       - run: npm run test:portfolio
+      - run: npm run test:deploy
       - run: npm run build

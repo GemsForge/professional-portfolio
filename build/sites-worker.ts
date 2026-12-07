@@ -12,6 +12,7 @@ import handler from "vinext/server/fetch-handler";
 import { runWithConnectorBinding } from "../lib/connector-context";
 import type { ConnectorBinding } from "../lib/connector-contract.mjs";
 import { accessAuthRedirect, withAccessIdentity } from "../lib/cloudflare-access";
+import { withDeployHeaders } from "../lib/deploy-headers";
 
 // Step titles come from the build; "<" is escaped so the JSON cannot close its script tag.
 const WALKTHROUGH_STEPS_JSON = JSON.stringify(walkthroughSteps).replace(/</g, "\\u003c");
@@ -115,12 +116,14 @@ const site = {
  * identity), every request passes through the Cloudflare Access bridge: spoofed
  * `oai-authenticated-user-*` headers are stripped and trusted ones are derived
  * from a verified Access JWT. ChatGPT sign-in/out paths map to Access.
+ * Deployed responses are stamped with the environment and source SHA
+ * (`lib/deploy-headers.ts`) for the post-deploy smoke check.
  */
 export default {
   async fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
     if (import.meta.env.DEV) return site.fetch(request, env, ctx);
     const redirect = accessAuthRedirect(new URL(request.url));
-    if (redirect) return redirect;
-    return site.fetch(await withAccessIdentity(request, env), env, ctx);
+    if (redirect) return withDeployHeaders(redirect, env);
+    return withDeployHeaders(await site.fetch(await withAccessIdentity(request, env), env, ctx), env);
   },
 };

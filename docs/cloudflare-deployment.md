@@ -1,8 +1,32 @@
 # Deploying this repository to Cloudflare
 
-This runbook covers production deployment of the Professional Portfolio to the
-owner's Cloudflare account. The site runs as the `gemsforge-portfolio` Worker
-and is served at `https://www.gemsforge.com` and `https://gemsforge.com`.
+This runbook covers deployment of the Professional Portfolio to the owner's
+Cloudflare account. Production runs as the `gemsforge-portfolio` Worker at
+`https://www.gemsforge.com` and `https://gemsforge.com`. Staging (#162) runs as
+the separate `gemsforge-portfolio-staging` Worker at
+`https://portfolio-staging.gemsforge.com`.
+
+## Environments
+
+`scripts/deploy-environments.mjs` is the single table of deploy targets. The
+build reads `PORTFOLIO_DEPLOY_ENV` (unset means `production`) and writes that
+environment's Worker name, custom domains, R2 bucket and Access identifiers
+into `dist/server/wrangler.json`.
+
+| | Production | Staging |
+| --- | --- | --- |
+| Git branch | `main` | `staging` |
+| Worker | `gemsforge-portfolio` | `gemsforge-portfolio-staging` |
+| Domains | `gemsforge.com`, `www.gemsforge.com` | `portfolio-staging.gemsforge.com` |
+| R2 bucket (`BUCKET`) | `gemsforge-portfolio` | `gemsforge-portfolio-staging` |
+| Access application | `gemsforge.com` (AUD in the table) | `portfolio-staging` (AUD from the `staging` environment variable `ACCESS_AUD`) |
+| `workers.dev` URL | on | off |
+| Search indexing | allowed | `X-Robots-Tag: noindex, nofollow` |
+| Deploys | manual (below) until #163 | automatic on push to `staging` |
+
+Every Worker response carries `X-Deploy-Environment` and `X-Deploy-Sha`
+(`lib/deploy-headers.ts`), so anyone can confirm which commit an environment
+serves: `curl -sI https://portfolio-staging.gemsforge.com/ | grep -i x-deploy`.
 
 ## How it is wired
 
@@ -28,8 +52,9 @@ and is served at `https://www.gemsforge.com` and `https://gemsforge.com`.
 ## Source of truth
 
 - GitHub `main` is the source of truth for portfolio code and content.
-- Deployment is a manual, explicit production action. No workflow in
-  `.github/workflows/` deploys; pull requests only run the checks in `ci.yml`.
+- Production deployment is still a manual, explicit action (sequence below).
+  `.github/workflows/deploy.yml` deploys staging only; it cannot target the
+  production Worker.
 - Deploy only a clean checkout of a confirmed GitHub `main` commit. Do not
   deploy a feature branch or a working tree with unrelated local edits, and
   record the deployed `main` SHA in the delivery report.
@@ -77,6 +102,82 @@ the account or moving to a new one.
    - Existing media still loads from R2.
    If the browser shows the previous version, check the active deployment
    first, then account for browser/CDN caching.
+
+## Staging (#162)
+
+### One-time setup
+
+Each step changes the owner's Cloudflare account or GitHub settings, so it
+needs the owner's explicit go-ahead. None of them touches production.
+
+1. Cloudflare R2: create the bucket `gemsforge-portfolio-staging`.
+2. Cloudflare Zero Trust: create a self-hosted Access application named
+   `portfolio-staging` for `portfolio-staging.gemsforge.com/admin` that allows
+   only the owner's identity (the same policy as the `gemsforge.com` app).
+   Copy its Audience (AUD) tag.
+3. Cloudflare API token: create a token limited to the owner's account with
+   *Workers Scripts: Edit*, *Workers R2 Storage: Edit*, *Workers Routes: Edit*
+   and, on the `gemsforge.com` zone, *Workers Routes: Edit* and *DNS: Edit*
+   (needed to attach the custom domain). Store it only in GitHub.
+4. GitHub: create the `staging` branch from `main`.
+5. GitHub: create the `staging` environment, limited to the `staging` branch
+   (Deployment branches: selected branches). Add the secrets
+   `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` and the variable
+   `ACCESS_AUD` (step 2).
+6. GitHub repository variables: add `staging` to `ALLOWED_BASE_BRANCHES`
+   (`main,staging`) so feature PRs may target it, then set
+   `STAGING_DEPLOY_ENABLED=true`. Until this variable is `true`, the Deploy
+   workflow ends with a notice and deploys nothing.
+7. Optional: protect `staging` like `main` (PR required, checks must pass).
+
+The first deploy attaches the `portfolio-staging.gemsforge.com` custom domain
+and creates its DNS record.
+
+### Day-to-day flow
+
+1. Open the feature PR against `staging`. CI, commit policy and GemsForge
+   policy run as for `main`.
+2. After review, merge it. The push to `staging` starts **Deploy**, which:
+   installs, lints, runs `npm run test:deploy`, builds with
+   `PORTFOLIO_DEPLOY_ENV=staging`, refuses any config that is not exactly the
+   staging Worker (`scripts/verify-deploy-config.mjs`), runs
+   `wrangler deploy`, records the source SHA and Worker version in the run
+   summary, and runs `scripts/smoke-deploy.mjs staging`.
+3. Review the change at `https://portfolio-staging.gemsforge.com`, including
+   owner sign-in at `/admin`.
+
+A failed step fails the run visibly. Nothing in the workflow can deploy
+production.
+
+### Redeploy a reviewed branch
+
+Actions, **Deploy**, *Run workflow*, and enter the branch, tag or commit. Use
+this only for work that has passed PR checks; the next push to `staging`
+replaces it.
+
+### Smoke checks
+
+`node scripts/smoke-deploy.mjs staging --sha <commit>` checks, as an
+anonymous visitor: the home page serves that commit, `/admin` stops at
+Cloudflare Access, the owner media API returns 401/403, the public media and
+Wiki lists answer from R2, and a static asset loads. It only reads the site.
+
+### Data seeding
+
+The staging bucket starts empty, so public media and Wiki lists are empty.
+Upload test images and Wiki files through the staging studio. Never copy
+client or private owner data into staging, and do not bulk-copy the
+production bucket.
+
+### Rollback
+
+- Code: `npx wrangler rollback --name gemsforge-portfolio-staging` (list
+  versions with `npx wrangler deployments list --name
+  gemsforge-portfolio-staging`), or revert the commit on `staging` and let
+  the workflow redeploy.
+- State: rolling back a Worker does not undo R2 writes or, once D1 is added
+  (#161), database migrations. Migrations must be forward-safe and reviewed
+  with a backup before they run.
 
 ## Rollback
 

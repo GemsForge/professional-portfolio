@@ -1,0 +1,121 @@
+# Automatic deployment of the portfolio Worker (#162).
+#
+# - A push to `staging` (a merged, reviewed PR) deploys the isolated staging
+#   Worker at https://portfolio-staging.gemsforge.com.
+# - "Run workflow" redeploys staging from a reviewed branch, tag or commit.
+# - Nothing here can reach the production Worker: the environment is chosen
+#   from the branch, the build is generated for that environment, and
+#   scripts/verify-deploy-config.mjs refuses a config that names production.
+#
+# Readiness gate: the repository variable STAGING_DEPLOY_ENABLED must be
+# "true". Until the one-time setup in docs/cloudflare-deployment.md is done,
+# runs end with a notice instead of deploying.
+# Credentials: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are secrets of
+# the GitHub `staging` environment; ACCESS_AUD is a variable of the same
+# environment (the staging Access application's audience tag).
+name: Deploy
+
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Reviewed branch, tag or commit to deploy to staging
+        required: true
+        default: staging
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: Readiness gate
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.gate.outputs.environment }}
+      ready: ${{ steps.gate.outputs.ready }}
+    steps:
+      - name: Choose the environment and check its gate
+        id: gate
+        env:
+          STAGING_DEPLOY_ENABLED: ${{ vars.STAGING_DEPLOY_ENABLED }}
+        run: |
+          echo "environment=staging" >> "$GITHUB_OUTPUT"
+          if [ "$STAGING_DEPLOY_ENABLED" = "true" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Staging deploy skipped::Set the repository variable STAGING_DEPLOY_ENABLED=true after the one-time staging setup."
+          fi
+
+  deploy:
+    name: Deploy ${{ needs.preflight.outputs.environment }}
+    needs: preflight
+    if: needs.preflight.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # One deploy per environment at a time; a newer push waits rather than racing.
+    concurrency:
+      group: deploy-${{ needs.preflight.outputs.environment }}
+      cancel-in-progress: false
+    environment:
+      name: ${{ needs.preflight.outputs.environment }}
+      url: https://portfolio-staging.gemsforge.com
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+
+      - name: Record the source commit
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run test:deploy
+
+      - name: Build the staging Worker
+        run: npm run build
+        env:
+          PORTFOLIO_DEPLOY_ENV: ${{ needs.preflight.outputs.environment }}
+          ACCESS_AUD: ${{ vars.ACCESS_AUD }}
+          DEPLOY_SHA: ${{ steps.source.outputs.sha }}
+
+      - name: Refuse a config that targets another environment
+        run: node scripts/verify-deploy-config.mjs "${{ needs.preflight.outputs.environment }}"
+        env:
+          DEPLOY_SHA: ${{ steps.source.outputs.sha }}
+
+      - name: Deploy with Wrangler
+        id: wrangler
+        run: |
+          npx wrangler deploy
+          version=$(node -e 'const fs=require("fs");const out=fs.readFileSync(process.env.WRANGLER_OUTPUT_FILE_PATH,"utf8").trim().split("\n").map(JSON.parse).find(e=>e.type==="deploy"&&e.version_id);console.log(out?.version_id??"unknown")')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
+          WRANGLER_SEND_METRICS: "false"
+
+      - name: Record the deployment
+        run: |
+          {
+            echo "### Deployed ${{ needs.preflight.outputs.environment }}"
+            echo ""
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| Source commit | \`${{ steps.source.outputs.sha }}\` |"
+            echo "| Worker version | \`${{ steps.wrangler.outputs.version }}\` |"
+            echo "| Triggered by | ${{ github.event_name }} (${{ github.ref_name }}) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Smoke check the live environment
+        run: node scripts/smoke-deploy.mjs "${{ needs.preflight.outputs.environment }}" --sha "${{ steps.source.outputs.sha }}"
