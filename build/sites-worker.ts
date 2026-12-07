@@ -11,6 +11,8 @@ import { contentPromotionRequest } from "../lib/content-promotion-server";
 import { BOOKING_API } from "../lib/booking-content";
 import { bookingRequest, publishedContactPage } from "../lib/booking-server";
 import { isStudioPath, resolveStudioRoute } from "../lib/studio-routes";
+import { OWNER_DASHBOARD_API } from "../lib/owner-dashboard";
+import { ownerDashboardRequest } from "../lib/owner-dashboard-server";
 import { INQUIRY_API, OWNER_INQUIRY_API, contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from "../lib/inquiry-server";
 import {PROJECT_OPTIONS_HTML} from "../lib/project-registry.ts";
 import walkthroughSteps from "../lib/walkthrough-steps.json";
@@ -86,6 +88,10 @@ const site = {
     // Contact form submissions (#167): public, but the response never returns stored data.
     if(url.pathname === INQUIRY_API) {
       return inquiryPublicRequest(request,env).catch(()=>Response.json({error:'Your message could not be sent. Please use Email Diamond instead.'},{status:500,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
+    // Owner-only dashboard snapshot (#209); read-only, never cached, never public.
+    if(url.pathname === OWNER_DASHBOARD_API || url.pathname.startsWith(OWNER_DASHBOARD_API + '/')) {
+      return ownerDashboardRequest(request,env).catch(()=>Response.json({error:'Unable to load the dashboard. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
     }
     // Owner inbox API (#167); every request is owner-checked inside.
     if(url.pathname === OWNER_INQUIRY_API || url.pathname.startsWith(OWNER_INQUIRY_API + '/')) {
