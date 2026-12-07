@@ -1,7 +1,8 @@
 # GemsForge Portfolio
 
 Public portfolio: https://www.gemsforge.com  
-Manage Project Assets: https://www.gemsforge.com/admin/
+Studio workspace (owner only): https://www.gemsforge.com/admin  
+Manage Project Assets: https://www.gemsforge.com/admin/assets/
 
 ## Source
 
@@ -12,7 +13,9 @@ Manage Project Assets: https://www.gemsforge.com/admin/
 - `scripts/prepare-pages.mjs`: generates the server's HTML map from both sources and applies the shared shell, metadata, and project gallery hooks.
 - `build/sites-worker.ts`: the Cloudflare Worker entry point (Vinext); serves the portfolio and owner workspace behind the Cloudflare Access bridge.
 - `lib/media-server.ts`: server-side owner authorization and persistent image APIs.
-- `lib/image-manager.html`: owner-only Manage Project Assets workflow shell.
+- `app/admin/page.tsx`, `components/studio-workspace.tsx`, and `lib/studio-tools.ts`: the owner studio workspace home at `/admin` and its navigation. `lib/studio-tools.ts` is the single list of studio tools and marks each one available or planned; planned tools (Site content, Brand kit, Templates) have owner-only placeholder pages under `/admin/` and no editing behavior.
+- `lib/studio-routes.ts`: routing rules for every `/admin` path, applied by the worker after its owner gate.
+- `lib/image-manager.html`: owner-only Manage Project Assets workflow shell, served at `/admin/assets/`.
 - `app/admin/knowledge/page.tsx` and `components/knowledge-directory.tsx`: React/TypeScript owner-only library homepage and reference controls.
 - `lib/knowledge-server.ts`: private R2 storage API for the owner library.
 - `public/assets/image-manager.js`: owner image actions.
@@ -34,7 +37,7 @@ cards and stay in `scripts/project-catalog.mts`.
 
 ## Image workflow
 
-Visit `/admin/` (labeled **Admin** in the footer) and sign in with the ChatGPT account that owns this Site. Server authorization allows only the owner email verified for this project. The page separates portfolio attachments and the Wiki Page Uploader into two steps. Visitors can browse all public pages and published images without signing in.
+Visit `/admin` (labeled **Admin** in the footer) and sign in with the account that owns this Site; the studio workspace home links to every owner tool. Open **Project assets** (`/admin/assets/`). Server authorization allows only the owner email verified for this project, and every `/admin` route, including unknown ones, passes the same owner gate. Older `/admin/?step=…` and `?folder=…` links redirect to `/admin/assets/` with the same query. The page separates portfolio attachments and the Wiki Page Uploader into two steps. Visitors can browse all public pages and published images without signing in.
 
 Choose a project, upload a PNG/JPEG/WebP image (10 MB maximum), and add alt text and an optional caption. Uploads start as drafts. Review and select **Publish image** to make them visible in the project's gallery. **Unpublish** removes them from the gallery; previously cached image responses may remain available for up to 60 seconds. **Delete image** permanently deletes its stored data.
 
@@ -42,7 +45,7 @@ Images and metadata are stored in the provisioned R2 `BUCKET`, independently of 
 
 ## Developer Wiki
 
-The public `/knowledge/` page lists document metadata and reuses the existing Developer Wiki directory view. Wiki readers, original document downloads, and HTML previews are public read-only routes under `/knowledge/` and `/api/public/knowledge/`. Uploading, the saved-reference table, removal, and backups remain owner-only in the **Wiki Page Uploader** step on `/admin/`; `/admin/knowledge/` and `/admin/handbooks` remain owner-gated. The shared footer link is labeled **Dev Wiki**. Files and titles are stored under a separate `owner-knowledge/` prefix in the existing R2 `BUCKET`. Uploaded knowledge files are not part of this source export.
+The public `/knowledge/` page lists document metadata and reuses the existing Developer Wiki directory view. Wiki readers, original document downloads, and HTML previews are public read-only routes under `/knowledge/` and `/api/public/knowledge/`. Uploading, the saved-reference table, removal, and backups remain owner-only in the **Wiki Page Uploader** step on `/admin/assets/`; `/admin/knowledge/` and `/admin/handbooks` remain owner-gated. The shared footer link is labeled **Dev Wiki**. Files and titles are stored under a separate `owner-knowledge/` prefix in the existing R2 `BUCKET`. Uploaded knowledge files are not part of this source export.
 
 ## Development and publishing
 

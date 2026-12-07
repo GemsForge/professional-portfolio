@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { ownerPageGate } from '../lib/media-server.ts';
+import { isStudioPath, resolveStudioRoute } from '../lib/studio-routes.ts';
 import { knowledgeRequest, publicKnowledgeRequest } from '../lib/knowledge-server.ts';
 
 class Bucket {
@@ -284,7 +285,9 @@ test('knowledge page gate redirects anonymous users and denies non-owners', asyn
   ]);
   assert.doesNotMatch(pages, /Knowledge directory|owner-knowledge/);
   assert.doesNotMatch(home, /href="\/admin\/knowledge\/?"/);
-  assert.match(worker, /ownerPageGate\(request, '\/admin\/knowledge'\)/);
+  // Owner knowledge routes go through the shared studio gate (lib/studio-routes.ts, #157).
+  assert.match(worker, /if\(isStudioPath\(url\.pathname\)\)/);
+  assert.deepEqual(resolveStudioRoute(new URL('https://www.gemsforge.com/admin/knowledge')), { kind: 'app', returnTo: '/admin/knowledge' });
   assert.match(worker, /url\.pathname\.startsWith\('\/knowledge\/'\)/);
   const publicReaderRoute = worker.split('// Wiki documents are public')[1]?.split('const route')[0] ?? '';
   assert.doesNotMatch(publicReaderRoute, /ownerPageGate|privateOwnerPage/);
@@ -317,13 +320,14 @@ test('public and owner directories share the existing reader while keeping owner
   assert.match(publicPage, /<KnowledgeDirectory publicMode \/>/);
   assert.match(publicReader, /<KnowledgeReader id=\{id\} publicMode \/>/);
   assert.match(ownerHandbooks, /initialModule="handbooks"/);
-  assert.match(worker, /ownerPageGate\(request, '\/admin\/handbooks'\)/);
+  assert.deepEqual(resolveStudioRoute(new URL('https://www.gemsforge.com/admin/handbooks')), { kind: 'app', returnTo: '/admin/handbooks' });
   assert.match(directory, /publicMode \? "\/api\/public\/knowledge" : "\/api\/knowledge"/);
   assert.match(directory, /if \(uploaderOnly\)/);
   assert.doesNotMatch(directory, /initialModule && !publicMode/);
-  assert.match(directory, /href="\/admin\/\?step=wiki-uploader"/);
+  assert.match(directory, /href="\/admin\/assets\/\?step=wiki-uploader"/);
   assert.match(uploaderPage, /<KnowledgeDirectory initialFolder=\{folder\} uploaderOnly \/>/);
-  assert.match(worker, /url\.pathname\.startsWith\('\/admin\/knowledge\/'\)/);
+  assert.equal(isStudioPath('/admin/knowledge/handbooks'), true);
+  assert.match(worker, /if\(isStudioPath\(url\.pathname\)\)/);
   assert.match(directory, /aria-label="Saved reference documents table"/);
   assert.match(directory, /onClick=\{\(\) => void deleteReference\(resource\)\}/);
   assert.match(directory, /href=\{readerHref\(resource\.id, true\)\}[\s\S]*?target="_top"[\s\S]*?View/);
