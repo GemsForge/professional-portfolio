@@ -89,9 +89,16 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           # Wrangler reads the generated config through .wrangler/deploy/config.json.
+          # pipefail makes a Wrangler failure fail this step; without it the step
+          # took tee's exit status and reported a failed deploy as passed (#199).
+          set -o pipefail
           npx wrangler deploy 2>&1 | tee wrangler-deploy.log
           version=$(grep -oE 'Current Version ID: [0-9a-f-]+' wrangler-deploy.log | awk '{print $4}' || true)
-          echo "version=${version:-unknown}" >> "$GITHUB_OUTPUT"
+          if [ -z "$version" ]; then
+            echo "::error::Wrangler finished without reporting a Worker version, so the deploy cannot be confirmed."
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
 
       - name: Run production smoke checks
         run: |
