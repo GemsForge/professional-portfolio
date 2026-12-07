@@ -80,6 +80,7 @@ For example, `PORT=5199 npm run dev` serves the app at
 Node.js 22.13+ is required. `npm run build` prepares static content then builds the Cloudflare Worker into `dist/`, and `npx wrangler deploy` publishes it to the owner's Cloudflare account. `npm run test:media` checks core storage and authorization behavior.
 
 For the production deployment sequence, source-of-truth rules, rollback, and
-post-deploy verification, see [the Cloudflare deployment runbook](docs/cloudflare-deployment.md).
+post-deploy verification, see [the Cloudflare deployment runbook](docs/cloudflare-deployment.md). The
+isolated staging site and its automatic deploys are covered in [the staging runbook](docs/staging-deployment.md).
 
 No application credentials belong in source. Hosted owner sign-in is provided by Cloudflare Access; `lib/cloudflare-access.ts` derives the identity headers from the verified Access token. Only the owner workspace requires sign-in. Browser-level visual/accessibility and hosted owner-login walkthroughs remain to be verified.
