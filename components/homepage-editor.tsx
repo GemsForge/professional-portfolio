@@ -84,16 +84,19 @@ function GroupError({ field, errors }: { field: string; errors: HomepageFieldErr
  */
 export function HomepageEditor() {
   const editor = useHomepageEditor();
-  const { content, setContent, errors, status, message, published, draft, versions, images, previewKey, dirty, publishable, photoHidden } = editor;
+  const { content, setContent, errors, status, message, published, draft, versions, images, previewKey, dirty, publishable, photoHidden, photoUnknown } = editor;
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
   const busy = status !== "ready";
   const summaryRef = useRef<HTMLDivElement>(null);
-  // Explains a disabled Publish, or warns that publishing re-shares a photo hidden in Project assets.
+  // Explains a disabled Publish, or warns that publishing re-shares a photo hidden in Project assets
+  // (or one whose visibility is unknown because the media library could not be loaded).
   const publishHint = !publishable
     ? "Nothing to publish: the draft matches the live homepage."
     : photoHidden
       ? "The profile photo is hidden from visitors. Publishing makes it public again."
-      : null;
+      : photoUnknown
+        ? "The media library could not be loaded, so this page cannot tell whether the profile photo is hidden. If it is, publishing makes it public again."
+        : null;
 
   // Errors only change after Save, Publish, Restore, or Upload, so focusing the
   // summary then tells keyboard and screen-reader users what to fix.

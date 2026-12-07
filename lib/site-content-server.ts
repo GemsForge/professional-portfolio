@@ -16,7 +16,7 @@
  * Routes (all owner-only; writes also require a same-origin request):
  * - `GET    /api/site-content/homepage`          draft, published version, history, defaults
  * - `PUT    /api/site-content/homepage`          save the draft `{ content, baseSavedAt }` (409 if it changed elsewhere)
- * - `POST   /api/site-content/homepage/publish`  publish the saved draft `{ savedAt }`; unchanged content is not republished
+ * - `POST   /api/site-content/homepage/publish`  publish the saved draft `{ savedAt }` (required; 409 if missing or stale); unchanged content is not republished
  * - `POST   /api/site-content/homepage/restore`  publish `{ versionId, baseSavedAt }` again (409 if the draft changed elsewhere
  *   before publishing; `draftChanged: true` with a warning if it changed while publishing, when the draft is left alone)
  * - `GET    /api/site-content/homepage/preview?source=draft|published`  the real homepage with that content
@@ -263,7 +263,9 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
     const draft = await readJson<HomepageDraft>(bucket, DRAFT_KEY);
     if (!draft) return json({ error: "Save a draft before publishing." }, 409);
     // Publish only the draft the owner is looking at, never one saved in another tab since.
-    if (typeof body?.savedAt === "string" && body.savedAt !== draft.savedAt) return json({ error: DRAFT_CHANGED }, 409);
+    // `savedAt` is required, like `baseSavedAt` on save and restore: a request that leaves
+    // it out (for example from an editor bundle older than this check) is refused, not trusted.
+    if (typeof body?.savedAt !== "string" || body.savedAt !== draft.savedAt) return json({ error: DRAFT_CHANGED }, 409);
     const result = readStored(draft.content);
     if (!result.ok) return invalid(result.errors);
     const live = await readJson<HomepageVersion>(bucket, PUBLISHED_KEY);
