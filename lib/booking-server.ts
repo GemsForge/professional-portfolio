@@ -8,9 +8,12 @@
  *
  * Routes (owner-only, `private, no-store`, `noindex`; writes must be same-origin):
  * - `GET  /api/site-content/booking`           draft, published, history, defaults
- * - `PUT  /api/site-content/booking`           `{ content, baseSavedAt }` save the draft (409 if it changed elsewhere)
+ * - `PUT  /api/site-content/booking`           `{ content, baseSavedAt }` save the draft (409 if it changed elsewhere,
+ *   including a first save racing another first save)
  * - `POST /api/site-content/booking/publish`   `{ savedAt }` publish that exact draft
- * - `POST /api/site-content/booking/restore`   `{ versionId }` publish an earlier version again
+ * - `POST /api/site-content/booking/restore`   `{ versionId, baseSavedAt }` publish an earlier version again (409 if the
+ *   draft changed elsewhere before publishing; `draftChanged: true` with a warning if it changed while publishing,
+ *   when that newer draft is kept)
  * - `GET  /api/site-content/booking/preview?source=draft|published`  the real Contact page with that setting
  *
  * Turning the button off is publishing `enabled: false`; restore brings back
@@ -19,6 +22,7 @@
  */
 import { BOOKING_API, DEFAULT_BOOKING_CONTENT, applyBookingContent, validateBookingContent, type BookingContent } from "./booking-content.ts";
 import { isOwner } from "./media-server.ts";
+import { draftUnchanged, nextSavedAt } from "./site-content-server.ts";
 
 const PREFIX = "site-content/booking/";
 const DRAFT_KEY = `${PREFIX}draft.json`;
@@ -30,6 +34,14 @@ const PRIVATE_HEADERS = { "Cache-Control": "private, no-store", "X-Robots-Tag": 
 
 export interface BookingDraft { content: BookingContent; savedAt: string }
 export interface BookingVersion { versionId: string; publishedAt: string; content: BookingContent; restoredFrom?: string }
+
+/** Shown when the draft was saved, published, or restored elsewhere since the editor loaded it. */
+const DRAFT_CHANGED = "The booking draft changed in another window. Reload to see it before saving.";
+/**
+ * Shown when a restore published its version but a draft saved elsewhere while
+ * it ran was kept instead of being replaced by the restored content.
+ */
+const RESTORED_DRAFT_KEPT = "Restored and published. Visitors now see that version, but the booking draft changed in another window while restoring, so that newer draft was kept.";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: PRIVATE_HEADERS });
 
@@ -96,13 +108,13 @@ export async function bookingRequest(request: Request, env: Cloudflare.Env, cont
     const result = validateBookingContent(body.content);
     if (!result.ok) return json({ error: "Fix the highlighted fields and try again.", errors: result.errors }, 422);
     const object = await bucket.get(DRAFT_KEY);
-    const current = object ? await object.json<BookingDraft>() : null;
-    if ((current?.savedAt ?? null) !== (body.baseSavedAt ?? null)) {
-      return json({ error: "The booking draft changed in another window. Reload to see it before saving." }, 409);
-    }
-    const draft: BookingDraft = { content: result.content, savedAt: new Date().toISOString() };
-    const written = await bucket.put(DRAFT_KEY, JSON.stringify(draft), object ? { onlyIf: { etagMatches: object.etag } } : undefined);
-    if (!written) return json({ error: "The booking draft changed in another window. Reload to see it before saving." }, 409);
+    const currentSavedAt = object ? (await object.json<BookingDraft>()).savedAt : null;
+    if (currentSavedAt !== (body.baseSavedAt ?? null)) return json({ error: DRAFT_CHANGED }, 409);
+    // savedAt always moves forward, and the write requires the draft read above
+    // (or still no draft, `If-None-Match: *`), so two saves racing cannot both win.
+    const draft: BookingDraft = { content: result.content, savedAt: nextSavedAt(currentSavedAt) };
+    const written = await bucket.put(DRAFT_KEY, JSON.stringify(draft), { onlyIf: draftUnchanged(object) });
+    if (!written) return json({ error: DRAFT_CHANGED }, 409);
     return json({ saved: true, draft });
   }
   if (request.method === "POST" && action === "publish") {
@@ -116,13 +128,22 @@ export async function bookingRequest(request: Request, env: Cloudflare.Env, cont
   if (request.method === "POST" && action === "restore") {
     const versionId = typeof body.versionId === "string" ? body.versionId : "";
     if (!VERSION_ID.test(versionId)) return json({ error: "Choose a version to restore." }, 400);
+    // Restore replaces the draft, so like a save it must start from the draft the
+    // editor loaded; the R2 object is kept for the conditional draft write below.
+    const object = await bucket.get(DRAFT_KEY);
+    const currentSavedAt = object ? (await object.json<BookingDraft>()).savedAt : null;
+    if (currentSavedAt !== (body.baseSavedAt ?? null)) return json({ error: DRAFT_CHANGED }, 409);
     const old = await readJson<BookingVersion>(bucket, `${VERSION_PREFIX}${versionId}.json`);
     if (!old) return json({ error: "That version no longer exists." }, 404);
     const result = validateBookingContent(old.content);
     if (!result.ok) return json({ error: "That version is no longer valid.", errors: result.errors }, 422);
     const published = await publish(bucket, result.content, versionId);
-    const draft: BookingDraft = { content: result.content, savedAt: published.publishedAt };
-    await bucket.put(DRAFT_KEY, JSON.stringify(draft));
+    // The draft follows the restore only if no other window saved one while the
+    // version was being published. The version is live by then, so that case
+    // succeeds with a warning and keeps the newer draft instead of failing.
+    const draft: BookingDraft = { content: result.content, savedAt: nextSavedAt(currentSavedAt, Date.parse(published.publishedAt)) };
+    const written = await bucket.put(DRAFT_KEY, JSON.stringify(draft), { onlyIf: draftUnchanged(object) });
+    if (!written) return json({ published, draft: null, draftChanged: true, warning: RESTORED_DRAFT_KEPT });
     return json({ published, draft });
   }
   return json({ error: "Method not allowed." }, 405);

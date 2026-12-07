@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BOOKING_API, BOOKING_LABEL_MAX, DEFAULT_BOOKING_CONTENT, validateBookingContent, type BookingContent, type BookingFieldError } from "@/lib/booking-content";
+import { BOOKING_API, BOOKING_LABEL_MAX, DEFAULT_BOOKING_CONTENT, bookingPublishBlocker, validateBookingContent, type BookingContent, type BookingFieldError } from "@/lib/booking-content";
 import type { BookingDraft, BookingVersion } from "@/lib/booking-server";
 import { requestJson } from "@/lib/homepage-content";
 
@@ -11,9 +11,12 @@ const JSON_HEADERS = { Accept: "application/json", "Content-Type": "application/
  * Owner editor for the Contact page "Book a call" button (#168).
  *
  * Save keeps a private draft, the preview shows the real Contact page with it,
- * and Publish makes that exact draft live. Turning the button off is publishing
- * with "Show the button" unchecked; Restore republishes an earlier version.
- * The server (`lib/booking-server.ts`) repeats every check.
+ * and Publish makes that exact draft live. Publish is disabled (with a hint)
+ * while the form has unsaved changes, so nothing goes live without first being
+ * saved and seen in the refreshed preview. Turning the button off is publishing
+ * with "Show the button" unchecked; Restore republishes an earlier version and
+ * names the draft it started from, so a draft saved in another window is never
+ * silently replaced. The server (`lib/booking-server.ts`) repeats every check.
  */
 export function BookingEditor() {
   const [content, setContent] = useState<BookingContent>(DEFAULT_BOOKING_CONTENT);
@@ -55,28 +58,42 @@ export function BookingEditor() {
     setBusy(false);
     if (!data) { setErrors((serverErrors as BookingFieldError[] | undefined) ?? []); setMessage(error ?? "Could not save."); return null; }
     setDraft(data.draft);
+    // Show the stored (trimmed) values so the form matches the draft and Publish unlocks.
+    setContent(data.draft.content);
     setErrors([]);
     setPreviewKey((key) => key + 1);
     setMessage("Draft saved. Visitors still see the published Contact page.");
     return data.draft;
   };
 
-  /** Saves if needed, then publishes that exact draft. */
+  /** Why Publish is disabled (shown as its `aria-describedby` hint), or null. */
+  const publishBlocked = bookingPublishBlocker(content, draft);
+
+  /** Publishes the saved draft the preview shows; never saves first (see `bookingPublishBlocker`). */
   const publishDraft = async () => {
-    const dirty = JSON.stringify(content) !== JSON.stringify(draft?.content);
-    const current = dirty || !draft ? await save() : draft;
-    if (!current) return;
+    if (publishBlocked || !draft) return;
     setBusy(true);
-    const { data, error } = await requestJson<{ published: BookingVersion }>(`${BOOKING_API}/publish`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ savedAt: current.savedAt }) });
+    const { data, error } = await requestJson<{ published: BookingVersion }>(`${BOOKING_API}/publish`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ savedAt: draft.savedAt }) });
     setMessage(data ? (data.published.content.enabled ? "Published. The Book a call button is live on the Contact page." : "Published. The booking button is now hidden.") : error ?? "Could not publish.");
     await load();
     setPreviewKey((key) => key + 1);
   };
 
+  /**
+   * Republishes an earlier version. It sends the savedAt of the draft this
+   * editor loaded, so the server refuses (409) if another window saved since;
+   * if one saves while the restore runs, the version still goes live but the
+   * newer draft is kept and the server's warning is shown. Either way the
+   * editor then reloads the current state.
+   */
   const restore = async (versionId: string) => {
     setBusy(true);
-    const { data, error } = await requestJson<{ published: BookingVersion }>(`${BOOKING_API}/restore`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ versionId }) });
-    setMessage(data ? "Restored and published." : error ?? "Could not restore.");
+    const { data, error } = await requestJson<{ published: BookingVersion; draftChanged?: boolean; warning?: string }>(`${BOOKING_API}/restore`, {
+      method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ versionId, baseSavedAt: draft?.savedAt ?? null }),
+    });
+    setMessage(data
+      ? (data.draftChanged ? data.warning ?? "Restored and published, but the draft changed in another window, so that newer draft was kept." : "Restored and published.")
+      : error ?? "Could not restore.");
     await load();
     setPreviewKey((key) => key + 1);
   };
@@ -113,8 +130,10 @@ export function BookingEditor() {
           </div>
           <div className="home-actions">
             <button type="submit" className="studio-button" disabled={busy}>Save draft</button>
-            <button type="button" className="studio-button studio-button-secondary" disabled={busy} onClick={() => void publishDraft()}>Publish</button>
+            <button type="button" className="studio-button studio-button-secondary" disabled={busy || !!publishBlocked}
+              aria-describedby={publishBlocked ? "booking-publish-hint" : undefined} onClick={() => void publishDraft()}>Publish</button>
           </div>
+          {publishBlocked ? <p className="home-hint" id="booking-publish-hint">{publishBlocked}</p> : null}
         </form>
         <section className="home-preview" aria-labelledby="booking-preview-heading">
           <h2 id="booking-preview-heading">Preview</h2>

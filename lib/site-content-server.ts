@@ -172,17 +172,18 @@ let publishGeneration = 0;
 /**
  * R2 write condition that the draft is still the one just read: the same etag,
  * or still absent (`If-None-Match: *`) when there was none, so two first saves
- * cannot both succeed.
+ * cannot both succeed. Shared with the booking draft (`lib/booking-server.ts`).
  */
-function draftUnchanged(current: R2Object | null): R2Conditional | Headers {
+export function draftUnchanged(current: R2Object | null): R2Conditional | Headers {
   return current ? { etagMatches: current.etag } : new Headers({ "If-None-Match": "*" });
 }
 
 /**
  * A savedAt for the next draft that is always later than the previous one, even
  * within the same millisecond, because the editor uses it to tell drafts apart.
+ * Shared with the booking draft (`lib/booking-server.ts`).
  */
-function nextSavedAt(previous: string | null, now = Date.now()): string {
+export function nextSavedAt(previous: string | null, now = Date.now()): string {
   const last = previous ? Date.parse(previous) : NaN;
   return new Date(Number.isNaN(last) ? now : Math.max(now, last + 1)).toISOString();
 }

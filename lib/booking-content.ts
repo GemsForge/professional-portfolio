@@ -107,3 +107,26 @@ export function applyBookingContent(html: string, content: BookingContent): stri
   if (!SLOT.test(html)) return html;
   return html.replace(SLOT, `<!--booking-->${renderBookingButton(content)}<!--/booking-->`);
 }
+
+/** True when the form differs from the saved draft (compared field by field, so key order does not matter). */
+export function bookingFormDirty(content: BookingContent, draft: { content: BookingContent } | null): boolean {
+  return !draft || content.enabled !== draft.content.enabled || content.url !== draft.content.url || content.label !== draft.content.label;
+}
+
+/**
+ * Why Publish is unavailable in the booking editor, or null when it may run.
+ *
+ * Publish only ever makes the saved draft live, and the preview shows that
+ * saved draft, so the owner must save (which refreshes the preview) before
+ * publishing: unsaved edits would otherwise go live without being previewed
+ * (#168 "preview before publish"). With no draft there is nothing to publish.
+ *
+ * @param content The form's current, possibly unsaved, setting.
+ * @param draft The saved draft, or null when none exists.
+ * @returns A sentence for the Publish button's `aria-describedby` hint, or null.
+ */
+export function bookingPublishBlocker(content: BookingContent, draft: { content: BookingContent } | null): string | null {
+  if (!draft) return "Save a draft first. Publish makes the saved draft live after you check it in the preview.";
+  if (bookingFormDirty(content, draft)) return "You have unsaved changes. Save the draft and check the preview before publishing.";
+  return null;
+}
