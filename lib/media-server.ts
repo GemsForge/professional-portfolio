@@ -1,6 +1,6 @@
 /** Owner-authorized portfolio attachment storage. */
 import { PROJECTS } from "./project-registry.ts";
-import { GEMSFORGE_SITE } from "./site-config.mjs";
+import { SITE_CONFIG } from "./site-config.mjs";
 
 export { PROJECTS } from "./project-registry.ts";
 /**
@@ -8,9 +8,9 @@ export { PROJECTS } from "./project-registry.ts";
  * lowercase. Keep this list in step with the Cloudflare Access "Owner only"
  * policy for `/admin` on production and staging: Access decides who may sign
  * in, and this list decides who may use the studio once signed in. The list
- * comes from `ownerEmails` in `lib/site-config.mjs` (#165).
+ * comes from `ownerEmails` of the active `SITE_CONFIG` in `lib/site-config.mjs` (#165).
  */
-export const OWNER_EMAILS: ReadonlySet<string> = new Set(GEMSFORGE_SITE.ownerEmails);
+export const OWNER_EMAILS: ReadonlySet<string> = new Set(SITE_CONFIG.ownerEmails);
 const MAX_BYTES = 50 * 1024 * 1024;
 type MediaKind = 'image'|'video'|'document';
 /**

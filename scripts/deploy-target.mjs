@@ -11,10 +11,10 @@
  * Every function is pure so tests can exercise it without running a build.
  */
 
-import { GEMSFORGE_SITE } from "../lib/site-config.mjs";
+import { SITE_CONFIG } from "../lib/site-config.mjs";
 
-/** Resources of the live portfolio, from `lib/site-config.mjs`. Changing them moves production. */
-export const PRODUCTION_TARGET = productionTargetFor(GEMSFORGE_SITE);
+/** Resources of the live site, from the active `SITE_CONFIG` in `lib/site-config.mjs`. Changing them moves production. */
+export const PRODUCTION_TARGET = productionTargetFor(SITE_CONFIG);
 
 /**
  * The production deploy target for a site configuration (#165): the
@@ -48,7 +48,7 @@ const HOST_PATTERN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]
  * Resolves the deployment target from environment variables.
  *
  * @param {Record<string, string | undefined>} env - Usually `process.env`.
- * @param {import("../lib/site-config.mjs").SiteConfig} [site] - Site whose production values staging must not reuse; defaults to this portfolio.
+ * @param {import("../lib/site-config.mjs").SiteConfig} [site] - Site whose production values staging must not reuse; defaults to the active `SITE_CONFIG`.
  *   `DEPLOY_TARGET` selects `production` (default) or `staging`. A staging
  *   build also needs every key in {@link STAGING_ENV_KEYS}; the Access team
  *   domain may be overridden with `CF_STAGING_ACCESS_TEAM_DOMAIN`.
@@ -60,8 +60,8 @@ const HOST_PATTERN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]
  * @throws {Error} When the target is unknown, a staging value is missing or
  *   malformed, or a staging value matches a production resource.
  */
-export function resolveDeployTarget(env = {}, site = GEMSFORGE_SITE) {
-  const production = site === GEMSFORGE_SITE ? PRODUCTION_TARGET : productionTargetFor(site);
+export function resolveDeployTarget(env = {}, site = SITE_CONFIG) {
+  const production = site === SITE_CONFIG ? PRODUCTION_TARGET : productionTargetFor(site);
   const target = (env.DEPLOY_TARGET || "production").trim().toLowerCase();
   const deploySha = (env.DEPLOY_SHA || env.GITHUB_SHA || "").trim();
   if (target === "production") return { ...production, deploySha };

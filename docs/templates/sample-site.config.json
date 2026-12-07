@@ -5,6 +5,7 @@
   "production": {
     "workerName": "harbor-pottery-site",
     "hosts": ["harbor-pottery.example", "www.harbor-pottery.example"],
+    "canonicalHost": "www.harbor-pottery.example",
     "bucketName": "harbor-pottery-site",
     "accessTeamDomain": "https://harbor-pottery.cloudflareaccess.com",
     "accessAud": "0000000000000000000000000000000000000000000000000000000000000001"

@@ -2,15 +2,22 @@
  * Covers the staging/production deployment target (#162): production stays the
  * default, staging needs its own resources, and the smoke check fails whenever
  * a deployed host misbehaves.
+ *
+ * These cases pin GemsForge's own resources, so every resolver call passes
+ * `GEMSFORGE_SITE` explicitly (#165). They keep passing when a new site
+ * points `SITE_CONFIG` at its own configuration.
  */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { GEMSFORGE_SITE } from "../lib/site-config.mjs";
 import {
-  PRODUCTION_TARGET,
-  resolveDeployTarget,
+  resolveDeployTarget as resolveForSite,
   workerConfigFor,
 } from "../scripts/deploy-target.mjs";
+
+/** Resolves against GemsForge's configuration, whatever the active site is. */
+const resolveDeployTarget = (env) => resolveForSite(env, GEMSFORGE_SITE);
 import { parseArgs, runSmokeChecks } from "../scripts/smoke-check.mjs";
 
 const stagingEnv = {
@@ -27,7 +34,7 @@ test("defaults to the unchanged production resources", () => {
   assert.equal(config.name, "gemsforge-portfolio");
   assert.deepEqual(config.routes.map((route) => route.pattern), ["gemsforge.com", "www.gemsforge.com"]);
   assert.deepEqual(config.r2_buckets, [{ binding: "BUCKET", bucket_name: "gemsforge-portfolio" }]);
-  assert.equal(config.vars.ACCESS_AUD, PRODUCTION_TARGET.accessAud);
+  assert.equal(config.vars.ACCESS_AUD, GEMSFORGE_SITE.production.accessAud);
   assert.equal(config.vars.DEPLOY_TARGET, "production");
   assert.equal("DEPLOY_SHA" in config.vars, false);
 });
@@ -52,7 +59,7 @@ test("staging refuses any production resource", () => {
   assert.throws(() => resolveDeployTarget({ ...stagingEnv, CF_STAGING_WORKER_NAME: "gemsforge-portfolio" }), /Worker name/);
   assert.throws(() => resolveDeployTarget({ ...stagingEnv, STAGING_ALLOWED_HOST: "www.gemsforge.com" }), /hostname/);
   assert.throws(() => resolveDeployTarget({ ...stagingEnv, CF_STAGING_R2_BUCKET_NAME: "gemsforge-portfolio" }), /R2 bucket/);
-  assert.throws(() => resolveDeployTarget({ ...stagingEnv, CF_STAGING_ACCESS_AUD: PRODUCTION_TARGET.accessAud }), /Access application/);
+  assert.throws(() => resolveDeployTarget({ ...stagingEnv, CF_STAGING_ACCESS_AUD: GEMSFORGE_SITE.production.accessAud }), /Access application/);
 });
 
 test("rejects unknown targets and malformed hosts", () => {

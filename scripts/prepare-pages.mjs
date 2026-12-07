@@ -8,6 +8,11 @@ import { applySocialMetadata, renderRobots, renderSitemap } from "./site-metadat
 import { HOME_PROJECT_SLUGS, PORTFOLIO_POSTS, PROJECTS, renderProjectCards } from "./project-catalog.mts";
 import { renderCaseStudyPages, renderProductMarkup } from "./render-case-studies.mjs";
 import { applySiteRedesign } from "./site-redesign.mjs";
+import { SITE_CONFIG, assertValidSiteConfig } from "../lib/site-config.mjs";
+
+// Stop the build (this runs as `prebuild`) before anything is written when the
+// active site configuration is invalid or carries a secret (#165).
+assertValidSiteConfig(SITE_CONFIG);
 
 const source = path.resolve("static-source");
 const pages = {};

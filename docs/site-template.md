@@ -13,7 +13,7 @@ Architecture background is in `docs/studio-architecture.md` (#161, PR #195). Cod
 | Layer | Where it lives | Versioned by | Changed by |
 | --- | --- | --- | --- |
 | **Template defaults**: layout, components, schemas, owner studio, built-in page content | Code (`app/`, `components/`, `lib/`, `static-source/`) | Git | A PR to this repository (or the site's fork) |
-| **Site configuration**: name, owner identities, production Worker, domains, bucket, Access app, brand source | `lib/site-config.mjs` (`GEMSFORGE_SITE`); staging values in GitHub variables (`STAGING_ENV_KEYS` in `scripts/deploy-target.mjs`) | Git | A PR. `validateSiteConfig` and `npm run test:deploy` must pass. |
+| **Site configuration**: name, owner identities, production Worker, domains, canonical host, bucket, Access app, brand source | `lib/site-config.mjs` (`SITE_CONFIG` selects the active site; `GEMSFORGE_SITE` is this portfolio's example); staging values in GitHub variables (`STAGING_ENV_KEYS` in `scripts/deploy-target.mjs`) | Git | A PR. `validateSiteConfig` and `npm run test:deploy` must pass. |
 | **Published content**: homepage fields, media, Wiki files | Each environment's R2 bucket | Studio versions and restore (#158) | The owner, in `/admin` |
 
 Source-built defaults stay public until a site publishes its own content. A missing or invalid record always falls back to the built page.
@@ -34,8 +34,9 @@ Secrets never go in the configuration. That includes Cloudflare API tokens, Acce
 
 **Configured per site** (`lib/site-config.mjs`):
 
-- owner emails (read by `OWNER_EMAILS` in `lib/media-server.ts`)
+- owner emails (read by `OWNER_EMAILS` in `lib/media-server.ts`; local mock sign-in defaults to the first owner)
 - production Worker, hosts, bucket, and Access team and audience (read by `PRODUCTION_TARGET` in `scripts/deploy-target.mjs`)
+- canonical production host (must be one of the production hosts; used for canonical links, social previews, sitemap, and robots.txt)
 - suggested staging host
 - brand guide reference
 
@@ -52,7 +53,7 @@ Secrets never go in the configuration. That includes Cloudflare API tokens, Acce
 ## Setting up a new site
 
 1. **Fork or copy** the repository. Replace the GemsForge built defaults in `static-source/` and `content/` with neutral or client copy.
-2. **Write the configuration.** Start from [templates/sample-site.config.json](templates/sample-site.config.json), a fictional site, and make it the site's export in `lib/site-config.mjs`. Then run `npm run test:deploy`.
+2. **Write the configuration.** Start from [templates/sample-site.config.json](templates/sample-site.config.json), a fictional site. Add the new site's object in `lib/site-config.mjs`, then point `SITE_CONFIG` at it. Keep `GEMSFORGE_SITE` as the portfolio's reference. Choose a `production.canonicalHost` from the site's production hosts. The page build validates the active configuration before writing generated pages. Run `npm run test:deploy` and `npm run test:metadata`.
 3. **Create the Cloudflare resources**, in the site's own account, following [cloudflare-deployment.md](cloudflare-deployment.md):
    - the production R2 bucket
    - the custom domains

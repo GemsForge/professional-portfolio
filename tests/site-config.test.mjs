@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { GEMSFORGE_SITE, validateSiteConfig } from '../lib/site-config.mjs';
+import { GEMSFORGE_SITE, SITE_CONFIG, assertValidSiteConfig, siteOriginFor, validateSiteConfig } from '../lib/site-config.mjs';
 import { PRODUCTION_TARGET, resolveDeployTarget, workerConfigFor } from '../scripts/deploy-target.mjs';
 import { OWNER_EMAILS } from '../lib/media-server.ts';
 
@@ -24,12 +24,15 @@ test('the GemsForge configuration is valid and produces exactly the current prod
     accessAud: '9ed3bdf469b8804850890ccc9723d3fabff2ffdf64d6ac7a69d71874011824ee',
   });
   assert.deepEqual([...OWNER_EMAILS].sort(), [...GEMSFORGE_SITE.ownerEmails].sort());
+  assert.equal(SITE_CONFIG, GEMSFORGE_SITE, 'this checkout still builds the GemsForge site');
+  assert.equal(siteOriginFor(SITE_CONFIG), 'https://www.gemsforge.com');
 });
 
 test('a fictional sample site configures its own production and staging without GemsForge values', () => {
   assert.deepEqual(validateSiteConfig(sample), []);
   const production = workerConfigFor(resolveDeployTarget({}, sample), 'BUCKET');
   assert.equal(production.name, 'harbor-pottery-site');
+  assert.equal(siteOriginFor(sample), 'https://www.harbor-pottery.example');
   assert.deepEqual(production.routes.map((r) => r.pattern), ['harbor-pottery.example', 'www.harbor-pottery.example']);
   assert.doesNotMatch(JSON.stringify(production), /gemsforge/i, 'no GemsForge identifiers leak into another site');
 
@@ -51,11 +54,14 @@ test('invalid configurations are reported, including pasted secrets and shared s
   broken.ownerEmails = ['Owner@Harbor-Pottery.example'];
   broken.production.accessAud = 'short';
   broken.production.apiToken = 'abc';
+  broken.production.hosts = [{ privateKey: 'abc' }, 'www.harbor-pottery.example'];
+  broken.production.canonicalHost = 'other.example';
   broken.staging.hostSuggestion = 'www.harbor-pottery.example';
   const errors = validateSiteConfig(broken);
-  for (const field of ['ownerEmails.0', 'production.accessAud', 'production.apiToken', 'staging.hostSuggestion']) {
+  for (const field of ['ownerEmails.0', 'production.accessAud', 'production.apiToken', 'production.hosts.0.privateKey', 'production.canonicalHost', 'staging.hostSuggestion']) {
     assert.ok(errors.some((e) => e.startsWith(field)), field);
   }
+  assert.throws(() => assertValidSiteConfig(broken), /Invalid site configuration.*production\.canonicalHost/s);
   assert.deepEqual(validateSiteConfig(null), ['Configuration must be an object.']);
 });
 
