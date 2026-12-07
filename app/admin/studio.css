@@ -188,3 +188,9 @@
 .brand-table-scroll{max-width:100%;overflow-x:auto;border-radius:8px}
 .brand-table-scroll:focus-visible{outline:3px solid var(--accent-text);outline-offset:2px}
 @media (max-width:640px){.brand-table{min-width:560px}.brand-source dl div,.brand-facts div{grid-template-columns:1fr}}
+
+/* Templates (#160): reuses the Site content editor layout (.home-*); these add the checkbox rows, subject line, and error status. */
+.email-check{display:flex;align-items:center;gap:10px;min-height:44px}
+.email-check input{width:20px;height:20px;flex:none}
+.email-subject{margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
+.email-status-error{color:#b3261e;font-weight:600}

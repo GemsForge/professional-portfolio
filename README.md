@@ -58,6 +58,20 @@ The data lives in `lib/brand-guide.ts`. `BRAND_SOURCE` records the Drive file an
 
 The studio never writes to Drive, Gmail templates, Canva, or mail signatures. Owner editing stays off until #161 decides where brand data lives. If the studio ever writes brand data, it must write to the same source and keep a reversible history.
 
+## Client email templates
+
+**Templates** (`/admin/templates`, #160) writes the "What I need from you" client email in the studio. It:
+
+- takes the client, project, checklist, and deadline fields, and checks each one (length, required lines, HTTPS links only)
+- previews the email in a sandboxed frame at desktop and phone widths
+- copies it as formatted email or plain text, or downloads the HTML
+
+The template lives in `lib/email-templates.ts`. `WHAT_I_NEED_SOURCE` names the captured Gmail draft and the Drive generator it mirrors. Every color in the email is read from `BRAND_PALETTE` in `lib/brand-guide.ts` (`EMAIL_COLORS`), so a palette update reaches the email, and a test fails if the HTML contains any other color. The server page passes the form only the sender address and BRAND.md revision it displays; the client bundle does not include the brand guide's contact list.
+
+Every value is escaped, so typed text cannot add markup, links, or attributes. The email has no signature block: Gmail adds the owner's signature on send. The generator keeps nothing: it does not save drafts, call an API, or send mail. The owner pastes the result into Gmail and sends it there.
+
+To change the template, update the Drive capture first, then `lib/email-templates.ts`, then run `npm run test:admin`.
+
 ## Editing homepage content
 
 Open **Site content** (`/admin/site-content`) from the studio. The first slice edits the homepage profile header only: the name heading, role, focus line, highlight lines, location, profile links, and profile photo. Text is plain text; markup, unsupported fields, and links other than site paths, `https://` addresses, and `mailto:` are rejected with a message beside the field.
