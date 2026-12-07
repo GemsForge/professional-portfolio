@@ -1,0 +1,14 @@
+{
+  "id": "harbor-pottery",
+  "name": "Harbor Pottery Studio (fictional sample)",
+  "ownerEmails": ["owner@harbor-pottery.example"],
+  "production": {
+    "workerName": "harbor-pottery-site",
+    "hosts": ["harbor-pottery.example", "www.harbor-pottery.example"],
+    "bucketName": "harbor-pottery-site",
+    "accessTeamDomain": "https://harbor-pottery.cloudflareaccess.com",
+    "accessAud": "0000000000000000000000000000000000000000000000000000000000000001"
+  },
+  "staging": { "hostSuggestion": "site-staging.harbor-pottery.example" },
+  "brandSource": { "title": "Harbor Pottery brand guide (owner's Drive)" }
+}

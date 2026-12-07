@@ -54,7 +54,7 @@ GitHub setting or a secret and needs explicit approval.
      owner APIs. Its Audience (AUD) tag is in `CF_STAGING_ACCESS_AUD`.
      The policy admits `forgekeeper@gemsforge.com` and members of the
      Cloudflare account; the Worker then accepts only the addresses in
-     `OWNER_EMAILS` (`lib/media-server.ts`, #190), so keep the two in step.
+     `ownerEmails` in `lib/site-config.mjs` (#190, #165), so keep the two in step.
    - The Worker and its custom domain are created by the first deploy.
 2. **API token** (created by the owner as `gemsforge-portfolio-staging`): in
    Cloudflare → My Profile → API Tokens, start from the **Edit Cloudflare
