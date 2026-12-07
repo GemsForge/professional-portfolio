@@ -125,8 +125,10 @@ export const timeText = (date: Date) => format(date, { hour: "numeric", minute: 
 
 /** Plain-language reason a source failed; the raw error stays available as a tooltip. */
 export function friendlyError(error: string, name: string): string {
-  if (/404/.test(error)) return `${name} isn’t shared with the dashboard yet.`;
-  if (/40[13]/.test(error)) return `${name} refused access. Check its token.`;
+  // Match HTTP status codes only ("HTTP 404", "status 403", "returned code 401",
+  // "404 Not Found"), not the same digits inside a date, id, or count.
+  if (/\b(?:HTTP|status|code)\s*:?\s*404\b|\b404 Not Found\b/i.test(error)) return `${name} isn’t shared with the dashboard yet.`;
+  if (/\b(?:HTTP|status|code)\s*:?\s*40[13]\b|\b40[13] (?:Unauthorized|Forbidden)\b/i.test(error)) return `${name} refused access. Check its token.`;
   if (/Not configured/i.test(error)) return `${name} is not set up yet.`;
   if (/label/i.test(error)) return error;
   return `Couldn’t refresh ${name}. Showing the last saved data.`;
@@ -288,13 +290,18 @@ export function kpiCards(snapshot: DashboardSnapshot | null, now: Date = new Dat
   const cloudUrl = safeUrl(field(cloud.value, "sourceUrl"));
   const errors = num(field(cloud.value, "errorCount"));
   const down = num(field(cloud.value, "downCount"));
-  const siteProblems = errors === null && down === null ? null : (errors ?? 0) + (down ?? 0);
+  // A missing part is unknown, not zero: a partial total that adds up to 0 is
+  // shown as unavailable rather than "Healthy", and the detail names what is missing.
+  const known = (errors ?? 0) + (down ?? 0);
+  const partial = errors === null || down === null;
+  const siteProblems = errors === null && down === null ? null : partial && known === 0 ? null : known;
+  const siteDetail = !partial ? "Worker errors in 24 h plus sites down" : errors === null ? "Sites down · Worker errors unavailable" : "Worker errors in 24 h · sites down unavailable";
   return [
     card("projects", "Active projects", projects, num(field(projects.value, "activeCount")), "In progress", "Current", null, safeUrl(field(projects.value, "sourceUrl")), "Notion", now),
     card("tasks", "Tasks due · 7 days", tasks, num(field(tasks.value, "dueCount")), "Assigned to me", "Clear", "Needs attention", safeUrl(field(tasks.value, "sourceUrl")), "Notion", now),
     card("mail", "Mail follow-ups", mail, num(field(mail.value, "followUpCount")), "Labeled for action", "Clear", "Needs reply", safeUrl(field(mail.value, "sourceUrl")), "Gmail", now),
     card("sites", "Hosted sites", cloud, num(field(cloud.value, "hostedCount")), "Production hostnames", "Tracked", null, cloudUrl, "Cloudflare", now),
-    card("site-errors", "Site errors", cloud, siteProblems, errors === null && down !== null ? "Sites down · Worker errors unavailable" : "Worker errors in 24 h plus sites down", "Healthy", "Needs a look", cloudUrl, "Cloudflare", now),
+    card("site-errors", "Site errors", cloud, siteProblems, siteDetail, "Healthy", "Needs a look", cloudUrl, "Cloudflare", now),
   ];
 }
 

@@ -148,6 +148,11 @@ test('stale notes explain the failure in plain words and keep the raw error for 
   assert.equal(friendlyError('Not configured', 'Drive'), 'Drive is not set up yet.');
   assert.equal(friendlyError('Create Gmail label Dashboard/Follow-up.', 'Gmail'), 'Create Gmail label Dashboard/Follow-up.');
   assert.equal(friendlyError('timeout', 'Drive'), 'Couldn’t refresh Drive. Showing the last saved data.');
+  // Status codes only: the same digits in a date, id, or count are not access errors (#220 review).
+  assert.equal(friendlyError('Request failed for https://api.notion.com returned code 403', 'Notion'), 'Notion refused access. Check its token.');
+  assert.equal(friendlyError('404 Not Found', 'Drive'), 'Drive isn’t shared with the dashboard yet.');
+  assert.equal(friendlyError('Timed out after 1404 ms', 'Drive'), 'Couldn’t refresh Drive. Showing the last saved data.');
+  assert.equal(friendlyError('Quota exceeded for 2026-04-03', 'Gmail'), 'Couldn’t refresh Gmail. Showing the last saved data.');
   assert.equal(freshness({ value: 1, updatedAt: null, error: null }), 'No saved data');
   assert.deepEqual(refreshStatus(snapshot()), { text: 'Refreshed Mar 11, 9:58 AM · 1 source needs attention', failures: 1 });
   assert.equal(refreshStatus(null).text, 'No snapshot saved yet');
@@ -227,4 +232,21 @@ test('the worker routes the dashboard API before public pages and the page is a 
   assert.ok(worker.indexOf('OWNER_DASHBOARD_API') < worker.indexOf('const page = (pages'));
   const { AVAILABLE_STUDIO_TOOLS } = await import('../lib/studio-tools.ts');
   assert.equal(AVAILABLE_STUDIO_TOOLS.find((tool) => tool.id === 'dashboard')?.href, '/admin/dashboard');
+});
+
+test('the Site errors card never reads a missing count as a healthy zero (#220 review)', () => {
+  const cloud = (value) => ({ sections: { cloudflare: { value, updatedAt: '2026-03-09T08:00:00Z', error: null } }, refreshedAt: '2026-03-09T08:00:00Z' });
+  const siteCard = (value) => kpiCards(cloud(value), new Date('2026-03-09T12:00:00Z')).find((card) => card.id === 'site-errors');
+  const noDown = siteCard({ errorCount: 0 });
+  assert.equal(noDown.value, null, 'errors known as 0 but down count missing is unknown, not 0');
+  assert.notEqual(noDown.chip.text, 'Healthy');
+  assert.match(noDown.detail, /sites down unavailable/);
+  const someErrors = siteCard({ errorCount: 2 });
+  assert.equal(someErrors.value, 2, 'a known problem still shows');
+  assert.equal(someErrors.chip.text, 'Needs a look');
+  assert.match(someErrors.detail, /sites down unavailable/);
+  const both = siteCard({ errorCount: 0, downCount: 0 });
+  assert.equal(both.value, 0);
+  assert.equal(both.chip.text, 'Healthy');
+  assert.equal(both.detail, 'Worker errors in 24 h plus sites down');
 });
