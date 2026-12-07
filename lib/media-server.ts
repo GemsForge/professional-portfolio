@@ -2,7 +2,13 @@
 import { PROJECTS } from "./project-registry.ts";
 
 export { PROJECTS } from "./project-registry.ts";
-const OWNER_EMAIL = 'diamondbrown79@gmail.com';
+/**
+ * Email addresses that count as the portfolio owner (#190), compared
+ * lowercase. Keep this list in step with the Cloudflare Access "Owner only"
+ * policy for `/admin` on production and staging: Access decides who may sign
+ * in, and this list decides who may use the studio once signed in.
+ */
+export const OWNER_EMAILS: ReadonlySet<string> = new Set(['diamondbrown79@gmail.com', 'forgekeeper@gemsforge.com']);
 const MAX_BYTES = 50 * 1024 * 1024;
 type MediaKind = 'image'|'video'|'document';
 /**
@@ -34,7 +40,8 @@ export function readPlacement(raw:{step?:unknown; markerX?:unknown; markerY?:unk
  if(label.length>MAX_MARKER_LABEL)return `Keep the marker label under ${MAX_MARKER_LABEL} characters.`;
  return {step,marker:{x:Math.round(mx*10)/10,y:Math.round(my*10)/10,label}};
 }
-function owner(request:Request){return !!request.headers.get('oai-authenticated-user-id')&&request.headers.get('oai-authenticated-user-email')?.toLowerCase()===OWNER_EMAIL;}
+/** True when the request carries a verified identity whose email is in {@link OWNER_EMAILS}. */
+function owner(request:Request){const email=request.headers.get('oai-authenticated-user-email')?.trim().toLowerCase();return !!request.headers.get('oai-authenticated-user-id')&&!!email&&OWNER_EMAILS.has(email);}
 function json(data:unknown,status=200){return Response.json(data,{status,headers:{'Cache-Control':'no-store'}});}
 function sameOrigin(request:Request){return request.headers.get('Origin')===new URL(request.url).origin;}
 export function isOwner(request:Request){return owner(request);}
