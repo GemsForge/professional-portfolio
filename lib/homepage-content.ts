@@ -104,6 +104,14 @@ const CONTENT_KEYS: readonly string[] = [...HOMEPAGE_FIELDS, "hiddenPosts"];
  * shows. Must list exactly the `category: "project"` posts in
  * `scripts/project-catalog.mts` (tests/site-content.test.mjs checks the built
  * page has a slot for each), so the owner can only hide posts that exist.
+ *
+ * Kept separate from `PROJECT_REGISTRY` (`lib/project-registry.ts`) on purpose:
+ * the registry is the stable list of media attachment folders, in its own
+ * order, with a non-post `homepage` folder, and a project must stay there after
+ * it leaves the grid so its stored images are not orphaned. This list follows
+ * the grid instead, and the catalog cannot be imported here because it pulls
+ * in build-only icon data. tests/site-content.test.mjs checks that every post
+ * here has a registry folder and that the two slug sets stay in sync.
  */
 export const HOMEPAGE_POSTS = [
   { slug: "auralogbook", label: "Aura Logbook" },
@@ -170,6 +178,19 @@ const ASSET_IMAGE_PATTERN = /^\/assets\/[a-z0-9][a-z0-9/_-]*\.(?:jpe?g|png|webp)
 /** Markup characters and control characters are rejected rather than escaped, so the owner sees what will publish. */
 const UNSAFE_TEXT = /[<>\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 
+/** Options for `validateHomepageContent`. */
+export interface HomepageValidationOptions {
+  /**
+   * True when reading content that was already accepted and stored (a draft
+   * or a published version), as opposed to a new save from the editor.
+   * Stored content may name a project post that has since been renamed or
+   * removed from `HOMEPAGE_POSTS`; those hidden slugs are dropped instead of
+   * failing, so one stale slug cannot revert the published homepage to the
+   * built default or block a restore. Every other rule stays strict.
+   */
+  stored?: boolean;
+}
+
 /**
  * Checks a homepage content object from an untrusted source (the editor or the
  * API). Unknown fields, missing fields, over-long text, markup, unsupported
@@ -177,9 +198,10 @@ const UNSAFE_TEXT = /[<>\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
  * text is trimmed in the returned content.
  *
  * @param input Parsed JSON, typically `{ name, role, … }`.
+ * @param options `{ stored: true }` when reading stored drafts or versions; see `HomepageValidationOptions`.
  * @returns `{ ok: true, content }` when every field is valid, otherwise every error found.
  */
-export function validateHomepageContent(input: unknown): HomepageValidation {
+export function validateHomepageContent(input: unknown, options: HomepageValidationOptions = {}): HomepageValidation {
   const errors: HomepageFieldError[] = [];
   if (!isRecord(input)) return { ok: false, errors: [{ field: "content", message: "Send the homepage fields as an object." }] };
   for (const key of Object.keys(input)) {
@@ -234,7 +256,7 @@ export function validateHomepageContent(input: unknown): HomepageValidation {
   }
   const alt = text("avatar.alt", avatarInput.alt, "Profile photo alt text", HOMEPAGE_LIMITS.alt);
 
-  const hiddenPosts = validateHiddenPosts(input.hiddenPosts, errors);
+  const hiddenPosts = validateHiddenPosts(input.hiddenPosts, errors, options.stored ?? false);
 
   if (errors.length) return { ok: false, errors };
   return { ok: true, content: { name, role, focus, highlights, location, links, avatar: { src, alt }, hiddenPosts } };
@@ -245,11 +267,17 @@ export function validateHomepageContent(input: unknown): HomepageValidation {
  * `HOMEPAGE_POSTS` slug, and at least one post must stay visible so the grid
  * is never empty. Duplicates are dropped and the result follows grid order.
  *
+ * For stored content, unknown slugs (a post renamed or removed since it was
+ * hidden) are dropped silently. If that leaves every current post hidden,
+ * which only happens when the one visible post was removed from the grid,
+ * every post is shown again rather than serving an empty grid or failing.
+ *
  * @param value The untrusted `hiddenPosts` value; `undefined` means none hidden.
  * @param errors Receives any problems found, keyed `hiddenPosts`.
- * @returns The cleaned slug list (empty when invalid; callers check `errors`).
+ * @param stored True when reading stored content; see `HomepageValidationOptions.stored`.
+ * @returns The cleaned slug list in grid order (empty when invalid; callers check `errors`).
  */
-function validateHiddenPosts(value: unknown, errors: HomepageFieldError[]): string[] {
+function validateHiddenPosts(value: unknown, errors: HomepageFieldError[], stored: boolean): string[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.some((slug) => typeof slug !== "string")) {
     errors.push({ field: "hiddenPosts", message: `${HIDDEN_POSTS_LABEL}: send the hidden posts as a list.` });
@@ -257,13 +285,43 @@ function validateHiddenPosts(value: unknown, errors: HomepageFieldError[]): stri
   }
   const known = HOMEPAGE_POSTS.map((post) => post.slug as string);
   const unknown = value.filter((slug) => !known.includes(slug));
-  if (unknown.length) {
+  if (unknown.length && !stored) {
     errors.push({ field: "hiddenPosts", message: `${HIDDEN_POSTS_LABEL}: “${unknown[0]}” is not a homepage project post.` });
     return [];
   }
   const hidden = known.filter((slug) => value.includes(slug));
-  if (hidden.length === known.length) errors.push({ field: "hiddenPosts", message: `${HIDDEN_POSTS_LABEL}: keep at least one project post visible.` });
+  if (hidden.length === known.length) {
+    if (stored) return [];
+    errors.push({ field: "hiddenPosts", message: `${HIDDEN_POSTS_LABEL}: keep at least one project post visible.` });
+  }
   return hidden;
+}
+
+/**
+ * The hidden post list after the owner checks (`show`) or unchecks a post in
+ * the editor (#93). The result is always in grid order without duplicates, so
+ * the saved draft does not depend on the order the boxes were clicked.
+ *
+ * @param hidden Slugs hidden now.
+ * @param slug The post whose box changed.
+ * @param show True when the box was checked (show the post), false to hide it.
+ * @returns The new hidden slug list in `HOMEPAGE_POSTS` order.
+ */
+export function togglePostHidden(hidden: readonly string[], slug: string, show: boolean): string[] {
+  const next = show ? hidden.filter((item) => item !== slug) : [...hidden, slug];
+  return HOMEPAGE_POSTS.map((post) => post.slug as string).filter((item) => next.includes(item));
+}
+
+/**
+ * True when `slug` is the only post still shown, so its box must stay checked
+ * (the server refuses hiding every post; see `validateHiddenPosts`).
+ *
+ * @param hidden Slugs hidden now.
+ * @param slug The post whose box is being rendered.
+ */
+export function isLastVisiblePost(hidden: readonly string[], slug: string): boolean {
+  const visible = HOMEPAGE_POSTS.filter((post) => !hidden.includes(post.slug));
+  return visible.length === 1 && visible[0].slug === slug;
 }
 
 /**
@@ -318,6 +376,17 @@ export async function requestJson<T>(url: string, init?: RequestInit, fetchImpl:
 }
 
 /**
+ * True when two content objects would publish the same homepage. A missing
+ * `hiddenPosts` (versions and drafts saved before #93) counts as `[]`, so an
+ * older draft is not reported as changed after a post is unchecked and checked
+ * again. Used for the editor's unsaved-changes state and by `restoreDiscardsWork`.
+ */
+export function sameHomepageContent(a: HomepageContent, b: HomepageContent): boolean {
+  const normal = (content: HomepageContent) => JSON.stringify({ ...content, hiddenPosts: content.hiddenPosts ?? [] });
+  return normal(a) === normal(b);
+}
+
+/**
  * True when restoring an earlier version would throw away the owner's work:
  * unsaved edits, or a saved draft that differs from what visitors see now.
  * Restore replaces the draft with the restored version, so the editor asks first.
@@ -329,9 +398,7 @@ export function restoreDiscardsWork({ dirty, draft, published }: {
 }): boolean {
   if (dirty) return true;
   if (!draft) return false;
-  // Versions from before #93 have no hiddenPosts; treat that as "none hidden" so they compare equal.
-  const normal = (content: HomepageContent) => JSON.stringify({ ...content, hiddenPosts: content.hiddenPosts ?? [] });
-  return normal(draft.content) !== normal(published?.content ?? DEFAULT_HOMEPAGE_CONTENT);
+  return !sameHomepageContent(draft.content, published?.content ?? DEFAULT_HOMEPAGE_CONTENT);
 }
 
 /** Escapes text for HTML element content and double-quoted attributes. */

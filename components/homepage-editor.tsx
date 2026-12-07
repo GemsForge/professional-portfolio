@@ -9,7 +9,9 @@ import {
   HOMEPAGE_POSTS,
   HOMEPAGE_LIMITS,
   SITE_CONTENT_API,
+  isLastVisiblePost,
   restoreDiscardsWork,
+  togglePostHidden,
   type HomepageContent,
   type HomepageFieldError,
 } from "@/lib/homepage-content";
@@ -320,18 +322,14 @@ function AvatarPicker({ images, content, errors, busy, onSelect, onAlt, onUpload
  * hiding every post, and the last checked box is disabled to match.
  *
  * @param hidden Slugs currently hidden, from `HomepageContent.hiddenPosts`.
- * @param onChange Receives the new hidden slug list in grid order.
+ * @param errors Current validation errors; any keyed `hiddenPosts` show above the list.
+ * @param onChange Receives the new hidden slug list in grid order (see `togglePostHidden`).
  */
 function PostVisibility({ hidden, errors, onChange }: {
   hidden: string[];
   errors: HomepageFieldError[];
   onChange: (hidden: string[]) => void;
 }) {
-  const visibleCount = HOMEPAGE_POSTS.length - hidden.length;
-  const toggle = (slug: string, show: boolean) => {
-    const next = show ? hidden.filter((item) => item !== slug) : [...hidden, slug];
-    onChange(HOMEPAGE_POSTS.map((post) => post.slug as string).filter((item) => next.includes(item)));
-  };
   return (
     <fieldset className="home-group" id={fieldId("hiddenPosts")} tabIndex={-1} aria-describedby="home-posts-hint">
       <legend>{HIDDEN_POSTS_LABEL}</legend>
@@ -343,7 +341,7 @@ function PostVisibility({ hidden, errors, onChange }: {
           return (
             <li key={post.slug}>
               <label>
-                <input type="checkbox" checked={shown} disabled={shown && visibleCount === 1} onChange={(event) => toggle(post.slug, event.target.checked)} />
+                <input type="checkbox" checked={shown} disabled={isLastVisiblePost(hidden, post.slug)} onChange={(event) => onChange(togglePostHidden(hidden, post.slug, event.target.checked))} />
                 {post.label}
               </label>
             </li>

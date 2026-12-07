@@ -5,6 +5,7 @@ import {
   DEFAULT_HOMEPAGE_CONTENT,
   SITE_CONTENT_API,
   requestJson,
+  sameHomepageContent,
   validateHomepageContent,
   type HomepageContent,
   type HomepageDraft,
@@ -111,9 +112,14 @@ export function useHomepageEditor() {
     return () => { active = false; };
   }, [apply]);
 
-  /** True when the working copy differs from the saved draft (or the published version when no draft exists). */
+  /**
+   * True when the working copy differs from the saved draft (or the published
+   * version when no draft exists). Compared with `sameHomepageContent`, which
+   * treats a missing `hiddenPosts` (saved before #93) as `[]`, matching
+   * `restoreDiscardsWork`.
+   */
   const baseline = draft?.content ?? published?.content ?? DEFAULT_HOMEPAGE_CONTENT;
-  const dirty = JSON.stringify(content) !== JSON.stringify(baseline);
+  const dirty = !sameHomepageContent(content, baseline);
 
   const fail = (error?: string, fieldErrors?: HomepageFieldError[]) => {
     setErrors(fieldErrors ?? []);

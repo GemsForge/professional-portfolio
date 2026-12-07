@@ -58,6 +58,27 @@ function json(data: unknown, status = 200) {
 function invalid(errors: HomepageFieldError[]) {
   return json({ error: "Fix the highlighted fields and try again.", errors }, 400);
 }
+
+/**
+ * Validates content read back from storage (a draft or a published version).
+ * Unlike a save, a hidden post slug that is no longer a homepage post is
+ * dropped rather than rejected, so renaming or removing a post cannot revert
+ * the public homepage, block a restore, or stop the editor loading (#93).
+ */
+function readStored(content: unknown) {
+  return validateHomepageContent(content, { stored: true });
+}
+
+/**
+ * Returns a stored draft or version with its content cleaned by `readStored`,
+ * so the editor starts from what would actually publish. A record that fails
+ * even the lenient check is returned unchanged for the editor to report on save.
+ */
+function cleanStored<T extends { content: HomepageContent }>(record: T | null): T | null {
+  if (!record) return null;
+  const result = readStored(record.content);
+  return result.ok ? { ...record, content: result.content } : record;
+}
 async function readJson<T>(bucket: R2Bucket, key: string): Promise<T | null> {
   const object = await bucket.get(key);
   return object ? object.json<T>() : null;
@@ -150,7 +171,7 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
       readJson<HomepageVersion>(bucket, PUBLISHED_KEY),
       history(bucket),
     ]);
-    return json({ draft, published, versions, defaults: DEFAULT_HOMEPAGE_CONTENT });
+    return json({ draft: cleanStored(draft), published: cleanStored(published), versions, defaults: DEFAULT_HOMEPAGE_CONTENT });
   }
 
   if (request.method === "GET" && action === "preview") {
@@ -158,7 +179,9 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
     const stored = source === "draft"
       ? (await readJson<HomepageDraft>(bucket, DRAFT_KEY))?.content
       : (await readJson<HomepageVersion>(bucket, PUBLISHED_KEY))?.content;
-    const html = applyHomepageContent(context.homeHtml, stored ?? DEFAULT_HOMEPAGE_CONTENT);
+    const clean = stored ? readStored(stored) : null;
+    // Unreadable stored content previews as saved, matching what the editor shows.
+    const html = applyHomepageContent(context.homeHtml, clean?.ok ? clean.content : stored ?? DEFAULT_HOMEPAGE_CONTENT);
     // Previews may only be framed by the studio editor on this site.
     return new Response(html, {
       headers: { ...PRIVATE_HEADERS, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "frame-ancestors 'self'" },
@@ -179,7 +202,7 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
   if (request.method === "POST" && action === "publish") {
     const draft = await readJson<HomepageDraft>(bucket, DRAFT_KEY);
     if (!draft) return json({ error: "Save a draft before publishing." }, 409);
-    const result = validateHomepageContent(draft.content);
+    const result = readStored(draft.content);
     if (!result.ok) return invalid(result.errors);
     const avatarError = await prepareAvatar(bucket, result.content);
     if (avatarError) return invalid([avatarError]);
@@ -192,7 +215,7 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
     if (!VERSION_ID.test(versionId)) return json({ error: "Choose a version to restore." }, 400);
     const earlier = await readJson<HomepageVersion>(bucket, `${VERSION_PREFIX}${versionId}.json`);
     if (!earlier) return json({ error: "That version no longer exists." }, 404);
-    const result = validateHomepageContent(earlier.content);
+    const result = readStored(earlier.content);
     if (!result.ok) return invalid(result.errors);
     const avatarError = await prepareAvatar(bucket, result.content);
     if (avatarError) return invalid([avatarError]);
@@ -209,15 +232,16 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
 /**
  * The homepage HTML visitors receive: the built page with the published
  * content applied (and the built-in portrait if its photo can no longer be
- * served). Drafts are never read here. Any storage or content problem
- * falls back to the built page, so an outage cannot take the homepage down.
+ * served). Drafts are never read here. Hidden posts that no longer exist are
+ * ignored (see `readStored`); any other storage or content problem falls back
+ * to the built page, so an outage cannot take the homepage down.
  */
 export async function publishedHomepage(env: Cloudflare.Env, homeHtml: string): Promise<string> {
   try {
     if (!env.BUCKET) return homeHtml;
     const published = await readJson<HomepageVersion>(env.BUCKET, PUBLISHED_KEY);
     if (!published) return homeHtml;
-    const result = validateHomepageContent(published.content);
+    const result = readStored(published.content);
     if (!result.ok) return homeHtml;
     return applyHomepageContent(homeHtml, await withLoadableAvatar(env.BUCKET, result.content));
   } catch {
