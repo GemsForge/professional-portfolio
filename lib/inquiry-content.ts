@@ -26,7 +26,8 @@ export const CONSENT_VERSION = "2026-12-07";
 export const CONSENT_TEXT =
   "I agree that GemsForge stores this message to reply to me. It is deleted 24 months after the conversation is closed, or sooner on request.";
 
-export const RETENTION_DAYS = { spam: 30, closed: 730 } as const;
+/** Spam is kept 30 days after it is marked spam; closed inquiries 24 calendar months after closing. */
+export const RETENTION = { spamDays: 30, closedMonths: 24 } as const;
 /** Accepted submissions per sender hash in 24 hours. */
 export const RATE_LIMIT = { max: 5, windowHours: 24 } as const;
 
@@ -147,6 +148,18 @@ export function replyComposeUrl(inquiry: { email: string; topic: string; name: s
 /** ISO time `days` before `now`; rows older than this are past retention. */
 export function cutoff(now: Date, days: number): string {
   return new Date(now.getTime() - days * 86_400_000).toISOString();
+}
+
+/**
+ * ISO time `months` calendar months before `now` (UTC), so "24 months" holds
+ * across leap years. A day that does not exist in the target month clamps to
+ * that month's last day (for example 31 March minus one month is 28 or 29 February).
+ */
+export function monthsBefore(now: Date, months: number): string {
+  const target = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - months, 1, now.getUTCHours(), now.getUTCMinutes(), now.getUTCSeconds(), now.getUTCMilliseconds()));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(now.getUTCDate(), lastDay));
+  return target.toISOString();
 }
 
 function escapeHtml(value: string): string {

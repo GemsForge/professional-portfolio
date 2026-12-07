@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { CONSENT_VERSION, REPLY_FROM, applyInquiryForm, replyComposeUrl, validateSubmission } from '../lib/inquiry-content.ts';
+import { CONSENT_VERSION, REPLY_FROM, applyInquiryForm, monthsBefore, replyComposeUrl, validateSubmission } from '../lib/inquiry-content.ts';
+import { inquiryConfigFor } from '../scripts/deploy-target.mjs';
 import { contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from '../lib/inquiry-server.ts';
 import { STUDIO_TOOLS } from '../lib/studio-tools.ts';
 import { isStudioAppRoute } from '../lib/studio-routes.ts';
@@ -175,10 +176,27 @@ test('retention removes spam after 30 days, closed after 24 months, and rate has
   // Day 40: only spam marked more than 30 days ago is gone.
   assert.equal((await purgeExpiredInquiries(env.INQUIRIES_DB, new Date(start.getTime() + 40 * day))).deleted, 1);
   assert.deepEqual(names(), ['New spam', 'Old closed', 'Open', 'Recent closed']);
-  // Day 731: closed more than 730 days ago is gone too; the one closed on day 400 stays.
+  // Day 731 (2028-01-02): closed more than 24 months ago is gone too; the one closed on day 400 stays.
   assert.equal((await purgeExpiredInquiries(env.INQUIRIES_DB, new Date(start.getTime() + 731 * day))).deleted, 2);
   assert.deepEqual(names(), ['Open', 'Recent closed']);
   assert.equal(env.INQUIRIES_DB.sqlite.prepare('SELECT COUNT(*) AS n FROM inquiry_rate').get().n, 0);
+});
+
+test('closed retention counts calendar months, including leap years and short months', () => {
+  assert.equal(monthsBefore(new Date('2028-12-31T00:00:00Z'), 24), '2026-12-31T00:00:00.000Z');
+  assert.equal(monthsBefore(new Date('2029-01-01T03:17:00Z'), 24), '2027-01-01T03:17:00.000Z', 'closed 2027-01-01 is kept until 2029-01-01');
+  assert.equal(monthsBefore(new Date('2028-02-29T00:00:00Z'), 24), '2026-02-28T00:00:00.000Z');
+  assert.equal(monthsBefore(new Date('2026-03-31T00:00:00Z'), 1), '2026-02-28T00:00:00.000Z');
+});
+
+test('deploy config binds the inbox database and site key only when both are set correctly', () => {
+  assert.deepEqual(inquiryConfigFor({}), { d1_databases: [], vars: {} });
+  const id = '0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0';
+  const config = inquiryConfigFor({ INQUIRIES_DB_ID: id, TURNSTILE_SITE_KEY: '0x4AAAAAAAtestkey' });
+  assert.deepEqual(config.d1_databases, [{ binding: 'INQUIRIES_DB', database_name: 'gemsforge-inquiries', database_id: id }]);
+  assert.deepEqual(config.vars, { TURNSTILE_SITE_KEY: '0x4AAAAAAAtestkey' });
+  assert.throws(() => inquiryConfigFor({ INQUIRIES_DB_ID: 'not-a-uuid' }), /INQUIRIES_DB_ID/);
+  assert.throws(() => inquiryConfigFor({ TURNSTILE_SITE_KEY: 'bad key!' }), /TURNSTILE_SITE_KEY/);
 });
 
 test('the reply handoff writes from the GemsForge address and sends nothing', () => {

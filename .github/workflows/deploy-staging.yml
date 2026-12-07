@@ -35,6 +35,9 @@ jobs:
       STAGING_ALLOWED_HOST: ${{ vars.STAGING_ALLOWED_HOST }}
       CF_STAGING_R2_BUCKET_NAME: ${{ vars.CF_STAGING_R2_BUCKET_NAME }}
       CF_STAGING_ACCESS_AUD: ${{ vars.CF_STAGING_ACCESS_AUD }}
+      # Owner inbox (#167): this environment's D1 database and Turnstile site key; unset keeps it off.
+      INQUIRIES_DB_ID: ${{ vars.INQUIRIES_DB_ID }}
+      TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
       WRANGLER_SEND_METRICS: "false"
 
     steps:

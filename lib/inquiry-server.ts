@@ -21,8 +21,8 @@
  * Owner responses are `private, no-store`, `noindex`; owner writes must be same-origin.
  */
 import {
-  CONSENT_VERSION, INQUIRY_API, INQUIRY_STATUSES, LIMITS, OWNER_INQUIRY_API, RATE_LIMIT, RETENTION_DAYS,
-  applyInquiryForm, cutoff, validateOwnerUpdate, validateSubmission, type InquiryStatus,
+  CONSENT_VERSION, INQUIRY_API, INQUIRY_STATUSES, LIMITS, OWNER_INQUIRY_API, RATE_LIMIT, RETENTION,
+  applyInquiryForm, cutoff, monthsBefore, validateOwnerUpdate, validateSubmission, type InquiryStatus,
 } from "./inquiry-content.ts";
 import { isOwner } from "./media-server.ts";
 
@@ -218,12 +218,12 @@ export async function inquiryOwnerRequest(request: Request, env: InquiryEnv, now
 
 /**
  * Retention (owner decision, #167): spam 30 days after it was marked spam,
- * closed inquiries 24 months after closing, and rate-limit hashes after 24
+ * closed inquiries 24 calendar months after closing, and rate-limit hashes after 24
  * hours. Runs from the Worker's daily cron; safe to run any time.
  */
 export async function purgeExpiredInquiries(db: D1Database, now = new Date()): Promise<{ deleted: number }> {
-  const spam = cutoff(now, RETENTION_DAYS.spam);
-  const closed = cutoff(now, RETENTION_DAYS.closed);
+  const spam = cutoff(now, RETENTION.spamDays);
+  const closed = monthsBefore(now, RETENTION.closedMonths);
   const expired = "(status = 'spam' AND status_changed_at < ?) OR (status = 'closed' AND status_changed_at < ?)";
   const results = await db.batch([
     db.prepare(`DELETE FROM inquiry_events WHERE inquiry_id IN (SELECT id FROM inquiries WHERE ${expired})`).bind(spam, closed),

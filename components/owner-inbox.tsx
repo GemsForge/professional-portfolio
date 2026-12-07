@@ -53,13 +53,14 @@ export function OwnerInbox() {
     return () => { active = false; };
   }, [load]);
 
-  const open = async (id: string) => {
+  /** Loads one message; `notice` is announced afterwards (for example a save confirmation). */
+  const open = async (id: string, notice = "") => {
     const { data, error } = await requestJson<{ inquiry: Inquiry; events: InquiryEvent[] }>(`${OWNER_INQUIRY_API}/${id}`, { headers: { Accept: "application/json" }, cache: "no-store" });
     if (!data) { setMessage(error ?? "Could not open that message."); return; }
     setSelected(data);
     setNextAction(data.inquiry.nextAction);
     setNote("");
-    setMessage("");
+    setMessage(notice);
   };
 
   /** Sends one change, then refreshes the message and the list. */
@@ -67,8 +68,9 @@ export function OwnerInbox() {
     if (!selected) return;
     setBusy(true);
     const { data, error } = await requestJson<{ inquiry: Inquiry }>(`${OWNER_INQUIRY_API}/${selected.inquiry.id}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify(body) });
-    setMessage(data ? done : error ?? "Could not save.");
-    if (data) { await open(selected.inquiry.id); setNote(""); }
+    // Refresh first, then announce, so the confirmation is not cleared by the reload.
+    if (data) await open(selected.inquiry.id, done);
+    else setMessage(error ?? "Could not save.");
     await load(filter, query);
   };
 
@@ -86,7 +88,7 @@ export function OwnerInbox() {
   /** Records the handoff; the link itself opens Gmail in a new tab. */
   const replyOpened = () => {
     if (!selected) return;
-    void requestJson(`${OWNER_INQUIRY_API}/${selected.inquiry.id}/reply-opened`, { method: "POST", headers: JSON_HEADERS, body: "{}" }).then(() => open(selected.inquiry.id));
+    void requestJson(`${OWNER_INQUIRY_API}/${selected.inquiry.id}/reply-opened`, { method: "POST", headers: JSON_HEADERS, body: "{}" }).then(() => open(selected.inquiry.id, "Reply draft opened in Gmail."));
   };
 
   if (setup) {

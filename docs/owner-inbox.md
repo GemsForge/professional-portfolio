@@ -9,7 +9,7 @@ Messages sent from the Contact page land in a private inbox at `/admin/inbox`. T
 | Topic | Decision |
 | --- | --- |
 | Storage | Cloudflare D1, per decision D1 in [studio-architecture.md](studio-architecture.md) |
-| Retention | Spam is deleted 30 days after it is marked spam. Closed inquiries are deleted 24 months after closing. The owner can delete any inquiry sooner. |
+| Retention | Spam is deleted 30 days after it is marked spam. Closed inquiries are deleted 24 calendar months after closing. The owner can delete any inquiry sooner. |
 | Reply address | `forgekeeper@gemsforge.com`, through a Gmail compose link. The owner reviews and sends each reply. |
 | Contact page | The form sits beside the Email Diamond link, which stays as the fallback |
 | Spam protection | Cloudflare Turnstile, a hidden honeypot field, and at most 5 messages per sender in 24 hours |
@@ -58,8 +58,12 @@ Do this for staging first, then for production.
    npx wrangler d1 migrations apply gemsforge-inquiries-staging --remote
    ```
 
-3. Bind the database as `INQUIRIES_DB` in the Worker configuration for that environment (`d1_databases` in `vite.config.ts` through `scripts/deploy-target.mjs`), using the ID from step 1.
-4. Create a Turnstile widget for the environment's host. Put the site key in the `TURNSTILE_SITE_KEY` Worker variable; it's public.
+3. In the GitHub environment (`staging` or `production`), set two variables:
+   - `INQUIRIES_DB_ID`: the database ID from step 1
+   - `TURNSTILE_SITE_KEY`: the public site key from step 4
+
+   The deploy workflows pass both to `inquiryConfigFor` in `scripts/deploy-target.mjs`, which binds the database as `INQUIRIES_DB`. A malformed ID fails the build.
+4. Create a Turnstile widget for the environment's host. Its site key is public; its secret is not.
 5. Add the secrets. Never commit them:
 
    ```bash
@@ -83,7 +87,7 @@ Do this for staging first, then for production.
 | Spam gets through | Mark it as Spam (it's deleted after 30 days). If spam keeps coming, make the Turnstile widget stricter. |
 | Turnstile is down | Submissions fail closed with a clear message, and visitors use Email Diamond |
 | Database unavailable | The public API returns 500 with the email fallback, and the inbox shows an error. Messages aren't queued. |
-| Turn the form off quickly | Remove `TURNSTILE_SITE_KEY` and redeploy. The form disappears, and stored messages stay in the inbox. |
+| Turn the form off quickly | Clear the `TURNSTILE_SITE_KEY` variable and redeploy. The form disappears, and stored messages stay in the inbox. |
 | Restore after a bad change | Use D1 Time Travel: `wrangler d1 time-travel restore <db> --timestamp=<before>` |
 
 ## Tests
