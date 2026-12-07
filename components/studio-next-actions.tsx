@@ -26,8 +26,12 @@ export function StudioNextActions() {
           <p className="studio-attention-note studio-attention-status studio-attention-clear">
             <StudioIcon name="available" />
             <span>
-              <strong>Nothing waiting.</strong> Every upload and wiki reference is published.
-              {next.partial ? " One tool couldn't be checked, so open it to confirm." : ""}
+              {/* With one API unreadable, only claim what was actually checked. */}
+              {next.partial ? (
+                <><strong>Nothing waiting in the tools checked.</strong> One tool couldn&apos;t be checked, so open it to confirm.</>
+              ) : (
+                <><strong>Nothing waiting.</strong> Every upload and wiki reference is published.</>
+              )}
             </span>
           </p>
         ) : (
