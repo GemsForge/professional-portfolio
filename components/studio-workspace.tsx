@@ -12,12 +12,18 @@ import { STUDIO_HOME_PATH } from "@/lib/studio-routes";
 import { renderStudioNavInner } from "@/lib/studio-nav";
 import { StudioToolStats } from "@/components/studio-tool-stats";
 import { StudioNextActions } from "@/components/studio-next-actions";
+import { StudioIcon } from "@/components/studio-icon";
 import "@/components/studio-nav.css";
 
 
 /** Small status label that tells the owner a destination is not live yet. */
 function PlannedChip() {
-  return <span className="studio-chip studio-chip-planned">Planned</span>;
+  return <span className="studio-chip studio-chip-planned"><StudioIcon name="planned" className="studio-chip-icon" />Planned</span>;
+}
+
+/** Status label for a tool that works today. */
+function AvailableChip() {
+  return <span className="studio-chip studio-chip-live"><StudioIcon name="available" className="studio-chip-icon" />Available</span>;
 }
 
 /**
@@ -80,13 +86,16 @@ function StudioToolCard({ tool }: { tool: StudioTool }) {
   return (
     <li className={planned ? "studio-card is-planned" : "studio-card"}>
       <div className="studio-card-head">
-        <h3 id={headingId}>{tool.label}</h3>
-        {planned ? <PlannedChip /> : <span className="studio-chip studio-chip-live">Available</span>}
+        <span className="studio-card-icon"><StudioIcon name={tool.icon} /></span>
+        {planned ? <PlannedChip /> : <AvailableChip />}
       </div>
+      <h3 id={headingId}>{tool.label}</h3>
       <p>{tool.description}</p>
       {!planned && isStatTool(tool.id) ? <StudioToolStats toolId={tool.id} /> : null}
       <a className={planned ? "studio-card-link" : "studio-button studio-button-secondary"} href={tool.href}>
-        {planned ? `See the ${tool.label} plan` : (tool.actionLabel ?? `Open ${tool.label}`)}
+        {planned ? null : <StudioIcon name={tool.icon} />}
+        <span>{planned ? `See the ${tool.label} plan` : (tool.actionLabel ?? `Open ${tool.label}`)}</span>
+        {planned ? <StudioIcon name="arrow" /> : null}
       </a>
     </li>
   );

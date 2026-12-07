@@ -165,7 +165,7 @@ test('one studio navigation renderer serves every studio page', () => {
   assert.match(nav, /<span class="studio-menu-current">Brand kit<\/span>/);
   assert.equal((nav.match(/aria-current="page"/g) || []).length, 1);
   assert.match(nav, /<a class="studio-nav-link" href="\/admin\/brand-kit" aria-current="page">/);
-  assert.equal((nav.match(/studio-chip-planned">Planned</g) || []).length, PLANNED_STUDIO_TOOLS.length);
+  assert.equal((nav.match(/studio-chip-planned">.*?<\/svg>Planned</g) || []).length, PLANNED_STUDIO_TOOLS.length);
   assert.match(nav, /<p class="studio-nav-heading" id="studio-nav-available">Available tools<\/p>/);
   assert.match(nav, /<p class="studio-nav-heading" id="studio-nav-planned">Planned<\/p>/);
   for (const tool of STUDIO_TOOLS) assert.ok(nav.includes(`href="${tool.href.replace('&', '&amp;')}"`), `${tool.label} is in the nav`);
@@ -174,7 +174,7 @@ test('one studio navigation renderer serves every studio page', () => {
   assert.match(assets, /href="\/admin\/assets\/" data-workspace-step="project-assets"/);
   assert.match(assets, /href="\/admin\/assets\/\?step=wiki-uploader" aria-current="page" data-workspace-step="wiki-uploader"/);
   assert.doesNotMatch(assets, /Walkthrough uploader|href="\/knowledge\/"/, 'no dead or public-only links');
-  assert.match(renderStudioNav('home'), /href="\/admin" aria-current="page"><span>Studio home/);
+  assert.match(renderStudioNav('home'), /href="\/admin" aria-current="page"><svg class="studio-icon"[^>]*aria-hidden="true"[^>]*>.*?<\/svg><span class="studio-nav-label">Studio home/);
   assert.equal(studioNavCurrentLabel('unknown'), 'Studio home');
 });
 

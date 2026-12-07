@@ -14,6 +14,7 @@
  */
 
 import { ASSETS_MANAGER_PATH } from "./studio-routes.ts";
+import type { StudioIconName } from "./studio-icons.ts";
 
 /** Whether a studio tool works today or is only a planned destination. */
 export type StudioToolStatus = "available" | "planned";
@@ -28,6 +29,8 @@ export interface StudioTool {
   description: string;
   /** Owner-gated destination. */
   href: string;
+  /** Icon shown beside the label in the nav, on its card, and on its button. */
+  icon: StudioIconName;
   /** Availability shown in navigation and cards. */
   status: StudioToolStatus;
   /** For available tools: verb-led card button text that names the first thing to do there. */
@@ -51,6 +54,7 @@ export const STUDIO_ISSUE_BASE = "https://github.com/GemsForge/professional-port
 export const STUDIO_TOOLS: readonly StudioTool[] = [
   {
     id: "project-assets",
+    icon: "assets",
     label: "Project assets",
     description: "Upload, publish, and place screenshots, videos, and PDFs on portfolio projects.",
     href: ASSETS_MANAGER_PATH,
@@ -60,6 +64,7 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
   },
   {
     id: "wiki-uploader",
+    icon: "upload",
     label: "Wiki uploader",
     description: "Add reference files to the Developer Wiki and publish or remove saved references.",
     href: `${ASSETS_MANAGER_PATH}?step=wiki-uploader`,
@@ -69,6 +74,7 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
   },
   {
     id: "dev-wiki",
+    icon: "wiki",
     label: "Dev Wiki library",
     description: "Browse the owner view of handbooks, governance, delivery references, and tool assets.",
     href: "/admin/knowledge",
@@ -77,6 +83,7 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
   },
   {
     id: "site-content",
+    icon: "content",
     label: "Site content",
     description: "Edit approved homepage text and images with a private draft, preview, publish, and restore.",
     href: "/admin/site-content",
@@ -91,6 +98,7 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
   },
   {
     id: "brand-kit",
+    icon: "brand",
     label: "Brand kit",
     description: "See the current GemsForge palette, logo, voice, and audience rules with their source version.",
     href: "/admin/brand-kit",
@@ -105,6 +113,7 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
   },
   {
     id: "templates",
+    icon: "templates",
     label: "Templates",
     description: "Turn saved message templates into branded client email drafts to copy or export.",
     href: "/admin/templates",
