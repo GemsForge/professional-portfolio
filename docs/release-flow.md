@@ -112,4 +112,45 @@ lives in each environment's own storage and is not promoted by a release. A
 homepage version published on staging changes only the staging site; after the
 release that ships the editor, publish the content again in the production
 studio. Staging content is never copied to production
-automatically; promoting reviewed content between environments is #164.
+automatically.
+
+### Promoting reviewed content (#164)
+
+Use **Studio → Content promotion** (`/admin/content-promotion`):
+
+1. **Export.** On staging, publish and review the homepage, then select
+   **Download the published homepage**. The JSON package holds text, links, and
+   media references only. It contains no secrets, account ids, Access settings,
+   or files.
+2. **Compare.** On production, choose the package. The server checks:
+   - the format version
+   - that the package came from the other environment
+   - the homepage field rules (no markup, safe links only)
+   - that no link points at a staging host
+   - that every library photo exists and is published in production
+
+   It then shows a field-by-field diff against the live homepage. Nothing is
+   written.
+3. **Import as draft.** The package becomes the production homepage draft. An
+   import record lists the source environment, version, and commit, plus the
+   reviewer, the time, and the live version it replaces. Visitors still see the
+   old homepage. If the draft changed after the comparison, the import is
+   refused (409).
+4. **Preview and publish** in Site content, as with any draft.
+5. **Roll back** by restoring the version named in the import record
+   (`replacesVersionId`) in Site content. This is a content restore; the
+   Worker is not rolled back.
+
+Media files are not copied between environments. If a package uses a
+staging-only photo, compare rejects it, because library ids differ per
+environment. To promote that change anyway, publish it on staging with a
+built-in photo, then export, import, and choose or upload the production photo
+in Site content before publishing.
+
+### Code, content, and data recovery are separate
+
+| Problem | Recovery |
+| --- | --- |
+| Bad code release | Worker rollback and revert (see [Rollback](#rollback)) |
+| Bad published content | Restore an earlier version in Site content; for an import, restore its `replacesVersionId` |
+| Bad data migration (D1, when added) | Restore the pre-release `wrangler d1 export`; migrations are forward-safe so the previous Worker still runs |
