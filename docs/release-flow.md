@@ -80,15 +80,15 @@ flowchart LR
 
 ### Current setup (2026-12-07, owner-approved)
 
-- GitHub `production` environment: deployments from `main` only; secret
-  `CLOUDFLARE_ACCOUNT_ID` set. **`CLOUDFLARE_API_TOKEN` is still to be added
-  by the owner**, with the same permissions as the staging token (see
+- GitHub `production` environment: deployments from `main` only; secrets
+  `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` set. The token,
+  `gemsforge-portfolio-production`, was created by the owner with the same
+  permissions as the staging token (see
   [staging-deployment.md](staging-deployment.md), step 2). A separate token
   per environment lets either be revoked alone.
 - `CF_PRODUCTION_ASSETS_READY` and `CF_PRODUCTION_DEPLOY_ENABLED` are `true`.
   The first production run happens when this workflow first reaches `main`
-  through a release PR. Until the token is added, that run fails at
-  **Deploy** and the live site is unchanged.
+  through a release PR, so merging that PR deploys the live site.
 
 ## Rollback
 

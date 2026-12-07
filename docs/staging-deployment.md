@@ -35,7 +35,12 @@ flowchart LR
 
 ## One-time setup
 
-Done on 2026-12-07 with owner approval, except the API token (step 2). Repeat
+Done on 2026-12-07 with owner approval. The first deploy (run
+[47754362199](https://github.com/GemsForge/professional-portfolio/actions/runs/47754362199))
+passed its smoke checks on the second attempt: a brand-new custom domain can
+take a few minutes to get DNS and a certificate, longer than the smoke check's
+retries, so rerun the failed job if the very first run reports `fetch failed`.
+Repeat
 only when rebuilding the account; each step changes a Cloudflare resource, a
 GitHub setting or a secret and needs explicit approval.
 
@@ -48,19 +53,21 @@ GitHub setting or a secret and needs explicit approval.
      which also covers only `/admin`; the Worker's own owner gate protects the
      owner APIs. Its Audience (AUD) tag is in `CF_STAGING_ACCESS_AUD`.
    - The Worker and its custom domain are created by the first deploy.
-2. **API token** (**still to do, by the owner**): in Cloudflare → My Profile →
-   API Tokens, create a token limited to this account with Workers Scripts
-   edit, Workers Routes edit, Workers R2 Storage read and Zone DNS edit on
-   `gemsforge.com`. Save it straight into GitHub as the `staging`
-   environment's `CLOUDFLARE_API_TOKEN` secret (Settings → Environments →
-   staging → Add secret). Do not paste it anywhere else.
+2. **API token** (created by the owner as `gemsforge-portfolio-staging`): in
+   Cloudflare → My Profile → API Tokens, start from the **Edit Cloudflare
+   Workers** template, limit the account policy to the owner's account, and
+   limit the zone policy to `gemsforge.com` with Workers Routes edit, DNS edit
+   and Zone read. Save it straight into GitHub as the `staging` environment's
+   `CLOUDFLARE_API_TOKEN` secret with
+   `gh secret set CLOUDFLARE_API_TOKEN -e staging` (it prompts without echoing).
+   Do not paste it anywhere else. Production has its own token with the same
+   permissions, so either can be revoked alone.
 3. **GitHub `staging` environment** (created):
    - Variables: `CF_STAGING_WORKER_NAME=gemsforge-portfolio-staging`,
      `STAGING_ALLOWED_HOST=portfolio-staging.gemsforge.com`,
      `CF_STAGING_R2_BUCKET_NAME=gemsforge-portfolio-staging`,
      `CF_STAGING_ACCESS_AUD`.
-   - Secrets: `CLOUDFLARE_ACCOUNT_ID` (set) and `CLOUDFLARE_API_TOKEN`
-     (step 2).
+   - Secrets: `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (both set).
    - Deployment branches: `staging`, `feat/*`, `fix/*`, `ci/*`.
 4. **Branch**: `staging` exists, and the `ALLOWED_BASE_BRANCHES` repository
    variable is `main,staging`.
