@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   BRAND_AUDIENCE_RULES,
   BRAND_AUDIENCE_TEST,
@@ -18,6 +19,18 @@ const colorName = (hex: string) => BRAND_PALETTE.find((color) => color.hex === h
 /** Formats the mirrored Drive revision time in UTC so the label never shifts with the viewer's time zone. */
 function sourceRevision() {
   return new Date(BRAND_SOURCE.modifiedTime).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC";
+}
+
+/**
+ * Keyboard-reachable, labelled scroll container for a brand table (#159).
+ *
+ * The tables keep real table layout and header semantics at every width; on
+ * narrow screens they scroll sideways inside this region instead of being
+ * restyled into grids. `tabIndex={0}` lets keyboard users scroll it, and the
+ * `region` role with `label` tells screen-reader users what they are in.
+ */
+function TableRegion({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="brand-table-scroll" role="region" aria-label={label} tabIndex={0}>{children}</div>;
 }
 
 /**
@@ -66,6 +79,7 @@ export function BrandKit() {
             </li>
           ))}
         </ul>
+        <TableRegion label="Approved text and background pairs">
         <table className="brand-table">
           <caption>Approved text and background pairs (WCAG 2.1 AA needs 4.5:1)</caption>
           <thead><tr><th scope="col">Sample</th><th scope="col">Text</th><th scope="col">Background</th><th scope="col">Contrast</th></tr></thead>
@@ -80,6 +94,7 @@ export function BrandKit() {
             ))}
           </tbody>
         </table>
+        </TableRegion>
         <p className="home-hint">Never use: {BRAND_TEXT_AVOID.join("; ")}.</p>
       </section>
 
@@ -100,11 +115,13 @@ export function BrandKit() {
 
       <section aria-labelledby="brand-contacts-heading">
         <h2 id="brand-contacts-heading">Contact identities</h2>
+        <TableRegion label="Contact identities">
         <table className="brand-table">
           <caption className="visually-hidden">The four GemsForge addresses and what each is for</caption>
           <thead><tr><th scope="col">Address</th><th scope="col">Use it for</th></tr></thead>
           <tbody>{BRAND_CONTACTS.map((contact) => <tr key={contact.address}><th scope="row"><code>{contact.address}</code></th><td>{contact.role}</td></tr>)}</tbody>
         </table>
+        </TableRegion>
         <p className="home-hint">{BRAND_CONTACT_NOTE}</p>
       </section>
 
@@ -148,10 +165,12 @@ export function BrandKit() {
       <section aria-labelledby="brand-platforms-heading">
         <h2 id="brand-platforms-heading">Platform treatments</h2>
         <p className="home-hint">Choose the audience rule first, then the platform treatment. These are treatments, not separate brands.</p>
+        <TableRegion label="Platform treatments">
         <table className="brand-table">
           <thead><tr><th scope="col">Platform</th><th scope="col">Treatment</th><th scope="col">Check before sharing</th></tr></thead>
           <tbody>{BRAND_PLATFORMS.map((row) => <tr key={row.platform}><th scope="row">{row.platform}</th><td>{row.treatment}</td><td>{row.check}</td></tr>)}</tbody>
         </table>
+        </TableRegion>
       </section>
     </div>
   );
