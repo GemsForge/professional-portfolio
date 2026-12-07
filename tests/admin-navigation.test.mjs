@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { adminPageRequest, ownerPageGate } from '../lib/media-server.ts';
+import { OWNER_EMAILS, adminPageRequest, isOwner, ownerPageGate } from '../lib/media-server.ts';
 import { ASSETS_MANAGER_PATH, isStudioPath, resolveStudioRoute } from '../lib/studio-routes.ts';
 import { renderStudioNav, studioNavCurrentLabel } from '../lib/studio-nav.ts';
 import { summarizeStudioStats, studioNextActions } from '../lib/studio-stats.ts';
@@ -34,6 +34,23 @@ test('Manage Project Assets remains protected and does not expose identity data'
   assert.equal(owner.headers.get('cache-control'), 'private, no-store');
   assert.equal(owner.headers.get('x-robots-tag'), 'noindex, nofollow');
   assert.equal(await owner.text(), manager);
+});
+
+// #190: Cloudflare Access admits both owner addresses, so the Worker must too.
+test('every owner email opens the studio and any other identity is refused', async () => {
+  assert.deepEqual([...OWNER_EMAILS].sort(), ['diamondbrown79@gmail.com', 'forgekeeper@gemsforge.com']);
+  for (const email of ['diamondbrown79@gmail.com', 'Forgekeeper@GemsForge.com']) {
+    const headers = { 'oai-authenticated-user-id': 'owner-site-id', 'oai-authenticated-user-email': email };
+    assert.equal(isOwner(ownerRequest('/admin/site-content', headers)), true, email);
+    assert.equal(ownerPageGate(ownerRequest('/admin/site-content', headers)), null, email);
+  }
+  const stranger = ownerPageGate(ownerRequest('/admin/site-content', {
+    'oai-authenticated-user-id': 'other-user-id',
+    'oai-authenticated-user-email': 'someone@gemsforge.com',
+  }));
+  assert.equal(stranger.status, 403);
+  assert.equal(isOwner(ownerRequest('/admin/', { 'oai-authenticated-user-email': 'forgekeeper@gemsforge.com' })), false, 'an email without a verified identity is not the owner');
+  assert.equal(ownerPageGate(ownerRequest('/admin/', {})).status, 302);
 });
 
 test('Manage Project Assets gives both upload steps the same panel and a clear Wiki file note', async () => {
