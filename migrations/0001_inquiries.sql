@@ -1,5 +1,6 @@
--- Owner inbox (#167). Applied with `wrangler d1 migrations apply` to the
--- INQUIRIES_DB database of each environment. See docs/owner-inbox.md.
+-- Owner inbox (#167). Applied with `wrangler d1 execute <database> --remote --file`
+-- to the INQUIRIES_DB database of each environment; every statement is
+-- IF NOT EXISTS, so re-running it is safe. See docs/owner-inbox.md.
 -- Visitor IP addresses are never stored; inquiry_rate keeps only a salted
 -- hash for 24 hours to limit repeat submissions.
 
