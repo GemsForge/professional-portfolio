@@ -52,6 +52,13 @@ NUMBER`, then verify the issue's milestone, labels, assignees, relationships,
 and Project membership. The Scrum Master owns story points, priority,
 iteration, and status.
 
+Story titles use `type(scope): short imperative description`. The script reads
+the allowed types and scopes from `scripts/commit-policy.json` (currently
+scopes `ci`, `deps`, and `build`) and rejects anything else, so the numbered
+issue title can be reused unchanged as the commit subject and PR title. Adding
+a scope is a commit-policy change, and its scope label must exist in the shared
+label catalog.
+
 When a PR is opened, the linked issue and PR move to `QA` for internal Codex
 Review. An approved review moves them to `In review` for the human merge
 decision. Required corrections use `Changes requested`. After human approval,

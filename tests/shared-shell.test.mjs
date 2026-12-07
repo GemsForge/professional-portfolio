@@ -6,9 +6,14 @@ const header = await readFile("components/site-header.tsx", "utf8");
 const footer = await readFile("components/site-footer.tsx", "utf8");
 const renderer = await readFile("components/portfolio-page.tsx", "utf8");
 const projectCard = await readFile("components/project-card.tsx", "utf8");
+const knowledgeDirectory = await readFile("components/knowledge-directory.tsx", "utf8");
+const knowledgeReader = await readFile("components/knowledge-reader.tsx", "utf8");
 const catalog = await readFile("scripts/project-catalog.mts", "utf8");
+const caseStudyShell = await readFile("components/case-studies/case-study-shell.tsx", "utf8");
 const rootRoute = await readFile("app/page.tsx", "utf8");
 const route = await readFile("app/[...slug]/page.tsx", "utf8");
+const worker = await readFile("build/sites-worker.ts", "utf8");
+const css = await readFile("static-source/assets/site.css", "utf8");
 
 test("the routed portfolio page owns the shared shell", () => {
   assert.match(renderer, /<SiteHeader pathname=\{pathname\} \/>/);
@@ -16,7 +21,7 @@ test("the routed portfolio page owns the shared shell", () => {
   assert.equal((renderer.match(/<SiteHeader/g) ?? []).length, 1);
   assert.equal((renderer.match(/<SiteFooter/g) ?? []).length, 1);
   assert.match(renderer, /cleanPage\(page\)/);
-  assert.match(renderer, /replace\(\/<header>/);
+  assert.match(renderer, /replace\(\/<header/);
   assert.match(renderer, /replace\(\/<footer/);
 });
 
@@ -31,8 +36,40 @@ test("shared navigation exposes accessible active state for nested project route
   assert.match(header, /aria-label="Portfolio navigation"/);
   assert.match(header, /pathname\.startsWith\("\/portfolio\/projects\/"\)/);
   assert.match(header, /aria-current=\{isActive\(href\) \? "page"/);
+  assert.match(header, /handbookReader\?: boolean/);
+  assert.match(header, /handbookReader \|\| pathname\.startsWith\("\/knowledge"\) \? "Portfolio" : "Dev Wiki"/);
+  assert.match(header, /href=\{handbookReader \|\| pathname\.startsWith\("\/knowledge"\) \? "\/" : "\/knowledge"\}/);
+  assert.match(knowledgeReader, /<SiteHeader pathname=\{publicMode \? "\/knowledge\/" : "\/admin\/knowledge\/"\} handbookReader \/>/);
+  assert.match(knowledgeReader, /<SiteHeader pathname=\{publicMode \? "\/knowledge\/" : "\/admin\/knowledge\/"\} handbookReader \/>/);
   assert.match(footer, /aria-label="Footer navigation"/);
+  assert.match(footer, /wikiMode \? "Portfolio" : "Dev Wiki"/);
+  assert.match(knowledgeDirectory, /<SiteFooter wikiMode \/>/);
+  assert.match(knowledgeReader, /<SiteFooter wikiMode \/>/);
   assert.match(renderer, /href="#main"|id="main"/);
+});
+
+test("site and owner navigation use native anchors for reliable full-page routing", () => {
+  for (const component of [header, footer, projectCard, knowledgeDirectory, knowledgeReader]) {
+    assert.doesNotMatch(component, /from ["']next\/link["']/);
+    assert.match(component, /<a\b[^>]*href=/);
+  }
+  assert.match(footer, /<a href="\/admin\/">Admin<\/a>/);
+  assert.match(footer, /href=\{wikiMode \? "\/" : "\/knowledge\/"\}/);
+  assert.doesNotMatch(knowledgeDirectory, /All handbooks →/);
+  assert.doesNotMatch(knowledgeDirectory, /id="all-references"|aria-label="Developer Wiki documents"/);
+});
+
+test("normal-click destinations remain present in the generated portfolio route map", async () => {
+  const pages = JSON.parse(await readFile("lib/static-pages.json", "utf8"));
+  for (const pathname of ["/", "/portfolio/projects/", "/about/", "/contact/"]) {
+    assert.ok(pages[pathname], `normal navigation destination is missing: ${pathname}`);
+  }
+  // /admin/ is the studio home; the asset manager is served at /admin/assets/ (#157).
+  assert.match(worker, /if\(isStudioPath\(url\.pathname\)\)/);
+  assert.match(worker, /adminPageRequest\(request, managerPages\[/);
+  for (const pathname of ["/admin/knowledge/"]) {
+    assert.match(knowledgeDirectory, new RegExp(`href=[\"']${pathname.replaceAll("/", "\\/")}`));
+  }
 });
 
 test("the generated page catalog includes the required public routes", async () => {
@@ -54,7 +91,7 @@ test("project cards consume the shared catalog and are mounted on all project in
   assert.match(projectCard, /project\.name|project\.cardTitle/);
   assert.match(projectCard, /project\.description/);
   assert.match(projectCard, /project\.preTitle/);
-  assert.match(projectCard, /project\.primaryTools/);
+  assert.match(projectCard, /project\.technologies\.map/);
   assert.match(projectCard, /project\.image/);
   assert.match(projectCard, /project\.slug/);
   assert.match(projectCard, /Object\.values\(PROJECTS\)/);
@@ -66,6 +103,60 @@ test("project cards consume the shared catalog and are mounted on all project in
   assert.match(projectCard, /Explore more projects/);
   assert.match(projectCard, /\/portfolio\/projects\//);
   assert.match(renderer, /pathname === "\/portfolio\/projects\/"/);
-  assert.match(catalog, /applyProjectPageMetadata/);
+  // Case study heroes read name, pre-title, lead, and image from the catalog (#132).
+  assert.match(caseStudyShell, /\{project\.preTitle\}/);
+  assert.match(caseStudyShell, /\{project\.description\}/);
+  assert.match(caseStudyShell, /src=\{project\.image\}/);
   assert.match(catalog, /renderProjectCard/);
+});
+
+test("portfolio project cards render labeled technology marks in both page renderers", () => {
+  for (const source of [catalog, projectCard]) {
+    assert.match(source, /from "simple-icons"/);
+    for (const icon of ["siApple", "siNotion", "siReact", "siTypescript", "siDotnet", "siMui", "siRedux"]) {
+      assert.ok(source.includes(icon), `missing official Simple Icons export: ${icon}`);
+    }
+  }
+  assert.match(catalog, /technologies: \{ label: string; icon\?: string \}\[\]/);
+  assert.match(catalog, /class="tech-chip"/);
+  assert.match(catalog, /<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">/);
+  assert.match(projectCard, /project\.technologies\.map/);
+  assert.match(projectCard, /aria-label="Technologies and project themes"/);
+  assert.match(css, /\.tech-chip\{[\s\S]*?font-size:12px/);
+});
+
+test("project-card labels render without a decorative arrow", () => {
+  assert.match(catalog, /cardLinkLabel: "Explore Aura Logbook"/);
+  assert.doesNotMatch(catalog, /cardLinkLabel: "Explore Aura Logbook ↗"/);
+  // #100: the CSS-generated ↗ rendered as an emoji on Apple devices, so links carry no arrow.
+  assert.doesNotMatch(css, /\.worklink:after\{content:/);
+  assert.match(projectCard, /project\.cardLinkLabel/);
+});
+
+/**
+ * #100: links and buttons carry no decorative arrow glyphs (↗ → ← ↑ ↓), which
+ * render as emoji on some platforms. Arrows inside explanatory text, such as
+ * "2 weeks → 3 days", are content and stay.
+ */
+test("generated pages have no decorative arrows in links or buttons", async () => {
+  const pages = JSON.parse(await readFile("lib/static-pages.json", "utf8"));
+  // A decorative arrow leads or trails the label ("← Back", "Explore ↗"), optionally in its own span.
+  const leading = /<(?:a|button)\b[^>]*>\s*(?:<span\b[^>]*>)?\s*[↗→←↑↓]/;
+  const trailing = /[↗→←↑↓]\s*(?:<\/span>)?\s*<\/(?:a|button)>/;
+  for (const [route, html] of Object.entries(pages)) {
+    assert.doesNotMatch(html, leading, `${route} has a leading arrow in a link or button`);
+    assert.doesNotMatch(html, trailing, `${route} has a trailing arrow in a link or button`);
+  }
+  for (const source of [caseStudyShell, projectCard, knowledgeDirectory, knowledgeReader]) {
+    assert.doesNotMatch(source, /[↗→←↑↓]\s*<\/a>|<a\b[^>]*>\s*[↗→←↑↓]/);
+  }
+});
+
+test("portfolio cards and actions use the shared glass and focus treatments", () => {
+  assert.match(css, /--glass:rgba\(/);
+  assert.match(css, /\.project\{[^}]*linear-gradient/);
+  assert.match(css, /\.project:hover\{[^}]*translateY\(-5px\)/);
+  assert.match(css, /\.button\{[^}]*border-radius:999px/);
+  assert.match(css, /prefers-reduced-motion:reduce/);
+  assert.match(css, /a:focus-visible,button:focus-visible,summary:focus-visible/);
 });

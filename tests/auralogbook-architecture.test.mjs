@@ -16,40 +16,52 @@ const diagramUrl = "/assets/aura-logbook-architecture.svg";
 
 test("AuraLogbook page includes one accessible data-to-API-to-UI architecture diagram", async () => {
   assert.ok(page, "the generated AuraLogbook route exists");
-  assert.match(page, /href="#architecture">Architecture diagram<\/a>/);
-  assert.match(page, /href="#journey">User journey<\/a>/);
+  // Keep this case-study contract aligned with the recruiter-first section names and current source links.
+  assert.match(page, /href="#architecture">Architecture<\/a>/);
+  assert.match(page, /href="#journey">Core user flow<\/a>/);
   assert.match(page, /id="journey" aria-labelledby="journey-heading"/);
-  assert.match(page, /A path from check-in to reflection/);
-  for (const stage of ["Register or sign in", "Log a check-in", "Review your history", "Explore patterns"]) {
+  assert.match(page, /Core user flow/);
+  for (const stage of ["Register or sign in", "Record a check-in", "Review saved entries", "Explore patterns"]) {
     assert.ok(page.includes(stage), `user journey includes ${stage}`);
   }
-  assert.match(page, /not a claim that every path has passed end-to-end testing/);
-  assert.match(page, /Open-Meteo \(Atlanta is the configured location\)/);
-  assert.match(page, /not a field saved with a mood entry/);
-  assert.match(page, /Browse entries by date range, then edit or delete them/);
-  assert.match(page, /React 19\.1, TypeScript 5\.8, Material UI 7\.1, Joy UI 5 beta/);
-  assert.match(page, /targets \.NET 9/);
-  assert.match(page, /SQLite and Dapper appear in the project dependencies but are not wired into persistence/);
-  assert.match(page, /Frontend tests use Vitest and Testing Library; API tests use xUnit and Moq/);
+  assert.match(page, /Independent project in development/);
+  assert.match(page, /React Native\/Expo shell organizes the native destinations/);
+  assert.match(page, /I shaped the product and built its responsive web client/);
+  assert.match(page, /The \.NET 9 API separates controllers, injected services, and user-scoped routes/);
+  assert.match(page, /Dapper repositories and versioned SQL migrations persist journal data in SQLite/);
+  assert.match(page, /JWT-protected workflows scope journal and private-media access/);
+  assert.match(page, /Spotify linking uses OAuth Authorization Code with PKCE/);
+  assert.match(page, /repositories include Vitest and Testing Library checks for the web client, plus xUnit and Moq tests for the API/);
   assert.match(page, /AuraLogbook\.Api\.Tests\/MoodServiceTests\.cs/);
-  assert.match(page, /aura-ui\/src\/pages\/tests\/MoodHistory\.test\.tsx/);
+  assert.match(page, /aura-ui\/src\/pages\/tests\/MoodEntryForm\.test\.tsx/);
   assert.match(page, /Controllers\/AuthController\.cs/);
-  assert.match(page, /Repositories\/FileMoodRepository\.cs/);
-  assert.match(page, /not that all tests currently pass/);
-  assert.doesNotMatch(page, /only renders a test page|source inspection has not established.*tests/i);
+  assert.match(page, /Repositories\/SqliteMoodRepository\.cs/);
+  assert.match(page, /Repositories\/SqliteUserRepository\.cs/);
   assert.match(page, /id="architecture"/);
   assert.match(page, new RegExp(`src="${diagramUrl}"`));
   assert.match(page, /aria-label="Click to zoom the Aura Logbook architecture diagram"/);
   assert.match(page, /id="architecture-dialog"/);
   assert.match(page, /class="architecture-zoom-area"/);
-  assert.match(page, /aria-describedby="architecture-tech-list"/);
+  assert.match(page, /aria-describedby="architecture-description architecture-tech-list"/);
   assert.match(page, /id="data-sources"/);
-  assert.match(page, /Mindful Living, Astrology &amp; Energy, or Faith &amp; Religion/);
-  assert.match(page, /connecting a typed frontend to a \.NET API/);
-  assert.match(page, /small database such as SQLite/);
-  assert.match(page, /migration is future work/);
+  assert.match(page, /src="\/assets\/auralogbook-tour\/aura-logbook-approved\.webp" alt=""/);
+  assert.equal((page.match(/data-aura-image-trigger/g) ?? []).length, 10, "the hero and nine screen captures open in the closer-look dialog");
+  assert.match(page, /<dialog id="aura-image-dialog" class="aura-image-dialog"/);
+  assert.match(page, /aria-label="Enlarged Aura Logbook screen\. Swipe or scroll sideways to view the full image\."/);
+  for (const screen of ["public-home", "login", "home", "check-in", "individual-record", "gallery", "appearance", "spotify"]) {
+    assert.ok(page.includes(`/assets/auralogbook-tour/${screen}-pair.png`), `walkthrough includes the ${screen} capture`);
+  }
+  assert.match(page, /Captures use fictional demo data/);
+  const captureNotes = await readFile(new URL("../docs/story-assets/aura-logbook-walkthrough-capture-notes.md", import.meta.url), "utf8");
+  assert.match(captureNotes, /not Aura's latest merged commit `5913d26`/);
+  assert.match(captureNotes, /fictional Alex Morgan profile and synthetic journal entries/);
+  assert.match(captureNotes, /“Frontline” by Butcher Brown/);
+  assert.match(captureNotes, /phone chrome, local IP address, or profile details are included/);
+  assert.match(page, /I shaped the product and built its responsive web client/);
+  assert.match(page, /Dapper repositories and versioned SQL migrations/);
+  assert.doesNotMatch(page, /FileMoodRepository|FileUserRepository|JSON-based persistence/);
   assert.match(page, /dependency-chip-list/);
-  assert.match(page, /What this demonstrates/);
+  assert.match(page, /Source evidence/);
   assert.match(page, /aura-logbook-api\/blob\/master\/AuraLogbook.Api\/Models\/MoodEntry.cs/);
   assert.doesNotMatch(page, /data-dependency-group=/);
 
@@ -58,26 +70,28 @@ test("AuraLogbook page includes one accessible data-to-API-to-UI architecture di
     "utf8",
   );
   for (const term of [
-    "Data/users.json",
-    "Data/moods.json",
-    "zodiacInsights.json",
-    "User (browser)",
-    "Frontend · aura-ui",
-    "API · AuraLogbook.Api",
-    "Data/users.json",
-    "Data/moods.json",
-    "zodiacInsights.json",
-    "Open-Meteo API",
-    "api.open-meteo.com",
-    "JWT",
-    "BCrypt",
-    "Redux store (RTK Query)",
-    "SQLite + Dapper: declared, not wired to storage",
-    "Dependency key",
+    "PHONE-FIRST PRODUCT JOURNEY",
+    "Responsive React",
+    "Auth API issues JWT",
+    ".NET 9 API",
+    "Controllers",
+    "Services",
+    "Dapper repositories",
+    "SQLite",
+    "Versioned migrations",
+    "Development + FIT/Staging",
+    "OPTIONAL PHOTO",
+    "Private media storage",
+    "Attachment",
+    "NATIVE APP NAVIGATION",
+    "Native navigation destinations",
   ]) {
     assert.ok(diagram.includes(term), `diagram includes ${term}`);
   }
-  assert.match(diagram, /<title id="title">Aura Logbook full-stack architecture<\/title>/);
+  assert.doesNotMatch(diagram, /IN PROGRESS|Still in progress/);
+  assert.doesNotMatch(page, /authenticated API integration remains in progress|shell in progress/);
+  assert.match(diagram, /<title id="title">Aura Logbook phone-first product journey and data path<\/title>/);
+  assert.doesNotMatch(diagram, /\.json|FileMoodRepository|System\.Text\.Json/i);
   assert.doesNotMatch(diagram, /Weatherbit/);
 
   assert.doesNotMatch(page, /Selected UI dependencies|architecture-dependencies/);
@@ -90,7 +104,7 @@ test("AuraLogbook journey and resource layout stay responsive and readable", asy
   assert.match(page, /<ol class="mood-workflow">[\s\S]*?<\/ol>/);
 });
 
-test("AuraLogbook dependency badges come from the typed registry with inline brand marks", () => {
+test("AuraLogbook dependency badges come from the typed registry with inline brand marks", async () => {
   assert.doesNotMatch(page, /Selected frontend tools|dependency-panel/);
   for (const group of Object.values(AURALOGBOOK_DEPENDENCY_GROUPS)) {
     for (const id of group.ids) {
@@ -112,30 +126,39 @@ test("AuraLogbook dependency badges come from the typed registry with inline bra
   assert.match(heroBadges, /data-dependency="csharp"/);
   assert.match(heroBadges, /C#<\/span>/);
   assert.match(heroBadges, /data-dependency="dotnet"/);
-  assert.match(heroBadges, /#brand-dotnet/);
+  assert.match(heroBadges, /auralogbook-stack\/dotnet\.svg/);
   assert.match(heroBadges, /data-dependency="mui"/);
-  assert.match(heroBadges, /#brand-mui/);
+  assert.match(heroBadges, /auralogbook-stack\/mui\.svg/);
   assert.match(heroBadges, /data-dependency="vite"/);
-  assert.match(heroBadges, /#brand-vite/);
+  assert.match(heroBadges, /auralogbook-stack\/vite\.svg/);
   assert.match(heroBadges, /data-dependency="redux"[^>]*>/);
   assert.match(heroBadges, /src="\/assets\/auralogbook-stack\/redux\.png"/);
   assert.match(heroBadges, /data-dependency="react_router"[^>]*>/);
   assert.match(heroBadges, /src="\/assets\/auralogbook-stack\/react-router\.png"/);
   assert.match(heroBadges, /data-dependency="dotnet"[^>]*data-status="active"/);
-  assert.match(heroBadges, /data-dependency="dapper"[^>]*data-status="declared-not-wired"/);
-  assert.match(heroBadges, /Dapper · declared, not wired/);
-  assert.match(heroBadges, /data-dependency="sqlite"[^>]*data-status="declared-not-wired"/);
+  assert.match(heroBadges, /data-dependency="dapper"[^>]*data-status="active"/);
+  assert.match(heroBadges, />Dapper</);
+  assert.equal(AURALOGBOOK_DEPENDENCIES.dapper.status, "active");
+  assert.match(heroBadges, /data-dependency="sqlite"[^>]*data-status="active"/);
   assert.match(heroBadges, /data-dependency="swagger"[^>]*data-status="active"/);
   assert.match(heroBadges, /src="\/assets\/auralogbook-stack\/swagger\.png"/);
   assert.match(heroBadges, /href="https:\/\/react\.dev\/"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
   assert.match(heroBadges, /aria-label="Open React source in a new tab"/);
+
+  const imageDialogScript = await readFile(new URL("../static-source/assets/auralogbook-image-dialog.js", import.meta.url), "utf8");
+  const imageDialogStyles = await readFile(new URL("../static-source/assets/auralogbook-image-dialog.css", import.meta.url), "utf8");
+  assert.match(imageDialogScript, /dialog\.showModal\(\)/);
+  assert.match(imageDialogScript, /lastTrigger\.focus\(\)/);
+  assert.match(imageDialogScript, /event\.target === dialog/);
+  assert.match(imageDialogStyles, /\.aura-image-dialog-viewport img\{width:200vw/);
+  assert.match(imageDialogStyles, /\.aura-image-dialog\{position:fixed;inset:0;width:100dvw;height:100dvh/);
 
   const workflowTools = renderDependencyGroup("workflowTools");
   for (const id of ["notion", "apple_shortcuts", "apple_numbers", "apple_notes", "apple_freeform", "apple_reminders", "apple_calendar", "apple_siri", "apple_icloud"]) {
     assert.match(workflowTools, new RegExp(`data-dependency="${id}"`));
   }
   for (const id of ["apple_shortcuts", "apple_numbers", "apple_notes", "apple_freeform", "apple_reminders", "apple_calendar", "apple_siri", "apple_icloud"]) {
-    assert.match(workflowTools, new RegExp(`data-dependency="${id}"[^>]*><svg[^>]*data-logo-symbol="brand-apple"`));
+    assert.match(workflowTools, new RegExp(`data-dependency="${id}"[^>]*><img[^>]*src="/assets/auralogbook-stack/apple\\.svg"`));
   }
 
   const disciplineTools = renderDependencyGroup("disciplineHighlights");

@@ -3,7 +3,8 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    # staging is the integration branch for the staging site (#162).
+    branches: [main, staging]
 
 permissions:
   contents: read
@@ -22,8 +23,11 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run test:admin
+      - run: npm run test:knowledge
       - run: npm run test:media
       - run: npm run test:contact
       - run: npm run test:about
+      - run: npm run test:metadata
       - run: npm run test:portfolio
+      - run: npm run test:deploy
       - run: npm run build

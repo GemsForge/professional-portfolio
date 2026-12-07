@@ -1,0 +1,125 @@
+# Deploys the live portfolio Worker (#163), modeled on the tax client site's
+# deploy-production workflow. Merging a release PR into main deploys; everyday
+# work merges into staging instead (see docs/release-flow.md).
+#
+# Two repository variables must both be "true" for anything to happen:
+# CF_PRODUCTION_DEPLOY_ENABLED (the on/off switch) and CF_PRODUCTION_ASSETS_READY
+# (production R2 content is in place). Job-level conditions cannot read
+# environment variables, so both are repository variables.
+name: Deploy production Worker
+
+on:
+  # Merging a release PR into main deploys production.
+  push:
+    branches: [main]
+  # Redeploy main by hand without a new merge.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ github.ref == 'refs/heads/main' && vars.CF_PRODUCTION_DEPLOY_ENABLED == 'true' && vars.CF_PRODUCTION_ASSETS_READY == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://www.gemsforge.com
+    env:
+      # Production is the default target; set explicitly so a stray variable cannot change it.
+      DEPLOY_TARGET: production
+      DEPLOY_SHA: ${{ github.sha }}
+      # Owner inbox (#167): this environment's D1 database and Turnstile site key; unset keeps it off.
+      INQUIRIES_DB_ID: ${{ vars.INQUIRIES_DB_ID }}
+      TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+      WRANGLER_SEND_METRICS: "false"
+
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run checks before deploying
+        run: |
+          npm run lint
+          npm run test:admin
+          npm run test:knowledge
+          npm run test:media
+          npm run test:contact
+          npm run test:about
+          npm run test:metadata
+          npm run test:portfolio
+          npm run test:deploy
+
+      - name: Build for production
+        run: npm run build
+
+      - name: Confirm the build targets production only
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import { PRODUCTION_TARGET } from "./scripts/deploy-target.mjs";
+            const config = JSON.parse(readFileSync("dist/server/wrangler.json", "utf8"));
+            const hosts = (config.routes ?? []).map((route) => route.pattern).sort();
+            const buckets = (config.r2_buckets ?? []).map((bucket) => bucket.bucket_name);
+            const problems = [];
+            if (config.name !== PRODUCTION_TARGET.workerName) problems.push(`Worker name is ${config.name}`);
+            if (hosts.join() !== [...PRODUCTION_TARGET.hosts].sort().join()) problems.push(`routes are ${hosts.join()}`);
+            if (buckets.join() !== PRODUCTION_TARGET.bucketName) problems.push(`buckets are ${buckets.join()}`);
+            if (config.vars?.DEPLOY_TARGET !== "production") problems.push("DEPLOY_TARGET is not production");
+            if (config.vars?.ACCESS_AUD !== PRODUCTION_TARGET.accessAud) problems.push("Access application is not production");
+            if (problems.length) { console.error(problems.join("\n")); process.exit(1); }
+            console.log(`Deploying ${config.name} to ${hosts.join()} with bucket ${buckets.join()}.`);
+          '
+
+      - name: Deploy the production Worker
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          # Wrangler reads the generated config through .wrangler/deploy/config.json.
+          # pipefail makes a Wrangler failure fail this step; without it the step
+          # took tee's exit status and reported a failed deploy as passed (#199).
+          set -o pipefail
+          npx wrangler deploy 2>&1 | tee wrangler-deploy.log
+          version=$(grep -oE 'Current Version ID: [0-9a-f-]+' wrangler-deploy.log | awk '{print $4}' || true)
+          if [ -z "$version" ]; then
+            echo "::error::Wrangler finished without reporting a Worker version, so the deploy cannot be confirmed."
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Run production smoke checks
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if node scripts/smoke-check.mjs https://www.gemsforge.com --target production --sha "${DEPLOY_SHA}"; then exit 0; fi
+            echo "Attempt ${attempt} failed; retrying in 15 seconds."
+            sleep 15
+          done
+          exit 1
+
+      - name: Record the deployment
+        if: always()
+        run: |
+          {
+            echo "### Production deployment"
+            echo "- Commit: \`${DEPLOY_SHA}\`"
+            echo "- Worker: \`gemsforge-portfolio\` version \`${{ steps.deploy.outputs.version || 'not deployed' }}\`"
+            echo "- URL: https://www.gemsforge.com"
+            echo "- Result: ${{ job.status }}"
+            echo "- Roll back: Cloudflare → Workers → gemsforge-portfolio → Deployments, or \`npx wrangler rollback\`. R2 content is not rolled back."
+          } >> "$GITHUB_STEP_SUMMARY"

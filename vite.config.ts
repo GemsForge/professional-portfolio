@@ -3,6 +3,7 @@ import { defineConfig } from "vite";
 import hostingConfig from "./.openai/hosting.json";
 import { readExecutionProfile } from "./scripts/execution-profile.mjs";
 import { readLocalPort } from "./scripts/local-runtime-config.mjs";
+import { inquiryConfigFor, resolveDeployTarget, workerConfigFor } from "./scripts/deploy-target.mjs";
 import { sites } from "./build/sites-vite-plugin";
 import { connectorPreview } from "./build/connector-preview-plugin.mjs";
 
@@ -11,30 +12,42 @@ const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
 
 const { d1, r2 } = hostingConfig;
 
+// Production unless DEPLOY_TARGET=staging; staging values come from the GitHub
+// `staging` environment and may never match production (#162).
+const deployTarget = workerConfigFor(resolveDeployTarget(process.env), r2);
+// Owner inbox D1 binding and Turnstile site key for this environment (#167); empty until set up.
+const inquiryConfig = inquiryConfigFor(process.env);
+
 // macOS Seatbelt blocks FSEvents, so Codex previews need polling for HMR.
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
 const managedLinux = readExecutionProfile() === "managed-linux";
 
 const localBindingConfig = {
+  name: deployTarget.name,
   main: "./build/sites-worker.ts",
+  // Cloudflare Access settings for the owner-only admin (non-secret identifiers),
+  // plus the deployment target and commit the Worker reports at /__version.
+  vars: { ...deployTarget.vars, ...inquiryConfig.vars },
+  workers_dev: true,
+  // Serve the portfolio on the target's custom domains from this Worker.
+  routes: deployTarget.routes,
   compatibility_flags: ["nodejs_compat"],
-  d1_databases: d1
-    ? [
-        {
-          binding: d1,
-          database_name: "site-creator-d1",
-          database_id: SITE_CREATOR_PLACEHOLDER_DATABASE_ID,
-        },
-      ]
-    : [],
-  r2_buckets: r2
-    ? [
-        {
-          binding: r2,
-          bucket_name: "site-creator-r2",
-        },
-      ]
-    : [],
+  // Daily owner-inbox retention run (#167); a no-op until INQUIRIES_DB exists.
+  triggers: { crons: ["17 3 * * *"] },
+  d1_databases: [
+    ...(d1
+      ? [
+          {
+            binding: d1,
+            database_name: "site-creator-d1",
+            database_id: SITE_CREATOR_PLACEHOLDER_DATABASE_ID,
+          },
+        ]
+      : []),
+    ...inquiryConfig.d1_databases,
+  ],
+  // Self-hosted bucket in the owner's Cloudflare account; staging has its own.
+  r2_buckets: deployTarget.r2_buckets,
 };
 
 export default defineConfig(async ({ command }) => {

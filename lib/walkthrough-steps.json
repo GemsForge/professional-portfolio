@@ -1,0 +1,45 @@
+{
+  "auralogbook": [
+    "Public home",
+    "Sign in",
+    "Dashboard",
+    "Check in",
+    "Revisit reflections",
+    "Read one entry",
+    "Browse photos",
+    "Notice patterns",
+    "Choose an appearance",
+    "Connect Spotify"
+  ],
+  "notion-api-shortcuts": [
+    "Brand it once",
+    "Preview before writing",
+    "Generated in Notion",
+    "Run it from my phone"
+  ],
+  "dev-wiki": [
+    "Find a pattern",
+    "Read the why",
+    "Copy and apply"
+  ],
+  "75-hard-automation": [
+    "Check in",
+    "Reuse workflow steps",
+    "Record completion"
+  ],
+  "hair-log": [
+    "Choose an activity",
+    "Add context",
+    "Review history"
+  ],
+  "dynamic-folder-structures": [
+    "Name the parent",
+    "Choose a count",
+    "Create child folders"
+  ],
+  "apple-ecosystem": [
+    "Find overlap",
+    "Set tool roles",
+    "Plan migration"
+  ]
+}
