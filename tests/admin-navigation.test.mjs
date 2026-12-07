@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { adminPageRequest, ownerPageGate } from '../lib/media-server.ts';
 import { ASSETS_MANAGER_PATH, isStudioPath, resolveStudioRoute } from '../lib/studio-routes.ts';
 import { renderStudioNav, studioNavCurrentLabel } from '../lib/studio-nav.ts';
-import { summarizeStudioStats } from '../lib/studio-stats.ts';
+import { summarizeStudioStats, studioNextActions } from '../lib/studio-stats.ts';
 import { AVAILABLE_STUDIO_TOOLS, PLANNED_STUDIO_TOOLS, STUDIO_TOOLS, plannedStudioTool } from '../lib/studio-tools.ts';
 
 const site = 'https://www.gemsforge.com';
@@ -165,7 +165,7 @@ test('one studio navigation renderer serves every studio page', () => {
   assert.match(nav, /<span class="studio-menu-current">Brand kit<\/span>/);
   assert.equal((nav.match(/aria-current="page"/g) || []).length, 1);
   assert.match(nav, /<a class="studio-nav-link" href="\/admin\/brand-kit" aria-current="page">/);
-  assert.equal((nav.match(/studio-chip-planned">Planned</g) || []).length, PLANNED_STUDIO_TOOLS.length);
+  assert.equal((nav.match(/studio-chip-planned">.*?<\/svg>Planned</g) || []).length, PLANNED_STUDIO_TOOLS.length);
   assert.match(nav, /<p class="studio-nav-heading" id="studio-nav-available">Available tools<\/p>/);
   assert.match(nav, /<p class="studio-nav-heading" id="studio-nav-planned">Planned<\/p>/);
   for (const tool of STUDIO_TOOLS) assert.ok(nav.includes(`href="${tool.href.replace('&', '&amp;')}"`), `${tool.label} is in the nav`);
@@ -174,7 +174,7 @@ test('one studio navigation renderer serves every studio page', () => {
   assert.match(assets, /href="\/admin\/assets\/" data-workspace-step="project-assets"/);
   assert.match(assets, /href="\/admin\/assets\/\?step=wiki-uploader" aria-current="page" data-workspace-step="wiki-uploader"/);
   assert.doesNotMatch(assets, /Walkthrough uploader|href="\/knowledge\/"/, 'no dead or public-only links');
-  assert.match(renderStudioNav('home'), /href="\/admin" aria-current="page"><span>Studio home/);
+  assert.match(renderStudioNav('home'), /href="\/admin" aria-current="page"><svg class="studio-icon"[^>]*aria-hidden="true"[^>]*>.*?<\/svg><span class="studio-nav-label">Studio home/);
   assert.equal(studioNavCurrentLabel('unknown'), 'Studio home');
 });
 
@@ -193,6 +193,25 @@ test('studio home status lines count drafts and stay blank when an API is unavai
     'wiki-uploader': 'No draft references waiting',
     'dev-wiki': '0 published references',
   });
+});
+
+test('studio home attention list shows only waiting work and never claims all clear without data', () => {
+  const paths = { assets: '/admin/assets/', wikiUploader: '/admin/assets/?step=wiki-uploader' };
+  assert.deepEqual(studioNextActions(null, null, paths), { status: 'unavailable' });
+  assert.deepEqual(studioNextActions([{ published: true }], [{}, { published: true }], paths), { status: 'ready', items: [], partial: false });
+  const next = studioNextActions(
+    [{ published: false }, { published: true }],
+    [{ published: false }, { published: false }, {}],
+    paths,
+  );
+  assert.equal(next.status, 'ready');
+  assert.equal(next.partial, false);
+  assert.deepEqual(next.items.map((item) => [item.id, item.count, item.title, item.href]), [
+    ['publish-references', 2, '2 draft wiki references', paths.wikiUploader],
+    ['publish-assets', 1, '1 project asset draft', paths.assets],
+  ]);
+  const partial = studioNextActions(null, [{ published: false }], paths);
+  assert.equal(partial.status === 'ready' && partial.partial, true, 'one unreadable API is flagged');
 });
 
 test('studio pages label planned tools and every owner surface links back to the studio home', async () => {
