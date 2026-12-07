@@ -33,6 +33,8 @@ export interface LibraryImage {
 export type EditorStatus = "loading" | "ready" | "saving" | "publishing" | "restoring" | "uploading" | "error";
 
 const JSON_HEADERS = { Accept: "application/json", "Content-Type": "application/json" };
+/** Media library folder whose draft images a homepage publish makes public (matches `lib/site-content-server.ts`). */
+const HOMEPAGE_MEDIA_FOLDER = "homepage";
 
 /** Saved homepage state plus media library images (`null` when the library could not be read). */
 interface EditorState {
@@ -114,10 +116,15 @@ export function useHomepageEditor() {
   /** True when the working copy differs from the saved draft (or the published version when no draft exists). */
   const baseline = draft?.content ?? published?.content ?? DEFAULT_HOMEPAGE_CONTENT;
   const dirty = JSON.stringify(content) !== JSON.stringify(baseline);
-  /** True when Publish has work to do; see hasUnpublishedChanges. */
+  /**
+   * True when Publish has work to do; see hasUnpublishedChanges. An unpublished
+   * photo counts only when it is in the Homepage folder: like the server's
+   * `prepareAvatar`, publishing never makes a project-folder draft public, so
+   * such a photo alone gives Publish nothing it could do.
+   */
   const publishable = hasUnpublishedChanges({
     dirty, draft, published,
-    photoUnpublished: images.some((image) => !image.published && image.url === content.avatar.src),
+    photoUnpublished: images.some((image) => !image.published && image.project === HOMEPAGE_MEDIA_FOLDER && image.url === content.avatar.src),
   });
 
   const fail = (error?: string, fieldErrors?: HomepageFieldError[]) => {
@@ -185,18 +192,23 @@ export function useHomepageEditor() {
   /**
    * Publishes an earlier version again and loads it into the editor. Sends the
    * savedAt of the loaded draft, so the server refuses (409) to replace a draft
-   * saved in another tab or window that the owner never saw.
+   * saved in another tab or window that the owner never saw. If such a draft is
+   * saved while the restore runs, the version is still published but the newer
+   * draft is kept (`draftChanged`); the server's warning is shown and the editor
+   * reloads to that draft.
    */
   const restoreVersion = async (versionId: string) => {
     setStatus("restoring");
-    const { data, error, errors: fieldErrors } = await requestJson<{ published: HomepageVersion }>(`${SITE_CONTENT_API}/restore`, {
+    const { data, error, errors: fieldErrors } = await requestJson<{ published: HomepageVersion; draftChanged?: boolean; warning?: string }>(`${SITE_CONTENT_API}/restore`, {
       method: "POST",
       headers: JSON_HEADERS,
       body: JSON.stringify({ versionId, baseSavedAt: draft?.savedAt ?? null }),
     });
     if (!data) return fail(error, fieldErrors);
     setErrors([]);
-    setMessage("Restored and published. Visitors now see that version.");
+    setMessage(data.draftChanged
+      ? data.warning ?? "Restored and published, but the draft changed in another tab or window, so that newer draft was kept."
+      : "Restored and published. Visitors now see that version.");
     await load();
     setPreviewKey((key) => key + 1);
   };

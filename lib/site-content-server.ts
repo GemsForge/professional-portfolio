@@ -17,7 +17,8 @@
  * - `GET    /api/site-content/homepage`          draft, published version, history, defaults
  * - `PUT    /api/site-content/homepage`          save the draft `{ content, baseSavedAt }` (409 if it changed elsewhere)
  * - `POST   /api/site-content/homepage/publish`  publish the saved draft `{ savedAt }`; unchanged content is not republished
- * - `POST   /api/site-content/homepage/restore`  publish `{ versionId, baseSavedAt }` again (409 if the draft changed elsewhere)
+ * - `POST   /api/site-content/homepage/restore`  publish `{ versionId, baseSavedAt }` again (409 if the draft changed elsewhere
+ *   before publishing; `draftChanged: true` with a warning if it changed while publishing, when the draft is left alone)
  * - `GET    /api/site-content/homepage/preview?source=draft|published`  the real homepage with that content
  */
 import { isOwner } from "./media-server.ts";
@@ -53,6 +54,11 @@ export interface SiteContentContext {
 
 /** Shown when the draft was saved, published, or restored elsewhere since the editor loaded it. */
 const DRAFT_CHANGED = "The draft changed in another tab or window. Copy any edits you want to keep, then reload to see the latest draft.";
+/**
+ * Shown when a restore published its version but a draft saved elsewhere while
+ * it ran was kept instead of being replaced by the restored content.
+ */
+const RESTORED_DRAFT_KEPT = "Restored and published. Visitors now see that version, but the draft changed in another tab or window while restoring, so that newer draft was kept.";
 
 const PRIVATE_HEADERS = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" };
 function json(data: unknown, status = 200) {
@@ -135,6 +141,12 @@ async function withLoadableAvatar(bucket: R2Bucket, content: HomepageContent): P
 export const PUBLISHED_CACHE_MS = 30_000;
 /** Published content (null when nothing is published) per bucket, with the time it was read. */
 const publishedCache = new WeakMap<R2Bucket, { at: number; content: HomepageContent | null }>();
+/**
+ * Bumped by every `publish()` in this isolate. `publishedHomepage` caches what
+ * it read only if no publish happened during the read, so a read that started
+ * before a publish cannot store the old content as fresh.
+ */
+let publishGeneration = 0;
 
 /**
  * R2 write condition that the draft is still the one just read: the same etag,
@@ -162,6 +174,7 @@ async function publish(bucket: R2Bucket, content: HomepageContent, restoredFrom?
   const body = JSON.stringify(version);
   await bucket.put(`${VERSION_PREFIX}${versionId}.json`, body);
   await bucket.put(PUBLISHED_KEY, body);
+  publishGeneration += 1;
   publishedCache.delete(bucket);
   return version;
 }
@@ -240,8 +253,10 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
     if (!VERSION_ID.test(versionId)) return json({ error: "Choose a version to restore." }, 400);
     // Restore replaces the draft, so like a save it must start from the draft the
     // editor loaded: the owner confirmed losing that draft, not one saved elsewhere since.
-    const current = await readJson<HomepageDraft>(bucket, DRAFT_KEY);
-    if ((body?.baseSavedAt ?? null) !== (current?.savedAt ?? null)) return json({ error: DRAFT_CHANGED }, 409);
+    // The R2 object is kept so the final draft write can require it to be unchanged.
+    const current = await bucket.get(DRAFT_KEY);
+    const currentSavedAt = current ? (await current.json<HomepageDraft>()).savedAt : null;
+    if ((body?.baseSavedAt ?? null) !== currentSavedAt) return json({ error: DRAFT_CHANGED }, 409);
     const earlier = await readJson<HomepageVersion>(bucket, `${VERSION_PREFIX}${versionId}.json`);
     if (!earlier) return json({ error: "That version no longer exists." }, 404);
     const result = validateHomepageContent(earlier.content);
@@ -249,9 +264,13 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
     const avatarError = await prepareAvatar(bucket, result.content);
     if (avatarError) return invalid([avatarError]);
     const published = await publish(bucket, result.content, versionId);
-    // The draft follows the restore so the editor shows what is now live.
-    const draft: HomepageDraft = { content: result.content, savedAt: nextSavedAt(current?.savedAt ?? null, Date.parse(published.publishedAt)) };
-    await bucket.put(DRAFT_KEY, JSON.stringify(draft));
+    // The draft follows the restore so the editor shows what is now live, but only
+    // if no other tab saved a draft while the version was being published. The
+    // version is already live by then, so that case succeeds with a warning and
+    // keeps the newer draft instead of failing.
+    const draft: HomepageDraft = { content: result.content, savedAt: nextSavedAt(currentSavedAt, Date.parse(published.publishedAt)) };
+    const saved = await bucket.put(DRAFT_KEY, JSON.stringify(draft), { onlyIf: draftUnchanged(current) });
+    if (!saved) return json({ published, draft: null, draftChanged: true, warning: RESTORED_DRAFT_KEPT });
     return json({ published, draft });
   }
 
@@ -273,10 +292,13 @@ export async function publishedHomepage(env: Cloudflare.Env, homeHtml: string, n
     if (!bucket) return homeHtml;
     let cached = publishedCache.get(bucket);
     if (!cached || now - cached.at >= PUBLISHED_CACHE_MS) {
+      const generation = publishGeneration;
       const published = await readJson<HomepageVersion>(bucket, PUBLISHED_KEY);
       const result = published ? validateHomepageContent(published.content) : null;
       cached = { at: now, content: result?.ok ? await withLoadableAvatar(bucket, result.content) : null };
-      publishedCache.set(bucket, cached);
+      // A publish during the read may have made this content stale: serve it to
+      // this one visit, but do not cache it, so the next visit reads R2 again.
+      if (generation === publishGeneration) publishedCache.set(bucket, cached);
     }
     return cached.content ? applyHomepageContent(homeHtml, cached.content) : homeHtml;
   } catch {
