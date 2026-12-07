@@ -5,7 +5,10 @@ import {
   DEFAULT_HOMEPAGE_CONTENT,
   HOMEPAGE_FIELDS,
   applyHomepageContent,
+  NETWORK_ERROR,
   linkError,
+  requestJson,
+  restoreDiscardsWork,
   validateHomepageContent,
 } from '../lib/homepage-content.ts';
 import { publishedHomepage, siteContentRequest } from '../lib/site-content-server.ts';
@@ -208,4 +211,29 @@ test('the live homepage falls back to the built-in portrait when its photo is un
   html = await publishedHomepage(env, pages['/']);
   assert.ok(html.includes(builtIn), 'deleted photo falls back');
   assert.doesNotMatch(html, /\/api\/media\//);
+});
+
+test('editor requests never throw, so a failed save or publish always re-enables the editor', async () => {
+  const offline = async () => { throw new TypeError('Failed to fetch'); };
+  assert.deepEqual(await requestJson('/api/site-content/homepage', { method: 'PUT' }, offline), { error: NETWORK_ERROR });
+  const html = async () => new Response('<h1>Bad gateway</h1>', { status: 502 });
+  assert.deepEqual(await requestJson('/x', undefined, html), { error: 'Something went wrong. Please try again.', errors: undefined });
+  const invalidBody = async () => Response.json({ error: 'Fix the highlighted fields and try again.', errors: [{ field: 'name', message: 'Name heading is required.' }] }, { status: 400 });
+  assert.equal((await requestJson('/x', undefined, invalidBody)).errors[0].field, 'name');
+  assert.deepEqual(await requestJson('/x', undefined, async () => Response.json({ saved: true })), { data: { saved: true } });
+  // The hook and editor only call the API through requestJson.
+  const hook = await readFile(new URL('../hooks/use-homepage-editor.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(hook, /\bfetch\(/);
+});
+
+test('restore asks first only when it would replace unsaved edits or a draft that differs from the live page', async () => {
+  const live = { content: edited({ role: 'Live role' }) };
+  assert.equal(restoreDiscardsWork({ dirty: true, draft: null, published: null }), true, 'unsaved edits');
+  assert.equal(restoreDiscardsWork({ dirty: false, draft: { content: edited({ role: 'Work in progress' }) }, published: live }), true, 'saved draft differs');
+  assert.equal(restoreDiscardsWork({ dirty: false, draft: { content: edited({ role: 'Live role' }) }, published: live }), false, 'draft matches the live page');
+  assert.equal(restoreDiscardsWork({ dirty: false, draft: null, published: live }), false, 'no draft');
+  assert.equal(restoreDiscardsWork({ dirty: false, draft: { content: edited() }, published: null }), false, 'draft matches the built-in page');
+  const editor = await readFile(new URL('../components/homepage-editor.tsx', import.meta.url), 'utf8');
+  assert.match(editor, /if \(restoreDiscardsWork\(\{ dirty, draft, published \}\)\) \{[\s\S]*?window\.confirm\(/);
+  assert.doesNotMatch(editor, /onClick=\{\(\) => void editor\.restoreVersion/, 'restore buttons go through the confirmation');
 });
