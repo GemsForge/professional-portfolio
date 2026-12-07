@@ -82,3 +82,60 @@
 }
 
 .studio-button .studio-icon,.studio-card-link .studio-icon{width:18px;height:18px}
+
+/*
+ * Site content editor (components/homepage-editor.tsx, #158).
+ * Form and preview sit side by side on wide screens and stack below 1100px;
+ * every control keeps a 44px target and the form stays usable at 375px.
+ */
+.home-editor{display:grid;gap:24px}
+.home-status{min-height:1.5em;margin:0;font-weight:600}
+/* Failed first load: replaces the form so it cannot show misleading built-in content. */
+.home-load-error{display:grid;gap:12px;justify-items:start;padding:16px 18px;border-left:4px solid #b3261e;border-radius:0 10px 10px 0;background:var(--surface)}
+.home-load-error h2{font-size:20px}
+.home-load-error p{margin:0}
+.home-status:empty{min-height:0}
+.home-state{display:flex;flex-wrap:wrap;gap:8px 32px;margin:0}
+.home-state div{display:grid;gap:2px}
+.home-state dt{color:var(--muted);font-size:14px}
+.home-state dd{margin:0;font-weight:600}
+.home-error-summary{padding:14px 16px;border-left:4px solid #b3261e;border-radius:0 10px 10px 0;background:var(--surface)}
+.home-error-summary h2{font-size:18px}
+.home-error-summary ul{margin:0;padding-left:20px}
+.home-error-summary a{color:#b3261e;font-weight:600}
+.home-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:28px;align-items:start}
+.home-form,.home-preview,.home-history{display:grid;gap:16px;min-width:0}
+.home-field{display:grid;gap:6px;min-width:0}
+.home-field label,.home-group legend{font-weight:700}
+.home-field input[type=text]{width:100%;min-height:44px;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit}
+.home-field input[aria-invalid=true]{border-color:#b3261e}
+.home-field input:focus-visible,.home-editor button:focus-visible,.home-image-option:focus-within{outline:3px solid var(--focus);outline-offset:2px}
+.home-hint{margin:0;color:var(--muted);font-size:14px}
+.home-error{margin:0;color:#b3261e;font-size:14px;font-weight:600}
+.home-group{display:grid;gap:12px;margin:0;padding:14px;border:1px solid var(--line);border-radius:14px}
+.home-group > .studio-button{justify-self:start}
+.home-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:end}
+.home-link-row{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto}
+.home-remove,.home-reset,.home-device button{min-height:44px;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:transparent;color:var(--ink);font:inherit;font-size:14px;cursor:pointer}
+.home-editor button:disabled{opacity:.55;cursor:not-allowed}
+.home-images{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
+.home-image-option{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;gap:6px 8px;align-items:center;padding:8px;border:1.5px solid var(--line);border-radius:12px;cursor:pointer;font-size:13px}
+.home-image-option:has(input:checked){border-color:var(--accent-text);background:var(--surface-3)}
+.home-image-option input{width:20px;height:20px}
+.home-image-option img{width:64px;height:64px;border-radius:50%;object-fit:cover}
+.home-image-option span{grid-column:1 / -1;overflow-wrap:anywhere}
+.home-actions{display:flex;flex-wrap:wrap;gap:10px}
+.home-device{display:flex;gap:8px}
+.home-device button[aria-pressed=true]{border-color:var(--accent-text);background:var(--surface-3);font-weight:700}
+.home-frame{overflow:hidden;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.home-frame iframe{display:block;width:100%;height:720px;border:0}
+.home-frame-phone{width:min(100%,377px)}
+.home-history ol{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.home-history li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:10px 0;border-top:1px solid var(--line)}
+.home-history .studio-chip{margin-left:8px}
+@media (max-width:1100px){.home-columns{grid-template-columns:1fr}}
+@media (max-width:600px){
+  .home-link-row,.home-row{grid-template-columns:1fr}
+  .home-actions .studio-button{width:100%}
+  .home-frame iframe{height:560px}
+}

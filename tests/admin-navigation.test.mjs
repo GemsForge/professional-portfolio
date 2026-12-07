@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { adminPageRequest, ownerPageGate } from '../lib/media-server.ts';
+import { OWNER_EMAILS, adminPageRequest, isOwner, ownerPageGate } from '../lib/media-server.ts';
 import { ASSETS_MANAGER_PATH, isStudioPath, resolveStudioRoute } from '../lib/studio-routes.ts';
 import { renderStudioNav, studioNavCurrentLabel } from '../lib/studio-nav.ts';
 import { summarizeStudioStats, studioNextActions } from '../lib/studio-stats.ts';
@@ -34,6 +34,23 @@ test('Manage Project Assets remains protected and does not expose identity data'
   assert.equal(owner.headers.get('cache-control'), 'private, no-store');
   assert.equal(owner.headers.get('x-robots-tag'), 'noindex, nofollow');
   assert.equal(await owner.text(), manager);
+});
+
+// #190: Cloudflare Access admits both owner addresses, so the Worker must too.
+test('every owner email opens the studio and any other identity is refused', async () => {
+  assert.deepEqual([...OWNER_EMAILS].sort(), ['diamondbrown79@gmail.com', 'forgekeeper@gemsforge.com']);
+  for (const email of ['diamondbrown79@gmail.com', 'Forgekeeper@GemsForge.com']) {
+    const headers = { 'oai-authenticated-user-id': 'owner-site-id', 'oai-authenticated-user-email': email };
+    assert.equal(isOwner(ownerRequest('/admin/site-content', headers)), true, email);
+    assert.equal(ownerPageGate(ownerRequest('/admin/site-content', headers)), null, email);
+  }
+  const stranger = ownerPageGate(ownerRequest('/admin/site-content', {
+    'oai-authenticated-user-id': 'other-user-id',
+    'oai-authenticated-user-email': 'someone@gemsforge.com',
+  }));
+  assert.equal(stranger.status, 403);
+  assert.equal(isOwner(ownerRequest('/admin/', { 'oai-authenticated-user-email': 'forgekeeper@gemsforge.com' })), false, 'an email without a verified identity is not the owner');
+  assert.equal(ownerPageGate(ownerRequest('/admin/', {})).status, 302);
 });
 
 test('Manage Project Assets gives both upload steps the same panel and a clear Wiki file note', async () => {
@@ -149,14 +166,13 @@ test('every studio destination is owner-gated for anonymous and non-owner visito
 });
 
 test('studio registry separates available tools from planned ones', () => {
-  assert.deepEqual(AVAILABLE_STUDIO_TOOLS.map((tool) => tool.id), ['project-assets', 'wiki-uploader', 'dev-wiki']);
+  assert.deepEqual(AVAILABLE_STUDIO_TOOLS.map((tool) => tool.id), ['project-assets', 'wiki-uploader', 'dev-wiki', 'site-content']);
   assert.deepEqual(PLANNED_STUDIO_TOOLS.map((tool) => [tool.id, tool.href, tool.issue]), [
-    ['site-content', '/admin/site-content', 158],
     ['brand-kit', '/admin/brand-kit', 159],
     ['templates', '/admin/templates', 160],
   ]);
   assert.equal(new Set(STUDIO_TOOLS.map((tool) => tool.id)).size, STUDIO_TOOLS.length);
-  assert.ok(AVAILABLE_STUDIO_TOOLS.every((tool) => tool.href.startsWith(ASSETS_MANAGER_PATH) || tool.href.startsWith('/admin/knowledge')));
+  assert.ok(AVAILABLE_STUDIO_TOOLS.every((tool) => tool.href.startsWith(ASSETS_MANAGER_PATH) || tool.href.startsWith('/admin/knowledge') || tool.href === '/admin/site-content'));
   assert.ok(PLANNED_STUDIO_TOOLS.every((tool) => tool.plannedScope?.length));
   assert.equal(plannedStudioTool('project-assets'), undefined);
   assert.equal(plannedStudioTool('brand-kit')?.label, 'Brand kit');
@@ -232,7 +248,7 @@ test('studio pages label planned tools and every owner surface links back to the
   assert.match(workspace, /<PlannedChip \/>/);
   assert.match(workspace, /Not available yet\./);
   assert.doesNotMatch(workspace, /<form\b|fetch\(/, 'planned pages must not edit or publish anything');
-  for (const id of ['site-content', 'brand-kit', 'templates']) {
+  for (const id of ['brand-kit', 'templates']) {
     const page = await read(`../app/admin/${id}/page.tsx`);
     assert.match(page, new RegExp(`plannedStudioTool\\("${id}"\\)`));
     assert.match(page, /robots: \{ index: false, follow: false \}/);
