@@ -334,8 +334,10 @@ const driveFiles = [
   { name: 'Notes', webViewLink: 'https://docs.google.com/document/d/doc2', modifiedTime: '2026-12-05T18:00:00Z' },
 ];
 
-/** Fake Google token endpoint, Sheets, Calendar and Drive APIs in front of the other fake sources. `status` maps a URL part to an HTTP status. */
-function googleUpstream({ grant = 'ok', tabs = sheetTabs, status = {} } = {}) {
+const gmailLabels = [{ id: 'INBOX', name: 'INBOX' }, { id: 'Label_7', name: 'Dashboard/Follow-up' }];
+
+/** Fake Google token endpoint, Sheets, Calendar, Drive and Gmail APIs in front of the other fake sources. `status` maps a URL part to an HTTP status. */
+function googleUpstream({ grant = 'ok', tabs = sheetTabs, status = {}, labels = gmailLabels } = {}) {
   const base = upstream();
   const fetcher = async (url, init = {}) => {
     if (url === 'https://oauth2.googleapis.com/token') {
@@ -356,6 +358,12 @@ function googleUpstream({ grant = 'ok', tabs = sheetTabs, status = {} } = {}) {
       for (const [part, code] of Object.entries(status)) if (url.includes(part)) return new Response('{}', { status: code });
       if (url.includes('/calendar/v3/calendars/work%40example.test/events')) return Response.json({ items: calendarItems });
       if (url.includes('/drive/v3/files')) return Response.json({ files: driveFiles });
+    }
+    if (url.startsWith('https://gmail.googleapis.com/gmail/v1/users/me/labels')) {
+      base.calls.push({ url, init });
+      for (const [part, code] of Object.entries(status)) if (url.includes(part)) return new Response('{}', { status: code });
+      if (url.endsWith('/labels')) return Response.json({ labels });
+      if (url.endsWith('/labels/Label_7')) return Response.json({ id: 'Label_7', name: 'Dashboard/Follow-up', threadsTotal: 4, messagesTotal: 9 });
     }
     return base.fetcher(url, init);
   };
@@ -540,7 +548,7 @@ test('Google: when the Sheet read fails and no calendars or folders are saved, t
   assert.deepEqual([result.errors.calendar, result.errors.documents], ['Missing configuration tab: Highlights', 'Missing configuration tab: Highlights']);
 });
 
-test('Google: while the Worker reads Google and refreshes, a push keeps its calendar and folders', async () => {
+test('Google: while the Worker reads Google and refreshes, a push keeps its calendar, mail and folders', async () => {
   const env = envWith(undefined, google);
   await run('cloudflare', env, googleUpstream().fetcher);
   const on = { ...env, DASHBOARD_WORKER_REFRESH: 'on' };
@@ -549,7 +557,40 @@ test('Google: while the Worker reads Google and refreshes, a push keeps its cale
   const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
   assert.equal(sections.calendar.value.events.length, 2, 'Worker calendar kept');
   assert.equal(sections.documents.value.folders.length, 1, 'Worker folders kept');
-  assert.equal(sections.mail.value.followUpCount, 3, 'mail still comes from the push until slice C');
+  assert.equal(sections.mail.value.followUpCount, 4, 'Worker mail count kept');
+});
+
+/* ---------- Mail follow-ups (#212, slice C) ---------- */
+
+test('Google: the Cloudflare tick counts follow-up threads from label totals only', async () => {
+  const env = envWith(undefined, google);
+  const { fetcher, calls } = googleUpstream();
+  const result = await run('cloudflare', env, fetcher);
+  assert.deepEqual(result.errors, {});
+  assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.mail.value, { followUpCount: 4, sourceUrl: 'https://mail.google.com/mail/u/0/#label/Dashboard%2FFollow-up' });
+  const gmail = calls.filter((call) => call.url.includes('gmail.googleapis.com')).map((call) => new URL(call.url).pathname);
+  assert.deepEqual(gmail, ['/gmail/v1/users/me/labels', '/gmail/v1/users/me/labels/Label_7'], 'labels only, never messages');
+});
+
+test('Google: a missing follow-up label fails only mail, keeping the last count', async () => {
+  const env = envWith(undefined, google);
+  await run('cloudflare', env, googleUpstream().fetcher);
+  const result = await refreshGroup('cloudflare', env, { fetcher: googleUpstream({ labels: [{ id: 'INBOX', name: 'INBOX' }] }).fetcher, now: new Date(NOW.getTime() + 900_000) });
+  assert.equal(result.errors.mail, 'Create Gmail label Dashboard/Follow-up.');
+  assert.equal(result.errors.calendar, undefined);
+  const mail = env.BUCKET.json(SNAPSHOT_KEY).sections.mail;
+  assert.equal(mail.value.followUpCount, 4, 'last good count kept');
+  assert.equal(mail.error, 'Create Gmail label Dashboard/Follow-up.');
+});
+
+test('Google: a revoked grant marks mail stale too, and a failed Sheet read does not stop mail', async () => {
+  const env = envWith(undefined, google);
+  const revoked = await run('cloudflare', env, googleUpstream({ grant: 'revoked' }).fetcher);
+  assert.equal(revoked.errors.mail, 'Google access has expired or was revoked. Run the consent helper again.');
+  const tabs = Object.fromEntries(Object.entries(sheetTabs).filter(([name]) => name !== 'Highlights'));
+  const sheetDown = await run('cloudflare', envWith(undefined, google), googleUpstream({ tabs }).fetcher);
+  assert.equal(sheetDown.errors.config, 'Missing configuration tab: Highlights');
+  assert.equal(sheetDown.errors.mail, undefined);
 });
 
 test('Google: until a Sheet read succeeds, or while reads fail, an Apps Script push still updates the mappings', async () => {

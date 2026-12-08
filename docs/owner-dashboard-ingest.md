@@ -168,9 +168,9 @@ Script then feeds every section again on its next push.
 ## Google access (#212)
 
 The Worker reads Google itself with one read-only grant, so Apps Script can
-retire. Slice A reads the configuration Sheet; slice B reads the calendars
-and work folders. Gmail comes in slice C, and the ingest endpoint goes last.
-Until then, Apps Script keeps pushing mail.
+retire. Slice A reads the configuration Sheet, slice B the calendars and
+work folders, and slice C the Gmail follow-up count. The ingest endpoint and
+the Apps Script push go last (slice D).
 
 Google Cloud setup, already done (7 Dec 2026):
 
@@ -234,11 +234,16 @@ How it runs (`lib/owner-dashboard-google.ts`):
   calendar, usually one, 13 weeks back to 7 days ahead, as `loadCalendar_`) and
   **documents** (one request per enabled folder, its three newest files, as
   `loadDocuments_`). An unreadable calendar or folder fails only its section,
-  with its label in the note. While `DASHBOARD_WORKER_REFRESH` is `on`, a push
-  keeps the Worker's calendar and documents and supplies only mail.
+  with its label in the note.
+- It also refreshes **mail** (two requests, as `loadMail_`): the number of
+  threads under the Gmail label `Dashboard/Follow-up`. It reads label
+  totals only, never messages. A missing label fails the section with
+  "Create Gmail label Dashboard/Follow-up." and keeps the last count. While
+  `DASHBOARD_WORKER_REFRESH` is `on`, a push keeps the Worker's calendar,
+  mail and documents.
 - If the grant expires or is revoked, the run keeps the saved mappings,
   refreshes everything else, and Recent progress lists "Configuration Sheet"
-  as a partial source. Calendar and documents keep their last good values
+  as a partial source. Calendar, mail and documents keep their last good values
   and show the same note. The refresh result says "Google access has expired or
   was revoked. Run the consent helper again." Repeat steps 1–2 for the
   refresh token only.

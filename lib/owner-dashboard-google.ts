@@ -10,8 +10,9 @@
  * Readers, each a port of its Apps Script loader:
  * - configuration Sheet (`readConfig_`, slice A), so the Worker no longer
  *   depends on the Apps Script push for its mappings;
- * - calendar (`loadCalendar_`) and work folders (`loadDocuments_`), slice B.
- * Gmail follows in slice C.
+ * - calendar (`loadCalendar_`) and work folders (`loadDocuments_`), slice B;
+ * - mail follow-ups (`loadMail_`), slice C, with `gmail.metadata` only
+ *   (label counts, never message content).
  *
  * Every request goes through the run's {@link Budget}. Errors are short,
  * plain-language messages; an expired or revoked grant says so, and callers
@@ -240,4 +241,27 @@ export async function loadDocuments(fetcher: Fetcher, budget: Budget, accessToke
     folders.push({ label: source.Label, url: `https://drive.google.com/drive/folders/${encodeURIComponent(source.FolderId)}`, files });
   }
   return { folders, sourceUrl: "https://drive.google.com/drive/my-drive" };
+}
+
+/* ---------- Mail follow-ups (port of loadMail_) ---------- */
+
+/** The Gmail label the owner applies to threads that need a reply, as `DASHBOARD.followUpLabel`. */
+export const FOLLOW_UP_LABEL = "Dashboard/Follow-up";
+
+/**
+ * Counts threads under {@link FOLLOW_UP_LABEL} (two requests: the label list,
+ * then that label's totals). A missing label is an error, as in Apps Script,
+ * so the section keeps its last good count with a note.
+ */
+export async function loadMail(fetcher: Fetcher, budget: Budget, accessToken: string) {
+  const base = "https://gmail.googleapis.com/gmail/v1/users/me/labels";
+  const list = await googleGet(fetcher, budget, base, accessToken);
+  const label = ((list.labels as { id?: string; name?: string }[] | undefined) ?? []).find((item) => item.name === FOLLOW_UP_LABEL);
+  if (!label?.id) throw new Error(`Create Gmail label ${FOLLOW_UP_LABEL}.`);
+  const detail = await googleGet(fetcher, budget, `${base}/${encodeURIComponent(label.id)}`, accessToken);
+  const count = Number(detail.threadsTotal ?? 0);
+  return {
+    followUpCount: Number.isFinite(count) ? count : 0,
+    sourceUrl: `https://mail.google.com/mail/u/0/#label/${encodeURIComponent(FOLLOW_UP_LABEL)}`,
+  };
 }
