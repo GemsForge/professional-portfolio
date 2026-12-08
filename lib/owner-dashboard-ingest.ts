@@ -21,7 +21,7 @@
  * ignored so it cannot replace the fuller Sheet read. While `DASHBOARD_WORKER_REFRESH`
  * is `on`, the Worker-owned sections already saved are kept and only the
  * Google sections are taken from the push; once the Worker also reads Google
- * (#212), it owns calendar and documents too and the push supplies only mail. Responses never echo stored
+ * (#212), it owns calendar, mail and documents too and the push adds nothing. Responses never echo stored
  * data. The endpoint is temporary: it goes away once the Worker reads Google
  * itself (#212).
  */
@@ -131,8 +131,8 @@ export async function ownerDashboardIngest(
     const saved = stored ? validateSnapshot(await stored.json<unknown>().catch(() => null)) : null;
     if (saved?.ok) {
       const sections = { ...snapshot.sections };
-      // With Google access set (#212), the Worker refreshes calendar and documents itself.
-      const owned = googleConfigured(env) ? [...WORKER_SECTIONS, "calendar", "documents"] as const : WORKER_SECTIONS;
+      // With Google access set (#212), the Worker refreshes calendar, mail and documents itself.
+      const owned = googleConfigured(env) ? [...WORKER_SECTIONS, "calendar", "mail", "documents"] as const : WORKER_SECTIONS;
       for (const name of owned) {
         if (saved.snapshot.sections[name]) sections[name] = saved.snapshot.sections[name];
       }

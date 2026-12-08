@@ -14,14 +14,14 @@
  * When the Google secrets are set (#212), the Cloudflare tick also reads the
  * configuration Sheet (3 requests) and saves it, and any tick reads it when
  * no configuration is saved yet. The Cloudflare tick then refreshes calendar
- * (one request per calendar) and documents (one per folder) with the same
- * access token. A failed read keeps the saved mappings and
+ * (one request per calendar page), documents (one per folder) and mail (two
+ * requests) with the same access token. A failed read keeps the saved mappings and
  * shows "Configuration Sheet" as a partial source in Recent progress.
  *
- * Every run then rebuilds `activity` from what is saved. Google sections
- * (calendar, mail, documents) still come from the Apps Script push (#210);
- * while `DASHBOARD_WORKER_REFRESH` is `on`, the ingest keeps the Worker's
- * sections instead of the pushed ones.
+ * Every run then rebuilds `activity` from what is saved. Without the Google
+ * secrets, calendar, mail and documents still come from the Apps Script push
+ * (#210); while `DASHBOARD_WORKER_REFRESH` is `on`, the ingest keeps the
+ * Worker's sections instead of the pushed ones.
  *
  * Each section fails on its own and keeps its last good value, exactly like
  * Apps Script. Writes are conditional on the R2 etag, so a refresh and a
@@ -31,7 +31,7 @@ import { SECTION_NAMES, dayKey, validateSnapshot, type DashboardSnapshot, type S
 import { CONFIG_KEY, INGEST_TIMESTAMP_META, SNAPSHOT_KEY, STATE_KEY, WORKER_SECTIONS, workerRefreshOn } from "./owner-dashboard-keys.ts";
 
 export { CONFIG_KEY, STATE_KEY, WORKER_SECTIONS, workerRefreshOn };
-import { googleAccessToken, googleConfigured, loadCalendar, loadDocuments, loadSheetConfig, type GoogleEnv } from "./owner-dashboard-google.ts";
+import { googleAccessToken, googleConfigured, loadCalendar, loadDocuments, loadMail, loadSheetConfig, type GoogleEnv } from "./owner-dashboard-google.ts";
 import {
   Budget, BudgetExceeded, loadCloudflare, loadGitHub, loadNotionProjects, loadTasks, validateConfig,
   type CompletedTask, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
@@ -207,7 +207,7 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     else { state.github = { ...(state.github ?? { counts: {}, unreadable: {}, merges: [], partialRepos: [] }), error: github.error }; result.errors.github = github.error; }
   } else {
     updates.cloudflare = await attempt(() => loadCloudflare(fetcher, budget, env, config, now));
-    // Google sections ride on the Cloudflare tick (D20); a failed token exchange marks both stale.
+    // Google sections ride on the Cloudflare tick (D20); a failed token exchange marks them all stale.
     if (google) {
       const access = google;
       // With no saved rows because the Sheet read failed, show that failure rather than "select one".
@@ -217,6 +217,8 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
           : "token" in access ? read(access.token) : Promise.reject(new Error(access.error))));
       updates.calendar = await withToken(config.calendars, (token) => loadCalendar(fetcher, budget, token, config, now));
       updates.documents = await withToken(config.folders, (token) => loadDocuments(fetcher, budget, token, config));
+      // Mail needs no Sheet rows, so a failed Sheet read does not stop it.
+      updates.mail = await withToken([null], (token) => loadMail(fetcher, budget, token));
     }
   }
   result.requests = budget.used;
