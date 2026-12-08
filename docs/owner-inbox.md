@@ -98,7 +98,7 @@ Do this for staging first, then for production.
 | Database unavailable | The public API returns 500 with the email fallback, and the inbox shows an error. Messages aren't queued. |
 | Turn the form off quickly | Clear the `TURNSTILE_SITE_KEY` variable and redeploy. The form disappears, and stored messages stay in the inbox. |
 | Restore after a bad change | Use D1 Time Travel: `wrangler d1 time-travel restore <db> --timestamp=<before>`, or load a **Back up inbox database** artifact with `npx wrangler d1 execute <db> --remote --file backup.sql` |
-| Before a release that changes the schema | Run **Actions → Back up inbox database** for production (#234). The artifact holds personal data: keep it to repository admins and let it expire (90 days). |
+| Before a release that changes the schema | Run **Actions → Back up inbox database** with **Branch: `main`** and **Environment: production** (#234, #244); the `production` environment only allows `main`. Staging backups run from `staging`. The artifact holds personal data: keep it to repository admins and let it expire (90 days). |
 
 ## Tests
 
