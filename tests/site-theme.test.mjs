@@ -161,4 +161,7 @@ test('Settings is an owner route in the studio with theme, configurations, ident
   assert.match(settings, /CONFIGURATION_TOOL_IDS = \["booking"/, 'Configurations links to Booking and the other setting tools');
   assert.match(settings, /const APPEARANCE_KEY = "gf-theme"/, 'device appearance shares the toggle\'s storage key');
   assert.match(settings, /input type="radio" name="site-theme"/);
+  assert.match(settings, /useEffect\(\(\) => \{\s*applyLiveTheme\(content\.theme\);\s*applyLiveTheme\(content\.theme, previewRef\.current\?\.contentDocument\);\s*\}, \[content\.theme\]\)/, 'the Studio and the preview repaint on every pick, before saving');
+  assert.match(settings, /Previewing in Studio only: visitors see \$\{live\.label\} until you publish\./);
+  assert.match(settings, /onLoad=\{\(event\) => applyLiveTheme\(content\.theme, event\.currentTarget\.contentDocument\)\}/, 'a reloaded preview keeps the picked theme');
 });

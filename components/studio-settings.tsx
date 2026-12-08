@@ -57,6 +57,14 @@ export function StudioSettings() {
   const [busy, setBusy] = useState(true);
   const [previewKey, setPreviewKey] = useState(0);
   const historyRef = useRef<HTMLDialogElement>(null);
+  const previewRef = useRef<HTMLIFrameElement>(null);
+
+  // Live preview: every pick repaints this Studio page and the preview frame at
+  // once, before any save. Leaving or reloading Settings shows the published theme again.
+  useEffect(() => {
+    applyLiveTheme(content.theme);
+    applyLiveTheme(content.theme, previewRef.current?.contentDocument);
+  }, [content.theme]);
   const actionsSlot = useStudioActionsSlot();
 
   const load = useCallback(async () => {
@@ -157,10 +165,16 @@ export function StudioSettings() {
                   ))}
                 </fieldset>
               </form>
-              <p className="home-hint" id="theme-choice-description">{siteTheme(content.theme).description}</p>
+              <p className="home-hint" id="theme-choice-description">
+                {siteTheme(content.theme).description}
+                {/* The Studio repaints on every pick, so say plainly that visitors are not affected yet. */}
+                {content.theme !== live.id ? ` Previewing in Studio only: visitors see ${live.label} until you publish.` : null}
+              </p>
               <div className="ws-preview-head"><h3 id="theme-preview-heading">Preview</h3></div>
-              <p className="home-hint">The real homepage with your last saved draft. Switch your own light/dark toggle to check both.</p>
-              <div className="home-frame"><iframe key={previewKey} title="Homepage preview with the draft site theme" src={`${SITE_THEME_API}/preview?source=draft`} /></div>
+              <p className="home-hint">The real homepage in the theme you pick, updated as you choose. Switch your own light/dark toggle to check both.</p>
+              {/* Loads the published page once; picks repaint it in place (same origin), so the preview is instant. */}
+              <div className="home-frame"><iframe ref={previewRef} key={previewKey} title={`Homepage preview in the ${siteTheme(content.theme).label} theme`}
+                src={`${SITE_THEME_API}/preview?source=published`} onLoad={(event) => applyLiveTheme(content.theme, event.currentTarget.contentDocument)} /></div>
             </section>
           ) : null}
           {section === "configurations" ? <ConfigurationsSection /> : null}
@@ -198,17 +212,23 @@ export function StudioSettings() {
 }
 
 /**
- * Repaints this Studio page with a newly published theme, the same
- * `<style id="site-theme">` the worker sends on the next load, so the owner
- * sees the change without reloading. The default theme removes the style.
+ * Repaints a document with a theme: the same `<style id="site-theme">` the
+ * worker sends, so no reload is needed. Used for this Studio page after a
+ * publish or restore, and for the same-origin preview frame on every pick.
+ * The default theme removes the style. A missing document (frame still
+ * loading) is skipped; the frame's `onLoad` applies the theme then.
+ *
+ * @param id Theme to show.
+ * @param doc Document to repaint; defaults to this Studio page.
  */
-function applyLiveTheme(id: SiteThemeId) {
+function applyLiveTheme(id: SiteThemeId, doc: Document | null | undefined = document) {
+  if (!doc?.head) return;
   const css = renderSiteThemeCss(id);
-  let style = document.getElementById("site-theme");
-  if (!css) { style?.remove(); delete document.documentElement.dataset.siteTheme; return; }
-  if (!style) { style = document.createElement("style"); style.id = "site-theme"; document.head.appendChild(style); }
+  let style = doc.getElementById("site-theme");
+  if (!css) { style?.remove(); delete doc.documentElement.dataset.siteTheme; return; }
+  if (!style) { style = doc.createElement("style"); style.id = "site-theme"; doc.head.appendChild(style); }
   style.textContent = css;
-  document.documentElement.dataset.siteTheme = id;
+  doc.documentElement.dataset.siteTheme = id;
 }
 
 /** Four-stripe sample of a theme: page background, accent and feature band. Decorative; the name is always beside it. */
