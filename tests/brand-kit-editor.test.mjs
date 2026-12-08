@@ -227,3 +227,29 @@ test('brand colors and contact identities read as summaries with Edit, and error
   assert.match(kit, /Your palette, in the order it should appear\./);
   assert.match(kit, /Which address to send from for each kind of message\./);
 });
+
+test('the code font role is validated, defaulted for older kits, and printed in both downloads', async () => {
+  const older = clone(DEFAULT_BRAND_KIT);
+  delete older.type.code;
+  const checked = validateBrandKit(older);
+  assert.equal(checked.ok, true, 'a kit saved before the code role still validates');
+  assert.equal(checked.content.type.code.family, 'Menlo');
+
+  const bad = clone(DEFAULT_BRAND_KIT);
+  bad.type.code = { family: 'Fira<Code>', fallback: 'monospace', file: null };
+  const refused = validateBrandKit(bad);
+  assert.equal(refused.ok, false);
+  assert.ok(refused.errors.some((error) => error.field === 'type.code.family'));
+  assert.equal(brandSectionOf('type.code.family'), 'type');
+
+  const kit = clone(DEFAULT_BRAND_KIT);
+  kit.type.code = { family: 'JetBrains Mono', fallback: 'Menlo, monospace', file: null };
+  assert.match(renderBrandMarkdown(kit, null), /^- Code: JetBrains Mono \(fallback: Menlo, monospace\)$/m);
+  const book = renderBrandBook(kit, new Map(), null);
+  assert.match(book, /<p class="muted">Code<\/p>/);
+  assert.match(book, /code\{font-family:"JetBrains Mono", Menlo, monospace;/);
+
+  const editor = await readFile(new URL('../components/brand-kit.tsx', import.meta.url), 'utf8');
+  assert.match(editor, /BRAND_FONT_ROLES\.map\(\(\{ role, label \}\) => <div key=\{role\}>\{fontField\(role, label\)\}<\/div>\)/);
+  assert.match(editor, /code: DEFAULT_CODE_FONT/, 'older kits show the default code font in the editor');
+});

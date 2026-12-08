@@ -57,6 +57,16 @@ export interface BrandBanner extends BrandImage { label: string }
 export interface BrandFontFile { id: string; name: string }
 /** One typeface role: a CSS family name, its fallback stack, and an optional uploaded file. */
 export interface BrandFont { family: string; fallback: string; file: BrandFontFile | null }
+/** The typeface roles a kit defines; `code` (added after the first release) covers code samples and hex values. */
+export type BrandFontRole = "headings" | "body" | "code";
+/** Font roles in display order, with the label the editor, BRAND.md and the brand book use. */
+export const BRAND_FONT_ROLES: readonly { role: BrandFontRole; label: string }[] = [
+  { role: "headings", label: "Headings" },
+  { role: "body", label: "Body text" },
+  { role: "code", label: "Code" },
+];
+/** Starting code font; kits saved before the code role existed get it on load. */
+export const DEFAULT_CODE_FONT: BrandFont = { family: "Menlo", fallback: "Consolas, Courier New, monospace", file: null };
 /** One brand color and what it is for. */
 export interface BrandKitColor { name: string; hex: string; role: string }
 /** One contact address and what it is for. */
@@ -70,7 +80,7 @@ export interface BrandKitContent {
   banners: BrandBanner[];
   logoRules: string[];
   colors: BrandKitColor[];
-  type: { headings: BrandFont; body: BrandFont; notes: string };
+  type: { headings: BrandFont; body: BrandFont; code: BrandFont; notes: string };
   voice: string[];
   contacts: BrandKitContact[];
   contactNote: string;
@@ -95,6 +105,7 @@ export const DEFAULT_BRAND_KIT: BrandKitContent = {
   type: {
     headings: { family: "Georgia", fallback: "serif", file: null },
     body: { family: "Avenir Next", fallback: "Arial, Helvetica, sans-serif", file: null },
+    code: DEFAULT_CODE_FONT,
     notes: BRAND_TYPE_AND_VOICE.body.replace(/^Avenir Next \(Arial or Helvetica fallback\)\.\s*/, ""),
   },
   voice: [...BRAND_TYPE_AND_VOICE.voice],
@@ -223,7 +234,7 @@ export function validateBrandKit(input: unknown): { ok: true; content: BrandKitC
   });
 
   const typeRaw = obj(raw.type);
-  const font = (role: "headings" | "body"): BrandFont => {
+  const font = (role: BrandFontRole): BrandFont => {
     const item = obj(typeRaw[role]);
     const field = `type.${role}`;
     const family = text(`${field}.family`, item.family, 60, `the ${role} font family`, true);
@@ -238,7 +249,9 @@ export function validateBrandKit(input: unknown): { ok: true; content: BrandKitC
     }
     return { family, fallback, file };
   };
-  const type = { headings: font("headings"), body: font("body"), notes: text("type.notes", typeRaw.notes, 400, "the type notes") };
+  // A kit saved before the code role existed has no `type.code`; it starts from the default code font.
+  const code = typeRaw.code === undefined ? { ...DEFAULT_CODE_FONT } : font("code");
+  const type = { headings: font("headings"), body: font("body"), code, notes: text("type.notes", typeRaw.notes, 400, "the type notes") };
   const voice = list("voice", raw.voice, BRAND_LIMITS.rules, "voice guidelines");
 
   const contactRows = Array.isArray(raw.contacts) ? raw.contacts : [];
@@ -257,7 +270,7 @@ export function validateBrandKit(input: unknown): { ok: true; content: BrandKitC
 
 /** Every asset id the content references, for existence checks and embedding. */
 export function brandAssetIds(content: BrandKitContent): string[] {
-  return [content.logo?.id, content.logoOnDark?.id, ...content.banners.map((banner) => banner.id), content.type.headings.file?.id, content.type.body.file?.id]
+  return [content.logo?.id, content.logoOnDark?.id, ...content.banners.map((banner) => banner.id), ...BRAND_FONT_ROLES.map(({ role }) => content.type[role].file?.id)]
     .filter((id): id is string => !!id);
 }
 
@@ -321,9 +334,10 @@ export function renderBrandMarkdown(content: BrandKitContent, savedAt: string | 
   else push("No two colors in this palette reach 4.5:1. Add a darker or lighter color before using the palette for text.");
   push("", "Any combination not listed falls below 4.5:1 and must not carry text.", "");
 
-  push("## Type", "",
-    `- Headings: ${md(content.type.headings.family)}${content.type.headings.fallback ? ` (fallback: ${md(content.type.headings.fallback)})` : ""}${content.type.headings.file ? `; font file ${md(content.type.headings.file.name)}` : ""}`,
-    `- Body: ${md(content.type.body.family)}${content.type.body.fallback ? ` (fallback: ${md(content.type.body.fallback)})` : ""}${content.type.body.file ? `; font file ${md(content.type.body.file.name)}` : ""}`);
+  push("## Type", "", ...BRAND_FONT_ROLES.map(({ role, label }) => {
+    const font = content.type[role];
+    return `- ${label}: ${md(font.family)}${font.fallback ? ` (fallback: ${md(font.fallback)})` : ""}${font.file ? `; font file ${md(font.file.name)}` : ""}`;
+  }));
   if (content.type.notes) push(`- ${md(content.type.notes)}`);
   push("");
   if (content.voice.length) push("## Voice", "", ...content.voice.map((rule) => `- ${md(rule)}`), "");
@@ -369,6 +383,7 @@ export function renderBrandBook(content: BrandKitContent, assets: ReadonlyMap<st
   };
   const heading = brandFontStack(content.type.headings);
   const body = brandFontStack(content.type.body);
+  const codeStack = brandFontStack(content.type.code);
   const pairs = approvedBrandPairs(content.colors);
   const rgb = (hex: string) => [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16)).join(", ");
   const name = e(content.identity.name);
@@ -403,8 +418,8 @@ export function renderBrandBook(content: BrandKitContent, assets: ReadonlyMap<st
   <p class="muted">Any combination not listed falls below 4.5:1 and must not carry text.</p>
 </section>`);
 
-  const specimen = (label: string, font: BrandFont, stack: string) => `<div class="specimen"><p class="muted">${label}</p><p class="aa" style="font-family:${e(stack)}">Aa</p><p class="family">${e(font.family)}</p><p class="muted">Fallback: ${e(font.fallback || "none")}</p><p style="font-family:${e(stack)}">The quick brown fox jumps over the lazy dog. 0123456789</p></div>`;
-  sections.push(`<section><h2>Type</h2><div class="specimens">${specimen("Headings", content.type.headings, heading)}${specimen("Body", content.type.body, body)}</div>${content.type.notes ? `<p>${e(content.type.notes)}</p>` : ""}</section>`);
+  const specimen = (label: string, font: BrandFont, stack: string, sample = "The quick brown fox jumps over the lazy dog. 0123456789") => `<div class="specimen"><p class="muted">${label}</p><p class="aa" style="font-family:${e(stack)}">Aa</p><p class="family">${e(font.family)}</p><p class="muted">Fallback: ${e(font.fallback || "none")}</p><p style="font-family:${e(stack)}">${e(sample)}</p></div>`;
+  sections.push(`<section><h2>Type</h2><div class="specimens">${specimen("Headings", content.type.headings, heading)}${specimen("Body", content.type.body, body)}${specimen("Code", content.type.code, codeStack, "const accent = \"#365e3c\"; // 0O 1lI {}[]")}</div>${content.type.notes ? `<p>${e(content.type.notes)}</p>` : ""}</section>`);
 
   if (content.voice.length) sections.push(`<section><h2>Voice</h2><ul class="voice">${content.voice.map((rule) => `<li>${e(rule)}</li>`).join("")}</ul></section>`);
 
@@ -420,7 +435,7 @@ export function renderBrandBook(content: BrandKitContent, assets: ReadonlyMap<st
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${name} brand book</title>
 <style>
-${fontFace(content.type.headings)}${fontFace(content.type.body)}
+${fontFace(content.type.headings)}${fontFace(content.type.body)}${fontFace(content.type.code)}
 :root{--ink:${ink};--accent:${accent};--muted:#4f5752;--line:#d9ddd8;--paper:#ffffff}
 *{box-sizing:border-box}
 body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 ${body}}
@@ -447,7 +462,7 @@ figcaption{margin-top:8px;font-size:14px;color:var(--muted)}
 .swatches li{display:grid;gap:2px;padding:0 0 12px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .swatches li>*:not(.chip){padding:0 12px}
 .chip{display:block;height:96px;margin-bottom:8px;border-bottom:1px solid var(--line)}
-code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px}
+code{font-family:${codeStack};font-size:14px}
 table{width:100%;border-collapse:collapse;font-size:15px}
 th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 .pair{display:inline-block;padding:4px 10px;border-radius:4px;border:1px solid var(--line);font-weight:700}

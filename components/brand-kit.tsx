@@ -15,8 +15,10 @@ import {
 } from "@/lib/brand-guide";
 import {
   AA_CONTRAST,
+  BRAND_FONT_ROLES,
   BRAND_KIT_API,
   BRAND_LIMITS,
+  DEFAULT_CODE_FONT,
   approvedBrandPairs,
   brandFieldId,
   brandFontStack,
@@ -24,6 +26,7 @@ import {
   validateBrandKit,
   type BrandBanner,
   type BrandFont,
+  type BrandFontRole,
   type BrandImage,
   type BrandKitContent,
   type BrandKitFieldError,
@@ -123,7 +126,9 @@ export function BrandKit() {
   const load = useCallback(async () => {
     const { data, error } = await requestJson<{ kit: BrandKitSaved | null; versions: Omit<BrandKitVersion, "content">[]; defaults: BrandKitContent }>(BRAND_KIT_API, { headers: { Accept: "application/json" }, cache: "no-store" });
     if (data) {
-      const start = data.kit?.content ?? data.defaults;
+      const loaded = data.kit?.content ?? data.defaults;
+      // Kits saved before the code font role existed have no `type.code`; show the default until the next save.
+      const start = loaded.type.code ? loaded : { ...loaded, type: { ...loaded.type, code: DEFAULT_CODE_FONT } };
       setSaved(data.kit);
       setVersions(data.versions);
       setContent(start);
@@ -158,6 +163,7 @@ export function BrandKit() {
   const firstOr = (fieldId: string, heading: string) => () =>
     document.getElementById(fieldId) ?? document.querySelector<HTMLElement>(`[aria-labelledby="${heading}"] .studio-button`);
   const colorsEdit = useSectionEdit(errors.some((error) => brandSectionOf(error.field) === "palette"), firstOr(brandFieldId("colors.0.name"), "brand-palette-heading"));
+  const fontsEdit = useSectionEdit(errors.some((error) => error.field.startsWith("type")), () => document.getElementById(brandFieldId("type.headings.family")));
   const contactsEdit = useSectionEdit(errors.some((error) => brandSectionOf(error.field) === "contacts"), firstOr(brandFieldId("contacts.0.address"), "brand-contacts-heading"));
   /** Edit or Done for a read-only section; Done is hidden while errors keep the section open. */
   const editToggle = (edit: SectionEdit, label: string) => edit.open
@@ -214,7 +220,7 @@ export function BrandKit() {
   };
 
   /** Uploads a font file for one typeface role. */
-  const uploadFont = async (role: "headings" | "body", file: File | undefined) => {
+  const uploadFont = async (role: BrandFontRole, file: File | undefined) => {
     if (!file) return;
     const field = `type.${role}.file`;
     setUploading(field);
@@ -241,9 +247,11 @@ export function BrandKit() {
 
   const pairs = approvedBrandPairs(content.colors);
   // Uploaded fonts preview under their own names so they never clash with fonts the page already uses.
-  const previewFamily = (role: "headings" | "body") => `brand-kit-preview-${role}`;
-  const previewStack = (role: "headings" | "body", font: BrandFont) => (font.file ? `"${previewFamily(role)}", ` : "") + brandFontStack(font);
-  const fontFaces = (["headings", "body"] as const).filter((role) => content.type[role].file)
+  const previewFamily = (role: BrandFontRole) => `brand-kit-preview-${role}`;
+  /** Sample text for a font preview; the code role shows characters that are easy to confuse. */
+  const specimenText = (role: BrandFontRole) => (role === "code" ? "const a = 0O; 1lI {}" : "Aa The quick brown fox");
+  const previewStack = (role: BrandFontRole, font: BrandFont) => (font.file ? `"${previewFamily(role)}", ` : "") + brandFontStack(font);
+  const fontFaces = BRAND_FONT_ROLES.map(({ role }) => role).filter((role) => content.type[role].file)
     .map((role) => `@font-face{font-family:"${previewFamily(role)}";src:url("${assetUrl(content.type[role].file!.id)}");font-display:swap}`).join("");
 
   /** One image slot (logo, dark logo or banner): preview, upload, alt text, and Remove. */
@@ -291,13 +299,13 @@ export function BrandKit() {
   };
 
   /** Family, fallback and optional font file for one typeface role. */
-  const fontField = (role: "headings" | "body", label: string) => {
+  const fontField = (role: BrandFontRole, label: string) => {
     const font = content.type[role];
     const set = (next: Partial<BrandFont>) => update((draft) => ({ ...draft, type: { ...draft.type, [role]: { ...draft.type[role], ...next } } }));
     return (
       <fieldset className="brand-font">
         <legend>{label}</legend>
-        <p className="brand-specimen" style={{ fontFamily: previewStack(role, font) }} aria-hidden="true">Aa The quick brown fox</p>
+        <p className="brand-specimen" style={{ fontFamily: previewStack(role, font) }} aria-hidden="true">{specimenText(role)}</p>
         <div className="home-field">
           <label htmlFor={brandFieldId(`type.${role}.family`)}>Font family</label>
           <input id={brandFieldId(`type.${role}.family`)} type="text" value={font.family} maxLength={60} {...invalid(`type.${role}.family`)} onChange={(event) => set({ family: event.currentTarget.value })} />
@@ -474,9 +482,14 @@ export function BrandKit() {
 
           <section aria-labelledby="brand-type-heading" hidden={section !== "type"}>
             <h2 id="brand-type-heading">Type and voice</h2>
+            <div className="brand-section-head">
+              <h3 id="brand-fonts-heading">Fonts</h3>
+              {editToggle(fontsEdit, "fonts")}
+            </div>
+            <p className="home-hint brand-rules-description">Heading and body typefaces, with fallbacks for devices that do not have them. They print in the brand book and BRAND.md.</p>
+            {fontsEdit.open ? <>
             <div className="brand-fonts">
-              {fontField("headings", "Headings")}
-              {fontField("body", "Body text")}
+              {BRAND_FONT_ROLES.map(({ role, label }) => <div key={role}>{fontField(role, label)}</div>)}
             </div>
             <div className="home-field">
               <label htmlFor={brandFieldId("type.notes")}>Type notes (optional)</label>
@@ -485,6 +498,22 @@ export function BrandKit() {
               <p className="home-hint">For example, which font a platform uses instead.</p>
               {errorText("type.notes")}
             </div>
+            </> : <>
+              <ul className="brand-font-view" aria-labelledby="brand-fonts-heading">
+                {BRAND_FONT_ROLES.map(({ role, label }) => {
+                  const font = content.type[role];
+                  return (
+                    <li key={role}>
+                      <span className="brand-font-view-role">{label}</span>
+                      <p className="brand-specimen" style={{ fontFamily: previewStack(role, font) }} aria-hidden="true">{specimenText(role)}</p>
+                      <p className="brand-font-view-family"><strong>{font.family}</strong> <span className="home-hint">then {font.fallback}</span></p>
+                      <p className="home-hint">{font.file ? `Font file: ${font.file.name}` : "No font file; uses installed fonts."}</p>
+                    </li>
+                  );
+                })}
+              </ul>
+              {content.type.notes.trim() ? <p className="brand-contact-note"><strong>Type notes:</strong> {content.type.notes}</p> : null}
+            </>}
             {rulesField("voice", "Voice guidelines", "How GemsForge sounds in email, proposals and docs. They print in the brand book and BRAND.md.", "One guideline per line. Saved with the rest of the kit.")}
           </section>
 
