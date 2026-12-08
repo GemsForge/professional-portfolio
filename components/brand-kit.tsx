@@ -5,6 +5,7 @@ import { createPortal, flushSync } from "react-dom";
 import { BrandDriveUpdate } from "@/components/brand-drive-update";
 import { BrandRulesField } from "@/components/brand-rules-field";
 import { WorkspaceOutline } from "@/components/workspace-outline";
+import { useSectionEdit, type SectionEdit } from "@/hooks/use-section-edit";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import {
   BRAND_AUDIENCE_RULES,
@@ -117,18 +118,6 @@ export function BrandKit() {
   const [busy, setBusy] = useState(true);
   const [uploading, setUploading] = useState<string | null>(null);
   const historyRef = useRef<HTMLDialogElement>(null);
-  // Contact identities show read-only until Edit (#240). `contactsMoved` is set when the owner switches views,
-  // so focus follows the switch (first address on Edit, the Edit button on Done) but not the first render.
-  const [contactsEditing, setContactsEditing] = useState(false);
-  const contactsEditRef = useRef<HTMLButtonElement>(null);
-  const contactsMoved = useRef(false);
-  useEffect(() => {
-    if (!contactsMoved.current) return;
-    contactsMoved.current = false;
-    // With no addresses yet, Edit lands on "Add an address" instead.
-    if (contactsEditing) (document.getElementById(brandFieldId("contacts.0.address")) ?? document.querySelector<HTMLElement>('[aria-labelledby="brand-contacts-heading"] .studio-button'))?.focus();
-    else contactsEditRef.current?.focus();
-  }, [contactsEditing]);
   const actionsSlot = useStudioActionsSlot();
 
   const load = useCallback(async () => {
@@ -164,10 +153,16 @@ export function BrandKit() {
   const errorText = (field: string) => fieldError(field) ? <p className="home-error" id={`${brandFieldId(field)}-error`}>{fieldError(field)}</p> : null;
   const issues = (id: BrandSectionId) => errors.filter((error) => brandSectionOf(error.field) === id).length;
   const update = (change: (draft: BrandKitContent) => BrandKitContent) => setContent((current) => (current ? change(current) : current));
-  /** Contacts stay open for editing while any address, use or the note has an error, so the summary can focus it. */
-  const contactsInvalid = errors.some((error) => brandSectionOf(error.field) === "contacts");
-  const contactsOpen = contactsEditing || contactsInvalid;
-  const switchContacts = (next: boolean) => { contactsMoved.current = true; setContactsEditing(next); };
+  // Colors and contact identities show read-only until Edit (#240); a section with errors stays open so the
+  // summary can focus the field. Edit focuses the first field, or the Add button when the list is empty.
+  const firstOr = (fieldId: string, heading: string) => () =>
+    document.getElementById(fieldId) ?? document.querySelector<HTMLElement>(`[aria-labelledby="${heading}"] .studio-button`);
+  const colorsEdit = useSectionEdit(errors.some((error) => brandSectionOf(error.field) === "palette"), firstOr(brandFieldId("colors.0.name"), "brand-palette-heading"));
+  const contactsEdit = useSectionEdit(errors.some((error) => brandSectionOf(error.field) === "contacts"), firstOr(brandFieldId("contacts.0.address"), "brand-contacts-heading"));
+  /** Edit or Done for a read-only section; Done is hidden while errors keep the section open. */
+  const editToggle = (edit: SectionEdit, label: string) => edit.open
+    ? (edit.locked ? null : <button type="button" className="home-remove" onClick={() => edit.setEditing(false)}>Done<span className="visually-hidden"> editing {label}</span></button>)
+    : <button ref={edit.editRef} type="button" className="home-remove" onClick={() => edit.setEditing(true)}>Edit<span className="visually-hidden"> {label}</span></button>;
 
   /** Validates, then saves; on errors opens the first one's section and focuses the summary. */
   const save = async () => {
@@ -399,9 +394,14 @@ export function BrandKit() {
           </section>
 
           <section aria-labelledby="brand-palette-heading" hidden={section !== "palette"}>
-            <h2 id="brand-palette-heading">Brand colors</h2>
-            <p className="home-hint">Up to {BRAND_LIMITS.colors} colors, in the order they should appear. Text pairs below are worked out from these colors.</p>
+            <div className="brand-section-head">
+              <h2 id="brand-palette-heading">Brand colors</h2>
+              {editToggle(colorsEdit, "brand colors")}
+            </div>
+            <p className="home-hint brand-rules-description">Your palette, in the order it should appear. The text pairs below are worked out from these colors.</p>
             {errorText("colors")}
+            {colorsEdit.open ? <>
+            <p className="home-hint">Up to {BRAND_LIMITS.colors} colors.</p>
             <ol className="brand-color-list">
               {content.colors.map((color, index) => {
                 const set = (next: Partial<typeof color>) => update((draft) => ({ ...draft, colors: draft.colors.map((item, i) => (i === index ? { ...item, ...next } : item)) }));
@@ -439,6 +439,20 @@ export function BrandKit() {
             </ol>
             <button type="button" className="studio-button studio-button-secondary" disabled={content.colors.length >= BRAND_LIMITS.colors}
               onClick={() => update((draft) => ({ ...draft, colors: [...draft.colors, { name: "", hex: "#365e3c", role: "" }] }))}>Add a color</button>
+            </> : (
+              <ul className="brand-color-view" aria-labelledby="brand-palette-heading">
+                {content.colors.map((color, index) => (
+                  <li key={index}>
+                    <span className="brand-swatch" style={{ background: HEX.test(color.hex) ? color.hex : "transparent" }} aria-hidden="true" />
+                    <span className="brand-color-view-text">
+                      <strong>{color.name || `Color ${index + 1}`}</strong>
+                      <code>{color.hex}</code>
+                      <span className="home-hint">{color.role || "No role given"}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
             <TableRegion label="Text pairs that pass AA">
             <table className="brand-table">
               <caption>Text pairs that pass WCAG 2.1 AA ({AA_CONTRAST}:1), strongest first</caption>
@@ -477,13 +491,11 @@ export function BrandKit() {
           <section aria-labelledby="brand-contacts-heading" hidden={section !== "contacts"}>
             <div className="brand-section-head">
               <h2 id="brand-contacts-heading">Contact identities</h2>
-              {contactsOpen
-                ? (contactsInvalid ? null : <button type="button" className="home-remove" onClick={() => switchContacts(false)}>Done<span className="visually-hidden"> editing contact identities</span></button>)
-                : <button ref={contactsEditRef} type="button" className="home-remove" onClick={() => switchContacts(true)}>Edit<span className="visually-hidden"> contact identities</span></button>}
+              {editToggle(contactsEdit, "contact identities")}
             </div>
             <p className="home-hint brand-rules-description">Which address to send from for each kind of message. They print in the brand book and BRAND.md.</p>
             {errorText("contacts")}
-            {contactsOpen ? <>
+            {contactsEdit.open ? <>
             <ol className="brand-contact-list">
               {content.contacts.map((contact, index) => {
                 const set = (next: Partial<typeof contact>) => update((draft) => ({ ...draft, contacts: draft.contacts.map((item, i) => (i === index ? { ...item, ...next } : item)) }));

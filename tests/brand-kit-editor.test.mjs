@@ -212,10 +212,18 @@ test('logo rules and voice read as a list with Edit, keep a description under th
   assert.match(field, />Edit<span className="visually-hidden">/);
 });
 
-test('contact identities read as a list with Edit, and errors keep them open for editing', async () => {
-  const kit = await readFile(new URL('../components/brand-kit.tsx', import.meta.url), 'utf8');
-  assert.match(kit, /const contactsOpen = contactsEditing \|\| contactsInvalid;/);
+test('brand colors and contact identities read as summaries with Edit, and errors keep them open', async () => {
+  const [kit, hook] = await Promise.all([
+    readFile(new URL('../components/brand-kit.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../hooks/use-section-edit.ts', import.meta.url), 'utf8'),
+  ]);
+  assert.match(hook, /open: editing \|\| invalid,/, 'a section with errors stays open so the summary can focus the field');
+  assert.match(kit, /const colorsEdit = useSectionEdit\(errors\.some\(\(error\) => brandSectionOf\(error\.field\) === "palette"\)/);
+  assert.match(kit, /const contactsEdit = useSectionEdit\(errors\.some\(\(error\) => brandSectionOf\(error\.field\) === "contacts"\)/);
+  assert.match(kit, /\{editToggle\(colorsEdit, "brand colors"\)\}/);
+  assert.match(kit, /\{editToggle\(contactsEdit, "contact identities"\)\}/);
+  assert.match(kit, /<ul className="brand-color-view" aria-labelledby="brand-palette-heading">/);
   assert.match(kit, /<dl className="brand-contact-view" aria-labelledby="brand-contacts-heading">/);
-  assert.match(kit, />Edit<span className="visually-hidden"> contact identities<\/span>/);
+  assert.match(kit, /Your palette, in the order it should appear\./);
   assert.match(kit, /Which address to send from for each kind of message\./);
 });
