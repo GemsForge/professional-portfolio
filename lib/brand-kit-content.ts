@@ -74,11 +74,16 @@ export const BRAND_FONT_ROLES: readonly { role: BrandFontRole; label: string }[]
 ];
 /** Starting code font; kits saved before the code role existed get it on load. */
 export const DEFAULT_CODE_FONT: BrandFont = { family: "Menlo", fallback: "Consolas, Courier New, monospace", file: null };
-/** Platform names an owner-added font type can be assigned to, from the platform treatments. */
-export const BRAND_FONT_PLATFORMS: readonly string[] = BRAND_PLATFORMS.map((row) => row.platform);
+/**
+ * Platforms an owner-added font type can be assigned to, from the platform
+ * treatments. Kits save the stable `id`, so renaming a platform keeps assignments.
+ */
+export const BRAND_FONT_PLATFORMS: readonly { id: string; label: string }[] = BRAND_PLATFORMS.map((row) => ({ id: row.id, label: row.platform }));
+/** Display names for saved platform ids, in platform order. */
+export const brandPlatformLabels = (ids: readonly string[]) => BRAND_FONT_PLATFORMS.filter((item) => ids.includes(item.id)).map((item) => item.label);
 /**
  * An owner-added font type (for example "Display" or "Captions"): a label,
- * the font, and the platforms it is used on (at least one, from
+ * the font, and the ids of the platforms it is used on (at least one, from
  * `BRAND_FONT_PLATFORMS`).
  */
 export interface BrandCustomFont extends BrandFont { label: string; platforms: string[] }
@@ -279,7 +284,7 @@ export function validateBrandKit(input: unknown): { ok: true; content: BrandKitC
     if (label && (labels.has(key) || BRAND_FONT_ROLES.some((role) => role.label.toLowerCase() === key))) fail(`${field}.label`, "Another font type already has this name.");
     labels.add(key);
     const chosen = Array.isArray(item.platforms) ? item.platforms.filter((name): name is string => typeof name === "string") : [];
-    const platforms = BRAND_FONT_PLATFORMS.filter((name) => chosen.includes(name));
+    const platforms = BRAND_FONT_PLATFORMS.filter((item) => chosen.includes(item.id)).map((item) => item.id);
     if (!platforms.length) fail(`${field}.platforms`, "Choose at least one platform for this font type.");
     return { label, ...font("code", item, field, label || "added"), platforms };
   });
@@ -369,7 +374,7 @@ export function renderBrandMarkdown(content: BrandKitContent, savedAt: string | 
   push("## Type", "", ...BRAND_FONT_ROLES.map(({ role, label }) => {
     const font = content.type[role];
     return `- ${label}: ${md(font.family)}${font.fallback ? ` (fallback: ${md(font.fallback)})` : ""}${font.file ? `; font file ${md(font.file.name)}` : ""}`;
-  }), ...content.type.custom.map((font) => `- ${md(font.label)} (${font.platforms.map(md).join(", ")}): ${md(font.family)}${font.fallback ? ` (fallback: ${md(font.fallback)})` : ""}${font.file ? `; font file ${md(font.file.name)}` : ""}`));
+  }), ...content.type.custom.map((font) => `- ${md(font.label)} (${brandPlatformLabels(font.platforms).map(md).join(", ")}): ${md(font.family)}${font.fallback ? ` (fallback: ${md(font.fallback)})` : ""}${font.file ? `; font file ${md(font.file.name)}` : ""}`));
   if (content.type.notes) push(`- ${md(content.type.notes)}`);
   push("");
   if (content.voice.length) push("## Voice", "", ...content.voice.map((rule) => `- ${md(rule)}`), "");
@@ -451,7 +456,7 @@ export function renderBrandBook(content: BrandKitContent, assets: ReadonlyMap<st
 </section>`);
 
   const specimen = (label: string, font: BrandFont, stack: string, sample = "The quick brown fox jumps over the lazy dog. 0123456789") => `<div class="specimen"><p class="muted">${label}</p><p class="aa" style="font-family:${e(stack)}">Aa</p><p class="family">${e(font.family)}</p><p class="muted">Fallback: ${e(font.fallback || "none")}</p><p style="font-family:${e(stack)}">${e(sample)}</p></div>`;
-  sections.push(`<section><h2>Type</h2><div class="specimens">${specimen("Headings", content.type.headings, heading)}${specimen("Body", content.type.body, body)}${specimen("Code", content.type.code, codeStack, "const accent = \"#365e3c\"; // 0O 1lI {}[]")}${content.type.custom.map((font) => specimen(`${e(font.label)} · ${font.platforms.map(e).join(", ")}`, font, brandFontStack(font))).join("")}</div>${content.type.notes ? `<p>${e(content.type.notes)}</p>` : ""}</section>`);
+  sections.push(`<section><h2>Type</h2><div class="specimens">${specimen("Headings", content.type.headings, heading)}${specimen("Body", content.type.body, body)}${specimen("Code", content.type.code, codeStack, "const accent = \"#365e3c\"; // 0O 1lI {}[]")}${content.type.custom.map((font) => specimen(`${e(font.label)} · ${brandPlatformLabels(font.platforms).map(e).join(", ")}`, font, brandFontStack(font))).join("")}</div>${content.type.notes ? `<p>${e(content.type.notes)}</p>` : ""}</section>`);
 
   if (content.voice.length) sections.push(`<section><h2>Voice</h2><ul class="voice">${content.voice.map((rule) => `<li>${e(rule)}</li>`).join("")}</ul></section>`);
 

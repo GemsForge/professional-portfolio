@@ -29,6 +29,8 @@ export interface BrandRulesFieldProps {
  */
 export function BrandRulesField({ id, label, description, hint, rules, onChange, invalid, inputProps, errors }: BrandRulesFieldProps) {
   const [editing, setEditing] = useState(false);
+  // Errors open the field as if the owner chose Edit, so it stays open (and keeps focus) once they are fixed.
+  if (invalid && !editing) setEditing(true);
   const open = editing || invalid;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const editRef = useRef<HTMLButtonElement>(null);

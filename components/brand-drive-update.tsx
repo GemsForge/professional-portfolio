@@ -44,23 +44,27 @@ export function BrandDriveUpdate({ savedAt, dirty }: BrandDriveUpdateProps) {
     return () => { active = false; };
   }, []);
 
-  /** Sends the update; on a Drive-side edit it asks once, then retries with `overwrite`. */
-  const update = async (overwrite = false): Promise<void> => {
+  /**
+   * Sends the update. On a Drive-side edit it asks, then retries with the Drive
+   * `modifiedTime` the owner confirmed; a newer Drive edit asks again.
+   */
+  const update = async (overwriteModifiedTime?: string): Promise<void> => {
+    const overwrite = overwriteModifiedTime !== undefined;
     setBusy(true);
     setMessage(overwrite ? "Replacing BRAND.md in Drive…" : "Updating BRAND.md in Drive…");
     setFailed(false);
     const response = await fetch(`${BRAND_KIT_API}/drive`, {
-      method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ baseSavedAt: savedAt, overwrite }),
+      method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ baseSavedAt: savedAt, ...(overwrite ? { overwriteModifiedTime } : {}) }),
     }).catch(() => null);
-    const body = await response?.json().catch(() => ({})) as { error?: string; driveChanged?: boolean; lastUpdate?: DriveStatus["lastUpdate"] } | undefined;
+    const body = await response?.json().catch(() => ({})) as { error?: string; warning?: string; driveChanged?: boolean; driveModifiedTime?: string; lastUpdate?: DriveStatus["lastUpdate"] } | undefined;
     if (response?.ok && body?.lastUpdate) {
       setStatus((current) => current && { ...current, lastUpdate: body.lastUpdate! });
-      setMessage("BRAND.md in Drive now matches the saved Brand kit.");
+      setMessage(body.warning ?? "BRAND.md in Drive now matches the saved Brand kit.");
       setBusy(false);
       return;
     }
-    if (response?.status === 409 && body?.driveChanged && !overwrite && window.confirm(body.error ?? "Replace BRAND.md in Drive?")) {
-      return update(true);
+    if (response?.status === 409 && body?.driveChanged && body.driveModifiedTime && window.confirm(body.error ?? "Replace BRAND.md in Drive?")) {
+      return update(body.driveModifiedTime);
     }
     setFailed(true);
     setMessage(body?.driveChanged ? "Not updated. BRAND.md in Drive was left as it is." : body?.error ?? "Drive could not be reached. Check your connection and try again.");

@@ -261,17 +261,17 @@ test('owner-added font types need a name and at least one platform, and print in
   assert.deepEqual(validateBrandKit(older).content.type.custom, [], 'kits saved before added font types have none');
 
   const kit = clone(DEFAULT_BRAND_KIT);
-  kit.type.custom = [{ label: 'Display', family: 'Playfair Display', fallback: 'Georgia, serif', file: null, platforms: ['Canva', 'Not a platform', 'Gmail'] }];
+  kit.type.custom = [{ label: 'Display', family: 'Playfair Display', fallback: 'Georgia, serif', file: null, platforms: ['canva', 'not-a-platform', 'gmail'] }];
   const checked = validateBrandKit(kit);
   assert.equal(checked.ok, true);
-  assert.deepEqual(checked.content.type.custom[0].platforms, ['Gmail', 'Canva'], 'unknown platforms are dropped and the rest kept in platform order');
+  assert.deepEqual(checked.content.type.custom[0].platforms, ['gmail', 'canva'], 'unknown platform ids are dropped and the rest kept in platform order');
   assert.match(renderBrandMarkdown(checked.content, null), /^- Display \(Gmail, Canva\): Playfair Display \(fallback: Georgia, serif\)$/m);
   assert.match(renderBrandBook(checked.content, new Map(), null), /<p class="muted">Display · Gmail, Canva<\/p>/);
 
   const bad = clone(DEFAULT_BRAND_KIT);
   bad.type.custom = [
     { label: '', family: 'Inter', fallback: '', file: null, platforms: [] },
-    { label: 'Headings', family: 'Inter', fallback: '', file: null, platforms: ['Canva'] },
+    { label: 'Headings', family: 'Inter', fallback: '', file: null, platforms: ['canva'] },
   ];
   const refused = validateBrandKit(bad);
   assert.equal(refused.ok, false);
@@ -282,7 +282,7 @@ test('owner-added font types need a name and at least one platform, and print in
   assert.equal(brandSectionOf('type.custom.0.platforms'), 'type');
 
   const tooMany = clone(DEFAULT_BRAND_KIT);
-  tooMany.type.custom = Array.from({ length: BRAND_LIMITS.customFonts + 1 }, (_, index) => ({ label: `Type ${index}`, family: 'Inter', fallback: '', file: null, platforms: ['Canva'] }));
+  tooMany.type.custom = Array.from({ length: BRAND_LIMITS.customFonts + 1 }, (_, index) => ({ label: `Type ${index}`, family: 'Inter', fallback: '', file: null, platforms: ['canva'] }));
   assert.ok(validateBrandKit(tooMany).errors.some((error) => error.field === 'type.custom'));
 
   const editor = await readFile(new URL('../components/brand-kit.tsx', import.meta.url), 'utf8');

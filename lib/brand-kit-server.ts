@@ -13,14 +13,16 @@
  * - `GET  /api/brand-kit/book`          brand book HTML download (`?view=1` opens it inline for printing)
  * - `GET  /api/brand-kit/brand.md`      BRAND.md download
  * - `GET  /api/brand-kit/drive`         whether Drive updates are set up, and the last update
- * - `POST /api/brand-kit/drive`         `{ baseSavedAt, overwrite? }` replace BRAND.md in Drive with the saved kit
+ * - `POST /api/brand-kit/drive`         `{ baseSavedAt, overwriteModifiedTime? }` replace BRAND.md in Drive with the saved kit
  *
  * Drive updates use a Google service account (`GOOGLE_DRIVE_SERVICE_ACCOUNT`
  * secret) that the BRAND.md file is shared with as Editor; see
  * docs/brand-kit-drive.md. Before writing, the file's Drive `modifiedTime` is
  * compared with the last one this studio wrote (or mirrored, before the first
  * update). If someone edited BRAND.md in Drive since, the update stops with a
- * 409 until the owner confirms `overwrite`. Drive keeps the replaced revision.
+ * 409 until the owner confirms; the retry sends the Drive `modifiedTime` they
+ * confirmed (`overwriteModifiedTime`), so an edit made after that asks again.
+ * Drive keeps the replaced revision.
  *
  * Uploads are named by the server and checked by their first bytes, so SVG,
  * HTML or renamed files are refused. Downloads use the saved kit, or the
@@ -253,7 +255,7 @@ export async function brandKitRequest(request: Request, env: Cloudflare.Env): Pr
     try {
       const token = await driveAccessToken(key);
       const info = await driveFileInfo(token, fileId);
-      if (info.modifiedTime !== known && body.overwrite !== true) {
+      if (info.modifiedTime !== known && body.overwriteModifiedTime !== info.modifiedTime) {
         return json({
           error: known
             ? "BRAND.md was edited in Drive since the studio last wrote it. Replace it anyway? Drive keeps the earlier version."
@@ -264,8 +266,9 @@ export async function brandKitRequest(request: Request, env: Cloudflare.Env): Pr
       }
       const written = await replaceDriveFile(token, fileId, renderBrandMarkdown(checked.content, saved.savedAt), "text/markdown");
       const update: BrandDriveUpdate = { fileId, modifiedTime: written.modifiedTime, updatedAt: new Date().toISOString(), savedAt: saved.savedAt };
-      await bucket.put(DRIVE_KEY, JSON.stringify(update));
-      return json({ lastUpdate: update });
+      // Drive is already updated; a failed record write must not report failure, but the next update may ask to confirm.
+      const recorded = await bucket.put(DRIVE_KEY, JSON.stringify(update)).then(() => true, () => false);
+      return json(recorded ? { lastUpdate: update } : { lastUpdate: update, warning: "BRAND.md was updated, but the studio could not record it. The next update may ask you to confirm." });
     } catch (error) {
       if (error instanceof DriveError) return json({ error: error.message }, error.status);
       throw error;

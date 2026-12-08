@@ -27,6 +27,8 @@ export interface SectionEdit {
  */
 export function useSectionEdit(invalid: boolean, focusOnOpen: () => HTMLElement | null): SectionEdit {
   const [editing, setEditingState] = useState(false);
+  // Errors open the section as if the owner chose Edit, so it stays open (and keeps focus) once they are fixed.
+  if (invalid && !editing) setEditingState(true);
   const editRef = useRef<HTMLButtonElement>(null);
   const moved = useRef(false);
   const focusRef = useRef(focusOnOpen);

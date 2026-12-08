@@ -20,6 +20,7 @@ import {
   BRAND_KIT_API,
   BRAND_LIMITS,
   DEFAULT_CODE_FONT,
+  brandPlatformLabels,
   approvedBrandPairs,
   brandFieldId,
   brandFontStack,
@@ -339,10 +340,10 @@ export function BrandKit() {
       <fieldset className="brand-font-platforms" id={brandFieldId(`${field}.platforms`)} tabIndex={-1} aria-describedby={fieldError(`${field}.platforms`) ? `${brandFieldId(`${field}.platforms`)}-error` : undefined}>
         <legend>Used on</legend>
         {BRAND_FONT_PLATFORMS.map((platform) => (
-          <label key={platform} className="brand-font-platform">
-            <input type="checkbox" checked={font.platforms.includes(platform)}
-              onChange={(event) => { const on = event.currentTarget.checked; set({ platforms: BRAND_FONT_PLATFORMS.filter((item) => item === platform ? on : font.platforms.includes(item)) }); }} />
-            {platform}
+          <label key={platform.id} className="brand-font-platform">
+            <input type="checkbox" checked={font.platforms.includes(platform.id)}
+              onChange={(event) => { const on = event.currentTarget.checked; set({ platforms: BRAND_FONT_PLATFORMS.filter((item) => item.id === platform.id ? on : font.platforms.includes(item.id)).map((item) => item.id) }); }} />
+            {platform.label}
           </label>
         ))}
         {errorText(`${field}.platforms`)}
@@ -551,11 +552,12 @@ export function BrandKit() {
               {BRAND_FONT_ROLES.map(({ role, label }) => <div key={role}>{fontField(role, label)}</div>)}
               {content.type.custom.map((font, index) => <div key={`custom-${index}`}>{fontField(`custom.${index}`, font.label.trim() || `Added font type ${index + 1}`)}</div>)}
             </div>
-            <button type="button" className="studio-button studio-button-secondary" disabled={content.type.custom.length >= BRAND_LIMITS.customFonts}
+            {/* The id lets the error summary focus this button for the `type.custom` (too many types) error. */}
+            <button id={brandFieldId("type.custom")} type="button" className="studio-button studio-button-secondary" disabled={content.type.custom.length >= BRAND_LIMITS.customFonts}
               onClick={() => {
                 update((draft) => ({ ...draft, type: { ...draft.type, custom: [...draft.type.custom, { label: "", family: "", fallback: "", file: null, platforms: [] }] } }));
-                const next = content.type.custom.length;
-                requestAnimationFrame(() => document.getElementById(brandFieldId(`type.custom.${next}.label`))?.focus());
+                // Focus the newest row after it renders, even after quick repeated clicks.
+                requestAnimationFrame(() => [...document.querySelectorAll<HTMLInputElement>('[id^="brand-type-custom-"][id$="-label"]')].pop()?.focus());
               }}>Add a font type</button>
             {content.type.custom.length >= BRAND_LIMITS.customFonts ? <p className="home-hint">Up to {BRAND_LIMITS.customFonts} added font types.</p> : null}
             <div className="home-field">
@@ -573,7 +575,7 @@ export function BrandKit() {
                   return (
                     <li key={key}>
                       <span className="brand-font-view-role">{added ? added.label : BRAND_FONT_ROLES.find((item) => item.role === key)?.label}</span>
-                      {added ? <p className="home-hint">Used on {added.platforms.join(", ") || "no platform yet"}</p> : null}
+                      {added ? <p className="home-hint">Used on {brandPlatformLabels(added.platforms).join(", ") || "no platform yet"}</p> : null}
                       <p className="brand-specimen" style={{ fontFamily: previewStack(key, font) }} aria-hidden="true">{specimenText(key)}</p>
                       <p className="brand-font-view-family"><strong>{font.family || "No family yet"}</strong>{font.fallback ? <> <span className="home-hint">then {font.fallback}</span></> : null}</p>
                       <p className="home-hint">{font.file ? `Font file: ${font.file.name}` : "No font file; uses installed fonts."}</p>

@@ -123,6 +123,8 @@ export const BRAND_CONTACT_NOTE = "At the December 6 check, Gmail listed only fo
 
 /** One platform treatment row, summarized from BRAND.md's "Authoring by platform" table. */
 export interface PlatformTreatment {
+  /** Stable key saved with Brand kit font types (#240); keep it when the platform is renamed. */
+  id: string;
   platform: string;
   treatment: string;
   check: string;
@@ -130,12 +132,12 @@ export interface PlatformTreatment {
 
 /** Platform treatments are applied after the audience rule; they are not separate brands. */
 export const BRAND_PLATFORMS: readonly PlatformTreatment[] = [
-  { platform: "Gmail", treatment: "Signature-greens master for styled milestone, status, and self-recap email; Verdana body, Georgia banner headline. End at the sign-off and let Gmail add its live signature once.", check: "Fields and links replaced, subject, recipient, mobile reading (phone width still unverified), and one live signature." },
-  { platform: "Notion pages and technical docs", treatment: "Rich visual annotations: short headings, callouts, columns, and Mermaid diagrams instead of long plain text.", check: "Scannable paragraphs, color never the only signal, and existing structure and properties kept." },
-  { platform: "Apple Mail", treatment: "Same palette and voice, composed for Apple Mail's rendering; add the Apple Mail signature once.", check: "Signature matches this guide, logo and links display, no second signature." },
-  { platform: "Canva", treatment: "Studio palette and logo for GemsForge graphics and review frames; client brand only on final customer graphics.", check: "Export at intended size: legible type, margins, contrast, and no GemsForge mark in a final client asset." },
-  { platform: "Apple Pages", treatment: "Studio palette for proposals, invoices, reports, and handoff notes, with real heading styles and restrained green accents.", check: "Headings, page breaks, tables, links, and page numbers before export; PDF for fixed copies." },
-  { platform: "Google Sheets", treatment: "Palette used sparingly for title and header; labels carry meaning without color. Client brand when the sheet is a client deliverable.", check: "Column names, formulas, sharing access, print layout, and contrast." },
+  { id: "gmail", platform: "Gmail", treatment: "Signature-greens master for styled milestone, status, and self-recap email; Verdana body, Georgia banner headline. End at the sign-off and let Gmail add its live signature once.", check: "Fields and links replaced, subject, recipient, mobile reading (phone width still unverified), and one live signature." },
+  { id: "notion", platform: "Notion pages and technical docs", treatment: "Rich visual annotations: short headings, callouts, columns, and Mermaid diagrams instead of long plain text.", check: "Scannable paragraphs, color never the only signal, and existing structure and properties kept." },
+  { id: "apple-mail", platform: "Apple Mail", treatment: "Same palette and voice, composed for Apple Mail's rendering; add the Apple Mail signature once.", check: "Signature matches this guide, logo and links display, no second signature." },
+  { id: "canva", platform: "Canva", treatment: "Studio palette and logo for GemsForge graphics and review frames; client brand only on final customer graphics.", check: "Export at intended size: legible type, margins, contrast, and no GemsForge mark in a final client asset." },
+  { id: "apple-pages", platform: "Apple Pages", treatment: "Studio palette for proposals, invoices, reports, and handoff notes, with real heading styles and restrained green accents.", check: "Headings, page breaks, tables, links, and page numbers before export; PDF for fixed copies." },
+  { id: "google-sheets", platform: "Google Sheets", treatment: "Palette used sparingly for title and header; labels carry meaning without color. Client brand when the sheet is a client deliverable.", check: "Column names, formulas, sharing access, print layout, and contrast." },
 ];
 
 /**

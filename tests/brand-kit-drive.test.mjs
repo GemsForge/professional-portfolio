@@ -141,7 +141,11 @@ test('an edit made in Drive stops the update until the owner confirms overwrite'
     assert.equal(body.driveChanged, true);
     assert.match(body.error, /edited in Drive/);
     assert.equal(google.drive.patches, 0, 'nothing written before confirmation');
-    const forced = await call(env, '/drive', { method: 'POST', body: { baseSavedAt: savedAt, overwrite: true } });
+    google.drive.modifiedTime = '2026-12-08T10:05:00.000Z';
+    const stale = await call(env, '/drive', { method: 'POST', body: { baseSavedAt: savedAt, overwriteModifiedTime: body.driveModifiedTime } });
+    assert.equal(stale.status, 409, 'a Drive edit made after the confirmation asks again');
+    assert.equal(google.drive.patches, 0);
+    const forced = await call(env, '/drive', { method: 'POST', body: { baseSavedAt: savedAt, overwriteModifiedTime: (await stale.json()).driveModifiedTime } });
     assert.equal(forced.status, 200);
     assert.equal(google.drive.patches, 1);
   });
