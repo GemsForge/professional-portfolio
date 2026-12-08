@@ -43,10 +43,10 @@ jobs:
 
     steps:
       - name: Check out main
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -86,6 +86,20 @@ jobs:
             if (problems.length) { console.error(problems.join("\n")); process.exit(1); }
             console.log(`Deploying ${config.name} to ${hosts.join()} with bucket ${buckets.join()}.`);
           '
+
+      - name: Apply pending inbox database migrations
+        # #234: like the tax client site, database changes ship before the code
+        # that needs them. Skipped while the owner inbox is off (no INQUIRIES_DB_ID).
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          database=$(node scripts/d1-migrations.mjs)
+          if [ -z "$database" ]; then
+            echo "Owner inbox is off for this environment; no migrations to apply."
+            exit 0
+          fi
+          npx wrangler d1 migrations apply "$database" --remote --config .wrangler/d1-migrations.json
 
       - name: Deploy the production Worker
         id: deploy

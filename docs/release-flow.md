@@ -17,12 +17,14 @@ flowchart LR
 | Branch | Meaning | What deploys it |
 | --- | --- | --- |
 | `feat/N-…`, `fix/N-…`, `ci/N-…` | Work in progress | Optional: **Deploy staging Worker → Run workflow** on the branch |
-| `staging` | Approved for staging; the next release | Automatic on every push or merge |
+| `staging` (default branch) | Approved for staging; the next release | Automatic on every push or merge |
 | `main` | Live | Automatic when a release PR merges; **Run workflow** on `main` redeploys |
 
 ## Day to day
 
 1. Create an issue, then branch `type/N-short-description` from `staging`.
+   `staging` is the default branch, as on the tax site (#234), so new
+   branches and PRs start from it unless you choose otherwise.
 2. Open the PR into `staging`. CI and the policy checks run.
 3. After review and QA, merge. The staging site updates on its own. Check it
    (see [staging-deployment.md](staging-deployment.md)).
@@ -53,12 +55,15 @@ flowchart LR
    The **Release check** workflow fails the PR when that line is missing, the
    PR head is not that commit, or the commit is not on `staging`. Do not add
    commits to a release branch. Fix forward on `staging` and cut a new one.
-4. Check the staging site one last time, then merge the release PR. **This
+4. If the release adds a file under `migrations/`, run **Actions → Back up
+   inbox database → production** first and keep the run link (#234).
+5. Check the staging site one last time, then merge the release PR. **This
    deploys production.** The run lints and tests, builds, confirms the build
-   names only the production Worker, domains, bucket and Access app, deploys,
+   names only the production Worker, domains, bucket and Access app, applies
+   pending inbox database migrations (skipped while the inbox is off), deploys,
    smoke-checks `https://www.gemsforge.com` against the merged commit, and
    records the commit and Worker version in the run summary.
-5. Bring `staging` level with `main` if a merge commit was added: open a PR
+6. Bring `staging` level with `main` if a merge commit was added: open a PR
    from a `chore/N-sync-staging` branch cut from `main` into `staging`.
 
 ## Safety switches
@@ -90,6 +95,12 @@ flowchart LR
   The first production run happens when this workflow first reaches `main`
   through a release PR, so merging that PR deploys the live site.
 
+### Checks on demand
+
+- **Actions → Smoke check → Run workflow** re-runs the post-deploy smoke check
+  against staging or production, optionally against a commit, without
+  deploying (#234). Use it after a Cloudflare change or a rollback.
+
 ## Rollback
 
 - **Code**: Cloudflare → Workers → `gemsforge-portfolio` → Deployments →
@@ -97,9 +108,11 @@ flowchart LR
   `main` (with the production gates off, or the revert redeploys the same
   code you rolled back to) so `main` matches what is live.
 - **Data**: a rollback changes code only. R2 objects such as uploaded images
-  and Wiki files are not touched. If D1 is added (#161), migrations are not
-  undone either; write them so the previous release still runs, and take a
-  backup with `npx wrangler d1 export` before a release that migrates.
+  and Wiki files are not touched. The deploys apply inbox D1 migrations
+  (`migrations/`) before deploying (#234), and a rollback does not undo them:
+  write every migration so the previous release still runs (additive, and
+  `IF NOT EXISTS` so a re-run is harmless), and run **Back up inbox
+  database** before a release that migrates.
 - **Failed run**: a failure at or before **Deploy** leaves the live site
   untouched; the run summary then shows the version as `not deployed`. The
   Deploy step fails whenever Wrangler fails or reports no Worker version
@@ -191,4 +204,4 @@ in Site content before publishing.
 | --- | --- |
 | Bad code release | Worker rollback and revert (see [Rollback](#rollback)) |
 | Bad published content | Restore an earlier version in Site content; for an import, restore its `replacesVersionId` |
-| Bad data migration (D1, when added) | Restore the pre-release `wrangler d1 export`; migrations are forward-safe so the previous Worker still runs |
+| Bad inbox migration (D1) | Restore the **Back up inbox database** artifact (`backup.sql`) or use D1 Time Travel; migrations are forward-safe so the previous Worker still runs |

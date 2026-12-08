@@ -61,6 +61,12 @@ Do this for staging first, then for production.
    npx wrangler d1 execute gemsforge-inquiries-staging --remote --file=migrations/0001_inquiries.sql
    ```
 
+   This step is optional since #234: once `INQUIRIES_DB_ID` is set, every
+   deploy runs `wrangler d1 migrations apply` on the environment's database
+   before deploying. On a database set up by hand, the first automated run
+   applies `0001_inquiries.sql` again, which is harmless because every
+   statement is `IF NOT EXISTS`, and records it so it never runs again.
+
 3. In the GitHub environment (`staging` or `production`), set two variables:
    - `INQUIRIES_DB_ID`: the database ID from step 1
    - `TURNSTILE_SITE_KEY`: the public site key from step 4
@@ -91,7 +97,8 @@ Do this for staging first, then for production.
 | Turnstile is down | Submissions fail closed with a clear message, and visitors use Email Diamond |
 | Database unavailable | The public API returns 500 with the email fallback, and the inbox shows an error. Messages aren't queued. |
 | Turn the form off quickly | Clear the `TURNSTILE_SITE_KEY` variable and redeploy. The form disappears, and stored messages stay in the inbox. |
-| Restore after a bad change | Use D1 Time Travel: `wrangler d1 time-travel restore <db> --timestamp=<before>` |
+| Restore after a bad change | Use D1 Time Travel: `wrangler d1 time-travel restore <db> --timestamp=<before>`, or load a **Back up inbox database** artifact with `npx wrangler d1 execute <db> --remote --file backup.sql` |
+| Before a release that changes the schema | Run **Actions → Back up inbox database** for production (#234). The artifact holds personal data: keep it to repository admins and let it expire (90 days). |
 
 ## Tests
 
@@ -107,3 +114,7 @@ Do this for staging first, then for production.
 - form accessibility
 
 The real migration runs on Node's built-in SQLite as a stand-in for D1.
+
+New schema changes go in a new numbered file under `migrations/`, never as an
+edit to an applied one. The deploys apply them in order (#234); keep each one
+additive so the previous Worker still runs after a rollback.

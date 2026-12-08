@@ -1,0 +1,75 @@
+# Backs up an environment's owner-inbox D1 database (#234), modeled on the tax
+# client site's deploy-client "backup" mode. Manual only, and it changes
+# nothing: it exports the database and lists the migrations still pending, and
+# keeps both as a workflow artifact for 90 days. Run it before a release that
+# adds a migration. The artifact holds visitor names, emails and messages, so
+# only repository admins should download it, and nobody should share it.
+name: Back up inbox database
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment whose inbox database to back up
+        type: choice
+        options: [production, staging]
+        default: production
+
+permissions:
+  contents: read
+
+concurrency:
+  group: inbox-backup-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    env:
+      DEPLOY_TARGET: ${{ inputs.environment }}
+      INQUIRIES_DB_ID: ${{ vars.INQUIRIES_DB_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Export the database and list pending migrations
+        run: |
+          database=$(node scripts/d1-migrations.mjs)
+          if [ -z "$database" ]; then
+            echo "::error::The owner inbox is off for ${DEPLOY_TARGET} (no INQUIRIES_DB_ID), so there is nothing to back up."
+            exit 1
+          fi
+          npx wrangler d1 export "$database" --remote --config .wrangler/d1-migrations.json --output backup.sql
+          npx wrangler d1 migrations list "$database" --remote --config .wrangler/d1-migrations.json | tee pending-migrations.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inbox-backup-${{ inputs.environment }}-${{ github.run_id }}
+          path: |
+            backup.sql
+            pending-migrations.txt
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Record the backup
+        if: always()
+        run: |
+          {
+            echo "### Inbox database backup"
+            echo "- Environment: \`${DEPLOY_TARGET}\`"
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Result: ${{ job.status }}"
+            echo "- Restore: \`npx wrangler d1 execute <database> --remote --file backup.sql\` (see docs/owner-inbox.md)"
+          } >> "$GITHUB_STEP_SUMMARY"
