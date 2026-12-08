@@ -326,7 +326,7 @@ export function BrandKit() {
           ))}</ul>
         </div>
       ) : null}
-      <div className="ws-grid ws-pane-grid">
+      <div className="ws-grid ws-pane-grid brand-grid">
         <WorkspaceOutline label="Brand kit sections" current={section} controls={PANE_ID} onSelect={setSection}
           sections={BRAND_SECTIONS.map((item) => ({ ...item, badge: issues(item.id) ? `${issues(item.id)} to fix` : undefined }))} />
         <form id={FORM_ID} className="ws-pane" noValidate aria-label="Brand kit" onSubmit={(event) => { event.preventDefault(); void save(); }}>

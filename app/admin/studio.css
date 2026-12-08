@@ -524,16 +524,32 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .ws-aside.brand-source .studio-button{align-self:stretch;width:100%}
 .ws-aside.brand-source h2 + .home-hint{margin-top:-4px}
 .ws-aside.brand-source #brand-source-heading{margin-top:12px}
-@media (max-width:900px){
-  .brand-color-row{grid-template-columns:48px minmax(0,1fr)}
-  .brand-color-row .brand-hex,.brand-color-row .brand-role{grid-column:2}
+/* Brand kit rows respond to the form's own width, not the window's: the studio rail, outline and aside all
+   take space, so a wide window can still leave a narrow form. */
+.brand-pane{container:brand-pane/inline-size}
+@container brand-pane (max-width:720px){
+  /* Name and hex share a line; the longer role gets its own line under them. */
+  .brand-color-row{grid-template-columns:48px minmax(0,1fr) minmax(150px,190px)}
+  .brand-color-row .brand-swatch{grid-row:span 2}
+  .brand-color-row .brand-role{grid-column:2 / -1}
   .brand-contact-row{grid-template-columns:minmax(0,1fr);align-items:start}
 }
-@media (max-width:640px){
+@container brand-pane (max-width:560px){
   .brand-image-field{grid-template-columns:minmax(0,1fr)}
   .brand-color-row{grid-template-columns:minmax(0,1fr)}
-  .brand-color-row .brand-swatch{margin-top:0;width:100%;height:28px}
+  .brand-color-row .brand-swatch{grid-row:auto;margin-top:0;width:100%;height:28px}
   .brand-color-row .brand-hex,.brand-color-row .brand-role,.brand-row-actions{grid-column:1}
+}
+/* Brand kit grid (#240): an editing form needs more width than the reading panes that share .ws-pane-grid.
+   Wide windows keep outline | form | aside with a slimmer aside. From 1280px to 1599px the outline becomes a row of
+   chips above, so the form and the Downloads aside sit side by side. Below 1280px the shared stacking applies. */
+@media (min-width:1600px){.brand-grid{grid-template-columns:200px minmax(0,1fr) minmax(280px,340px)}}
+@media (min-width:1280px) and (max-width:1599px){
+  .brand-grid{grid-template-columns:minmax(0,1fr) minmax(280px,320px);grid-template-areas:"outline outline" "preview inspector"}
+  .brand-grid .ws-outline{position:static}
+  .brand-grid .ws-outline ul{display:flex;flex-wrap:wrap;gap:6px}
+  .brand-grid .ws-outline button{width:auto;border:1px solid var(--line)}
+  .brand-grid .ws-outline button[aria-current]{box-shadow:inset 0 -3px 0 var(--accent-text)}
 }
 /* #240 Drive update block in the Brand kit aside: a quiet link under the button; errors reuse .home-error. */
 .ws-aside.brand-source .brand-drive-link{justify-self:start;color:var(--accent,inherit);text-underline-offset:3px}
