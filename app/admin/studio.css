@@ -565,3 +565,46 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .home-circle-swatch[data-fill="mint"] .home-circle-icon{background:#1e2823}.home-circle-swatch[data-fill="forest"] .home-circle-icon{background:#f4f2e8}
 .home-circle-actions{display:flex;flex-wrap:wrap;gap:8px}
 .home-field select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit}
+/* Compact Brand kit (#240): the owner found the editor bulky, so it uses a denser scale than other studio tools.
+   - The header sits close to the section buttons; an empty status line takes no row of its own.
+   - Fields, labels, buttons and cards shrink. With a mouse, controls drop to 36px; on touch screens they stay
+     44px so they remain easy to tap (WCAG 2.5.8 needs 24px; 44px is the touch comfort size). */
+.studio-intro:has(+ .brand-kit){padding-bottom:10px;margin-bottom:12px}
+.brand-kit.ws-editor{gap:12px}
+.brand-kit > .home-status:empty{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.brand-kit .brand-grid{gap:16px}
+.brand-kit .brand-pane,.brand-kit .brand-pane > section{gap:12px}
+.brand-kit .brand-pane h2{margin:0;font-size:20px}
+.brand-kit .home-field{gap:4px}
+.brand-kit .home-field label,.brand-kit .brand-font legend{font-size:14px}
+.brand-kit .home-hint{font-size:13px}
+.brand-kit .home-field :is(input[type=text],input[type=email],textarea){padding:6px 10px;border-radius:8px;font-size:15px}
+.brand-kit .home-field input[type=file]{font-size:13px}
+.brand-kit .brand-image-field{grid-template-columns:minmax(96px,150px) minmax(0,1fr);gap:12px;padding:10px}
+.brand-kit .brand-image-preview{min-height:84px;padding:8px}
+.brand-kit .brand-image-preview img{max-height:110px}
+.brand-kit .brand-banner .brand-image-preview img{max-height:160px}
+.brand-kit .brand-color-row,.brand-kit .brand-contact-row{gap:8px 10px;padding:10px}
+.brand-kit .brand-color-row .brand-swatch{width:36px;height:36px;margin-top:22px;border-radius:8px}
+.brand-kit .brand-color-row{grid-template-columns:36px minmax(140px,1fr) minmax(150px,180px) minmax(180px,2fr)}
+.brand-kit .brand-color-list,.brand-kit .brand-contact-list{gap:8px}
+.brand-kit .brand-font{gap:8px;padding:10px}
+.brand-kit .brand-specimen{font-size:22px}
+.brand-kit .brand-fonts{gap:12px}
+.brand-kit .ws-aside{gap:8px;padding:14px}
+.brand-kit .ws-aside h2{font-size:16px}
+.brand-kit .ws-aside .studio-button{padding:6px 12px;font-size:14px}
+.brand-kit .ws-outline button{padding:6px 10px;font-size:14px}
+@media (pointer:fine){
+  .brand-kit .home-field :is(input[type=text],input[type=email]){min-height:36px}
+  .brand-kit .brand-hex-inputs input[type=color]{width:36px;height:36px}
+  .brand-kit :is(.ws-outline button,.ws-aside .studio-button,.home-remove){min-height:36px}
+}
+@container brand-pane (max-width:720px){
+  .brand-kit .brand-color-row{grid-template-columns:36px minmax(0,1fr) minmax(150px,190px)}
+}
+@container brand-pane (max-width:560px){
+  .brand-kit .brand-image-field{grid-template-columns:minmax(0,1fr)}
+  .brand-kit .brand-color-row{grid-template-columns:minmax(0,1fr)}
+  .brand-kit .brand-color-row .brand-swatch{width:100%;height:24px;margin-top:0}
+}
