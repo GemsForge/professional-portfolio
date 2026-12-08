@@ -13,7 +13,7 @@
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
     "prebuild": "node scripts/prepare-pages.mjs",
-    "test:admin": "node --test tests/admin-navigation.test.mjs tests/site-content.test.mjs tests/brand-kit.test.mjs tests/email-templates.test.mjs tests/content-promotion.test.mjs tests/owner-inbox.test.mjs tests/owner-dashboard.test.mjs tests/owner-dashboard-ingest.test.mjs tests/owner-dashboard-refresh.test.mjs",
+    "test:admin": "node --test tests/admin-navigation.test.mjs tests/site-content.test.mjs tests/brand-kit.test.mjs tests/brand-kit-editor.test.mjs tests/brand-kit-drive.test.mjs tests/email-templates.test.mjs tests/content-promotion.test.mjs tests/owner-inbox.test.mjs tests/owner-dashboard.test.mjs tests/owner-dashboard-ingest.test.mjs tests/owner-dashboard-refresh.test.mjs",
     "test:knowledge": "node --test tests/knowledge-directory.test.mjs",
     "test:media": "node --test tests/media.test.mjs",
     "test:contact": "node --test tests/contact-page.test.mjs tests/booking.test.mjs",

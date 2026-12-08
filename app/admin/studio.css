@@ -489,6 +489,71 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
   .reader-contents .knowledge-toc ol{max-height:320px;overflow:auto}
 }
 @media (max-width:650px){.knowledge-studio-reader .knowledge-reader-content{padding:20px 16px}}
+/* Editable Brand kit (#240): sections stack their fields; color and contact rows wrap; the aside holds the downloads. */
+.brand-pane,.brand-pane > section{display:grid;gap:16px;min-width:0}
+.brand-pane > section[hidden]{display:none}
+.brand-kit .home-field :is(input[type=email],textarea){width:100%;min-height:44px;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit}
+.brand-kit .home-field textarea{line-height:1.5;resize:vertical}
+.brand-kit .home-field :is(textarea,input)[aria-invalid=true]{border-color:#b3261e}
+.brand-kit .home-field input[type=file]{max-width:100%;font:inherit;font-size:14px}
+.brand-kit .home-field :is(input,textarea):focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.brand-kit .home-remove{justify-self:start}
+.brand-row-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.brand-image-field{display:grid;grid-template-columns:minmax(120px,200px) minmax(0,1fr);gap:16px;align-items:start;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.brand-image-preview{display:grid;place-items:center;min-height:120px;padding:12px;border:1px dashed var(--line-strong);border-radius:8px;background:#ffffff}
+.brand-image-preview.is-dark{background:#1f2a22}
+.brand-image-preview.is-dark .home-hint{color:#e8e5da}
+.brand-image-preview img{display:block;max-width:100%;max-height:160px;object-fit:contain}
+.brand-image-controls{display:grid;gap:12px;min-width:0}
+.brand-banner{display:grid;gap:10px}
+.brand-banner .brand-image-field{grid-template-columns:minmax(0,1fr)}
+.brand-banner .brand-image-preview img{max-height:220px}
+.brand-color-list,.brand-contact-list{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.brand-color-row{display:grid;grid-template-columns:48px minmax(140px,1fr) minmax(150px,180px) minmax(180px,2fr);gap:10px 12px;align-items:start;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.brand-color-row .brand-swatch{margin-top:26px}
+.brand-hex-inputs{display:flex;gap:6px;align-items:center}
+.brand-hex-inputs input[type=color]{flex:none;width:44px;height:44px;padding:2px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer}
+.brand-hex-inputs input[type=text]{min-width:0;font-family:ui-monospace,Menlo,Consolas,monospace}
+.brand-row-actions{grid-column:2 / -1;display:flex;flex-wrap:wrap;gap:8px}
+.brand-contact-row{display:grid;grid-template-columns:minmax(200px,1fr) minmax(0,2fr) auto;gap:10px 12px;align-items:end;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.brand-fonts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px}
+.brand-font{display:grid;gap:12px;min-width:0;margin:0;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.brand-font legend{padding:0 4px;font-weight:700}
+.brand-specimen{margin:0;font-size:28px;line-height:1.2;overflow-wrap:anywhere}
+.ws-aside.brand-source{align-content:start}
+.ws-aside.brand-source .studio-button{align-self:stretch;width:100%}
+.ws-aside.brand-source h2 + .home-hint{margin-top:-4px}
+.ws-aside.brand-source #brand-source-heading{margin-top:12px}
+/* Brand kit rows respond to the form's own width, not the window's: the studio rail, outline and aside all
+   take space, so a wide window can still leave a narrow form. */
+.brand-pane{container:brand-pane/inline-size}
+@container brand-pane (max-width:720px){
+  /* Name and hex share a line; the longer role gets its own line under them. */
+  .brand-color-row{grid-template-columns:48px minmax(0,1fr) minmax(150px,190px)}
+  .brand-color-row .brand-swatch{grid-row:span 2}
+  .brand-color-row .brand-role{grid-column:2 / -1}
+  .brand-contact-row{grid-template-columns:minmax(0,1fr);align-items:start}
+}
+@container brand-pane (max-width:560px){
+  .brand-image-field{grid-template-columns:minmax(0,1fr)}
+  .brand-color-row{grid-template-columns:minmax(0,1fr)}
+  .brand-color-row .brand-swatch{grid-row:auto;margin-top:0;width:100%;height:28px}
+  .brand-color-row .brand-hex,.brand-color-row .brand-role,.brand-row-actions{grid-column:1}
+}
+/* Brand kit grid (#240): an editing form needs more width than the reading panes that share .ws-pane-grid.
+   Wide windows keep outline | form | aside with a slimmer aside. From 1280px to 1599px the outline becomes a row of
+   chips above, so the form and the Downloads aside sit side by side. Below 1280px the shared stacking applies. */
+@media (min-width:1600px){.brand-grid{grid-template-columns:200px minmax(0,1fr) minmax(280px,340px)}}
+@media (min-width:1280px) and (max-width:1599px){
+  .brand-grid{grid-template-columns:minmax(0,1fr) minmax(280px,320px);grid-template-areas:"outline outline" "preview inspector"}
+  .brand-grid .ws-outline{position:static}
+  .brand-grid .ws-outline ul{display:flex;flex-wrap:wrap;gap:6px}
+  .brand-grid .ws-outline button{width:auto;border:1px solid var(--line)}
+  .brand-grid .ws-outline button[aria-current]{box-shadow:inset 0 -3px 0 var(--accent-text)}
+}
+/* #240 Drive update block in the Brand kit aside: a quiet link under the button; errors reuse .home-error. */
+.ws-aside.brand-source .brand-drive-link{justify-self:start;color:var(--accent,inherit);text-underline-offset:3px}
+.ws-aside.brand-source code{overflow-wrap:anywhere}
 /* Site content highlight circles (#235): one card per circle with a live swatch. Swatch colours mirror the
    [data-ring] and [data-fill] rules in static-source/assets/site.css, which the studio does not load. */
 .home-circle-head{display:flex;align-items:center;gap:10px}
@@ -500,3 +565,110 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .home-circle-swatch[data-fill="mint"] .home-circle-icon{background:#1e2823}.home-circle-swatch[data-fill="forest"] .home-circle-icon{background:#f4f2e8}
 .home-circle-actions{display:flex;flex-wrap:wrap;gap:8px}
 .home-field select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit}
+/* Compact studio scale (#240). The owner found the studio bulky, so every studio page uses this denser scale.
+   It is one layer, declared last, that overrides the sizes above instead of editing each tool's rules.
+   - Headers sit close to the content below them; an empty status line takes no row (it stays in the DOM for
+     screen readers).
+   - Fields, labels, buttons, cards and side panels shrink. With a mouse, controls are 36px tall; on touch
+     screens they stay 44px so they remain easy to tap (WCAG 2.5.8 needs 24px; 44px is the touch comfort size). */
+.studio-main h2{margin-bottom:8px;font-size:19px}
+.studio-main h3{font-size:16px}
+.studio-main .studio-intro{padding-bottom:10px;margin-bottom:12px}
+.studio-main :is(.home-editor,.ws-editor){gap:12px}
+.studio-main .home-status:empty{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.studio-main .home-field{gap:4px}
+.studio-main :is(.home-field label,.home-group legend){font-size:14px}
+.studio-main .home-hint{font-size:13px}
+.studio-main .home-field :is(input[type=text],input[type=email],input[type=url],input[type=number],input[type=date],input[type=time],input:not([type]),select,textarea){padding:6px 10px;border-radius:8px;font-size:15px}
+.studio-main input[type=file]{font-size:13px}
+.studio-main .home-group{gap:10px;padding:10px;border-radius:10px}
+.studio-main .home-columns{gap:20px}
+.studio-main :is(.home-remove,.home-reset,.home-device button){padding:6px 10px;font-size:14px}
+.studio-main .studio-button{padding:6px 14px;font-size:14px}
+.studio-main .studio-card{padding:14px;border-radius:12px}
+.studio-main .studio-attention{margin-bottom:20px;padding:14px 16px}
+.studio-main .studio-notice{margin-bottom:16px;padding:10px 14px}
+.studio-main :is(.home-error-summary,.home-load-error){padding:10px 14px}
+.studio-main :is(.home-error-summary,.home-load-error) h2{font-size:17px}
+.studio-main .ws-grid{gap:16px}
+.studio-main .ws-outline button{padding:6px 10px;font-size:14px}
+.studio-main :is(.ws-inspector,.ws-aside){gap:8px;padding:14px}
+.studio-main :is(.ws-aside h2,.ws-inspector-body > h2,.ws-preview-head h2,.ws-history-head h2){font-size:16px}
+.studio-main .promo{gap:16px}
+.studio-main .promo-card{padding:14px 16px}
+.studio-main .promo-card h2{font-size:17px}
+.studio-main .inbox{gap:16px}
+.studio-main .inbox-item{padding:8px 12px;border-radius:10px}
+.studio-main .inbox-detail{gap:12px;padding:14px}
+.studio-main .inbox-detail h2{font-size:20px}
+.studio-main .inbox-message{padding:10px 12px}
+.studio-main .dash-panel{padding:12px 14px}
+.studio-main .dash-panel h2{font-size:17px}
+.studio-main .dash-kpi-value{font-size:24px}
+.studio-main .wiki-shelves .library-shelves{gap:16px}
+.studio-main :is(.wiki-module-nav a,.reader-pages [role="tab"]){padding:6px 10px}
+@media (pointer:fine){
+  .studio-main .home-field :is(input[type=text],input[type=email],input[type=url],input[type=number],input[type=date],input[type=time],input:not([type]),select){min-height:36px}
+  .studio-main :is(.studio-button,.studio-card-link,.home-remove,.home-reset,.home-device button,.ws-outline button,.wiki-module-nav a,.reader-pages [role="tab"],.inbox-item,.home-checks label,.email-check,.booking-toggle,.promo input[type=file]){min-height:36px}
+  .studio-main .brand-hex-inputs input[type=color]{width:36px;height:36px}
+}
+/* Brand kit details on top of the studio scale: smaller image, color, contact and font cards. */
+.brand-kit .brand-image-field{grid-template-columns:minmax(96px,150px) minmax(0,1fr);gap:12px;padding:10px}
+.brand-kit .brand-image-preview{min-height:84px;padding:8px}
+.brand-kit .brand-image-preview img{max-height:110px}
+.brand-kit .brand-banner .brand-image-preview img{max-height:160px}
+.brand-kit :is(.brand-pane,.brand-pane > section){gap:12px}
+.brand-kit .brand-pane h2{margin:0;font-size:19px}
+.brand-kit :is(.brand-color-row,.brand-contact-row){gap:8px 10px;padding:10px}
+.brand-kit .brand-color-row{grid-template-columns:36px minmax(140px,1fr) minmax(150px,180px) minmax(180px,2fr)}
+.brand-kit .brand-color-row .brand-swatch{width:36px;height:36px;margin-top:22px;border-radius:8px}
+.brand-kit :is(.brand-color-list,.brand-contact-list){gap:8px}
+.brand-kit .brand-font legend{font-size:14px}
+.brand-kit .brand-font{gap:8px;padding:10px}
+.brand-kit .brand-specimen{font-size:22px}
+.brand-kit .brand-fonts{gap:12px}
+@container brand-pane (max-width:720px){
+  .brand-kit .brand-color-row{grid-template-columns:36px minmax(0,1fr) minmax(150px,190px)}
+}
+@container brand-pane (max-width:560px){
+  .brand-kit .brand-image-field{grid-template-columns:minmax(0,1fr)}
+  .brand-kit .brand-color-row{grid-template-columns:minmax(0,1fr)}
+  .brand-kit .brand-color-row .brand-swatch{width:100%;height:24px;margin-top:0}
+}
+/* Logo rules (#240): read-only list with an Edit button; the textarea opens on Edit. */
+.brand-rules-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.brand-rules-title{font-size:14px;font-weight:700}
+.brand-rules-description{margin:0}
+.brand-rules-list{display:grid;gap:4px;margin:0;padding:10px 12px 10px 28px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-size:15px}
+.brand-rules-empty{margin:0;padding:10px 12px;border:1px dashed var(--line-strong);border-radius:8px;color:var(--muted,inherit);font-size:14px}
+/* Contact identities read view (#240): address and its use side by side, stacked in a narrow form. */
+.brand-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.brand-section-head h2{margin:0}
+.brand-contact-view{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);margin:0;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+/* Rows share the parent's columns (subgrid), so every address column is as wide as the longest address. */
+.brand-contact-view div{display:grid;grid-column:1 / -1;grid-template-columns:subgrid;gap:4px 16px;padding:8px 12px;border-top:1px solid var(--line)}
+.brand-contact-view div:first-child{border-top:0}
+.brand-contact-view dt{font-size:15px;font-weight:700;overflow-wrap:break-word}
+.brand-contact-view dd{margin:0;font-size:15px}
+.brand-contact-note{margin:0;font-size:14px}
+@container brand-pane (max-width:560px){.brand-contact-view{grid-template-columns:minmax(0,1fr)}.brand-contact-view div{grid-template-columns:minmax(0,1fr)}}
+/* Brand colors read view (#240): swatch cards that wrap to the form's width. */
+.brand-kit .brand-color-view{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:8px;margin:0;padding:0;list-style:none}
+.brand-color-view li{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.brand-color-view .brand-swatch{width:36px;height:36px;border-radius:8px}
+.brand-color-view-text{display:grid;gap:2px;min-width:0}
+.brand-color-view-text strong{font-size:15px}
+.brand-color-view-text code{font-size:13px}
+/* Fonts read view (#240): one card per typeface role with a live specimen. */
+.brand-kit .brand-font-view{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;margin:0;padding:0;list-style:none}
+.brand-font-view li{display:grid;gap:4px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.brand-font-view-role{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.brand-font-view p{margin:0}
+.brand-font-view-family{font-size:15px;overflow-wrap:anywhere}
+.brand-kit .brand-section-head h3{margin:0;font-size:16px}
+
+/* Added font types (#240): the platforms a type is used on, as a wrapping row of checkboxes. */
+.brand-font-platforms{display:flex;flex-wrap:wrap;gap:4px 14px;min-width:0;margin:0;padding:0;border:0}
+.brand-font-platforms legend{padding:0;margin-bottom:4px;font-size:14px;font-weight:600}
+.brand-font-platform{display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:14px}
+.brand-font-platforms .home-error{flex-basis:100%;margin:0}
