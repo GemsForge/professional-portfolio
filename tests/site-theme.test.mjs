@@ -125,7 +125,8 @@ test('Settings is an owner route in the studio with the Studio theme, configurat
   assert.match(page, /title: "Settings · GemsForge Studio"/);
   for (const label of ['Studio preferences', 'Configurations', 'Site identity', 'Connected projects']) assert.match(settings, new RegExp(`label: "${label}"`));
   assert.doesNotMatch(settings, /label: "Site theme"/, 'site themes come later');
-  assert.match(settings, /<div className="ws-grid ws-pane-grid">/);
+  assert.match(settings, /<div className="ws-grid ws-pane-grid ws-pane-only">/, 'outline and pane only');
+  assert.doesNotMatch(settings, /<aside/, 'no read-only theme panel: the picker already shows the current theme');
   assert.doesNotMatch(settings, /createPortal|previewRef|\/publish|Publish theme/, 'no draft, preview or publish step');
   assert.match(settings, /CONFIGURATION_TOOL_IDS = \["booking"/, 'Configurations links to Booking and the other setting tools');
   assert.match(settings, /const APPEARANCE_KEY = "gf-theme"/, 'device appearance shares the toggle\'s storage key');

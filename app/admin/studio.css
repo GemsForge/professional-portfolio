@@ -432,7 +432,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 /* Dark theme: the error red used on light surfaces is too dark on the dark surface, so outline issue counts use a lighter red. */
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .ws-outline-issue{color:#ff8a80}}
 :root[data-theme="dark"] .ws-outline-issue{color:#ff8a80}
-/* Studio Settings (#238): theme choices as radio cards with a decorative swatch, plus read-only link lists. */
+/* Studio Settings (#238): theme choices as color buttons, plus read-only link lists. */
 .settings-card{display:grid;gap:12px;min-width:0;padding:18px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
 .settings-card h2{margin:0;font-size:20px}
 .settings-card h3{margin:0;font-size:17px}
@@ -449,8 +449,9 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .theme-choice:has(input:focus-visible){outline:3px solid var(--focus);outline-offset:1px}
 .theme-choice-name{color:var(--muted);font-size:12px;line-height:1.2}
 .theme-choice:has(input:checked) .theme-choice-name{color:var(--ink);font-weight:700}
-.theme-swatch{display:inline-grid;grid-template-columns:repeat(4,6px);height:18px;overflow:hidden;border:1px solid var(--line-strong);border-radius:4px}
-.theme-live{display:flex;align-items:center;gap:12px}
+/* Outline + pane with no side panel (Settings): the pane takes the aside's width; below 1280px the outline stacks above it. */
+.ws-grid.ws-pane-only{grid-template-columns:200px minmax(0,1fr);grid-template-areas:"outline preview"}
+@media (max-width:1279px){.ws-grid.ws-pane-only{grid-template-columns:minmax(0,1fr);grid-template-areas:"outline" "preview"}}
 .settings-links,.settings-projects{display:grid;gap:0;margin:0;padding:0;list-style:none;border-top:1px solid var(--line)}
 .settings-links li,.settings-projects>li{display:grid;gap:4px;padding:12px 0;border-bottom:1px solid var(--line)}
 .settings-links a{display:inline-flex;align-items:center;min-height:44px;color:var(--accent-text)}

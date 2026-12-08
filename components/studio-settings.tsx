@@ -32,7 +32,8 @@ const AURA_THEMES: readonly { id: string; studio?: SiteThemeId }[] = [
 
 /**
  * Studio Settings (#238) in the #235 panel layout: an outline of sections,
- * the chosen section in the pane, and the current Studio theme in the side panel.
+ * and the chosen section in a full-width pane (no side panel: the theme picker
+ * in Studio preferences already shows the current theme).
  *
  * The Studio theme colors GemsForge Studio only; the public site keeps its
  * built-in look (site themes come later). Picking a theme repaints Studio at
@@ -72,11 +73,9 @@ export function StudioSettings() {
     else { setTheme(saved); setMessage(error ?? "Could not save the Studio theme."); }
   };
 
-  const current = siteTheme(saved);
-
   return (
     <div className="ws-editor settings">
-      <div className="ws-grid ws-pane-grid">
+      <div className="ws-grid ws-pane-grid ws-pane-only">
         <WorkspaceOutline label="Settings sections" sections={SECTIONS} current={section} controls={PANE_ID} onSelect={setSection} />
         <div id={PANE_ID} className="ws-pane">
           {section === "preferences" ? (
@@ -103,13 +102,8 @@ export function StudioSettings() {
           ) : null}
           {section === "configurations" ? <ConfigurationsSection /> : null}
           {section === "identity" ? <IdentitySection /> : null}
-          {section === "projects" ? <ProjectsSection studio={current.id} /> : null}
+          {section === "projects" ? <ProjectsSection studio={saved} /> : null}
         </div>
-        <aside className="ws-aside" aria-labelledby="current-theme-heading">
-          <h2 id="current-theme-heading">Studio theme</h2>
-          <div className="theme-live"><ThemeSwatch id={current.id} /><strong>{current.label}</strong></div>
-          <p className="home-hint">Saved for your account and used on every device. The public site keeps its built-in look; site themes come later.</p>
-        </aside>
       </div>
     </div>
   );
@@ -142,19 +136,6 @@ function ThemeChip({ id }: { id: SiteThemeId }) {
   const theme = siteTheme(id);
   const style = { "--chip-bg": theme.light.bg, "--chip-accent": theme.light.accent, "--chip-band": theme.band } as CSSProperties;
   return <span className="theme-chip" style={style} aria-hidden="true" />;
-}
-
-/** Four-stripe sample of a theme: page background, accent and feature band. Decorative; the name is always beside it. */
-function ThemeSwatch({ id }: { id: SiteThemeId }) {
-  const theme = siteTheme(id);
-  return (
-    <span className="theme-swatch" aria-hidden="true">
-      <span style={{ background: theme.light.bg }} />
-      <span style={{ background: theme.light.accent }} />
-      <span style={{ background: theme.band }} />
-      <span style={{ background: theme.gold }} />
-    </span>
-  );
 }
 
 /** Links to every studio tool that changes what visitors see. */
