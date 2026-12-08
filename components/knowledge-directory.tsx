@@ -9,6 +9,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   siDotnet,
   siGithub,
@@ -20,6 +21,7 @@ import {
 } from "simple-icons";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
+import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import type { KnowledgeResource } from "@/lib/knowledge-types";
 
 type LibraryFolder = {
@@ -304,6 +306,14 @@ function formatCreatedAt(createdAt: string) {
  * Renders the existing directory view for public read-only browsing and owner
  * management and backup export. Native anchors preserve route behavior; owner
  * routes and APIs enforce authorization independently of this presentation mode.
+ *
+ * Owner views (not `publicMode`, not `uploaderOnly`) render inside the
+ * GemsForge Studio frame (#235): the calling page wraps them in
+ * `<StudioShell activeId="dev-wiki">`, which supplies the `main` landmark, and
+ * this component lays the catalog out as panels (browse rail, handbooks,
+ * shelves) or a module page as folders beside a module switcher, with the
+ * library tools portalled into the studio top bar. Public views keep the site
+ * header, hero and footer.
  */
 export function KnowledgeDirectory({
   initialModule,
@@ -339,6 +349,8 @@ export function KnowledgeDirectory({
   const [isError, setIsError] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // The studio top bar's actions slot (owner views); null until hydrated, so the tools render in place until then.
+  const actionsSlot = useStudioActionsSlot();
 
   const loadResources = useCallback(async () => {
     const response = await fetch(
@@ -698,235 +710,283 @@ export function KnowledgeDirectory({
     }
   }
 
-  return (
-    <>
-      <SiteHeader pathname={publicMode ? "/knowledge/" : "/admin/knowledge/"} />
-      <main id="main" className="wrap knowledge-page">
-        <div className="pagehero library-intro">
-          <h1>{activeModule ? activeModule.title : "Developer Wiki"}</h1>
-          <p className="lead">
-            {activeModule
-              ? activeModule.description
-              : "An evolving reference of my notes, examples, and hard-won fixes for building software. I keep the details I’ve had to dig out of documentation, Stack Overflow, or conversations with other developers, so I can find and use them again."}
-          </p>
-          {activeModule ? (
-            <nav className="library-links" aria-label="Module navigation">
-              <a href="/admin">Studio home</a>
-              <a href="/admin/knowledge/">All modules</a>
-              <a href="/admin/assets/?step=wiki-uploader">Manage references</a>
-            </nav>
-          ) : (
-            !publicMode && (
-              <nav className="library-links" aria-label="Library tools">
-                {/* Owner views link back to the studio workspace home (#157). */}
-                <a href="/admin">Studio home</a>
-                <a href="/admin/knowledge/assets/">Tool assets</a>
-                <a href="/api/knowledge/export">Download document backup</a>
-              </nav>
-            )
+  const title = activeModule ? activeModule.title : "Developer Wiki";
+  const lead = activeModule
+    ? activeModule.description
+    : "An evolving reference of my notes, examples, and hard-won fixes for building software. I keep the details I’ve had to dig out of documentation, Stack Overflow, or conversations with other developers, so I can find and use them again.";
+
+  // Catalog pieces, arranged below as the public page or the owner's studio panels.
+  const rail = (
+    <aside className="wiki-rail" aria-label="Browse the wiki">
+      <p className="wiki-rail-label" id="wiki-rail-handbooks">
+        Handbooks
+      </p>
+      <div
+        className="handbook-filters"
+        role="group"
+        aria-label="Handbook category filters">
+        {handbookCategories.map((category) => (
+          <button
+            aria-pressed={activeHandbookCategory === category.id}
+            aria-controls="handbook-grid"
+            className={
+              activeHandbookCategory === category.id
+                ? "handbook-filter is-active"
+                : "handbook-filter"
+            }
+            key={category.id}
+            onClick={() => setActiveHandbookCategory(category.id)}
+            type="button">
+            <span>{category.label}</span>
+            <span className="wiki-count">
+              {category.id === "all"
+                ? libraryHandbooks.length
+                : libraryHandbooks.filter(
+                    (handbook) => handbook.category === category.id,
+                  ).length}
+            </span>
+          </button>
+        ))}
+      </div>
+      <p className="wiki-rail-label">Shelves</p>
+      <nav className="wiki-rail-links" aria-label="Reference shelves">
+        <a href="#governance">Governance</a>
+        <a href="#delivery">Delivery</a>
+      </nav>
+      <p className="wiki-rail-tip">
+        <strong>Reading path</strong>
+        Start with Console architecture for UI boundaries, then Backend
+        API for service boundaries, then Database Engineering for
+        persistence decisions.
+      </p>
+    </aside>
+  );
+  const handbookSection = (
+    <section
+      className="library-section"
+      id="handbooks"
+      aria-labelledby="handbooks-heading">
+      <div className="wiki-catalog-head">
+        <h2 id="handbooks-heading">Handbooks</h2>
+        <span className="wiki-result-count" aria-live="polite">
+          {visibleHandbooks.length} of {libraryHandbooks.length}
+        </span>
+      </div>
+      <label className="handbook-search">
+        <span className="sr-only">Search handbooks</span>
+        <input
+          type="search"
+          placeholder="Search by topic or technology"
+          value={handbookSearch}
+          onChange={(event) => setHandbookSearch(event.target.value)}
+        />
+      </label>
+      <div className="handbook-grid" id="handbook-grid">
+        {visibleHandbooks.map((handbook) => {
+          const cardHref = readerHref(handbook.resourceId, publicMode);
+          const cardContent = (
+            <>
+              <h3>{handbook.title}</h3>
+              <div className="handbook-kicker">
+                {handbook.categoryLabel}
+              </div>
+              <p>{handbook.description}</p>
+              <ul
+                className="dependency-chip-list handbook-tags"
+                aria-label={`${handbook.title} technologies`}>
+                {handbook.tags.map((tag) => (
+                  <li key={tag}>
+                    <span className="dependency-chip">
+                      <HandbookTechnologyIcon tag={tag} />
+                      <span className="dependency-chip-label">
+                        {tag}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          );
+          // Plain anchors preserve browser navigation, context menus, and assistive-technology discovery.
+          return (
+            <a
+              className="handbook-card handbook-card-link"
+              href={cardHref}
+              key={handbook.resourceId}>
+              {cardContent}
+            </a>
+          );
+        })}
+      </div>
+      {!isLoading && visibleHandbooks.length === 0 && (
+        <p className="handbook-empty" role="status">
+          {libraryHandbooks.length === 0
+            ? "No handbooks are published yet."
+            : "No handbook matches that search. Try a broader term or choose All."}
+        </p>
+      )}
+      {isLoading && (
+        <p className="handbook-status" aria-live="polite">
+          Loading handbook references…
+        </p>
+      )}
+      {isError && (
+        <p className="note" role="alert">
+          {message}
+        </p>
+      )}
+    </section>
+  );
+  const shelfSection = (
+    <section
+      className="library-shelves"
+      aria-label="Governance and delivery references">
+      {shelfReferences.map((shelf) => (
+        <div className="library-panel" id={shelf.id} key={shelf.id}>
+          <h2>{shelf.title}</h2>
+          <p>{shelf.description}</p>
+          <ul>
+            {shelf.items.map((item) => {
+              const resource = resources.find(
+                (entry) => entry.title === item.resourceTitle,
+              );
+              return (
+                <li key={item.resourceTitle}>
+                  {resource ? (
+                    <>
+                      <a href={readerHref(resource.id, publicMode)}>
+                        {item.title}
+                      </a>
+                      {!publicMode && (
+                        <>
+                          {" "}
+                          ·{" "}
+                          <a
+                            href={`/api/knowledge/${encodeURIComponent(resource.id)}`}>
+                            Download
+                          </a>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <span>
+                      {item.title}
+                      {isLoading ? " (loading)" : " (not added yet)"}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {!publicMode && (
+            <a
+              className="shelf-module-link"
+              href={`/admin/knowledge/${shelf.id}/`}>
+              Open {shelf.id} module
+            </a>
           )}
         </div>
+      ))}
+    </section>
+  );
+  const moduleSection = activeModule ? (
+    <section
+      className="library-section"
+      aria-labelledby="module-folders-heading">
+      <h2 id="module-folders-heading">{activeModule.title} folders</h2>
+      <div className="library-grid">
+        {moduleFolders.map((folder) => {
+          const count = resources.filter(
+            (resource) => resource.folder === folder.path,
+          ).length;
+          return (
+            <a
+              className="library-card"
+              href={`/admin/assets/?step=wiki-uploader&folder=${encodeURIComponent(folder.path)}`}
+              key={folder.path}>
+              <h3>{folder.label}</h3>
+              <p>{folder.description}</p>
+              <span>
+                {count} {count === 1 ? "reference" : "references"}
+              </span>
+            </a>
+          );
+        })}
+      </div>
+    </section>
+  ) : null;
 
-        {!activeModule ? (
-          // Catalog layout: a sticky browse rail beside the searchable handbook list and shelf indexes.
-          <div className="wiki-catalog">
-            <aside className="wiki-rail" aria-label="Browse the wiki">
-              <p className="wiki-rail-label" id="wiki-rail-handbooks">
-                Handbooks
-              </p>
-              <div
-                className="handbook-filters"
-                role="group"
-                aria-label="Handbook category filters">
-                {handbookCategories.map((category) => (
-                  <button
-                    aria-pressed={activeHandbookCategory === category.id}
-                    aria-controls="handbook-grid"
-                    className={
-                      activeHandbookCategory === category.id
-                        ? "handbook-filter is-active"
-                        : "handbook-filter"
-                    }
-                    key={category.id}
-                    onClick={() => setActiveHandbookCategory(category.id)}
-                    type="button">
-                    <span>{category.label}</span>
-                    <span className="wiki-count">
-                      {category.id === "all"
-                        ? libraryHandbooks.length
-                        : libraryHandbooks.filter(
-                            (handbook) => handbook.category === category.id,
-                          ).length}
-                    </span>
-                  </button>
+  if (!publicMode) {
+    // Owner library tools, portalled into the GemsForge Studio top bar; the studio nav and crumbs lead home (#235).
+    const actions = (
+      <div className="ws-actions">
+        {activeModule ? (
+          <>
+            <a className="ws-bar-button" href="/admin/knowledge/">All modules</a>
+            <a className="ws-bar-button ws-bar-primary" href="/admin/assets/?step=wiki-uploader">Manage references</a>
+          </>
+        ) : (
+          <>
+            <a className="ws-bar-button" href="/admin/knowledge/assets/">Tool assets</a>
+            <a className="ws-bar-button" href="/api/knowledge/export">Download backup</a>
+          </>
+        )}
+      </div>
+    );
+    return (
+      <div className="knowledge-page knowledge-studio">
+        {actionsSlot ? createPortal(actions, actionsSlot) : actions}
+        <div className="studio-intro studio-intro-compact">
+          <p className="eyebrow">Owner workspace</p>
+          <h1>{title}</h1>
+          <p className="lead">{lead}</p>
+        </div>
+        {activeModule ? (
+          // Module page: its folders in the main pane, the other modules in the side panel.
+          <div className="ws-grid ws-grid-aside wiki-module-grid">
+            <div className="ws-pane">{moduleSection}</div>
+            <nav className="ws-aside wiki-module-nav" aria-label="Wiki modules">
+              <h2>Modules</h2>
+              <ul>
+                {sections.map((section) => (
+                  <li key={section.id}>
+                    <a href={`/admin/knowledge/${section.id}/`} aria-current={section.id === activeModule.id ? "page" : undefined}>
+                      {section.title}
+                    </a>
+                  </li>
                 ))}
-              </div>
-              <p className="wiki-rail-label">Shelves</p>
-              <nav className="wiki-rail-links" aria-label="Reference shelves">
-                <a href="#governance">Governance</a>
-                <a href="#delivery">Delivery</a>
-              </nav>
-              <p className="wiki-rail-tip">
-                <strong>Reading path</strong>
-                Start with Console architecture for UI boundaries, then Backend
-                API for service boundaries, then Database Engineering for
-                persistence decisions.
-              </p>
-            </aside>
-
-            <div className="wiki-catalog-main">
-            <section
-              className="library-section"
-              id="handbooks"
-              aria-labelledby="handbooks-heading">
-              <div className="wiki-catalog-head">
-                <h2 id="handbooks-heading">Handbooks</h2>
-                <span className="wiki-result-count" aria-live="polite">
-                  {visibleHandbooks.length} of {libraryHandbooks.length}
-                </span>
-              </div>
-              <label className="handbook-search">
-                <span className="sr-only">Search handbooks</span>
-                <input
-                  type="search"
-                  placeholder="Search by topic or technology"
-                  value={handbookSearch}
-                  onChange={(event) => setHandbookSearch(event.target.value)}
-                />
-              </label>
-              <div className="handbook-grid" id="handbook-grid">
-                {visibleHandbooks.map((handbook) => {
-                  const cardHref = readerHref(handbook.resourceId, publicMode);
-                  const cardContent = (
-                    <>
-                      <h3>{handbook.title}</h3>
-                      <div className="handbook-kicker">
-                        {handbook.categoryLabel}
-                      </div>
-                      <p>{handbook.description}</p>
-                      <ul
-                        className="dependency-chip-list handbook-tags"
-                        aria-label={`${handbook.title} technologies`}>
-                        {handbook.tags.map((tag) => (
-                          <li key={tag}>
-                            <span className="dependency-chip">
-                              <HandbookTechnologyIcon tag={tag} />
-                              <span className="dependency-chip-label">
-                                {tag}
-                              </span>
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    </>
-                  );
-                  // Plain anchors preserve browser navigation, context menus, and assistive-technology discovery.
-                  return (
-                    <a
-                      className="handbook-card handbook-card-link"
-                      href={cardHref}
-                      key={handbook.resourceId}>
-                      {cardContent}
-                    </a>
-                  );
-                })}
-              </div>
-              {!isLoading && visibleHandbooks.length === 0 && (
-                <p className="handbook-empty" role="status">
-                  {libraryHandbooks.length === 0
-                    ? "No handbooks are published yet."
-                    : "No handbook matches that search. Try a broader term or choose All."}
-                </p>
-              )}
-              {isLoading && (
-                <p className="handbook-status" aria-live="polite">
-                  Loading handbook references…
-                </p>
-              )}
-              {isError && (
-                <p className="note" role="alert">
-                  {message}
-                </p>
-              )}
-            </section>
-
-            <section
-              className="library-shelves"
-              aria-label="Governance and delivery references">
-              {shelfReferences.map((shelf) => (
-                <div className="library-panel" id={shelf.id} key={shelf.id}>
-                  <h2>{shelf.title}</h2>
-                  <p>{shelf.description}</p>
-                  <ul>
-                    {shelf.items.map((item) => {
-                      const resource = resources.find(
-                        (entry) => entry.title === item.resourceTitle,
-                      );
-                      return (
-                        <li key={item.resourceTitle}>
-                          {resource ? (
-                            <>
-                              <a href={readerHref(resource.id, publicMode)}>
-                                {item.title}
-                              </a>
-                              {!publicMode && (
-                                <>
-                                  {" "}
-                                  ·{" "}
-                                  <a
-                                    href={`/api/knowledge/${encodeURIComponent(resource.id)}`}>
-                                    Download
-                                  </a>
-                                </>
-                              )}
-                            </>
-                          ) : (
-                            <span>
-                              {item.title}
-                              {isLoading ? " (loading)" : " (not added yet)"}
-                            </span>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  {!publicMode && (
-                    <a
-                      className="shelf-module-link"
-                      href={`/admin/knowledge/${shelf.id}/`}>
-                      Open {shelf.id} module
-                    </a>
-                  )}
-                </div>
-              ))}
-            </section>
-            </div>
+              </ul>
+            </nav>
           </div>
         ) : (
-          <section
-            className="library-section"
-            aria-labelledby="module-folders-heading">
-            <h2 id="module-folders-heading">{activeModule.title} folders</h2>
-            <div className="library-grid">
-              {moduleFolders.map((folder) => {
-                const count = resources.filter(
-                  (resource) => resource.folder === folder.path,
-                ).length;
-                return (
-                  <a
-                    className="library-card"
-                    href={`/admin/assets/?step=wiki-uploader&folder=${encodeURIComponent(folder.path)}`}
-                    key={folder.path}>
-                    <h3>{folder.label}</h3>
-                    <p>{folder.description}</p>
-                    <span>
-                      {count} {count === 1 ? "reference" : "references"}
-                    </span>
-                  </a>
-                );
-              })}
+          // Catalog: browse rail | handbooks | governance and delivery shelves.
+          <div className="ws-grid ws-pane-grid wiki-studio-grid">
+            {rail}
+            <div className="ws-pane">{handbookSection}</div>
+            <div className="ws-aside wiki-shelves">{shelfSection}</div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <SiteHeader pathname="/knowledge/" />
+      <main id="main" className="wrap knowledge-page">
+        <div className="pagehero library-intro">
+          <h1>{title}</h1>
+          <p className="lead">{lead}</p>
+        </div>
+        {moduleSection ?? (
+          // Catalog layout: a sticky browse rail beside the searchable handbook list and shelf indexes.
+          <div className="wiki-catalog">
+            {rail}
+            <div className="wiki-catalog-main">
+              {handbookSection}
+              {shelfSection}
             </div>
-          </section>
+          </div>
         )}
       </main>
       <SiteFooter wikiMode />

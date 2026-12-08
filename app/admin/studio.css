@@ -211,6 +211,8 @@
    the side panel moves under the main column below 1280px, where both need the width. */
 .ws-grid-aside{grid-template-columns:minmax(0,1fr) minmax(300px,380px);grid-template-areas:"preview inspector"}
 a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}
+/* Link buttons sit in .studio-topbar, whose `a{color:inherit}` would otherwise give the solid primary its own background colour as text. */
+.studio-topbar a.ws-bar-primary{color:var(--studio-forest)}
 @media (max-width:1279px){.ws-grid-aside{grid-template-columns:minmax(0,1fr);grid-template-areas:"preview" "inspector"}}
 /* Studio home (#235): tool cards in the main column, Needs your attention in a sticky side panel.
    The narrow panel stacks each waiting item (count and text, then a full-width button). */
@@ -457,3 +459,34 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .settings-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 0;padding:0;list-style:none}
 .settings-chips li{padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:var(--surface-2);font-size:13px}
 @media (max-width:700px){.settings-facts div{grid-template-columns:minmax(0,1fr);gap:2px}}
+/* Dev Wiki library (#235): browse rail | handbooks | shelves on the catalog; folders beside a module switcher on module pages.
+   Below 900px app/knowledge/knowledge.css turns the rail into a scrolling row of filters. */
+.knowledge-studio .wiki-rail{grid-area:outline;top:calc(var(--studio-topbar-h,56px) + 16px)}
+/* Handbooks are the main reading list, so the shelf panel is narrower than an editor inspector. */
+@media (min-width:1280px){.wiki-studio-grid{grid-template-columns:200px minmax(0,1fr) minmax(280px,340px)}}
+.knowledge-studio .library-section{padding:0;border-top:0}
+.wiki-shelves .library-shelves{grid-template-columns:minmax(0,1fr);gap:24px;padding:0}
+.wiki-shelves .library-panel{scroll-margin-top:calc(var(--studio-topbar-h,56px) + 16px)}
+.wiki-shelves .library-panel h2{font-size:18px}
+.wiki-module-nav ul{display:grid;gap:2px;margin:0;padding:0;list-style:none}
+.wiki-module-nav a{display:flex;align-items:center;min-height:44px;padding:8px 12px;border-radius:6px;color:var(--ink);text-decoration:none}
+.wiki-module-nav a:hover{background:var(--surface-3)}
+.wiki-module-nav a[aria-current]{background:var(--surface-3);font-weight:700;box-shadow:inset 3px 0 0 var(--accent-text)}
+.wiki-module-grid .library-grid{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
+/* Folder cards use the studio surfaces; the wiki's translucent sage fill washes out in the dark theme. */
+.knowledge-studio .library-card{border-color:var(--line);background:var(--surface);color:var(--ink)}
+.knowledge-studio .library-card:hover{border-color:var(--line);background:var(--surface-3)}
+@media (max-width:1279px){
+  .knowledge-studio .wiki-rail{position:static}
+  .knowledge-studio .handbook-filters{display:flex;flex-wrap:wrap;gap:6px}
+  .knowledge-studio .handbook-filter{width:auto;border:1px solid var(--line)}
+  .knowledge-studio .handbook-filter.is-active{box-shadow:inset 0 -3px 0 var(--accent-text)}
+  .knowledge-studio .wiki-rail-links{display:flex;flex-wrap:wrap;gap:6px}
+  .knowledge-studio .wiki-rail-links a{border:1px solid var(--line)}
+  .knowledge-studio .wiki-rail-tip{display:none}
+  .wiki-shelves .library-shelves{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wiki-module-nav ul{display:flex;flex-wrap:wrap;gap:6px}
+  .wiki-module-nav a{border:1px solid var(--line)}
+  .wiki-module-nav a[aria-current]{box-shadow:inset 0 -3px 0 var(--accent-text)}
+}
+@media (max-width:650px){.wiki-shelves .library-shelves{grid-template-columns:minmax(0,1fr)}}
