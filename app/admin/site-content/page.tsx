@@ -4,7 +4,7 @@ import { HomepageEditor } from "@/components/homepage-editor";
 import "../studio.css";
 
 export const metadata: Metadata = {
-  title: "Site content · GemsForge studio",
+  title: "Site content · GemsForge Studio",
   robots: { index: false, follow: false },
 };
 

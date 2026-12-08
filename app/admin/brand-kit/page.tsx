@@ -4,7 +4,7 @@ import { BrandKit } from "@/components/brand-kit";
 import "../studio.css";
 
 export const metadata: Metadata = {
-  title: "Brand kit · GemsForge studio",
+  title: "Brand kit · GemsForge Studio",
   robots: { index: false, follow: false },
 };
 

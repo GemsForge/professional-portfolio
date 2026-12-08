@@ -4,7 +4,7 @@ import { ContentPromotion } from "@/components/content-promotion";
 import "../studio.css";
 
 export const metadata: Metadata = {
-  title: "Content promotion · GemsForge studio",
+  title: "Content promotion · GemsForge Studio",
   robots: { index: false, follow: false },
 };
 

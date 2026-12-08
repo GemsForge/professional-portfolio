@@ -4,7 +4,7 @@ import { BookingEditor } from "@/components/booking-editor";
 import "../studio.css";
 
 export const metadata: Metadata = {
-  title: "Booking link · GemsForge studio",
+  title: "Booking link · GemsForge Studio",
   robots: { index: false, follow: false },
 };
 

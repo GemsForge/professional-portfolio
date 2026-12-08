@@ -4,7 +4,7 @@ import { OwnerInbox } from "@/components/owner-inbox";
 import "../studio.css";
 
 export const metadata: Metadata = {
-  title: "Inbox · GemsForge studio",
+  title: "Inbox · GemsForge Studio",
   robots: { index: false, follow: false },
 };
 

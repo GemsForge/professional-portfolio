@@ -2,14 +2,7 @@
 /* eslint-disable @next/next/no-html-link-for-pages */
 import Image from "next/image";
 import { ThemeToggle } from "@/components/theme-toggle";
-
-const links = [
-  ["/", "Home"],
-  ["/portfolio/projects/", "Projects"],
-  ["/about/", "About"],
-  ["/assets/diamond-brown-resume.pdf", "Résumé"],
-  ["/contact/", "Contact"],
-] as const;
+import { SITE_NAV_LINKS as links } from "@/lib/site-nav";
 
 /**
  * Renders the single site-wide header and primary navigation with native

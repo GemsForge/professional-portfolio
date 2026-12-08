@@ -4,7 +4,7 @@ import { OwnerDashboard } from "@/components/owner-dashboard";
 import "../studio.css";
 
 export const metadata: Metadata = {
-  title: "Dashboard · GemsForge studio",
+  title: "Dashboard · GemsForge Studio",
   robots: { index: false, follow: false },
 };
 

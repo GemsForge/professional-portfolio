@@ -1,40 +1,14 @@
 /*
  * Owner studio workspace (/admin/ and planned-tool pages).
- * Page layout and content styles; navigation and chips are in components/studio-nav.css.
+ * Page layout and content styles; navigation and chips are in components/studio-nav.css,
+ * and the app frame (top bar, sidebar, main area) is in components/studio-shell.css.
  * Reuses site.css tokens (--bg, --surface, --ink, --muted, --line, --accent-text,
  * --focus) and the forest sidebar treatment of Manage Project Assets
  * (lib/image-manager.html) so the two owner surfaces read as one workspace.
  * Overrides the site's large marketing h1/h2/h3 and section padding inside the studio only.
  */
-/*
- * Full-window studio app shell (#235, components/studio-workspace.tsx): a sticky
- * top bar, a full-height navigation sidebar, and content that uses the whole
- * width. There is no site header, footer, or .wrap max-width on studio pages.
- * --studio-topbar-h is the top bar's one-row height; sticky panels offset by it.
- */
-.studio-app{--studio-topbar-h:56px;min-height:100vh;display:flex;flex-direction:column;background:var(--bg)}
-.studio-topbar{position:sticky;top:0;z-index:30;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-height:var(--studio-topbar-h);padding:6px 12px 6px 16px;background:var(--studio-forest);color:var(--studio-on)}
-.studio-topbar a{color:inherit}
-.studio-topbar a:focus-visible,.studio-topbar button:focus-visible{outline:3px solid var(--studio-gold);outline-offset:2px}
-.studio-topbar-brand{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:700;text-decoration:none}
-.studio-topbar-brand img{flex:none;border-radius:5px}
-.studio-crumbs ol{display:flex;align-items:center;gap:8px;margin:0;padding:0;list-style:none;color:var(--studio-on-muted);font-size:15px}
-.studio-crumbs li+li::before{content:"/";margin-right:8px;color:var(--studio-on-muted)}
-.studio-crumbs a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none}
-.studio-crumbs a:hover{text-decoration:underline}
-.studio-crumbs [aria-current]{color:var(--studio-on);font-weight:700}
-/* Page actions portalled in by a tool (see STUDIO_ACTIONS_SLOT_ID); empty for most tools. */
-.studio-topbar-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;flex:1;min-width:0}
-.studio-topbar .sp-theme-toggle{color:var(--studio-on);border-color:rgba(201,216,197,.4)}
-.studio-topbar .sp-theme-toggle:hover{background:rgba(255,255,255,.08)}
-.studio-body{flex:1;display:grid;grid-template-columns:240px minmax(0,1fr);align-items:start}
-/* The sidebar fills the window height under the top bar and scrolls on its own. */
-.studio-app .studio-nav{position:sticky;top:var(--studio-topbar-h);height:calc(100vh - var(--studio-topbar-h));overflow-y:auto}
-/* The top bar carries the brand, so the sidebar's own brand link is hidden here (Manage Project Assets keeps it). */
-.studio-app .studio-brand{display:none}
 
 /* Main content */
-.studio-main{min-width:0;padding:clamp(16px,2vw,28px);background:var(--bg)}
 /* Page titles are workspace labels, not marketing headlines: keep them small so work content starts high. */
 .studio-main h1{margin:2px 0 6px;font-size:clamp(26px,2.6vw,32px);letter-spacing:-.6px;line-height:1.15}
 .studio-main h2{margin:0 0 12px;font-size:22px;letter-spacing:-.3px;line-height:1.25}
@@ -93,27 +67,7 @@
 .studio-scope li{padding:3px 0}
 .studio-actions{display:flex;flex-wrap:wrap;gap:4px 24px}
 
-/*
- * Mid widths (901-1279px): the sidebar becomes a 68px icon rail. Labels stay in
- * the markup as each link's accessible name and appear as a tooltip on hover or
- * keyboard focus; group headings and Planned chips are hidden visually only.
- */
-@media (min-width:901px) and (max-width:1279px){
-  .studio-body{grid-template-columns:68px minmax(0,1fr)}
-  .studio-app .studio-nav{padding:12px 10px;overflow:visible}
-  .studio-app .studio-nav-link{position:relative;justify-content:center;padding:8px}
-  .studio-app .studio-nav-label{position:absolute;left:calc(100% + 10px);top:50%;z-index:40;padding:6px 10px;border-radius:4px;background:var(--studio-forest);color:var(--studio-on);font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.25);transform:translateY(-50%);opacity:0;pointer-events:none}
-  .studio-app .studio-nav-link:is(:hover,:focus-visible) .studio-nav-label{opacity:1}
-  .studio-app :is(.studio-nav-heading,.studio-nav .studio-chip){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-}
-/* Phone and tablet: the navigation stacks above the content (its collapsed menu is in studio-nav.css). */
-@media (max-width:900px){
-  .studio-body{grid-template-columns:1fr}
-  .studio-app .studio-nav{position:static;height:auto;overflow:visible}
-}
 @media (max-width:600px){
-  .studio-topbar{padding:6px 8px 6px 12px}
-  .studio-main{padding:16px 12px}
   .studio-cards{grid-template-columns:1fr}
   .studio-attention{padding:16px}
   .studio-attention-item{grid-template-columns:auto minmax(0,1fr)}
@@ -247,22 +201,30 @@
   .ws-preview,.ws-aside{position:static}
   .ws-preview .home-frame iframe{height:640px;min-height:0}
 }
-/* Phones: page actions take their own full-width row under the brand and breadcrumb, with equal-width buttons
-   however many a tool has (one to three). A long tool name truncates so the theme toggle stays on the first row. */
+/* Phones: equal-width top-bar buttons however many a tool has (one to three); the slot's own row is in components/studio-shell.css. */
 @media (max-width:700px){
-  .studio-topbar-actions:not(:empty){order:3;flex-basis:100%;padding-bottom:4px}
   .ws-actions{width:100%}
   .ws-draft-state{flex-basis:100%;margin:0;font-size:13px}
   .ws-bar-button{flex:1 1 0;min-width:0;min-height:44px;padding:0 8px}
-  .studio-crumbs{flex:1;min-width:0}
-  .studio-crumbs ol{min-width:0}
-  .studio-crumbs [aria-current]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
 /* Main column plus side panel (#235: Content promotion, Dashboard). Declared after the .ws-grid breakpoints so these areas win;
    the side panel moves under the main column below 1280px, where both need the width. */
 .ws-grid-aside{grid-template-columns:minmax(0,1fr) minmax(300px,380px);grid-template-areas:"preview inspector"}
 a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}
 @media (max-width:1279px){.ws-grid-aside{grid-template-columns:minmax(0,1fr);grid-template-areas:"preview" "inspector"}}
+/* Studio home (#235): tool cards in the main column, Needs your attention in a sticky side panel.
+   The narrow panel stacks each waiting item (count and text, then a full-width button). */
+.studio-home-grid .ws-pane{gap:0}
+.studio-home-aside{grid-area:inspector;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px);min-width:0}
+.studio-home-aside .studio-attention{margin:0}
+.studio-home-aside .studio-attention-item{grid-template-columns:auto minmax(0,1fr)}
+.studio-home-aside .studio-attention-item .studio-button{grid-column:1 / -1;width:100%}
+@media (max-width:1279px){
+  .studio-home-grid{grid-template-areas:"inspector" "preview"}
+  .studio-home-aside{position:static}
+  .studio-home-aside .studio-attention-item{grid-template-columns:auto minmax(0,1fr) auto}
+  .studio-home-aside .studio-attention-item .studio-button{grid-column:auto;width:auto}
+}
 /* Content promotion (#164): export, reviewed import as a draft, and import history. */
 .promo{display:grid;gap:24px}
 .promo-card,.promo-review{display:grid;gap:12px;justify-items:start;min-width:0}
@@ -272,8 +234,7 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .promo input[type=file]{font:inherit;min-height:44px}
 .promo input:focus-visible,.promo button:focus-visible,.promo a:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .promo button:disabled{opacity:.55;cursor:not-allowed}
-/* padding:0 overrides the public site's section spacing. */
-.promo-aside > section{display:grid;gap:10px;justify-items:start;padding:0}
+.promo-aside > section{display:grid;gap:10px;justify-items:start}
 .promo-aside > section + section{padding-top:14px;border-top:1px solid var(--line)}
 .promo-diff-scroll{width:100%;overflow-x:auto}
 .promo-diff{width:100%;border-collapse:collapse;font-size:14px}

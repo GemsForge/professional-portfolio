@@ -5,7 +5,7 @@ import { BRAND_CONTACTS, BRAND_SOURCE } from "@/lib/brand-guide";
 import "../studio.css";
 
 export const metadata: Metadata = {
-  title: "Templates · GemsForge studio",
+  title: "Templates · GemsForge Studio",
   robots: { index: false, follow: false },
 };
 

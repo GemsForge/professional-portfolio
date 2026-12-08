@@ -7,11 +7,13 @@ import {
   type StudioTool,
 } from "@/lib/studio-tools";
 import { STUDIO_ACTIONS_SLOT_ID, STUDIO_HOME_PATH } from "@/lib/studio-routes";
+import { DEV_WIKI_LINK, SITE_NAV_LINKS } from "@/lib/site-nav";
 import { STUDIO_HOME_ID, renderStudioNavInner, studioNavCurrentLabel } from "@/lib/studio-nav";
 import { StudioToolStats } from "@/components/studio-tool-stats";
 import { StudioNextActions } from "@/components/studio-next-actions";
 import { StudioIcon } from "@/components/studio-icon";
 import "@/components/studio-nav.css";
+import "@/components/studio-shell.css";
 
 
 /** Small status label that tells the owner a destination is not live yet. */
@@ -52,8 +54,11 @@ export function StudioNav({ activeId }: {
 
 /**
  * Sticky studio top bar: skip link, studio brand, a breadcrumb naming the
- * current tool, the page-actions slot, and the theme toggle. It replaces the
+ * current tool, the page-actions slot, the portfolio links (the same list as
+ * the public site header, plus the Dev Wiki), and the theme toggle. It replaces the
  * public site header on studio pages so the workspace can fill the window.
+ * `renderStudioTopbar` in lib/studio-nav.ts renders the same markup for the
+ * static Manage Project Assets page; keep the two in step.
  */
 function StudioTopbar({ activeId }: { activeId: string }) {
   const home = activeId === STUDIO_HOME_ID;
@@ -63,7 +68,7 @@ function StudioTopbar({ activeId }: { activeId: string }) {
       <a className="studio-topbar-brand" href={STUDIO_HOME_PATH}>
         {/* eslint-disable-next-line @next/next/no-img-element -- small static crest, same file the nav renderer uses */}
         <img src="/assets/gemsforge-crest.webp" alt="" width="28" height="28" />
-        <span>Studio</span>
+        <span>GemsForge Studio</span>
       </a>
       <nav className="studio-crumbs" aria-label="Breadcrumb">
         <ol>
@@ -72,6 +77,11 @@ function StudioTopbar({ activeId }: { activeId: string }) {
         </ol>
       </nav>
       <div className="studio-topbar-actions" id={STUDIO_ACTIONS_SLOT_ID} />
+      <nav className="studio-site-links" aria-label="Portfolio navigation">
+        <ul>
+          {[...SITE_NAV_LINKS, DEV_WIKI_LINK].map(([href, label]) => <li key={href}><a href={href}>{label}</a></li>)}
+        </ul>
+      </nav>
       <ThemeToggle />
     </header>
   );
@@ -130,34 +140,47 @@ function StudioToolCard({ tool }: { tool: StudioTool }) {
   );
 }
 
-/** Studio workspace home at `/admin`: one entry point to every owner tool. */
+/**
+ * Studio workspace home at `/admin`: one entry point to every owner tool.
+ *
+ * Panel layout (#235): the tool cards fill the main column, and "Needs your
+ * attention" sits in a side panel that stays in view while scrolling, so
+ * waiting work is never pushed below the fold by the card grid. Below 1280px
+ * the side panel moves above the cards, keeping waiting work first.
+ */
 export function StudioHome() {
   return (
     <StudioShell activeId="home">
       <div className="studio-intro">
         <p className="eyebrow">Owner workspace</p>
-        <h1>Studio workspace</h1>
+        <h1>GemsForge Studio</h1>
         <p className="lead">
           Start with anything waiting on you, then pick a tool. Planned tools are not live yet.
         </p>
       </div>
-      <StudioNextActions />
-      <div className="studio-section" aria-labelledby="studio-available-heading">
-        <h2 id="studio-available-heading">Your tools</h2>
-        <ul className="studio-cards">
-          {AVAILABLE_STUDIO_TOOLS.map((tool) => <StudioToolCard key={tool.id} tool={tool} />)}
-        </ul>
-      </div>
-      {/* Shown only while some tool is still planned. */}
-      {PLANNED_STUDIO_TOOLS.length ? (
-        <div className="studio-section" aria-labelledby="studio-planned-heading">
-          <h2 id="studio-planned-heading">Planned</h2>
-          <p className="studio-section-note">These destinations hold the plan only. Nothing here changes the public site.</p>
-          <ul className="studio-cards">
-            {PLANNED_STUDIO_TOOLS.map((tool) => <StudioToolCard key={tool.id} tool={tool} />)}
-          </ul>
+      <div className="ws-grid ws-grid-aside studio-home-grid">
+        <div className="ws-pane">
+          <div className="studio-section" aria-labelledby="studio-available-heading">
+            <h2 id="studio-available-heading">Your tools</h2>
+            <ul className="studio-cards">
+              {AVAILABLE_STUDIO_TOOLS.map((tool) => <StudioToolCard key={tool.id} tool={tool} />)}
+            </ul>
+          </div>
+          {/* Shown only while some tool is still planned. */}
+          {PLANNED_STUDIO_TOOLS.length ? (
+            <div className="studio-section" aria-labelledby="studio-planned-heading">
+              <h2 id="studio-planned-heading">Planned</h2>
+              <p className="studio-section-note">These destinations hold the plan only. Nothing here changes the public site.</p>
+              <ul className="studio-cards">
+                {PLANNED_STUDIO_TOOLS.map((tool) => <StudioToolCard key={tool.id} tool={tool} />)}
+              </ul>
+            </div>
+          ) : null}
         </div>
-      ) : null}
+        <div className="studio-home-aside">
+          <StudioNextActions />
+        </div>
+      </div>
     </StudioShell>
   );
 }

@@ -259,3 +259,43 @@ test('studio pages label planned tools and every owner surface links back to the
   assert.doesNotMatch(directory, /href=\{?["`]\/admin\/\?step=/, 'wiki links point at the asset manager directly');
   assert.match(worker, /if\(isStudioPath\(url\.pathname\)\)/);
 });
+
+test('every studio page shares the GemsForge Studio top bar with the portfolio links (#235)', async () => {
+  const [workspace, manager, worker, theme] = await Promise.all([
+    readFile(new URL('../components/studio-workspace.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../lib/image-manager.html', import.meta.url), 'utf8'),
+    readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../static-source/assets/theme.js', import.meta.url), 'utf8'),
+  ]);
+  const { renderStudioTopbar } = await import('../lib/studio-nav.ts');
+  const { SITE_NAV_LINKS, DEV_WIKI_LINK } = await import('../lib/site-nav.ts');
+  const bar = renderStudioTopbar('project-assets');
+  assert.match(bar, /<span>GemsForge Studio<\/span>/);
+  assert.match(bar, /<li aria-current="page">Project assets<\/li>/);
+  for (const [href, label] of [...SITE_NAV_LINKS, DEV_WIKI_LINK]) assert.ok(bar.includes(`<a href="${href}">${label}</a>`), label);
+  assert.match(bar, /data-theme-toggle-slot/);
+  assert.match(theme, /document\.querySelector\("\[data-theme-toggle-slot\]"\)/);
+  // The React top bar renders the same brand and links.
+  assert.match(workspace, /<span>GemsForge Studio<\/span>/);
+  assert.match(workspace, /\[\.\.\.SITE_NAV_LINKS, DEV_WIKI_LINK\]\.map/);
+  assert.match(workspace, /import "@\/components\/studio-shell\.css";/);
+  // Manage Project Assets uses the studio app frame instead of the site header, card and footer.
+  assert.match(manager, /<div class="studio-page studio-app">\s*<!--STUDIO_TOPBAR-->\s*<div class="studio-body">/);
+  assert.doesNotMatch(manager, /class="sp-topbar"|creator-footer|class="page-wrap"/);
+  assert.match(worker, /\$\{studioNavCss\}\\n\$\{studioShellCss\}/);
+  assert.match(worker, /renderStudioTopbar\("project-assets"\)/);
+});
+
+test('the studio home keeps waiting work in a side panel beside the tool cards (#235)', async () => {
+  const workspace = await readFile(new URL('../components/studio-workspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /className="ws-grid ws-grid-aside studio-home-grid"/);
+  assert.match(workspace, /<div className="studio-home-aside">\s*<StudioNextActions \/>/);
+});
+
+test('studio pages drop the public site section spacing without overriding panel padding (#235)', async () => {
+  const shell = await readFile(new URL('../components/studio-shell.css', import.meta.url), 'utf8');
+  // :where() keeps the reset at class specificity, so .dash-panel, .promo-card and similar keep their own padding.
+  assert.match(shell, /\.studio-main :where\(section\)\{padding-block:0\}/);
+  const script = await readFile(new URL('../public/assets/manage-project-assets.js', import.meta.url), 'utf8');
+  assert.match(script, /\.studio-crumbs \[aria-current\]/, 'switching Project assets panels renames the breadcrumb');
+});
