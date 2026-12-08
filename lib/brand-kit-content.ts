@@ -38,6 +38,7 @@ export const BRAND_LIMITS = {
   colors: 12,
   rules: 12,
   contacts: 10,
+  customFonts: 6,
 } as const;
 
 /** Uploadable file types by extension; the extension is part of the stored asset id. */
@@ -67,6 +68,14 @@ export const BRAND_FONT_ROLES: readonly { role: BrandFontRole; label: string }[]
 ];
 /** Starting code font; kits saved before the code role existed get it on load. */
 export const DEFAULT_CODE_FONT: BrandFont = { family: "Menlo", fallback: "Consolas, Courier New, monospace", file: null };
+/** Platform names an owner-added font type can be assigned to, from the platform treatments. */
+export const BRAND_FONT_PLATFORMS: readonly string[] = BRAND_PLATFORMS.map((row) => row.platform);
+/**
+ * An owner-added font type (for example "Display" or "Captions"): a label,
+ * the font, and the platforms it is used on (at least one, from
+ * `BRAND_FONT_PLATFORMS`).
+ */
+export interface BrandCustomFont extends BrandFont { label: string; platforms: string[] }
 /** One brand color and what it is for. */
 export interface BrandKitColor { name: string; hex: string; role: string }
 /** One contact address and what it is for. */
@@ -80,7 +89,8 @@ export interface BrandKitContent {
   banners: BrandBanner[];
   logoRules: string[];
   colors: BrandKitColor[];
-  type: { headings: BrandFont; body: BrandFont; code: BrandFont; notes: string };
+  /** The three fixed roles, owner-added font types (`custom`, since #240), and notes. */
+  type: { headings: BrandFont; body: BrandFont; code: BrandFont; custom: BrandCustomFont[]; notes: string };
   voice: string[];
   contacts: BrandKitContact[];
   contactNote: string;
@@ -106,6 +116,7 @@ export const DEFAULT_BRAND_KIT: BrandKitContent = {
     headings: { family: "Georgia", fallback: "serif", file: null },
     body: { family: "Avenir Next", fallback: "Arial, Helvetica, sans-serif", file: null },
     code: DEFAULT_CODE_FONT,
+    custom: [],
     notes: BRAND_TYPE_AND_VOICE.body.replace(/^Avenir Next \(Arial or Helvetica fallback\)\.\s*/, ""),
   },
   voice: [...BRAND_TYPE_AND_VOICE.voice],
@@ -234,10 +245,9 @@ export function validateBrandKit(input: unknown): { ok: true; content: BrandKitC
   });
 
   const typeRaw = obj(raw.type);
-  const font = (role: BrandFontRole): BrandFont => {
-    const item = obj(typeRaw[role]);
-    const field = `type.${role}`;
-    const family = text(`${field}.family`, item.family, 60, `the ${role} font family`, true);
+  const font = (role: BrandFontRole, value: unknown = typeRaw[role], field = `type.${role}`, label: string = role): BrandFont => {
+    const item = obj(value);
+    const family = text(`${field}.family`, item.family, 60, `the ${label} font family`, true);
     if (family && !FAMILY.test(family)) fail(`${field}.family`, "Use letters, digits, spaces, hyphens and apostrophes only.");
     const fallback = text(`${field}.fallback`, item.fallback, 120, "the fallback fonts");
     if (fallback && !FALLBACK.test(fallback)) fail(`${field}.fallback`, "List fallback fonts separated by commas, such as Arial, sans-serif.");
@@ -251,7 +261,23 @@ export function validateBrandKit(input: unknown): { ok: true; content: BrandKitC
   };
   // A kit saved before the code role existed has no `type.code`; it starts from the default code font.
   const code = typeRaw.code === undefined ? { ...DEFAULT_CODE_FONT } : font("code");
-  const type = { headings: font("headings"), body: font("body"), code, notes: text("type.notes", typeRaw.notes, 400, "the type notes") };
+  // Owner-added font types; kits saved before they existed have none.
+  const customRows = Array.isArray(typeRaw.custom) ? typeRaw.custom : [];
+  if (customRows.length > BRAND_LIMITS.customFonts) fail("type.custom", `Keep to ${BRAND_LIMITS.customFonts} added font types.`);
+  const labels = new Set<string>();
+  const custom = customRows.slice(0, BRAND_LIMITS.customFonts).map((value, index): BrandCustomFont => {
+    const item = obj(value);
+    const field = `type.custom.${index}`;
+    const label = text(`${field}.label`, item.label, 40, "a name for the font type", true);
+    const key = label.toLowerCase();
+    if (label && (labels.has(key) || BRAND_FONT_ROLES.some((role) => role.label.toLowerCase() === key))) fail(`${field}.label`, "Another font type already has this name.");
+    labels.add(key);
+    const chosen = Array.isArray(item.platforms) ? item.platforms.filter((name): name is string => typeof name === "string") : [];
+    const platforms = BRAND_FONT_PLATFORMS.filter((name) => chosen.includes(name));
+    if (!platforms.length) fail(`${field}.platforms`, "Choose at least one platform for this font type.");
+    return { label, ...font("code", item, field, label || "added"), platforms };
+  });
+  const type = { headings: font("headings"), body: font("body"), code, custom, notes: text("type.notes", typeRaw.notes, 400, "the type notes") };
   const voice = list("voice", raw.voice, BRAND_LIMITS.rules, "voice guidelines");
 
   const contactRows = Array.isArray(raw.contacts) ? raw.contacts : [];
@@ -270,7 +296,7 @@ export function validateBrandKit(input: unknown): { ok: true; content: BrandKitC
 
 /** Every asset id the content references, for existence checks and embedding. */
 export function brandAssetIds(content: BrandKitContent): string[] {
-  return [content.logo?.id, content.logoOnDark?.id, ...content.banners.map((banner) => banner.id), ...BRAND_FONT_ROLES.map(({ role }) => content.type[role].file?.id)]
+  return [content.logo?.id, content.logoOnDark?.id, ...content.banners.map((banner) => banner.id), ...BRAND_FONT_ROLES.map(({ role }) => content.type[role].file?.id), ...content.type.custom.map((font) => font.file?.id)]
     .filter((id): id is string => !!id);
 }
 
@@ -337,7 +363,7 @@ export function renderBrandMarkdown(content: BrandKitContent, savedAt: string | 
   push("## Type", "", ...BRAND_FONT_ROLES.map(({ role, label }) => {
     const font = content.type[role];
     return `- ${label}: ${md(font.family)}${font.fallback ? ` (fallback: ${md(font.fallback)})` : ""}${font.file ? `; font file ${md(font.file.name)}` : ""}`;
-  }));
+  }), ...content.type.custom.map((font) => `- ${md(font.label)} (${font.platforms.map(md).join(", ")}): ${md(font.family)}${font.fallback ? ` (fallback: ${md(font.fallback)})` : ""}${font.file ? `; font file ${md(font.file.name)}` : ""}`));
   if (content.type.notes) push(`- ${md(content.type.notes)}`);
   push("");
   if (content.voice.length) push("## Voice", "", ...content.voice.map((rule) => `- ${md(rule)}`), "");
@@ -419,7 +445,7 @@ export function renderBrandBook(content: BrandKitContent, assets: ReadonlyMap<st
 </section>`);
 
   const specimen = (label: string, font: BrandFont, stack: string, sample = "The quick brown fox jumps over the lazy dog. 0123456789") => `<div class="specimen"><p class="muted">${label}</p><p class="aa" style="font-family:${e(stack)}">Aa</p><p class="family">${e(font.family)}</p><p class="muted">Fallback: ${e(font.fallback || "none")}</p><p style="font-family:${e(stack)}">${e(sample)}</p></div>`;
-  sections.push(`<section><h2>Type</h2><div class="specimens">${specimen("Headings", content.type.headings, heading)}${specimen("Body", content.type.body, body)}${specimen("Code", content.type.code, codeStack, "const accent = \"#365e3c\"; // 0O 1lI {}[]")}</div>${content.type.notes ? `<p>${e(content.type.notes)}</p>` : ""}</section>`);
+  sections.push(`<section><h2>Type</h2><div class="specimens">${specimen("Headings", content.type.headings, heading)}${specimen("Body", content.type.body, body)}${specimen("Code", content.type.code, codeStack, "const accent = \"#365e3c\"; // 0O 1lI {}[]")}${content.type.custom.map((font) => specimen(`${e(font.label)} · ${font.platforms.map(e).join(", ")}`, font, brandFontStack(font))).join("")}</div>${content.type.notes ? `<p>${e(content.type.notes)}</p>` : ""}</section>`);
 
   if (content.voice.length) sections.push(`<section><h2>Voice</h2><ul class="voice">${content.voice.map((rule) => `<li>${e(rule)}</li>`).join("")}</ul></section>`);
 
@@ -435,7 +461,7 @@ export function renderBrandBook(content: BrandKitContent, assets: ReadonlyMap<st
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${name} brand book</title>
 <style>
-${fontFace(content.type.headings)}${fontFace(content.type.body)}${fontFace(content.type.code)}
+${fontFace(content.type.headings)}${fontFace(content.type.body)}${fontFace(content.type.code)}${content.type.custom.map(fontFace).join("")}
 :root{--ink:${ink};--accent:${accent};--muted:#4f5752;--line:#d9ddd8;--paper:#ffffff}
 *{box-sizing:border-box}
 body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 ${body}}

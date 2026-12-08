@@ -15,6 +15,7 @@ import {
 } from "@/lib/brand-guide";
 import {
   AA_CONTRAST,
+  BRAND_FONT_PLATFORMS,
   BRAND_FONT_ROLES,
   BRAND_KIT_API,
   BRAND_LIMITS,
@@ -25,6 +26,7 @@ import {
   brandSectionOf,
   validateBrandKit,
   type BrandBanner,
+  type BrandCustomFont,
   type BrandFont,
   type BrandFontRole,
   type BrandImage,
@@ -95,6 +97,24 @@ async function uploadAsset(file: File, kind: "image" | "font"): Promise<{ id: st
   return response?.ok && data?.asset ? data.asset : data?.error ?? "Could not upload that file. Try again.";
 }
 
+/** A font in the kit: one of the fixed roles, or `custom.N` for the Nth owner-added font type. */
+type FontKey = BrandFontRole | `custom.${number}`;
+
+/** Reads the font a key points at. */
+function fontAt(content: BrandKitContent, key: FontKey): BrandFont | BrandCustomFont {
+  return key.startsWith("custom.") ? content.type.custom[Number(key.slice(7))] : content.type[key as BrandFontRole];
+}
+
+/** Returns a copy of the kit with the keyed font's fields replaced by `next`. */
+function withFont(draft: BrandKitContent, key: FontKey, next: Partial<BrandCustomFont>): BrandKitContent {
+  if (!key.startsWith("custom.")) {
+    const role = key as BrandFontRole;
+    return { ...draft, type: { ...draft.type, [role]: { ...draft.type[role], ...next } } };
+  }
+  const index = Number(key.slice(7));
+  return { ...draft, type: { ...draft.type, custom: draft.type.custom.map((font, at) => (at === index ? { ...font, ...next } : font)) } };
+}
+
 /**
  * Owner Brand kit editor (#240), formerly a read-only mirror of BRAND.md (#159).
  *
@@ -127,8 +147,8 @@ export function BrandKit() {
     const { data, error } = await requestJson<{ kit: BrandKitSaved | null; versions: Omit<BrandKitVersion, "content">[]; defaults: BrandKitContent }>(BRAND_KIT_API, { headers: { Accept: "application/json" }, cache: "no-store" });
     if (data) {
       const loaded = data.kit?.content ?? data.defaults;
-      // Kits saved before the code font role existed have no `type.code`; show the default until the next save.
-      const start = loaded.type.code ? loaded : { ...loaded, type: { ...loaded.type, code: DEFAULT_CODE_FONT } };
+      // Kits saved before the code role or added font types existed lack them; show the defaults until the next save.
+      const start = { ...loaded, type: { ...loaded.type, code: loaded.type.code ?? DEFAULT_CODE_FONT, custom: loaded.type.custom ?? [] } };
       setSaved(data.kit);
       setVersions(data.versions);
       setContent(start);
@@ -220,15 +240,15 @@ export function BrandKit() {
   };
 
   /** Uploads a font file for one typeface role. */
-  const uploadFont = async (role: BrandFontRole, file: File | undefined) => {
+  const uploadFont = async (key: FontKey, file: File | undefined) => {
     if (!file) return;
-    const field = `type.${role}.file`;
+    const field = `type.${key}.file`;
     setUploading(field);
     const result = await uploadAsset(file, "font");
     setUploading(null);
     if (typeof result === "string") { setErrors([{ field, message: result }]); setMessage(result); return; }
     setErrors((current) => current.filter((error) => error.field !== field));
-    update((draft) => ({ ...draft, type: { ...draft.type, [role]: { ...draft.type[role], file: { id: result.id, name: result.name } } } }));
+    update((draft) => withFont(draft, key, { file: { id: result.id, name: result.name } }));
     setMessage("Font uploaded. Save to keep it.");
   };
 
@@ -247,12 +267,14 @@ export function BrandKit() {
 
   const pairs = approvedBrandPairs(content.colors);
   // Uploaded fonts preview under their own names so they never clash with fonts the page already uses.
-  const previewFamily = (role: BrandFontRole) => `brand-kit-preview-${role}`;
+  const previewFamily = (key: FontKey) => `brand-kit-preview-${key.replace(".", "-")}`;
   /** Sample text for a font preview; the code role shows characters that are easy to confuse. */
-  const specimenText = (role: BrandFontRole) => (role === "code" ? "const a = 0O; 1lI {}" : "Aa The quick brown fox");
-  const previewStack = (role: BrandFontRole, font: BrandFont) => (font.file ? `"${previewFamily(role)}", ` : "") + brandFontStack(font);
-  const fontFaces = BRAND_FONT_ROLES.map(({ role }) => role).filter((role) => content.type[role].file)
-    .map((role) => `@font-face{font-family:"${previewFamily(role)}";src:url("${assetUrl(content.type[role].file!.id)}");font-display:swap}`).join("");
+  const specimenText = (key: FontKey) => (key === "code" ? "const a = 0O; 1lI {}" : "Aa The quick brown fox");
+  const previewStack = (key: FontKey, font: BrandFont) => (font.file ? `"${previewFamily(key)}", ` : "") + brandFontStack(font);
+  const fontKeys: FontKey[] = [...BRAND_FONT_ROLES.map(({ role }) => role), ...content.type.custom.map((_, index) => `custom.${index}` as const)];
+  const fontFaces = fontKeys.filter((key) => fontAt(content, key).file)
+    .map((key) => `@font-face{font-family:"${previewFamily(key)}";src:url("${assetUrl(fontAt(content, key).file!.id)}");font-display:swap}`).join("");
+  const customIndex = (key: FontKey) => (key.startsWith("custom.") ? Number(key.slice(7)) : -1);
 
   /** One image slot (logo, dark logo or banner): preview, upload, alt text, and Remove. */
   const imageField = (field: string, label: string, picture: BrandImage | null, place: (picture: BrandImage | null) => void, hint: string, dark = false) => (
@@ -299,12 +321,40 @@ export function BrandKit() {
   };
 
   /** Family, fallback and optional font file for one typeface role. */
-  const fontField = (role: BrandFontRole, label: string) => {
-    const font = content.type[role];
-    const set = (next: Partial<BrandFont>) => update((draft) => ({ ...draft, type: { ...draft.type, [role]: { ...draft.type[role], ...next } } }));
+  /** Platform checkboxes and the name field for an owner-added font type. */
+  const customFontFields = (index: number, font: BrandCustomFont) => {
+    const field = `type.custom.${index}`;
+    const set = (next: Partial<BrandCustomFont>) => update((draft) => withFont(draft, `custom.${index}`, next));
+    return <>
+      <div className="home-field">
+        <label htmlFor={brandFieldId(`${field}.label`)}>Font type name</label>
+        <input id={brandFieldId(`${field}.label`)} type="text" value={font.label} maxLength={40} {...invalid(`${field}.label`)} onChange={(event) => set({ label: event.currentTarget.value })} />
+        <p className="home-hint">Such as Display, Captions or Signature.</p>
+        {errorText(`${field}.label`)}
+      </div>
+      <fieldset className="brand-font-platforms" id={brandFieldId(`${field}.platforms`)} tabIndex={-1} aria-describedby={fieldError(`${field}.platforms`) ? `${brandFieldId(`${field}.platforms`)}-error` : undefined}>
+        <legend>Used on</legend>
+        {BRAND_FONT_PLATFORMS.map((platform) => (
+          <label key={platform} className="brand-font-platform">
+            <input type="checkbox" checked={font.platforms.includes(platform)}
+              onChange={(event) => { const on = event.currentTarget.checked; set({ platforms: BRAND_FONT_PLATFORMS.filter((item) => item === platform ? on : font.platforms.includes(item)) }); }} />
+            {platform}
+          </label>
+        ))}
+        {errorText(`${field}.platforms`)}
+      </fieldset>
+    </>;
+  };
+
+  const fontField = (key: FontKey, label: string) => {
+    const font = fontAt(content, key);
+    const role = key;
+    const index = customIndex(key);
+    const set = (next: Partial<BrandFont>) => update((draft) => withFont(draft, key, next));
     return (
       <fieldset className="brand-font">
         <legend>{label}</legend>
+        {index >= 0 ? customFontFields(index, font as BrandCustomFont) : null}
         <p className="brand-specimen" style={{ fontFamily: previewStack(role, font) }} aria-hidden="true">{specimenText(role)}</p>
         <div className="home-field">
           <label htmlFor={brandFieldId(`type.${role}.family`)}>Font family</label>
@@ -325,6 +375,11 @@ export function BrandKit() {
           {errorText(`type.${role}.file`)}
           {font.file ? <button type="button" className="home-remove" onClick={() => set({ file: null })}>Remove font file</button> : null}
         </div>
+        {index >= 0 ? (
+          <button type="button" className="home-remove" onClick={() => update((draft) => ({ ...draft, type: { ...draft.type, custom: draft.type.custom.filter((_, at) => at !== index) } }))}>
+            Remove font type<span className="visually-hidden"> {label}</span>
+          </button>
+        ) : null}
       </fieldset>
     );
   };
@@ -486,11 +541,19 @@ export function BrandKit() {
               <h3 id="brand-fonts-heading">Fonts</h3>
               {editToggle(fontsEdit, "fonts")}
             </div>
-            <p className="home-hint brand-rules-description">Heading and body typefaces, with fallbacks for devices that do not have them. They print in the brand book and BRAND.md.</p>
+            <p className="home-hint brand-rules-description">Heading, body and code typefaces, plus any font types you add for specific platforms, with fallbacks for devices that do not have them. They print in the brand book and BRAND.md.</p>
             {fontsEdit.open ? <>
             <div className="brand-fonts">
               {BRAND_FONT_ROLES.map(({ role, label }) => <div key={role}>{fontField(role, label)}</div>)}
+              {content.type.custom.map((font, index) => <div key={`custom-${index}`}>{fontField(`custom.${index}`, font.label.trim() || `Added font type ${index + 1}`)}</div>)}
             </div>
+            <button type="button" className="studio-button studio-button-secondary" disabled={content.type.custom.length >= BRAND_LIMITS.customFonts}
+              onClick={() => {
+                update((draft) => ({ ...draft, type: { ...draft.type, custom: [...draft.type.custom, { label: "", family: "", fallback: "", file: null, platforms: [] }] } }));
+                const next = content.type.custom.length;
+                requestAnimationFrame(() => document.getElementById(brandFieldId(`type.custom.${next}.label`))?.focus());
+              }}>Add a font type</button>
+            {content.type.custom.length >= BRAND_LIMITS.customFonts ? <p className="home-hint">Up to {BRAND_LIMITS.customFonts} added font types.</p> : null}
             <div className="home-field">
               <label htmlFor={brandFieldId("type.notes")}>Type notes (optional)</label>
               <input id={brandFieldId("type.notes")} type="text" value={content.type.notes} maxLength={400} {...invalid("type.notes")}
@@ -500,13 +563,15 @@ export function BrandKit() {
             </div>
             </> : <>
               <ul className="brand-font-view" aria-labelledby="brand-fonts-heading">
-                {BRAND_FONT_ROLES.map(({ role, label }) => {
-                  const font = content.type[role];
+                {fontKeys.map((key) => {
+                  const font = fontAt(content, key);
+                  const added = "platforms" in font ? font : null;
                   return (
-                    <li key={role}>
-                      <span className="brand-font-view-role">{label}</span>
-                      <p className="brand-specimen" style={{ fontFamily: previewStack(role, font) }} aria-hidden="true">{specimenText(role)}</p>
-                      <p className="brand-font-view-family"><strong>{font.family}</strong> <span className="home-hint">then {font.fallback}</span></p>
+                    <li key={key}>
+                      <span className="brand-font-view-role">{added ? added.label : BRAND_FONT_ROLES.find((item) => item.role === key)?.label}</span>
+                      {added ? <p className="home-hint">Used on {added.platforms.join(", ") || "no platform yet"}</p> : null}
+                      <p className="brand-specimen" style={{ fontFamily: previewStack(key, font) }} aria-hidden="true">{specimenText(key)}</p>
+                      <p className="brand-font-view-family"><strong>{font.family || "No family yet"}</strong>{font.fallback ? <> <span className="home-hint">then {font.fallback}</span></> : null}</p>
                       <p className="home-hint">{font.file ? `Font file: ${font.file.name}` : "No font file; uses installed fonts."}</p>
                     </li>
                   );

@@ -666,3 +666,9 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .brand-font-view p{margin:0}
 .brand-font-view-family{font-size:15px;overflow-wrap:anywhere}
 .brand-kit .brand-section-head h3{margin:0;font-size:16px}
+
+/* Added font types (#240): the platforms a type is used on, as a wrapping row of checkboxes. */
+.brand-font-platforms{display:flex;flex-wrap:wrap;gap:4px 14px;min-width:0;margin:0;padding:0;border:0}
+.brand-font-platforms legend{padding:0;margin-bottom:4px;font-size:14px;font-weight:600}
+.brand-font-platform{display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:14px}
+.brand-font-platforms .home-error{flex-basis:100%;margin:0}

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   BRAND_KIT_API,
+  BRAND_LIMITS,
   DEFAULT_BRAND_KIT,
   approvedBrandPairs,
   brandSectionOf,
@@ -251,5 +252,41 @@ test('the code font role is validated, defaulted for older kits, and printed in 
 
   const editor = await readFile(new URL('../components/brand-kit.tsx', import.meta.url), 'utf8');
   assert.match(editor, /BRAND_FONT_ROLES\.map\(\(\{ role, label \}\) => <div key=\{role\}>\{fontField\(role, label\)\}<\/div>\)/);
-  assert.match(editor, /code: DEFAULT_CODE_FONT/, 'older kits show the default code font in the editor');
+  assert.match(editor, /code: loaded\.type\.code \?\? DEFAULT_CODE_FONT/, 'older kits show the default code font in the editor');
+});
+
+test('owner-added font types need a name and at least one platform, and print in both downloads', async () => {
+  const older = clone(DEFAULT_BRAND_KIT);
+  delete older.type.custom;
+  assert.deepEqual(validateBrandKit(older).content.type.custom, [], 'kits saved before added font types have none');
+
+  const kit = clone(DEFAULT_BRAND_KIT);
+  kit.type.custom = [{ label: 'Display', family: 'Playfair Display', fallback: 'Georgia, serif', file: null, platforms: ['Canva', 'Not a platform', 'Gmail'] }];
+  const checked = validateBrandKit(kit);
+  assert.equal(checked.ok, true);
+  assert.deepEqual(checked.content.type.custom[0].platforms, ['Gmail', 'Canva'], 'unknown platforms are dropped and the rest kept in platform order');
+  assert.match(renderBrandMarkdown(checked.content, null), /^- Display \(Gmail, Canva\): Playfair Display \(fallback: Georgia, serif\)$/m);
+  assert.match(renderBrandBook(checked.content, new Map(), null), /<p class="muted">Display · Gmail, Canva<\/p>/);
+
+  const bad = clone(DEFAULT_BRAND_KIT);
+  bad.type.custom = [
+    { label: '', family: 'Inter', fallback: '', file: null, platforms: [] },
+    { label: 'Headings', family: 'Inter', fallback: '', file: null, platforms: ['Canva'] },
+  ];
+  const refused = validateBrandKit(bad);
+  assert.equal(refused.ok, false);
+  const fields = refused.errors.map((error) => error.field);
+  assert.ok(fields.includes('type.custom.0.label'));
+  assert.ok(fields.includes('type.custom.0.platforms'));
+  assert.ok(fields.includes('type.custom.1.label'), 'an added type cannot reuse a fixed role name');
+  assert.equal(brandSectionOf('type.custom.0.platforms'), 'type');
+
+  const tooMany = clone(DEFAULT_BRAND_KIT);
+  tooMany.type.custom = Array.from({ length: BRAND_LIMITS.customFonts + 1 }, (_, index) => ({ label: `Type ${index}`, family: 'Inter', fallback: '', file: null, platforms: ['Canva'] }));
+  assert.ok(validateBrandKit(tooMany).errors.some((error) => error.field === 'type.custom'));
+
+  const editor = await readFile(new URL('../components/brand-kit.tsx', import.meta.url), 'utf8');
+  assert.match(editor, />Add a font type<\/button>/);
+  assert.match(editor, /BRAND_FONT_PLATFORMS\.map\(\(platform\) =>/);
+  assert.match(editor, /<legend>Used on<\/legend>/);
 });
