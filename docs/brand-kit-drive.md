@@ -10,6 +10,10 @@ The Worker signs in to Drive as a Google service account: a Google identity
 for a program rather than a person. It can only reach files shared with it,
 so it can edit BRAND.md and nothing else.
 
+The kit is one brand (the current GemsForge brand) and a reference only: it
+does not restyle the studio, the site, or Templates. See **Scope** under
+Brand kit in the README.
+
 ## What is set up today
 
 Recorded so nobody has to rediscover it. None of these values are secrets.

@@ -54,13 +54,17 @@ The list starts empty, so the page shows nothing until products are added. Publi
 
 **Brand kit** (`/admin/brand-kit`, #159, editable since #240) is where the owner keeps the brand. The studio is the source of truth; it started from the company Drive `BRAND.md` (`BRAND_SOURCE` in `lib/brand-guide.ts` records which revision).
 
-- **Editable:** brand name and tagline, logo and dark-background logo, banners, logo rules, brand colors (with the AA contrast pairs computed from them), heading and body fonts (optional uploaded font files), type notes, voice rules, and contact identities.
+- **Editable:** brand name and tagline, logo and dark-background logo, banners, logo rules, brand colors (with the AA contrast pairs computed from them), heading, body and code fonts plus up to six added font types assigned to platforms (optional uploaded font files), type notes, voice rules, and contact identities.
 - **Read-only for now:** the audience rules, previews and platform treatments.
 - **Saving:** owner-only, versioned with restore, and a stale window gets a conflict instead of overwriting. Data and uploads live in R2 under `brand-kit/` (`lib/brand-kit-server.ts`).
 - **Downloads:** a self-contained brand book (print it to PDF) and a generated `BRAND.md`.
 - **Update BRAND.md in Drive:** replaces the Drive file with the saved kit through a Google service account, and asks first if the file was edited in Drive. First-time setup, what is configured today, and troubleshooting are in [docs/brand-kit-drive.md](docs/brand-kit-drive.md).
 
-The studio does not write Gmail templates, Canva, or mail signatures. Run `npm run test:admin` after brand changes; it covers validation, contrast pairs, both downloads, the API, and the Drive update.
+The studio does not write Gmail templates, Canva, or mail signatures.
+
+**Scope: one brand, a reference only.** There is a single Brand kit: the current GemsForge brand. Do not add multiple or per-client brand kits. Saving the kit does not restyle the studio, the public site, or **Templates**: the studio and site use their own CSS, and the client email still reads the fixed palette in `lib/brand-guide.ts`. Applying the kit to the app (studio theme, site colors and fonts, email colors) is planned work that needs new studio settings to choose what the kit drives; until then the kit only feeds its own downloads and the Drive `BRAND.md`.
+
+Run `npm run test:admin` after brand changes; it covers validation, contrast pairs, both downloads, the API, and the Drive update.
 
 ## Client email templates
 

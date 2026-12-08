@@ -9,6 +9,12 @@
  * Audience rules and platform treatments stay read-only here; they are written
  * into BRAND.md and the brand book from `lib/brand-guide.ts` as they are.
  *
+ * Scope: there is one kit, the current GemsForge brand; do not add multiple or
+ * per-client kits. The saved kit is a reference: nothing outside the Brand kit
+ * reads it, so it does not restyle the studio, the site, or the email
+ * templates (those still use `lib/brand-guide.ts`). Making it drive the app
+ * needs new studio settings first.
+ *
  * Kept free of framework imports so Node tests can check the rules directly.
  * Every value that reaches HTML or Markdown is escaped by the renderers below.
  */

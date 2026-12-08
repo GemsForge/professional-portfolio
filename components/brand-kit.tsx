@@ -125,6 +125,10 @@ function withFont(draft: BrandKitContent, key: FontKey, next: Partial<BrandCusto
  * an earlier save. The side panel downloads the brand book (one HTML file that
  * prints to PDF) and a generated BRAND.md, both from the last save.
  *
+ * One kit only, and a reference: saving does not restyle the studio, the
+ * site or Templates (see `lib/brand-kit-content.ts`); driving the app from it
+ * needs new studio settings.
+ *
  * Audience rules, previews and platform treatments stay read-only from
  * `lib/brand-guide.ts`. Panel layout (#235): the outline picks one section,
  * draft state, History and Save sit in the studio top bar, and an error
