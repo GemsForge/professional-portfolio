@@ -325,3 +325,26 @@ test('the Dev Wiki library uses the GemsForge Studio frame and panel layout (#23
   assert.match(directory, /<SiteHeader pathname="\/knowledge\/" \/>/);
   assert.match(studioCss, /\.knowledge-studio \.wiki-rail\{grid-area:outline/);
 });
+
+test('the handbook reader uses the GemsForge Studio frame and panel layout for the owner (#235)', async () => {
+  const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
+  const [reader, moduleRoute, studioCss, publicReader] = await Promise.all([
+    read('../components/knowledge-reader.tsx'),
+    read('../app/admin/knowledge/[module]/page.tsx'),
+    read('../app/admin/studio.css'),
+    read('../app/knowledge/[id]/page.tsx'),
+  ]);
+  assert.match(moduleRoute, /<StudioShell activeId="dev-wiki">\s*<KnowledgeReader id=\{id\} \/>/);
+  assert.match(publicReader, /<KnowledgeReader id=\{id\} publicMode \/>/);
+  const ownerView = reader.split('if (studio) {')[1]?.split('\n  return <>')[0] ?? '';
+  assert.match(ownerView, /createPortal\(actions, actionsSlot\)/);
+  assert.match(ownerView, /className="ws-grid ws-pane-grid reader-studio-grid"/);
+  assert.match(ownerView, /<nav className="reader-pages"/);
+  assert.match(ownerView, /<aside className="ws-aside reader-contents" aria-label="Handbook navigation">/);
+  assert.doesNotMatch(ownerView, /<SiteHeader|<SiteFooter|<main\b|reader-view-menu/, 'the studio shell supplies the header and main landmark');
+  assert.match(reader, /aria-orientation=\{studio \? "vertical" : undefined\}/);
+  assert.match(reader, /event\.key === "ArrowDown"/);
+  assert.match(studioCss, /\.reader-pages\{grid-area:outline/);
+  assert.match(ownerView, /\{download\}Markdown/);
+  assert.match(studioCss, /\.ws-bar-optional\{position:absolute/);
+});

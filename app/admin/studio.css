@@ -206,6 +206,8 @@
   .ws-actions{width:100%}
   .ws-draft-state{flex-basis:100%;margin:0;font-size:13px}
   .ws-bar-button{flex:1 1 0;min-width:0;min-height:44px;padding:0 8px}
+  /* Words a phone button can drop and still make sense; kept for screen readers. */
+  .ws-bar-optional{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 }
 /* Main column plus side panel (#235: Content promotion, Dashboard). Declared after the .ws-grid breakpoints so these areas win;
    the side panel moves under the main column below 1280px, where both need the width. */
@@ -437,7 +439,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 @media (min-width:1280px){.wiki-studio-grid{grid-template-columns:200px minmax(0,1fr) minmax(280px,340px)}}
 .knowledge-studio .library-section{padding:0;border-top:0}
 .wiki-shelves .library-shelves{grid-template-columns:minmax(0,1fr);gap:24px;padding:0}
-.wiki-shelves .library-panel{scroll-margin-top:calc(var(--studio-topbar-h,56px) + 16px)}
+.wiki-shelves .library-panel{scroll-margin-top:0}
 .wiki-shelves .library-panel h2{font-size:18px}
 .wiki-module-nav ul{display:grid;gap:2px;margin:0;padding:0;list-style:none}
 .wiki-module-nav a{display:flex;align-items:center;min-height:44px;padding:8px 12px;border-radius:6px;color:var(--ink);text-decoration:none}
@@ -461,3 +463,29 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
   .wiki-module-nav a[aria-current]{box-shadow:inset 0 -3px 0 var(--accent-text)}
 }
 @media (max-width:650px){.wiki-shelves .library-shelves{grid-template-columns:minmax(0,1fr)}}
+/* Handbook reader (#235): pages | the page | search and contents. Headings clear the studio top bar through the scroll-padding in components/studio-shell.css.
+   Below 1280px the page list becomes a wrapping row above the page, and search and contents move under it. */
+.knowledge-studio-reader{padding:0}
+@media (min-width:1280px){.reader-studio-grid{grid-template-columns:220px minmax(0,1fr) minmax(260px,300px)}}
+.reader-pages{grid-area:outline;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px);display:grid;gap:8px;max-height:calc(100vh - var(--studio-topbar-h,56px) - 32px);overflow:auto}
+.reader-pages h2,.reader-contents .knowledge-toc h2{margin:0;font-size:15px;color:var(--muted)}
+.reader-pages [role="tablist"]{display:grid;gap:2px}
+.reader-pages [role="tab"]{width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:6px;background:transparent;color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.reader-pages [role="tab"]:hover{background:var(--surface-3)}
+.reader-pages [role="tab"][aria-selected="true"]{background:var(--surface-3);font-weight:700;box-shadow:inset 3px 0 0 var(--accent-text)}
+.reader-pages [role="tab"]:focus-visible{outline:3px solid var(--focus);outline-offset:-2px}
+.knowledge-studio-reader .knowledge-reader-content{max-width:none;margin:0;padding:clamp(20px,3vw,40px);border-color:var(--line);background:var(--surface)}
+.knowledge-studio-reader .knowledge-reader-content :is(h2,h3,h4,h5,h6){scroll-margin-top:0}
+.reader-contents{max-height:calc(100vh - var(--studio-topbar-h,56px) - 32px);overflow:auto}
+.reader-contents .knowledge-toc h2{margin-top:16px}
+.reader-contents .knowledge-toc ol{max-height:none;overflow:visible}
+.knowledge-studio-reader .knowledge-html-preview{height:calc(100vh - var(--studio-topbar-h,56px) - 180px)}
+@media (max-width:1279px){
+  .reader-pages{position:static;max-height:none}
+  .reader-pages [role="tablist"]{display:flex;flex-wrap:wrap;gap:6px}
+  .reader-pages [role="tab"]{width:auto;border:1px solid var(--line)}
+  .reader-pages [role="tab"][aria-selected="true"]{box-shadow:inset 0 -3px 0 var(--accent-text)}
+  .reader-contents{max-height:none}
+  .reader-contents .knowledge-toc ol{max-height:320px;overflow:auto}
+}
+@media (max-width:650px){.knowledge-studio-reader .knowledge-reader-content{padding:20px 16px}}
