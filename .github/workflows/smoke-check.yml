@@ -1,0 +1,44 @@
+# Runs the post-deploy smoke check on demand (#234), like the tax client site's
+# staging-smoke workflow. Use it to re-check a site after a Cloudflare change
+# or a rollback without deploying. Read-only: it only sends anonymous requests.
+name: Smoke check
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Site to check
+        type: choice
+        options: [staging, production]
+        default: staging
+      sha:
+        description: Optional commit the site should report on /__version
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    env:
+      TARGET: ${{ inputs.environment }}
+      EXPECTED_SHA: ${{ inputs.sha }}
+      # Production's host is fixed (deploy-production.yml); staging's comes from its environment.
+      BASE_URL: ${{ inputs.environment == 'production' && 'https://www.gemsforge.com' || format('https://{0}', vars.STAGING_ALLOWED_HOST) }}
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Check the deployed site
+        run: |
+          args=("$BASE_URL" --target "$TARGET")
+          if [ -n "$EXPECTED_SHA" ]; then args+=(--sha "$EXPECTED_SHA"); fi
+          node scripts/smoke-check.mjs "${args[@]}"
