@@ -56,7 +56,12 @@ flowchart LR
    PR head is not that commit, or the commit is not on `staging`. Do not add
    commits to a release branch. Fix forward on `staging` and cut a new one.
 4. If the release adds a file under `migrations/`, run **Actions → Back up
-   inbox database → production** first and keep the run link (#234).
+   inbox database** with **Branch: `main`** and **Environment: production**
+   first, and keep the run link (#234, #244). It must run from `main`: the
+   `production` environment only allows `main`, so a run from `staging` is
+   refused. The first release after #234 is the exception, because the
+   workflow is not on `main` until it merges; for that release, rely on D1
+   Time Travel.
 5. Check the staging site one last time, then merge the release PR. **This
    deploys production.** The run lints and tests, builds, confirms the build
    names only the production Worker, domains, bucket and Access app, applies
