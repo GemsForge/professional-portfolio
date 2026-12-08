@@ -3,11 +3,11 @@
 // Native anchors on purpose: owner routes use full browser navigation, like the rest of the studio.
 /* eslint-disable @next/next/no-html-link-for-pages */
 import { useEffect, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { ConfigurationsSection } from "@/components/settings-configurations";
 import { WorkspaceOutline, type WorkspaceSection } from "@/components/workspace-outline";
 import { DEFAULT_HOMEPAGE_CONTENT, SITE_CONTENT_API, requestJson, type HomepageContent } from "@/lib/homepage-content";
 import { SITE_NAV_LINKS } from "@/lib/site-nav";
 import { DEFAULT_SITE_THEME, SITE_THEMES, STUDIO_THEME_API, renderSiteThemeCss, siteTheme, type SiteThemeId } from "@/lib/site-theme";
-import { AVAILABLE_STUDIO_TOOLS } from "@/lib/studio-tools";
 
 const JSON_HEADERS = { Accept: "application/json", "Content-Type": "application/json" };
 /** Id of the pane the outline switches. */
@@ -20,9 +20,6 @@ const SECTIONS: readonly WorkspaceSection<SectionId>[] = [
   { id: "identity", label: "Site identity" },
   { id: "projects", label: "Connected projects" },
 ];
-
-/** Studio tools that configure what visitors see; listed under Configurations. */
-const CONFIGURATION_TOOL_IDS = ["booking", "site-content", "content-promotion", "brand-kit", "templates", "project-assets"];
 
 /** Aura Logbook's theme ids (AuraLogbook.Api InterfaceThemeValues) and the Studio theme each maps to, if any. */
 const AURA_THEMES: readonly { id: string; studio?: SiteThemeId }[] = [
@@ -138,24 +135,6 @@ function ThemeChip({ id }: { id: SiteThemeId }) {
   return <span className="theme-chip" style={style} aria-hidden="true" />;
 }
 
-/** Links to every studio tool that changes what visitors see. */
-function ConfigurationsSection() {
-  const tools = CONFIGURATION_TOOL_IDS.map((id) => AVAILABLE_STUDIO_TOOLS.find((tool) => tool.id === id)).filter((tool) => tool !== undefined);
-  return (
-    <section className="settings-card" aria-labelledby="configurations-heading">
-      <h2 id="configurations-heading">Configurations</h2>
-      <p className="home-hint">Each setting keeps its own draft, preview and publish history in its tool.</p>
-      <ul className="settings-links">
-        {tools.map((tool) => (
-          <li key={tool.id}>
-            <a href={tool.href}><strong>{tool.label}</strong></a>
-            <span>{tool.description}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 /** Read-only summary of who the site presents, from the published homepage; edited in Site content. */
 function IdentitySection() {

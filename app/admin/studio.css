@@ -440,6 +440,10 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .settings-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .settings-card-action{min-height:36px;padding:6px 14px;font-size:14px}
 .settings-card .home-status:empty{display:none}
+/* A group inside a settings card (Configurations: Booking link, Other settings), separated by a rule. */
+.settings-subcard{display:grid;gap:12px;min-width:0;padding-top:14px;border-top:1px solid var(--line)}
+.settings-subcard .home-status:empty{display:none}
+.settings-actions{display:flex;flex-wrap:wrap;gap:8px}
 .theme-picker{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 20px}
 .theme-choices{display:flex;flex-wrap:wrap;gap:2px;margin:0;padding:0;border:0}
 .theme-choice{position:relative;display:grid;justify-items:center;gap:3px;min-width:52px;padding:4px 2px;border-radius:8px;cursor:pointer}

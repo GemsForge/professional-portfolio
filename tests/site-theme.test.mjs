@@ -128,7 +128,14 @@ test('Settings is an owner route in the studio with the Studio theme, configurat
   assert.match(settings, /<div className="ws-grid ws-pane-grid ws-pane-only">/, 'outline and pane only');
   assert.doesNotMatch(settings, /<aside/, 'no read-only theme panel: the picker already shows the current theme');
   assert.doesNotMatch(settings, /createPortal|previewRef|\/publish|Publish theme/, 'no draft, preview or publish step');
-  assert.match(settings, /CONFIGURATION_TOOL_IDS = \["booking"/, 'Configurations links to Booking and the other setting tools');
+  assert.match(settings, /import \{ ConfigurationsSection \} from "@\/components\/settings-configurations"/);
+  const configurations = await readFile(new URL('../components/settings-configurations.tsx', import.meta.url), 'utf8');
+  assert.match(configurations, /bookingPublishBlocker\(content, draft\)/, 'booking in Settings keeps the #168 save → preview → publish contract');
+  assert.match(configurations, /`\$\{BOOKING_API\}\/publish`, \{ method: "POST", headers: JSON_HEADERS, body: JSON\.stringify\(\{ savedAt: draft\.savedAt \}\) \}/, 'Publish sends the exact saved draft');
+  assert.match(configurations, /href=\{`\$\{BOOKING_API\}\/preview\?source=draft`\}/, 'Preview opens the real Contact page with the draft');
+  assert.match(configurations, /requestJson<\{ draft: HomepageDraft \| null; published: HomepageVersion \| null \}>\(SITE_CONTENT_API/, 'Site content status is read live');
+  assert.match(configurations, /`\$\{PROMOTION_API\}\/imports`/, 'Content promotion status is read live');
+  for (const id of ['site-content', 'content-promotion', 'brand-kit', 'templates', 'project-assets']) assert.match(configurations, new RegExp(`id: "${id}", status:`), id);
   assert.match(settings, /const APPEARANCE_KEY = "gf-theme"/, 'device appearance shares the toggle\'s storage key');
   assert.match(settings, /<input className="sr-only" type="radio" name="studio-theme"/, 'color buttons keep a real, focusable radio for keyboards and screen readers');
   assert.match(settings, /useEffect\(\(\) => \{ if \(loaded\) applyLiveTheme\(theme\); \}, \[loaded, theme\]\)/, 'Studio repaints on every pick, but not with the default while the saved theme loads');
