@@ -1,37 +1,55 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { WorkspaceOutline } from "@/components/workspace-outline";
+import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import {
   BRAND_AUDIENCE_RULES,
   BRAND_AUDIENCE_TEST,
-  BRAND_CONTACTS,
-  BRAND_CONTACT_NOTE,
-  BRAND_LOGO_RULES,
-  BRAND_PALETTE,
   BRAND_PLATFORMS,
   BRAND_SOURCE,
-  BRAND_TEXT_AVOID,
-  BRAND_TEXT_PAIRS,
-  BRAND_TYPE_AND_VOICE,
 } from "@/lib/brand-guide";
+import {
+  AA_CONTRAST,
+  BRAND_KIT_API,
+  BRAND_LIMITS,
+  approvedBrandPairs,
+  brandFieldId,
+  brandFontStack,
+  brandSectionOf,
+  validateBrandKit,
+  type BrandBanner,
+  type BrandFont,
+  type BrandImage,
+  type BrandKitContent,
+  type BrandKitFieldError,
+  type BrandKitSaved,
+  type BrandKitVersion,
+} from "@/lib/brand-kit-content";
+import { requestJson } from "@/lib/homepage-content";
 
-/** Brand kit sections in the outline (#235); the pane shows one at a time and Source stays in the aside. */
-type BrandSectionId = "audience" | "palette" | "logo" | "type" | "contacts" | "previews" | "platforms";
+/**
+ * Brand kit sections in the outline (#235, #240). The first four are edited
+ * here; audience rules, previews and platform treatments stay read-only.
+ */
+type BrandSectionId = "logo" | "palette" | "type" | "contacts" | "audience" | "previews" | "platforms";
 const BRAND_SECTIONS: readonly { id: BrandSectionId; label: string }[] = [
-  { id: "audience", label: "Whose brand goes on it" },
-  { id: "palette", label: "Signature greens" },
-  { id: "logo", label: "Logo" },
+  { id: "logo", label: "Logo and banners" },
+  { id: "palette", label: "Brand colors" },
   { id: "type", label: "Type and voice" },
   { id: "contacts", label: "Contact identities" },
+  { id: "audience", label: "Whose brand goes on it" },
   { id: "previews", label: "Previews" },
   { id: "platforms", label: "Platform treatments" },
 ];
-/** Id of the pane the outline switches. */
+/** Id of the pane the outline switches, and of the form the top bar's Save submits. */
 const PANE_ID = "brand-pane";
-
-/** Name of a palette hex, for readable contrast-pair labels. */
-const colorName = (hex: string) => BRAND_PALETTE.find((color) => color.hex === hex)?.name ?? hex;
+const FORM_ID = "brand-form";
+const JSON_HEADERS = { Accept: "application/json", "Content-Type": "application/json" };
+/** Where an uploaded file is served from, owner-only. */
+const assetUrl = (id: string) => `${BRAND_KIT_API}/assets/${encodeURIComponent(id)}`;
+const HEX = /^#[0-9a-f]{6}$/i;
 
 /** Formats the mirrored Drive revision time in UTC so the label never shifts with the viewer's time zone. */
 function sourceRevision() {
@@ -51,26 +69,423 @@ function TableRegion({ label, children }: { label: string; children: ReactNode }
 }
 
 /**
- * Owner Brand kit (#159): a read-only view of the company Drive BRAND.md.
+ * Focuses the input for a field path, or the nearest list it belongs to
+ * (`voice.3` falls back to the `voice` text area).
+ */
+function focusField(field: string) {
+  for (let parts = field.split("."); parts.length; parts = parts.slice(0, -1)) {
+    const element = document.getElementById(brandFieldId(parts.join(".")));
+    if (element) { element.focus(); return; }
+  }
+}
+
+/** Uploads one file to the Brand kit store; returns the stored id and name, or an error message. */
+async function uploadAsset(file: File, kind: "image" | "font"): Promise<{ id: string; name: string } | string> {
+  const form = new FormData();
+  form.set("file", file);
+  form.set("kind", kind);
+  const response = await fetch(`${BRAND_KIT_API}/assets`, { method: "POST", body: form, headers: { Accept: "application/json" } }).catch(() => null);
+  const data = await response?.json().catch(() => null) as { asset?: { id: string; name: string }; error?: string } | null;
+  return response?.ok && data?.asset ? data.asset : data?.error ?? "Could not upload that file. Try again.";
+}
+
+/**
+ * Owner Brand kit editor (#240), formerly a read-only mirror of BRAND.md (#159).
  *
- * Shows which Drive revision it mirrors, the palette with its approved text
- * pairs, logo, type and voice rules, the audience rules (correspondence,
- * review copy, final client asset), the four contact roles, platform
- * treatments, and three representative previews. It has no form and calls no
- * API; changes are made in BRAND.md first and then reconciled here.
+ * The owner edits the logo and banners (uploads with alt text), brand colors
+ * (approved text pairs are computed, not typed), fonts (family, fallback and
+ * an optional uploaded file) with voice guidelines, and contact identities.
+ * Save keeps the kit in R2 as the studio's source of truth; History restores
+ * an earlier save. The side panel downloads the brand book (one HTML file that
+ * prints to PDF) and a generated BRAND.md, both from the last save.
  *
- * Panel layout (#235): an outline picks one section for the main pane, and the
- * Source details sit in an aside beside it (below it under 1280px). Hidden
- * sections stay in the DOM with the `hidden` attribute, so their order and
- * markup do not change.
+ * Audience rules, previews and platform treatments stay read-only from
+ * `lib/brand-guide.ts`. Panel layout (#235): the outline picks one section,
+ * draft state, History and Save sit in the studio top bar, and an error
+ * summary link opens the section that holds the field before focusing it.
  */
 export function BrandKit() {
-  const [section, setSection] = useState<BrandSectionId>("audience");
+  const [section, setSection] = useState<BrandSectionId>("logo");
+  const [content, setContent] = useState<BrandKitContent | null>(null);
+  const [saved, setSaved] = useState<BrandKitSaved | null>(null);
+  const [baseline, setBaseline] = useState("");
+  const [versions, setVersions] = useState<Omit<BrandKitVersion, "content">[]>([]);
+  const [errors, setErrors] = useState<BrandKitFieldError[]>([]);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(true);
+  const [uploading, setUploading] = useState<string | null>(null);
+  const historyRef = useRef<HTMLDialogElement>(null);
+  const actionsSlot = useStudioActionsSlot();
+
+  const load = useCallback(async () => {
+    const { data, error } = await requestJson<{ kit: BrandKitSaved | null; versions: Omit<BrandKitVersion, "content">[]; defaults: BrandKitContent }>(BRAND_KIT_API, { headers: { Accept: "application/json" }, cache: "no-store" });
+    if (data) {
+      const start = data.kit?.content ?? data.defaults;
+      setSaved(data.kit);
+      setVersions(data.versions);
+      setContent(start);
+      setBaseline(JSON.stringify(start));
+    } else setMessage(error ?? "Could not load the Brand kit.");
+    setBusy(false);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => (active ? load() : null));
+    return () => { active = false; };
+  }, [load]);
+
+  const dirty = !!content && JSON.stringify(content) !== baseline;
+  // Warn before leaving with unsaved edits; uploads are kept, but the kit is not saved until Save.
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const fieldError = (field: string) => errors.find((error) => error.field === field)?.message;
+  /** Props that tie an input to its error message, if it has one. */
+  const invalid = (field: string) => fieldError(field) ? { "aria-invalid": true, "aria-describedby": `${brandFieldId(field)}-error` } : {};
+  const errorText = (field: string) => fieldError(field) ? <p className="home-error" id={`${brandFieldId(field)}-error`}>{fieldError(field)}</p> : null;
+  const issues = (id: BrandSectionId) => errors.filter((error) => brandSectionOf(error.field) === id).length;
+  const update = (change: (draft: BrandKitContent) => BrandKitContent) => setContent((current) => (current ? change(current) : current));
+
+  /** Validates, then saves; on errors opens the first one's section and focuses the summary. */
+  const save = async () => {
+    if (!content) return;
+    const local = validateBrandKit(content);
+    if (!local.ok) {
+      flushSync(() => { setErrors(local.errors); setSection(brandSectionOf(local.errors[0].field)); });
+      setMessage("Fix the highlighted fields and try again.");
+      document.getElementById("brand-error-heading")?.focus();
+      return;
+    }
+    setBusy(true);
+    const { data, error, errors: serverErrors } = await requestJson<{ saved: BrandKitSaved }>(BRAND_KIT_API, {
+      method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ content: local.content, baseSavedAt: saved?.savedAt ?? null }),
+    });
+    setBusy(false);
+    if (!data) { setErrors((serverErrors as BrandKitFieldError[] | undefined) ?? []); setMessage(error ?? "Could not save the Brand kit."); return; }
+    setErrors([]);
+    setSaved(data.saved);
+    setContent(data.saved.content);
+    setBaseline(JSON.stringify(data.saved.content));
+    setMessage("Saved. Downloads now use this version.");
+    const { data: fresh } = await requestJson<{ versions: Omit<BrandKitVersion, "content">[] }>(BRAND_KIT_API, { headers: { Accept: "application/json" }, cache: "no-store" });
+    if (fresh) setVersions(fresh.versions);
+  };
+
+  /** Makes an earlier save the kit again; asks first when there are unsaved edits. */
+  const restore = async (versionId: string) => {
+    if (dirty && !window.confirm("Restoring replaces your unsaved changes. Restore this version?")) return;
+    setBusy(true);
+    const { data, error } = await requestJson<{ saved: BrandKitSaved }>(`${BRAND_KIT_API}/restore`, {
+      method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ versionId, baseSavedAt: saved?.savedAt ?? null }),
+    });
+    setMessage(data ? "Restored. That version is the Brand kit again." : error ?? "Could not restore.");
+    historyRef.current?.close();
+    await load();
+  };
+
+  /** Uploads an image and places it with `place`; keeps the field's alt text if it had one. */
+  const uploadImage = async (field: string, file: File | undefined, place: (picture: BrandImage) => void, previous: BrandImage | null) => {
+    if (!file) return;
+    setUploading(field);
+    const result = await uploadAsset(file, "image");
+    setUploading(null);
+    if (typeof result === "string") { setErrors([{ field, message: result }]); setMessage(result); return; }
+    setErrors((current) => current.filter((error) => error.field !== field));
+    place({ id: result.id, alt: previous?.alt ?? "" });
+    setMessage("Uploaded. Add alt text, then save.");
+  };
+
+  /** Uploads a font file for one typeface role. */
+  const uploadFont = async (role: "headings" | "body", file: File | undefined) => {
+    if (!file) return;
+    const field = `type.${role}.file`;
+    setUploading(field);
+    const result = await uploadAsset(file, "font");
+    setUploading(null);
+    if (typeof result === "string") { setErrors([{ field, message: result }]); setMessage(result); return; }
+    setErrors((current) => current.filter((error) => error.field !== field));
+    update((draft) => ({ ...draft, type: { ...draft.type, [role]: { ...draft.type[role], file: { id: result.id, name: result.name } } } }));
+    setMessage("Font uploaded. Save to keep it.");
+  };
+
+  const draftState = busy && !content ? "Loading…" : dirty ? "Unsaved changes" : saved ? `Saved ${new Date(saved.savedAt).toLocaleString()}` : "Not saved yet: starting from BRAND.md";
+  const actions = (
+    <div className="ws-actions">
+      <p className="ws-draft-state">{draftState}</p>
+      <button type="button" className="ws-bar-button" onClick={() => historyRef.current?.showModal()}>History</button>
+      <button type="submit" form={FORM_ID} className="ws-bar-button ws-bar-primary" disabled={busy || !content}>Save</button>
+    </div>
+  );
+
+  if (!content) {
+    return <div className="brand-kit ws-editor">{actionsSlot ? createPortal(actions, actionsSlot) : actions}<p className="home-status" role="status" aria-live="polite">{message || "Loading the Brand kit…"}</p></div>;
+  }
+
+  const pairs = approvedBrandPairs(content.colors);
+  // Uploaded fonts preview under their own names so they never clash with fonts the page already uses.
+  const previewFamily = (role: "headings" | "body") => `brand-kit-preview-${role}`;
+  const previewStack = (role: "headings" | "body", font: BrandFont) => (font.file ? `"${previewFamily(role)}", ` : "") + brandFontStack(font);
+  const fontFaces = (["headings", "body"] as const).filter((role) => content.type[role].file)
+    .map((role) => `@font-face{font-family:"${previewFamily(role)}";src:url("${assetUrl(content.type[role].file!.id)}");font-display:swap}`).join("");
+
+  /** One image slot (logo, dark logo or banner): preview, upload, alt text, and Remove. */
+  const imageField = (field: string, label: string, picture: BrandImage | null, place: (picture: BrandImage | null) => void, hint: string, dark = false) => (
+    <div className="brand-image-field">
+      <div className={`brand-image-preview${dark ? " is-dark" : ""}`}>
+        {/* Owner-only uploads served by the Brand kit API; next/image would need a loader for that private route. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {picture ? <img src={assetUrl(picture.id)} alt="" /> : <span className="home-hint">No file yet</span>}
+      </div>
+      <div className="brand-image-controls">
+        <div className="home-field">
+          <label htmlFor={brandFieldId(field)}>{label}</label>
+          <input id={brandFieldId(field)} type="file" accept="image/png,image/jpeg,image/webp" disabled={uploading === field} {...invalid(field)}
+            onChange={(event) => { void uploadImage(field, event.currentTarget.files?.[0], place, picture); event.currentTarget.value = ""; }} />
+          <p className="home-hint">{uploading === field ? "Uploading…" : hint}</p>
+          {errorText(field)}
+        </div>
+        {picture ? <>
+          <div className="home-field">
+            <label htmlFor={brandFieldId(`${field}.alt`)}>Alt text</label>
+            <input id={brandFieldId(`${field}.alt`)} type="text" value={picture.alt} maxLength={160} {...invalid(`${field}.alt`)}
+              onChange={(event) => place({ ...picture, alt: event.currentTarget.value })} />
+            {errorText(`${field}.alt`)}
+          </div>
+          <button type="button" className="home-remove" onClick={() => place(null)}>Remove {label.toLowerCase()}</button>
+        </> : null}
+      </div>
+    </div>
+  );
+
+  /** A one-rule-per-line list (logo rules, voice). */
+  const linesField = (field: "logoRules" | "voice", label: string, hint: string) => (
+    <div className="home-field">
+      <label htmlFor={brandFieldId(field)}>{label}</label>
+      <textarea id={brandFieldId(field)} rows={Math.max(4, content[field].length + 1)} value={content[field].join("\n")} {...invalid(field)}
+        onChange={(event) => update((draft) => ({ ...draft, [field]: event.currentTarget.value.split("\n") }))} />
+      <p className="home-hint">{hint}</p>
+      {errorText(field)}
+      {content[field].map((_, index) => errorText(`${field}.${index}`))}
+    </div>
+  );
+
+  /** Family, fallback and optional font file for one typeface role. */
+  const fontField = (role: "headings" | "body", label: string) => {
+    const font = content.type[role];
+    const set = (next: Partial<BrandFont>) => update((draft) => ({ ...draft, type: { ...draft.type, [role]: { ...draft.type[role], ...next } } }));
+    return (
+      <fieldset className="brand-font">
+        <legend>{label}</legend>
+        <p className="brand-specimen" style={{ fontFamily: previewStack(role, font) }} aria-hidden="true">Aa The quick brown fox</p>
+        <div className="home-field">
+          <label htmlFor={brandFieldId(`type.${role}.family`)}>Font family</label>
+          <input id={brandFieldId(`type.${role}.family`)} type="text" value={font.family} maxLength={60} {...invalid(`type.${role}.family`)} onChange={(event) => set({ family: event.currentTarget.value })} />
+          {errorText(`type.${role}.family`)}
+        </div>
+        <div className="home-field">
+          <label htmlFor={brandFieldId(`type.${role}.fallback`)}>Fallback fonts</label>
+          <input id={brandFieldId(`type.${role}.fallback`)} type="text" value={font.fallback} maxLength={120} {...invalid(`type.${role}.fallback`)} onChange={(event) => set({ fallback: event.currentTarget.value })} />
+          <p className="home-hint">Separate with commas, such as Arial, Helvetica, sans-serif.</p>
+          {errorText(`type.${role}.fallback`)}
+        </div>
+        <div className="home-field">
+          <label htmlFor={brandFieldId(`type.${role}.file`)}>Font file (optional)</label>
+          <input id={brandFieldId(`type.${role}.file`)} type="file" accept=".woff2,.woff,.ttf,.otf" disabled={uploading === `type.${role}.file`} {...invalid(`type.${role}.file`)}
+            onChange={(event) => { void uploadFont(role, event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />
+          <p className="home-hint">{uploading === `type.${role}.file` ? "Uploading…" : font.file ? `Using ${font.file.name}.` : "WOFF2, WOFF, TTF or OTF, up to 2 MB. Upload only fonts your licence lets you embed."}</p>
+          {errorText(`type.${role}.file`)}
+          {font.file ? <button type="button" className="home-remove" onClick={() => set({ file: null })}>Remove font file</button> : null}
+        </div>
+      </fieldset>
+    );
+  };
+
   return (
-    <div className="brand-kit ws-editor">
+    <div className="brand-kit home-editor ws-editor">
+      {actionsSlot ? createPortal(actions, actionsSlot) : actions}
+      {fontFaces ? <style>{fontFaces}</style> : null}
+      <p className="home-status" role="status" aria-live="polite">{message}</p>
+      {errors.length ? (
+        <div className="home-error-summary" role="alert" aria-labelledby="brand-error-heading">
+          <h2 id="brand-error-heading" tabIndex={-1}>Fix {errors.length === 1 ? "this field" : `these ${errors.length} fields`}</h2>
+          <ul>{errors.map((error) => (
+            <li key={error.field + error.message}>
+              <a href={`#${brandFieldId(error.field)}`} onClick={(event) => {
+                // The field may sit in a hidden section: render it first, then focus it.
+                event.preventDefault();
+                flushSync(() => setSection(brandSectionOf(error.field)));
+                focusField(error.field);
+              }}>{error.message}</a>
+            </li>
+          ))}</ul>
+        </div>
+      ) : null}
       <div className="ws-grid ws-pane-grid">
-        <WorkspaceOutline label="Brand kit sections" sections={BRAND_SECTIONS} current={section} controls={PANE_ID} onSelect={setSection} />
-        <div id={PANE_ID} className="ws-pane">
+        <WorkspaceOutline label="Brand kit sections" current={section} controls={PANE_ID} onSelect={setSection}
+          sections={BRAND_SECTIONS.map((item) => ({ ...item, badge: issues(item.id) ? `${issues(item.id)} to fix` : undefined }))} />
+        <form id={FORM_ID} className="ws-pane" noValidate aria-label="Brand kit" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+          <div id={PANE_ID} className="brand-pane">
+          <section aria-labelledby="brand-logo-heading" hidden={section !== "logo"}>
+            <h2 id="brand-logo-heading">Logo and banners</h2>
+            <div className="brand-row-2">
+              <div className="home-field">
+                <label htmlFor={brandFieldId("identity.name")}>Brand name</label>
+                <input id={brandFieldId("identity.name")} type="text" value={content.identity.name} maxLength={80} {...invalid("identity.name")}
+                  onChange={(event) => update((draft) => ({ ...draft, identity: { ...draft.identity, name: event.currentTarget.value } }))} />
+                {errorText("identity.name")}
+              </div>
+              <div className="home-field">
+                <label htmlFor={brandFieldId("identity.tagline")}>Tagline (optional)</label>
+                <input id={brandFieldId("identity.tagline")} type="text" value={content.identity.tagline} maxLength={160} {...invalid("identity.tagline")}
+                  onChange={(event) => update((draft) => ({ ...draft, identity: { ...draft.identity, tagline: event.currentTarget.value } }))} />
+                {errorText("identity.tagline")}
+              </div>
+            </div>
+            {imageField("logo", "Logo", content.logo, (picture) => update((draft) => ({ ...draft, logo: picture })), "PNG, JPEG or WebP, up to 3 MB. SVG is not accepted.")}
+            {imageField("logoOnDark", "Logo for dark backgrounds", content.logoOnDark, (picture) => update((draft) => ({ ...draft, logoOnDark: picture })), "Optional. Shown on a dark tile in the brand book.", true)}
+            {linesField("logoRules", "Logo rules", "One rule per line.")}
+            <h3>Banners</h3>
+            <p className="home-hint">Up to {BRAND_LIMITS.banners}. The first banner also appears on the brand book cover.</p>
+            {errorText("banners")}
+            {content.banners.map((banner, index) => {
+              const place = (picture: BrandImage | null) => update((draft) => ({ ...draft, banners: picture ? draft.banners.map((item, i) => (i === index ? { ...item, ...picture } : item)) : draft.banners.filter((_, i) => i !== index) }));
+              return (
+                <div className="brand-banner" key={banner.id}>
+                  {imageField(`banners.${index}`, `Banner ${index + 1}`, banner, place, "Replace with a new file, or remove it.")}
+                  <div className="home-field">
+                    <label htmlFor={brandFieldId(`banners.${index}.label`)}>Banner {index + 1} label</label>
+                    <input id={brandFieldId(`banners.${index}.label`)} type="text" value={banner.label} maxLength={60} placeholder="Email header" {...invalid(`banners.${index}.label`)}
+                      onChange={(event) => update((draft) => ({ ...draft, banners: draft.banners.map((item, i) => (i === index ? { ...item, label: event.currentTarget.value } : item)) }))} />
+                    {errorText(`banners.${index}.label`)}
+                  </div>
+                </div>
+              );
+            })}
+            {content.banners.length < BRAND_LIMITS.banners ? (
+              <div className="home-field">
+                <label htmlFor={brandFieldId("banners.new")}>Add a banner</label>
+                <input id={brandFieldId("banners.new")} type="file" accept="image/png,image/jpeg,image/webp" disabled={uploading === "banners.new"} {...invalid("banners.new")}
+                  onChange={(event) => { void uploadImage("banners.new", event.currentTarget.files?.[0], (picture) => update((draft) => ({ ...draft, banners: [...draft.banners, { ...picture, label: "" } as BrandBanner] })), null); event.currentTarget.value = ""; }} />
+                <p className="home-hint">{uploading === "banners.new" ? "Uploading…" : "PNG, JPEG or WebP, up to 3 MB."}</p>
+                {errorText("banners.new")}
+              </div>
+            ) : null}
+          </section>
+
+          <section aria-labelledby="brand-palette-heading" hidden={section !== "palette"}>
+            <h2 id="brand-palette-heading">Brand colors</h2>
+            <p className="home-hint">Up to {BRAND_LIMITS.colors} colors, in the order they should appear. Text pairs below are worked out from these colors.</p>
+            {errorText("colors")}
+            <ol className="brand-color-list">
+              {content.colors.map((color, index) => {
+                const set = (next: Partial<typeof color>) => update((draft) => ({ ...draft, colors: draft.colors.map((item, i) => (i === index ? { ...item, ...next } : item)) }));
+                const move = (to: number) => update((draft) => { const colors = [...draft.colors]; const [item] = colors.splice(index, 1); colors.splice(to, 0, item); return { ...draft, colors }; });
+                const name = color.name || `Color ${index + 1}`;
+                return (
+                  <li key={index} className="brand-color-row">
+                    <span className="brand-swatch" style={{ background: HEX.test(color.hex) ? color.hex : "transparent" }} aria-hidden="true" />
+                    <div className="home-field">
+                      <label htmlFor={brandFieldId(`colors.${index}.name`)}>Name</label>
+                      <input id={brandFieldId(`colors.${index}.name`)} type="text" value={color.name} maxLength={40} {...invalid(`colors.${index}.name`)} onChange={(event) => set({ name: event.currentTarget.value })} />
+                      {errorText(`colors.${index}.name`)}
+                    </div>
+                    <div className="home-field brand-hex">
+                      <label htmlFor={brandFieldId(`colors.${index}.hex`)}>Hex</label>
+                      <div className="brand-hex-inputs">
+                        <input type="color" aria-label={`Pick ${name}`} value={HEX.test(color.hex) ? color.hex : "#000000"} onChange={(event) => set({ hex: event.currentTarget.value })} />
+                        <input id={brandFieldId(`colors.${index}.hex`)} type="text" value={color.hex} maxLength={7} spellCheck={false} {...invalid(`colors.${index}.hex`)} onChange={(event) => set({ hex: event.currentTarget.value })} />
+                      </div>
+                      {errorText(`colors.${index}.hex`)}
+                    </div>
+                    <div className="home-field brand-role">
+                      <label htmlFor={brandFieldId(`colors.${index}.role`)}>Role</label>
+                      <input id={brandFieldId(`colors.${index}.role`)} type="text" value={color.role} maxLength={160} {...invalid(`colors.${index}.role`)} onChange={(event) => set({ role: event.currentTarget.value })} />
+                      {errorText(`colors.${index}.role`)}
+                    </div>
+                    <div className="brand-row-actions">
+                      <button type="button" className="home-remove" disabled={index === 0} aria-label={`Move ${name} up`} onClick={() => move(index - 1)}>Up</button>
+                      <button type="button" className="home-remove" disabled={index === content.colors.length - 1} aria-label={`Move ${name} down`} onClick={() => move(index + 1)}>Down</button>
+                      <button type="button" className="home-remove" disabled={content.colors.length === 1} aria-label={`Remove ${name}`} onClick={() => update((draft) => ({ ...draft, colors: draft.colors.filter((_, i) => i !== index) }))}>Remove</button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+            <button type="button" className="studio-button studio-button-secondary" disabled={content.colors.length >= BRAND_LIMITS.colors}
+              onClick={() => update((draft) => ({ ...draft, colors: [...draft.colors, { name: "", hex: "#365e3c", role: "" }] }))}>Add a color</button>
+            <TableRegion label="Text pairs that pass AA">
+            <table className="brand-table">
+              <caption>Text pairs that pass WCAG 2.1 AA ({AA_CONTRAST}:1), strongest first</caption>
+              <thead><tr><th scope="col">Sample</th><th scope="col">Text</th><th scope="col">Background</th><th scope="col">Contrast</th></tr></thead>
+              <tbody>
+                {pairs.map((pair) => (
+                  <tr key={pair.text.hex + pair.background.hex}>
+                    <td><span className="brand-pair" style={{ color: pair.text.hex, background: pair.background.hex }}>Aa sample</span></td>
+                    <td>{pair.text.name || pair.text.hex}</td>
+                    <td>{pair.background.name || pair.background.hex}</td>
+                    <td>{pair.ratio.toFixed(2)}:1</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            </TableRegion>
+            <p className="home-hint">{pairs.length ? "Any combination not listed falls below 4.5:1 and must not carry text." : "No two colors reach 4.5:1 yet. Add a darker or lighter color before using the palette for text."}</p>
+          </section>
+
+          <section aria-labelledby="brand-type-heading" hidden={section !== "type"}>
+            <h2 id="brand-type-heading">Type and voice</h2>
+            <div className="brand-fonts">
+              {fontField("headings", "Headings")}
+              {fontField("body", "Body text")}
+            </div>
+            <div className="home-field">
+              <label htmlFor={brandFieldId("type.notes")}>Type notes (optional)</label>
+              <input id={brandFieldId("type.notes")} type="text" value={content.type.notes} maxLength={400} {...invalid("type.notes")}
+                onChange={(event) => update((draft) => ({ ...draft, type: { ...draft.type, notes: event.currentTarget.value } }))} />
+              <p className="home-hint">For example, which font a platform uses instead.</p>
+              {errorText("type.notes")}
+            </div>
+            {linesField("voice", "Voice guidelines", "One guideline per line.")}
+          </section>
+
+          <section aria-labelledby="brand-contacts-heading" hidden={section !== "contacts"}>
+            <h2 id="brand-contacts-heading">Contact identities</h2>
+            {errorText("contacts")}
+            <ol className="brand-contact-list">
+              {content.contacts.map((contact, index) => {
+                const set = (next: Partial<typeof contact>) => update((draft) => ({ ...draft, contacts: draft.contacts.map((item, i) => (i === index ? { ...item, ...next } : item)) }));
+                return (
+                  <li key={index} className="brand-contact-row">
+                    <div className="home-field">
+                      <label htmlFor={brandFieldId(`contacts.${index}.address`)}>Address</label>
+                      <input id={brandFieldId(`contacts.${index}.address`)} type="email" value={contact.address} maxLength={120} {...invalid(`contacts.${index}.address`)} onChange={(event) => set({ address: event.currentTarget.value })} />
+                      {errorText(`contacts.${index}.address`)}
+                    </div>
+                    <div className="home-field">
+                      <label htmlFor={brandFieldId(`contacts.${index}.role`)}>Use it for</label>
+                      <input id={brandFieldId(`contacts.${index}.role`)} type="text" value={contact.role} maxLength={240} {...invalid(`contacts.${index}.role`)} onChange={(event) => set({ role: event.currentTarget.value })} />
+                      {errorText(`contacts.${index}.role`)}
+                    </div>
+                    <button type="button" className="home-remove" aria-label={`Remove ${contact.address || `address ${index + 1}`}`} onClick={() => update((draft) => ({ ...draft, contacts: draft.contacts.filter((_, i) => i !== index) }))}>Remove</button>
+                  </li>
+                );
+              })}
+            </ol>
+            <button type="button" className="studio-button studio-button-secondary" disabled={content.contacts.length >= BRAND_LIMITS.contacts}
+              onClick={() => update((draft) => ({ ...draft, contacts: [...draft.contacts, { address: "", role: "" }] }))}>Add an address</button>
+            <div className="home-field">
+              <label htmlFor={brandFieldId("contactNote")}>Note (optional)</label>
+              <textarea id={brandFieldId("contactNote")} rows={3} value={content.contactNote} maxLength={400} {...invalid("contactNote")}
+                onChange={(event) => update((draft) => ({ ...draft, contactNote: event.currentTarget.value }))} />
+              {errorText("contactNote")}
+            </div>
+          </section>
+
           <section aria-labelledby="brand-audience-heading" hidden={section !== "audience"}>
             <h2 id="brand-audience-heading">Whose brand goes on it</h2>
             <p className="home-hint">{BRAND_AUDIENCE_TEST}</p>
@@ -83,61 +498,6 @@ export function BrandKit() {
                 </article>
               ))}
             </div>
-          </section>
-
-          <section aria-labelledby="brand-palette-heading" hidden={section !== "palette"}>
-            <h2 id="brand-palette-heading">Signature greens palette</h2>
-            <ul className="brand-swatches">
-              {BRAND_PALETTE.map((color) => (
-                <li key={color.hex}>
-                  <span className="brand-swatch" style={{ background: color.hex }} aria-hidden="true" />
-                  <span><strong>{color.name}</strong> <code>{color.hex}</code><br /><span className="home-hint">{color.role}</span></span>
-                </li>
-              ))}
-            </ul>
-            <TableRegion label="Approved text and background pairs">
-            <table className="brand-table">
-              <caption>Approved text and background pairs (WCAG 2.1 AA needs 4.5:1)</caption>
-              <thead><tr><th scope="col">Sample</th><th scope="col">Text</th><th scope="col">Background</th><th scope="col">Contrast</th></tr></thead>
-              <tbody>
-                {BRAND_TEXT_PAIRS.map((pair) => (
-                  <tr key={pair.text + pair.background}>
-                    <td><span className="brand-pair" style={{ color: pair.text, background: pair.background }}>Aa sample</span></td>
-                    <td>{colorName(pair.text)}</td>
-                    <td>{colorName(pair.background)}</td>
-                    <td>{pair.ratio.toFixed(2)}:1</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            </TableRegion>
-            <p className="home-hint">Never use: {BRAND_TEXT_AVOID.join("; ")}.</p>
-          </section>
-
-          <section aria-labelledby="brand-logo-heading" hidden={section !== "logo"}>
-            <h2 id="brand-logo-heading">Logo</h2>
-            <ul>{BRAND_LOGO_RULES.map((rule) => <li key={rule}>{rule}</li>)}</ul>
-          </section>
-
-          <section aria-labelledby="brand-type-heading" hidden={section !== "type"}>
-              <h2 id="brand-type-heading">Type and voice</h2>
-              <dl className="brand-facts">
-                <div><dt>Body</dt><dd>{BRAND_TYPE_AND_VOICE.body}</dd></div>
-                <div><dt>Headings</dt><dd>{BRAND_TYPE_AND_VOICE.headings}</dd></div>
-              </dl>
-              <ul>{BRAND_TYPE_AND_VOICE.voice.map((line) => <li key={line}>{line}</li>)}</ul>
-            </section>
-
-          <section aria-labelledby="brand-contacts-heading" hidden={section !== "contacts"}>
-            <h2 id="brand-contacts-heading">Contact identities</h2>
-            <TableRegion label="Contact identities">
-            <table className="brand-table">
-              <caption className="visually-hidden">The four GemsForge addresses and what each is for</caption>
-              <thead><tr><th scope="col">Address</th><th scope="col">Use it for</th></tr></thead>
-              <tbody>{BRAND_CONTACTS.map((contact) => <tr key={contact.address}><th scope="row"><code>{contact.address}</code></th><td>{contact.role}</td></tr>)}</tbody>
-            </table>
-            </TableRegion>
-            <p className="home-hint">{BRAND_CONTACT_NOTE}</p>
           </section>
 
           <section aria-labelledby="brand-previews-heading" hidden={section !== "previews"}>
@@ -187,17 +547,41 @@ export function BrandKit() {
             </table>
             </TableRegion>
           </section>
-        </div>
-        <aside className="ws-aside brand-source" aria-labelledby="brand-source-heading">
+          </div>
+        </form>
+        <aside className="ws-aside brand-source" aria-labelledby="brand-export-heading">
+          <h2 id="brand-export-heading">Downloads</h2>
+          <p className="home-hint">{dirty ? "You have unsaved changes. Downloads use the last save, so save first." : saved ? "From the version saved " + new Date(saved.savedAt).toLocaleString() + "." : "From the starting values until you save."}</p>
+          <a className="studio-button" href={`${BRAND_KIT_API}/book`} download>Download brand book</a>
+          <a className="studio-button studio-button-secondary" href={`${BRAND_KIT_API}/book?view=1`} target="_blank" rel="noopener">Open to print as PDF<span className="visually-hidden"> (opens in a new tab)</span></a>
+          <a className="studio-button studio-button-secondary" href={`${BRAND_KIT_API}/brand.md`} download>Download BRAND.md</a>
           <h2 id="brand-source-heading">Source</h2>
-          <dl>
-            <div><dt>Mirrors</dt><dd><a href={BRAND_SOURCE.url} target="_blank" rel="noopener noreferrer">{BRAND_SOURCE.title}<span className="visually-hidden"> (opens Google Drive in a new tab)</span></a> · {BRAND_SOURCE.location}</dd></div>
-            <div><dt>Drive revision</dt><dd><time dateTime={BRAND_SOURCE.modifiedTime}>{sourceRevision()}</time></dd></div>
-            <div><dt>Last reconciled</dt><dd><time dateTime={BRAND_SOURCE.reconciledOn}>{BRAND_SOURCE.reconciledOn}</time></dd></div>
-            <div><dt>Editing</dt><dd>Read-only. BRAND.md stays the authoritative guide; change it first, then update this mirror.</dd></div>
+          <dl aria-labelledby="brand-source-heading">
+            <div><dt>Source of truth</dt><dd>This Brand kit. Download BRAND.md to update the copy in Drive.</dd></div>
+            <div><dt>Started from</dt><dd><a href={BRAND_SOURCE.url} target="_blank" rel="noopener noreferrer">{BRAND_SOURCE.title}<span className="visually-hidden"> (opens Google Drive in a new tab)</span></a>, revision <time dateTime={BRAND_SOURCE.modifiedTime}>{sourceRevision()}</time></dd></div>
+            <div><dt>Read-only here</dt><dd>Audience rules, previews and platform treatments.</dd></div>
           </dl>
         </aside>
       </div>
+      {/* Saved versions open in a modal dialog from the top bar's History button. */}
+      <dialog ref={historyRef} className="home-history ws-history" aria-labelledby="brand-history-heading">
+        <div className="ws-history-head">
+          <h2 id="brand-history-heading">Saved versions</h2>
+          <button type="button" className="home-remove" onClick={() => historyRef.current?.close()}>Close</button>
+        </div>
+        {versions.length ? (
+          <ol>
+            {versions.map((version) => (
+              <li key={version.versionId}>
+                <span>{new Date(version.savedAt).toLocaleString()}{version.restoredFrom ? " (restored)" : ""}</span>
+                <button type="button" className="studio-button studio-button-secondary" disabled={busy || version.savedAt === saved?.savedAt} onClick={() => void restore(version.versionId)}>
+                  {version.savedAt === saved?.savedAt ? "Current" : "Restore"}
+                </button>
+              </li>
+            ))}
+          </ol>
+        ) : <p className="home-hint">Nothing saved yet. Your first save starts the history.</p>}
+      </dialog>
     </div>
   );
 }

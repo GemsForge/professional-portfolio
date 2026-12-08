@@ -11,6 +11,8 @@ import { PROMOTION_API } from "../lib/content-package";
 import { contentPromotionRequest } from "../lib/content-promotion-server";
 import { BOOKING_API } from "../lib/booking-content";
 import { bookingRequest, publishedContactPage } from "../lib/booking-server";
+import { BRAND_KIT_API } from "../lib/brand-kit-content";
+import { brandKitRequest } from "../lib/brand-kit-server";
 import { isStudioPath, resolveStudioRoute } from "../lib/studio-routes";
 import { OWNER_DASHBOARD_API } from "../lib/owner-dashboard";
 import { ownerDashboardRequest } from "../lib/owner-dashboard-server";
@@ -78,6 +80,10 @@ const site = {
     // Keep the knowledge API out of static routes so authorization runs on every request.
     if(url.pathname === '/api/knowledge' || url.pathname.startsWith('/api/knowledge/')) {
       return knowledgeRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
+    // Owner-only Brand kit (#240): the saved kit, its uploaded files, and the brand book and BRAND.md downloads.
+    if(url.pathname === BRAND_KIT_API || url.pathname.startsWith(BRAND_KIT_API + '/')) {
+      return brandKitRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
     }
     // Owner-only booking link setting (#168); drafts and previews never leave it.
     if(url.pathname === BOOKING_API || url.pathname.startsWith(BOOKING_API + '/')) {
