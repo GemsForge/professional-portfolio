@@ -1,6 +1,7 @@
 /**
  * Published site theme (#238): the named palette every visitor of the public
- * portfolio sees, chosen in GemsForge Studio → Settings.
+ * portfolio sees, chosen in GemsForge Studio → Settings. GemsForge Studio
+ * itself uses the same published theme, including its top bar and nav.
  *
  * Pure and isomorphic. `lib/site-theme-server.ts` validates and stores the
  * choice with the #158 draft → preview → publish → restore model, and the
@@ -195,7 +196,10 @@ export function renderSiteThemeCss(id: unknown): string {
   const { light, dark, brand } = theme;
   const band = `--rd-forest:${theme.band};--rd-on-forest:${theme.onBand};--rd-on-forest-muted:${theme.onBandMuted};--rd-gold:${theme.gold}`;
   const darkSite = `${siteTokens(dark)};color-scheme:dark`;
+  // GemsForge Studio's top bar and nav (components/studio-nav.css) take the theme's band colors.
+  const studio = `--studio-forest:${theme.band};--studio-forest-2:${brand.forest};--studio-on:${theme.onBand};--studio-on-muted:${theme.onBandMuted};--studio-gold:${theme.gold}`;
   return [
+    `html :is(.studio-nav,.studio-page){${studio}}`,
     `html:root{${siteTokens(light)};--forest:${brand.forest};--green:${brand.green};--mint:${brand.mint}}`,
     `html body.rd{${redesignTokens(light)};${band}}`,
     `@media (prefers-color-scheme:dark){html:root:not([data-theme="light"]){${darkSite}}html:root:not([data-theme="light"]) body.rd{${redesignTokens(dark)}}}`,

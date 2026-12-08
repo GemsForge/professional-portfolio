@@ -8,7 +8,7 @@ import { WorkspaceOutline, type WorkspaceSection } from "@/components/workspace-
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { DEFAULT_HOMEPAGE_CONTENT, SITE_CONTENT_API, requestJson, type HomepageContent } from "@/lib/homepage-content";
 import { SITE_NAV_LINKS } from "@/lib/site-nav";
-import { DEFAULT_SITE_THEME_CONTENT, SITE_THEMES, SITE_THEME_API, siteTheme, siteThemePublishBlocker, type SiteThemeContent, type SiteThemeId } from "@/lib/site-theme";
+import { DEFAULT_SITE_THEME_CONTENT, SITE_THEMES, SITE_THEME_API, renderSiteThemeCss, siteTheme, siteThemePublishBlocker, type SiteThemeContent, type SiteThemeId } from "@/lib/site-theme";
 import type { SiteThemeDraft, SiteThemeVersion } from "@/lib/site-theme-server";
 import { AVAILABLE_STUDIO_TOOLS } from "@/lib/studio-tools";
 
@@ -99,6 +99,7 @@ export function StudioSettings() {
     setBusy(true);
     const { data, error } = await requestJson<{ published: SiteThemeVersion }>(`${SITE_THEME_API}/publish`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ savedAt: draft.savedAt }) });
     setMessage(data ? `Published. Visitors now see the ${siteTheme(data.published.content.theme).label} theme (allow up to 30 seconds).` : error ?? "Could not publish.");
+    if (data) applyLiveTheme(data.published.content.theme);
     await load();
     setPreviewKey((key) => key + 1);
   };
@@ -110,6 +111,7 @@ export function StudioSettings() {
       method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ versionId, baseSavedAt: draft?.savedAt ?? null }),
     });
     setMessage(data ? (data.draftChanged ? data.warning ?? "Restored and published; a newer draft was kept." : "Restored and published.") : error ?? "Could not restore.");
+    if (data) applyLiveTheme(data.published.content.theme);
     await load();
     setPreviewKey((key) => key + 1);
   };
@@ -141,21 +143,21 @@ export function StudioSettings() {
               <p className="home-status" role="status" aria-live="polite">{message}</p>
               {publishBlocked ? <p className="home-hint" id="theme-publish-hint">{publishBlocked}</p> : null}
               <form id={FORM_ID} noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
-                <fieldset className="theme-choices">
+                {/* Compact pills: swatch and name only; the chosen theme's description follows as one line. */}
+                <fieldset className="theme-choices" aria-describedby="theme-choice-description">
                   <legend className="sr-only">Site theme</legend>
                   {SITE_THEMES.map((theme) => (
                     <label key={theme.id} className="theme-choice">
                       <input type="radio" name="site-theme" value={theme.id} checked={content.theme === theme.id}
                         onChange={() => setContent({ theme: theme.id })} />
                       <ThemeSwatch id={theme.id} />
-                      <span className="theme-choice-text">
-                        <strong>{theme.label}{theme.id === live.id ? " (live)" : ""}</strong>
-                        <span>{theme.description}</span>
-                      </span>
+                      <span>{theme.label}</span>
+                      {theme.id === live.id ? <span className="settings-tag">Live</span> : null}
                     </label>
                   ))}
                 </fieldset>
               </form>
+              <p className="home-hint" id="theme-choice-description">{siteTheme(content.theme).description}</p>
               <div className="ws-preview-head"><h3 id="theme-preview-heading">Preview</h3></div>
               <p className="home-hint">The real homepage with your last saved draft. Switch your own light/dark toggle to check both.</p>
               <div className="home-frame"><iframe key={previewKey} title="Homepage preview with the draft site theme" src={`${SITE_THEME_API}/preview?source=draft`} /></div>
@@ -195,7 +197,21 @@ export function StudioSettings() {
   );
 }
 
-/** Three-stripe sample of a theme: page background, accent and feature band. Decorative; the name is always beside it. */
+/**
+ * Repaints this Studio page with a newly published theme, the same
+ * `<style id="site-theme">` the worker sends on the next load, so the owner
+ * sees the change without reloading. The default theme removes the style.
+ */
+function applyLiveTheme(id: SiteThemeId) {
+  const css = renderSiteThemeCss(id);
+  let style = document.getElementById("site-theme");
+  if (!css) { style?.remove(); delete document.documentElement.dataset.siteTheme; return; }
+  if (!style) { style = document.createElement("style"); style.id = "site-theme"; document.head.appendChild(style); }
+  style.textContent = css;
+  document.documentElement.dataset.siteTheme = id;
+}
+
+/** Four-stripe sample of a theme: page background, accent and feature band. Decorative; the name is always beside it. */
 function ThemeSwatch({ id }: { id: SiteThemeId }) {
   const theme = siteTheme(id);
   return (

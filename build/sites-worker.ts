@@ -55,7 +55,8 @@ function privateOwnerPage(response: Response) {
 }
 
 /**
- * Applies the published site theme (#238) to a public React page: the theme's
+ * Applies the published site theme (#238) to a streamed HTML page (React pages, public or
+ * studio, and the static Project assets page): the theme's
  * `<style id="site-theme">` goes at the end of `<head>` so it is in place
  * before first paint. Non-HTML responses and the default theme pass through
  * unchanged; static pages use the string form, `applySiteTheme`.
@@ -74,17 +75,19 @@ async function themedReactPage(response: Response, env: Cloudflare.Env): Promise
 /**
  * Serves an owner studio request using the rules in `lib/studio-routes.ts`.
  * Canonical redirects happen first; every rendered route then passes the
- * owner gate, and React responses are marked private and unindexed.
+ * owner gate, and React responses are marked private and unindexed. Studio
+ * pages carry the published site theme like the public site (#238).
  */
 function ownerWorkspaceRequest(request: Request, url: URL, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
   const route = resolveStudioRoute(url);
   if (route.kind === 'redirect') return Response.redirect(route.location, 308);
-  if (route.kind === 'assets') return adminPageRequest(request, managerPages[url.searchParams.get('step') === 'wiki-uploader' ? 'wiki-uploader' : 'project-assets'], route.returnTo);
+  // The gate's sign-in redirect is not HTML, so only the rendered page is themed.
+  if (route.kind === 'assets') return themedReactPage(adminPageRequest(request, managerPages[url.searchParams.get('step') === 'wiki-uploader' ? 'wiki-uploader' : 'project-assets'], route.returnTo), env);
   const gate = ownerPageGate(request, route.returnTo);
   if (gate) return gate;
   // Unknown owner paths stay private and answer 404 instead of the public home page.
   if (route.kind === 'notFound') return new Response('Not found.', { status: 404, headers: { 'Cache-Control': 'private, no-store', 'Content-Type': 'text/plain; charset=utf-8', 'X-Robots-Tag': 'noindex, nofollow' } });
-  return handler.fetch(request, env, ctx).then(privateOwnerPage);
+  return handler.fetch(request, env, ctx).then((response: Response)=>themedReactPage(response,env)).then(privateOwnerPage);
 }
 
 const site = {

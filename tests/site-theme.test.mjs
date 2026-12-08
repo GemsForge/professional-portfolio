@@ -73,10 +73,11 @@ test('a non-default theme adds one style at the end of head for light, OS dark a
   assert.equal((html.match(/<style id="site-theme">/g) || []).length, 1);
   assert.match(html, /<style id="site-theme">[^<]*<\/style><\/head>/);
   const css = renderSiteThemeCss('ocean');
-  assert.match(css, /^html:root\{--bg:#eef3f5;/);
+  assert.match(css, /(^|\n)html:root\{--bg:#eef3f5;/);
   assert.match(css, /@media \(prefers-color-scheme:dark\)\{html:root:not\(\[data-theme="light"\]\)\{--bg:#0f171c;/);
   assert.match(css, /html:root\[data-theme="dark"\]\{--bg:#0f171c;/);
   assert.match(css, /html body\.rd\{--rd-bg:#eef3f5;.*--rd-forest:#14232b/);
+  assert.match(css, /html :is\(\.studio-nav,\.studio-page\)\{--studio-forest:#14232b;--studio-forest-2:#1d4e63;--studio-on:#eef3f5;/, 'the Studio top bar and nav use the band colors');
   assert.equal(applySiteTheme('<p>no head</p>', 'ocean'), '<p>no head</p>');
 });
 
@@ -133,12 +134,13 @@ test('visitors read the published theme at most once per cache window and fall b
   resetSiteThemeCache();
 });
 
-test('the worker serves the theme API, themes public pages, and leaves the studio unthemed', async () => {
+test('the worker serves the theme API and themes public pages and the studio', async () => {
   const worker = await readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8');
   assert.ok(worker.indexOf('url.pathname === SITE_THEME_API') < worker.indexOf('url.pathname === SITE_CONTENT_API'), 'theme API is matched before the broader site-content prefix');
   assert.match(worker, /return themed\(page\);/);
   assert.match(worker, /handler\.fetch\(request, env, ctx\)\)\.then\(\(response: Response\)=>themedReactPage\(response,env\)\)/);
-  assert.match(worker, /return handler\.fetch\(request, env, ctx\)\.then\(privateOwnerPage\);/, 'owner pages are not themed');
+  assert.match(worker, /return handler\.fetch\(request, env, ctx\)\.then\(\(response: Response\)=>themedReactPage\(response,env\)\)\.then\(privateOwnerPage\);/, 'studio React pages carry the theme and stay private');
+  assert.match(worker, /return themedReactPage\(adminPageRequest\(request, managerPages\[/, 'the static Project assets page carries the theme');
 });
 
 test('Settings is an owner route in the studio with theme, configurations, identity, preferences and projects', async () => {
