@@ -538,3 +538,14 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 /* #240 Drive update block in the Brand kit aside: a quiet link under the button; errors reuse .home-error. */
 .ws-aside.brand-source .brand-drive-link{justify-self:start;color:var(--accent,inherit);text-underline-offset:3px}
 .ws-aside.brand-source code{overflow-wrap:anywhere}
+/* Site content highlight circles (#235): one card per circle with a live swatch. Swatch colours mirror the
+   [data-ring] and [data-fill] rules in static-source/assets/site.css, which the studio does not load. */
+.home-circle-head{display:flex;align-items:center;gap:10px}
+.home-circle-swatch{display:inline-flex;flex:none;align-items:center;justify-content:center;width:44px;height:44px;overflow:hidden;border:3px solid var(--accent-text);border-radius:50%;background:var(--surface-2);box-shadow:inset 0 0 0 2px var(--bg)}
+.home-circle-swatch img{width:100%;height:100%;padding:3px;border-radius:50%;object-fit:contain}
+.home-circle-icon{width:20px;height:20px;background:var(--ink);-webkit-mask:var(--icon) center/contain no-repeat;mask:var(--icon) center/contain no-repeat}
+.home-circle-swatch[data-ring="sage"]{border-color:#8eaf8b}.home-circle-swatch[data-ring="sand"]{border-color:#b9b6a6}.home-circle-swatch[data-ring="gold"]{border-color:#c9a24a}.home-circle-swatch[data-ring="ink"]{border-color:var(--ink)}
+.home-circle-swatch[data-fill="muted"]{background:var(--surface-3)}.home-circle-swatch[data-fill="mint"]{background:#b5d7b6}.home-circle-swatch[data-fill="forest"]{background:#2f4e39}.home-circle-swatch[data-fill="paper"]{background:var(--bg)}
+.home-circle-swatch[data-fill="mint"] .home-circle-icon{background:#1e2823}.home-circle-swatch[data-fill="forest"] .home-circle-icon{background:#f4f2e8}
+.home-circle-actions{display:flex;flex-wrap:wrap;gap:8px}
+.home-field select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit}

@@ -707,3 +707,27 @@ test('the handle, stats, and photo greeting are editable and older content keeps
   assert.equal(validateHomepageContent(edited({ stats: [] })).ok, false);
   assert.equal(validateHomepageContent(edited({ stats: Array(4).fill({ value: '1', label: 'x' }) })).ok, false);
 });
+
+test('highlight circles are editable: label, link, story, cover, and theme colours, with safe fallbacks (#235)', () => {
+  const circles = [
+    { label: 'Talks', href: 'https://example.com/talks', story: '', cover: 'icon', image: '', icon: 'star', ring: 'gold', fill: 'paper' },
+    { label: 'ADP & Co', href: '/work/enterprise-applications/', story: 'adp', cover: 'image', image: '/assets/experience-logos/adp.png', icon: 'briefcase', ring: 'ink', fill: 'muted' },
+    { label: 'Email', href: 'mailto:hi@example.com', story: '', cover: 'icon', image: '', icon: 'mail', ring: 'accent', fill: 'forest' },
+  ];
+  const html = applyHomepageContent(homeSource, edited({ circles }));
+  const row = html.slice(html.indexOf('<!--home:circles-->'), html.indexOf('<!--/home:circles-->'));
+  assert.match(row, /<li><a href="https:\/\/example\.com\/talks" target="_blank" rel="noopener noreferrer"><span class="sp-highlight-ring" data-ring="gold" data-fill="paper"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">/);
+  assert.match(row, /<a href="\/work\/enterprise-applications\/" data-highlight-link="adp"><span class="sp-highlight-ring" data-ring="ink" data-fill="muted"><img src="\/assets\/experience-logos\/adp\.png" alt="" aria-hidden="true"/);
+  assert.match(row, /ADP &amp; Co<\/span>/);
+  assert.match(row, /<li id="contact"><a href="mailto:hi@example\.com">/);
+  assert.equal((row.match(/id="contact"/g) || []).length, 1);
+  const bad = validateHomepageContent(edited({ circles: [
+    { label: '<b>', href: 'javascript:x', story: 'nope', cover: 'image', image: 'https://evil.example/a.png', icon: 'skull', ring: '#ff0000', fill: 'url(x)' },
+  ] }));
+  assert.equal(bad.ok, false);
+  for (const field of ['label', 'href', 'story', 'image', 'icon', 'ring', 'fill']) assert.ok(bad.errors.some((error) => error.field === `circles.0.${field}`), `${field} rejected`);
+  assert.equal(validateHomepageContent(edited({ circles: [] })).ok, false);
+  assert.equal(validateHomepageContent(edited({ circles: Array(9).fill(circles[0]) })).ok, false);
+  const { circles: _omitted, ...older } = structuredClone(DEFAULT_HOMEPAGE_CONTENT);
+  assert.deepEqual(validateHomepageContent(older, { stored: true }).content.circles, DEFAULT_HOMEPAGE_CONTENT.circles);
+});
