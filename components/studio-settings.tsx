@@ -190,7 +190,11 @@ function IdentitySection() {
   }, []);
   return (
     <section className="settings-card" aria-labelledby="identity-heading">
-      <h2 id="identity-heading">Site identity</h2>
+      {/* Heading and the edit action share the top row; the action is a link styled as a button because it navigates. */}
+      <div className="settings-card-head">
+        <h2 id="identity-heading">Site identity</h2>
+        <a className="studio-button studio-button-secondary settings-card-action" href="/admin/site-content" aria-label="Edit name, role and links in Site content">Edit</a>
+      </div>
       {note ? <p className="home-hint" role="status">{note}</p> : null}
       <dl className="settings-facts">
         <div><dt>Name</dt><dd>{home.name}</dd></div>
@@ -199,7 +203,6 @@ function IdentitySection() {
         <div><dt>Profile links</dt><dd>{home.links.map((link) => link.label).join(", ") || "None"}</dd></div>
         <div><dt>Site navigation</dt><dd>{SITE_NAV_LINKS.map(([, label]) => label).join(", ")}</dd></div>
       </dl>
-      <a className="studio-card-link" href="/admin/site-content">Edit name, role and links in Site content</a>
     </section>
   );
 }

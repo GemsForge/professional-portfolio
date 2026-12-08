@@ -436,6 +436,9 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .settings-card{display:grid;gap:12px;min-width:0;padding:18px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
 .settings-card h2{margin:0;font-size:20px}
 .settings-card h3{margin:0;font-size:17px}
+/* Card title row with one action pinned top right (e.g. Site identity → Edit). */
+.settings-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.settings-card-action{min-height:36px;padding:6px 14px;font-size:14px}
 .settings-card .home-status:empty{display:none}
 .theme-picker{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 20px}
 .theme-choices{display:flex;flex-wrap:wrap;gap:2px;margin:0;padding:0;border:0}
