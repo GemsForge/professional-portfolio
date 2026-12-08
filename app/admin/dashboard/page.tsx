@@ -19,7 +19,6 @@ export default function DashboardPage() {
     <StudioShell activeId="dashboard">
       {/* Compact intro: the dashboard is scan-first, so the panels should start above the fold. */}
       <div className="studio-intro studio-intro-compact">
-        <p className="eyebrow">Owner workspace</p>
         <h1>Work at a glance</h1>
         <p className="lead">What needs you, what moved, and what is running. Each number links to its source.</p>
       </div>

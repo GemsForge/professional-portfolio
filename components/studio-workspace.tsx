@@ -152,7 +152,6 @@ export function StudioHome() {
   return (
     <StudioShell activeId="home">
       <div className="studio-intro">
-        <p className="eyebrow">Owner workspace</p>
         <h1>GemsForge Studio</h1>
         <p className="lead">
           Start with anything waiting on you, then pick a tool. Planned tools are not live yet.

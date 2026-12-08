@@ -937,7 +937,6 @@ export function KnowledgeDirectory({
       <div className="knowledge-page knowledge-studio">
         {actionsSlot ? createPortal(actions, actionsSlot) : actions}
         <div className="studio-intro studio-intro-compact">
-          <p className="eyebrow">Owner workspace</p>
           <h1>{title}</h1>
           <p className="lead">{lead}</p>
         </div>
