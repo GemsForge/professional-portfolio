@@ -177,7 +177,8 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
   if (!loaded) {
     result.requests = budget.used;
     if (state.google) await bucket.put(STATE_KEY, JSON.stringify(state), { httpMetadata: { contentType: "application/json" } });
-    return { ...result, skipped: "No valid configuration has been read from the Sheet yet." };
+    // On a fresh environment the usual cause is missing Google secrets; say so rather than only "not read".
+    return { ...result, skipped: googleConfigured(env) ? "No valid configuration has been read from the Sheet yet." : `No valid configuration has been read from the Sheet yet. ${GOOGLE_NOT_SET}` };
   }
   const config = loaded;
   const updates: Partial<Record<SectionName, { value: unknown } | { error: string }>> = {};

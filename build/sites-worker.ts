@@ -183,13 +183,15 @@ export default {
    * - Every 5 minutes, production only: refreshes one owner dashboard source
    *   group in rotation (#211). Does nothing until `DASHBOARD_WORKER_REFRESH`
    *   is `on`. Since the Apps Script push is gone (#212), the Worker is the only
-   *   writer, so a run without the Google secrets logs an error for Workers Logs.
+   *   writer, so a Cloudflare-group run without the Google secrets (once every
+   *   15 minutes) logs an error for Workers Logs.
    */
   async scheduled(controller: ScheduledController, env: Cloudflare.Env, ctx: ExecutionContext) {
     if (controller.cron === REFRESH_CRON) {
       if (!workerRefreshOn(env)) return;
-      if (!googleConfigured(env)) console.error("Owner dashboard: Google access is not set up, so calendar, mail, work folders and the Sheet mappings are not refreshing. See docs/owner-dashboard-refresh.md.");
-      ctx.waitUntil(refreshGroup(groupForTime(controller.scheduledTime), env).then(() => undefined));
+      const group = groupForTime(controller.scheduledTime);
+      if (group === "cloudflare" && !googleConfigured(env)) console.error("Owner dashboard: Google access is not set up, so calendar, mail, work folders and the Sheet mappings are not refreshing. See docs/owner-dashboard-refresh.md.");
+      ctx.waitUntil(refreshGroup(group, env).then(() => undefined));
       return;
     }
     if (env.INQUIRIES_DB) ctx.waitUntil(purgeExpiredInquiries(env.INQUIRIES_DB).then(() => undefined));

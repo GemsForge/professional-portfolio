@@ -555,6 +555,19 @@ test('Google: without the Google secrets, calendar, mail and folders keep their 
   assert.equal(sections.activity.value.partialSources.includes('Configuration Sheet'), false, 'old Sheet error cleared');
 });
 
+test('Google: an unreadable follow-up total fails mail instead of showing it as clear', async () => {
+  const env = envWith(undefined, google);
+  const { fetcher: inner } = googleUpstream();
+  const fetcher = (url, init) => (url.endsWith('/labels/Label_7') ? Promise.resolve(Response.json({ id: 'Label_7', threadsTotal: 'many' })) : inner(url, init));
+  const result = await run('cloudflare', env, fetcher);
+  assert.equal(result.errors.mail, 'Gmail returned an unreadable follow-up count.');
+});
+
+test('without the Google secrets or saved mappings, the skip reason says Google is not set up', async () => {
+  const result = await run('notion', envWith({}), upstream().fetcher);
+  assert.equal(result.skipped, 'No valid configuration has been read from the Sheet yet. Google access is not set up.');
+});
+
 test('Google: mail is read before calendars, so calendar paging cannot starve it', async () => {
   const env = envWith(undefined, google);
   const { fetcher, calls } = googleUpstream();

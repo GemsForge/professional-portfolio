@@ -262,9 +262,11 @@ export async function loadMail(fetcher: Fetcher, budget: Budget, accessToken: st
   const label = ((list.labels as { id?: string; name?: string }[] | undefined) ?? []).find((item) => item.name === FOLLOW_UP_LABEL);
   if (!label?.id) throw new Error(`Create Gmail label ${FOLLOW_UP_LABEL}.`);
   const detail = await googleGet(fetcher, budget, `${base}/${encodeURIComponent(label.id)}`, accessToken);
+  // A malformed total is an error, so the card keeps its last good count instead of showing "Clear".
   const count = Number(detail.threadsTotal ?? 0);
+  if (!Number.isInteger(count) || count < 0) throw new Error("Gmail returned an unreadable follow-up count.");
   return {
-    followUpCount: Number.isFinite(count) ? count : 0,
+    followUpCount: count,
     sourceUrl: `https://mail.google.com/mail/u/0/#label/${encodeURIComponent(FOLLOW_UP_LABEL)}`,
   };
 }
