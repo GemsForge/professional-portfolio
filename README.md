@@ -13,7 +13,7 @@ Manage Project Assets: https://www.gemsforge.com/admin/assets/
 - `scripts/prepare-pages.mjs`: generates the server's HTML map from both sources and applies the shared shell, metadata, and project gallery hooks.
 - `build/sites-worker.ts`: the Cloudflare Worker entry point (Vinext); serves the portfolio and owner workspace behind the Cloudflare Access bridge.
 - `lib/media-server.ts`: server-side owner authorization and persistent image APIs.
-- `app/admin/page.tsx`, `components/studio-workspace.tsx`, and `lib/studio-tools.ts`: the owner studio workspace home at `/admin` and its navigation. `lib/studio-tools.ts` is the single list of studio tools and marks each one available or planned; planned tools (Brand kit, Templates) have owner-only placeholder pages under `/admin/` and no editing behavior.
+- `app/admin/page.tsx`, `components/studio-workspace.tsx`, and `lib/studio-tools.ts`: the owner studio workspace home at `/admin` and its navigation. `lib/studio-tools.ts` is the single list of studio tools and marks each one available or planned; planned tools have owner-only placeholder pages under `/admin/` and no editing behavior.
 - `app/admin/site-content/page.tsx`, `components/homepage-editor.tsx`, and `hooks/use-homepage-editor.ts`: the owner **Site content** editor for the homepage profile header (#158) and which project posts the homepage grid shows (#93). `lib/homepage-content.ts` holds the editable field schema, validation, and rendering; `lib/site-content-server.ts` holds the owner-only API. See "Editing homepage content" below.
 - `lib/studio-routes.ts`: routing rules for every `/admin` path, applied by the worker after its owner gate.
 - `lib/studio-nav.ts`, `components/studio-nav.css`, and `public/assets/studio-nav.js`: the one studio navigation shown on the studio pages and on Manage Project Assets (the worker inserts it there), collapsing into a Studio menu on phones.
@@ -52,23 +52,15 @@ The list starts empty, so the page shows nothing until products are added. Publi
 
 ## Brand kit
 
-**Brand kit** (`/admin/brand-kit`, #159) is a read-only owner view of the company Drive `BRAND.md`. It shows:
+**Brand kit** (`/admin/brand-kit`, #159, editable since #240) is where the owner keeps the brand. The studio is the source of truth; it started from the company Drive `BRAND.md` (`BRAND_SOURCE` in `lib/brand-guide.ts` records which revision).
 
-- the signature-greens palette and its approved contrast pairs
-- logo, type, and voice rules
-- the three audience rules (correspondence, review copy, final client asset)
-- the four contact-address roles and the platform treatments
-- email, review copy, and document previews
+- **Editable:** brand name and tagline, logo and dark-background logo, banners, logo rules, brand colors (with the AA contrast pairs computed from them), heading and body fonts (optional uploaded font files), type notes, voice rules, and contact identities.
+- **Read-only for now:** the audience rules, previews and platform treatments.
+- **Saving:** owner-only, versioned with restore, and a stale window gets a conflict instead of overwriting. Data and uploads live in R2 under `brand-kit/` (`lib/brand-kit-server.ts`).
+- **Downloads:** a self-contained brand book (print it to PDF) and a generated `BRAND.md`.
+- **Update BRAND.md in Drive:** replaces the Drive file with the saved kit through a Google service account, and asks first if the file was edited in Drive. First-time setup, what is configured today, and troubleshooting are in [docs/brand-kit-drive.md](docs/brand-kit-drive.md).
 
-The data lives in `lib/brand-guide.ts`. `BRAND_SOURCE` records the Drive file and the revision it mirrors.
-
-**Single source of truth and update path:**
-
-1. Change `BRAND.md` in Drive first.
-2. In one commit, update `lib/brand-guide.ts` and set `BRAND_SOURCE.modifiedTime` to the new Drive revision and `reconciledOn` to today.
-3. Run `npm run test:admin`. It recomputes every contrast pair, checks the preview colors, and checks the audience and contact roles.
-
-The studio never writes to Drive, Gmail templates, Canva, or mail signatures. Owner editing stays off until #161 decides where brand data lives. If the studio ever writes brand data, it must write to the same source and keep a reversible history.
+The studio does not write Gmail templates, Canva, or mail signatures. Run `npm run test:admin` after brand changes; it covers validation, contrast pairs, both downloads, the API, and the Drive update.
 
 ## Client email templates
 
