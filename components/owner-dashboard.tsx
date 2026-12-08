@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   OWNER_DASHBOARD_API,
   dateText,
@@ -23,6 +24,7 @@ import {
   type Section,
 } from "@/lib/owner-dashboard";
 import { requestJson } from "@/lib/homepage-content";
+import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 
 /** Recent items shown before "Show all"; kept short so the panel never dominates the page. */
 const RECENT_PAGE = 5;
@@ -64,6 +66,11 @@ const countText = (value: number | null, words: string) => (value === null ? "Co
  * project filter), Site health, and Work folders. Every rule lives in
  * `lib/owner-dashboard.ts`; a failed source shows its last value with a stale
  * note, never a zero. The page is read-only and links out to each source.
+ *
+ * Layout (#235): the refresh status sits in the studio top bar. Today and the
+ * KPI cards span the page; below them the main column holds Next up, Projects
+ * in motion and Recent progress, and a side panel holds Site health and Work
+ * folders. Below 1280px the side panel moves under the main column.
  */
 export function OwnerDashboard() {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
@@ -72,6 +79,7 @@ export function OwnerDashboard() {
   const [now, setNow] = useState<Date | null>(null);
   const [pick, setPick] = useState("");
   const [showAll, setShowAll] = useState(false);
+  const actionsSlot = useStudioActionsSlot();
 
   useEffect(() => {
     let active = true;
@@ -122,10 +130,17 @@ export function OwnerDashboard() {
   const active = list(field(projects.value, "projects"));
   const nextUp = nextUpRows(snapshot, now);
 
+  // Refresh status, portalled into the studio top bar so it stays in view while scrolling.
+  const statusLine = (
+    <div className="ws-actions">
+      <p className={status.failures ? "ws-draft-state dash-status dash-status-warn" : "ws-draft-state dash-status"} role="status">{snapshot ? status.text : "No snapshot saved yet · the dashboard fills in after the first refresh"}</p>
+    </div>
+  );
+
   return (
-    <div className="dash">
+    <div className="dash ws-editor">
+      {actionsSlot ? createPortal(statusLine, actionsSlot) : statusLine}
       <div className="dash-banner">
-        <p className={status.failures ? "dash-status dash-status-warn" : "dash-status"} role="status">{snapshot ? status.text : "No snapshot saved yet · the dashboard fills in after the first refresh"}</p>
         <div className="dash-today" role="group" aria-label="Needs you today">
           <span className="dash-today-label">Today</span>
           <ul>
@@ -156,109 +171,113 @@ export function OwnerDashboard() {
         ))}
       </ul>
 
-      <div className="dash-grid">
-        <Panel id="dash-next" title="Next up" summary={summaryFor(tasks.error ? tasks : calendar, `${nextUp.length} soon`)} summaryTone={tasks.error || calendar.error ? "warn" : undefined}
-          part={tasks.error ? tasks : calendar} name={tasks.error ? "The Notion task list" : "Calendar"} source={{ href: safeUrl(field(calendar.value, "sourceUrl")), label: "Open calendar" }}>
-          <ul className="dash-list">
-            {nextUp.length ? nextUp.map((row, index) => (
-              <li key={`${row.title}-${index}`}>
-                <span className="dash-when">{dateText(row.at)}</span>
-                <ItemTitle title={row.title} url={row.url} />
-                <span className="dash-meta"><span className="dash-chip dash-chip-quiet">{row.category}</span></span>
-              </li>
-            )) : <li className="dash-empty">Nothing scheduled in the configured sources.</li>}
-          </ul>
-        </Panel>
+      <div className="ws-grid ws-grid-aside dash-layout">
+        <div className="dash-grid ws-pane">
+          <Panel id="dash-next" title="Next up" summary={summaryFor(tasks.error ? tasks : calendar, `${nextUp.length} soon`)} summaryTone={tasks.error || calendar.error ? "warn" : undefined}
+            part={tasks.error ? tasks : calendar} name={tasks.error ? "The Notion task list" : "Calendar"} source={{ href: safeUrl(field(calendar.value, "sourceUrl")), label: "Open calendar" }}>
+            <ul className="dash-list">
+              {nextUp.length ? nextUp.map((row, index) => (
+                <li key={`${row.title}-${index}`}>
+                  <span className="dash-when">{dateText(row.at)}</span>
+                  <ItemTitle title={row.title} url={row.url} />
+                  <span className="dash-meta"><span className="dash-chip dash-chip-quiet">{row.category}</span></span>
+                </li>
+              )) : <li className="dash-empty">Nothing scheduled in the configured sources.</li>}
+            </ul>
+          </Panel>
 
-        <Panel id="dash-projects" title="Projects in motion" summary={summaryFor(projects, countText(num(field(projects.value, "activeCount")), "active"))} summaryTone={projects.error ? "warn" : undefined}
-          part={projects} name="The Notion project list" source={{ href: safeUrl(field(projects.value, "sourceUrl")), label: "Open Notion projects" }}>
-          <ul className="dash-list">
-            {active.length ? active.map((project, index) => {
-              const repository = str(project.repository);
-              const delivery = str(project.deliveryStatus);
-              const stages = field(project, "stages");
-              const stageList = stages && typeof stages === "object" ? Object.entries(stages as Record<string, unknown>).filter(([, count]) => num(count) !== null) : [];
-              return (
-                <li key={str(project.id) || index}>
-                  <ItemTitle title={str(project.name)} url={safeUrl(project.url)} />
+          <Panel id="dash-projects" title="Projects in motion" summary={summaryFor(projects, countText(num(field(projects.value, "activeCount")), "active"))} summaryTone={projects.error ? "warn" : undefined}
+            part={projects} name="The Notion project list" source={{ href: safeUrl(field(projects.value, "sourceUrl")), label: "Open Notion projects" }}>
+            <ul className="dash-list">
+              {active.length ? active.map((project, index) => {
+                const repository = str(project.repository);
+                const delivery = str(project.deliveryStatus);
+                const stages = field(project, "stages");
+                const stageList = stages && typeof stages === "object" ? Object.entries(stages as Record<string, unknown>).filter(([, count]) => num(count) !== null) : [];
+                return (
+                  <li key={str(project.id) || index}>
+                    <ItemTitle title={str(project.name)} url={safeUrl(project.url)} />
+                    <span className="dash-meta">
+                      <span className="dash-chip">{str(project.status) || "In progress"}</span>
+                      <span>{repository ? repository + (delivery ? ` · ${delivery}` : "") : "No repository mapped"}</span>
+                    </span>
+                    {stageList.length ? <span className="dash-stages">{stageList.map(([name, count]) => <span key={name} className="dash-stage">{name} · {num(count)}</span>)}</span> : null}
+                  </li>
+                );
+              }) : <li className="dash-empty">No active projects in the current snapshot.</li>}
+            </ul>
+          </Panel>
+
+          {/* Recent progress is the longest list, so it goes last at full width under Next up and Projects. */}
+          <Panel id="dash-recent" title="Recent progress" wide summary={summaryFor(activity, `${recentCount} recent ${recentCount === 1 ? "item" : "items"}`)} summaryTone={activity.error || partial ? "warn" : undefined}
+            part={activity} name="Activity">
+            <p className="dash-muted">Last 14 days{partial ? " · some sources could not be read, so counts may be incomplete" : ""}</p>
+            {filters.length > 2 ? (
+              <div className="dash-filters" role="group" aria-label="Filter Recent progress by project">
+                {filters.map((filter) => (
+                  <button key={filter.value || "all"} type="button" className="dash-filter" aria-pressed={filter.value === current}
+                    onClick={() => { setPick(filter.value); setShowAll(false); }}>
+                    {filter.label} · {filter.count}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <ul className="dash-list">
+              {shown.length ? shown.map((row, index) => (
+                <li key={`${row.at}-${index}`}>
+                  <ItemTitle title={row.title} url={row.url} />
                   <span className="dash-meta">
-                    <span className="dash-chip">{str(project.status) || "In progress"}</span>
-                    <span>{repository ? repository + (delivery ? ` · ${delivery}` : "") : "No repository mapped"}</span>
-                  </span>
-                  {stageList.length ? <span className="dash-stages">{stageList.map(([name, count]) => <span key={name} className="dash-stage">{name} · {num(count)}</span>)}</span> : null}
-                </li>
-              );
-            }) : <li className="dash-empty">No active projects in the current snapshot.</li>}
-          </ul>
-        </Panel>
-
-        <Panel id="dash-sites" title="Site health" summaryTone={down ? "bad" : cloud.error || workerErrors ? "warn" : undefined}
-          summary={summaryFor(cloud, down ? `${down} down` : workerErrors ? `${workerErrors} Worker error${workerErrors === 1 ? "" : "s"}` : siteHealthSummary(cloud))}
-          part={cloud} name="Cloudflare" source={{ href: safeUrl(field(cloud.value, "sourceUrl")), label: "Open Cloudflare" }}>
-          <ul className="dash-list">
-            {sites.length ? sites.map((site, index) => {
-              const errors = num(site.errors);
-              const http = num(site.httpStatus);
-              const health = site.up === true ? { text: `Up${http ? ` · ${http}` : ""}`, tone: "" } : site.up === false ? { text: `Down${http ? ` · ${http}` : ""}`, tone: "dash-chip-bad" } : { text: "Not checked", tone: "dash-chip-quiet" };
-              return (
-                <li key={str(site.hostname) || index}>
-                  <ItemTitle title={str(site.hostname)} url={safeUrl(site.url)} />
-                  <span className="dash-meta">
-                    <span className={`dash-chip ${health.tone}`}>{health.text}</span>
-                    <span>{errors === null ? str(site.monitoring) || "Worker errors unavailable" : `${errors} Worker error${errors === 1 ? "" : "s"} in 24 h`}</span>
-                    <span>{toDate(site.deployedAt) ? `Deployed ${dateText(site.deployedAt)}` : str(site.worker) ? "Deployment time unavailable" : "Hosted outside Cloudflare Workers"}</span>
+                    {row.project !== "Other" ? <span className="dash-chip">{row.project}</span> : null}
+                    <span className="dash-chip dash-chip-quiet">{row.category}</span>
+                    <span>{dateText(row.at)}</span>
                   </span>
                 </li>
-              );
-            }) : <li className="dash-empty">No production sites mapped.</li>}
-          </ul>
-        </Panel>
+              )) : <li className="dash-empty">No highlights in the last 14 days.</li>}
+            </ul>
+            {filtered.length > RECENT_PAGE ? (
+              <button type="button" className="dash-filter" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all ${filtered.length}`}</button>
+            ) : null}
+          </Panel>
+        </div>
+        {/* Status of the running sites and the work folders: reference panels beside the main lists. */}
+        <div className="dash-aside">
+          <Panel id="dash-sites" title="Site health" summaryTone={down ? "bad" : cloud.error || workerErrors ? "warn" : undefined}
+            summary={summaryFor(cloud, down ? `${down} down` : workerErrors ? `${workerErrors} Worker error${workerErrors === 1 ? "" : "s"}` : siteHealthSummary(cloud))}
+            part={cloud} name="Cloudflare" source={{ href: safeUrl(field(cloud.value, "sourceUrl")), label: "Open Cloudflare" }}>
+            <ul className="dash-list">
+              {sites.length ? sites.map((site, index) => {
+                const errors = num(site.errors);
+                const http = num(site.httpStatus);
+                const health = site.up === true ? { text: `Up${http ? ` · ${http}` : ""}`, tone: "" } : site.up === false ? { text: `Down${http ? ` · ${http}` : ""}`, tone: "dash-chip-bad" } : { text: "Not checked", tone: "dash-chip-quiet" };
+                return (
+                  <li key={str(site.hostname) || index}>
+                    <ItemTitle title={str(site.hostname)} url={safeUrl(site.url)} />
+                    <span className="dash-meta">
+                      <span className={`dash-chip ${health.tone}`}>{health.text}</span>
+                      <span>{errors === null ? str(site.monitoring) || "Worker errors unavailable" : `${errors} Worker error${errors === 1 ? "" : "s"} in 24 h`}</span>
+                      <span>{toDate(site.deployedAt) ? `Deployed ${dateText(site.deployedAt)}` : str(site.worker) ? "Deployment time unavailable" : "Hosted outside Cloudflare Workers"}</span>
+                    </span>
+                  </li>
+                );
+              }) : <li className="dash-empty">No production sites mapped.</li>}
+            </ul>
+          </Panel>
 
-        <Panel id="dash-folders" title="Work folders" wide summary={summaryFor(documents, `${folders.length} ${folders.length === 1 ? "folder" : "folders"}`)} summaryTone={documents.error ? "warn" : undefined}
-          part={documents} name="Drive" source={{ href: safeUrl(field(documents.value, "sourceUrl")), label: "Open Drive" }}>
-          <ul className="dash-list dash-folders">
-            {folders.length ? folders.map((folder, index) => {
-              const files = list(folder.files).length;
-              return (
-                <li key={str(folder.label) || index}>
-                  <ItemTitle title={str(folder.label)} url={safeUrl(folder.url)} />
-                  <span className="dash-meta"><span>{files} recent file{files === 1 ? "" : "s"}</span></span>
-                </li>
-              );
-            }) : <li className="dash-empty">No folders selected.</li>}
-          </ul>
-        </Panel>
-
-        {/* Recent progress is the longest list, so it goes last at full width instead of stretching one column. */}
-        <Panel id="dash-recent" title="Recent progress" wide summary={summaryFor(activity, `${recentCount} recent ${recentCount === 1 ? "item" : "items"}`)} summaryTone={activity.error || partial ? "warn" : undefined}
-          part={activity} name="Activity">
-          <p className="dash-muted">Last 14 days{partial ? " · some sources could not be read, so counts may be incomplete" : ""}</p>
-          {filters.length > 2 ? (
-            <div className="dash-filters" role="group" aria-label="Filter Recent progress by project">
-              {filters.map((filter) => (
-                <button key={filter.value || "all"} type="button" className="dash-filter" aria-pressed={filter.value === current}
-                  onClick={() => { setPick(filter.value); setShowAll(false); }}>
-                  {filter.label} · {filter.count}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          <ul className="dash-list">
-            {shown.length ? shown.map((row, index) => (
-              <li key={`${row.at}-${index}`}>
-                <ItemTitle title={row.title} url={row.url} />
-                <span className="dash-meta">
-                  {row.project !== "Other" ? <span className="dash-chip">{row.project}</span> : null}
-                  <span className="dash-chip dash-chip-quiet">{row.category}</span>
-                  <span>{dateText(row.at)}</span>
-                </span>
-              </li>
-            )) : <li className="dash-empty">No highlights in the last 14 days.</li>}
-          </ul>
-          {filtered.length > RECENT_PAGE ? (
-            <button type="button" className="dash-filter" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all ${filtered.length}`}</button>
-          ) : null}
-        </Panel>
+          <Panel id="dash-folders" title="Work folders" summary={summaryFor(documents, `${folders.length} ${folders.length === 1 ? "folder" : "folders"}`)} summaryTone={documents.error ? "warn" : undefined}
+            part={documents} name="Drive" source={{ href: safeUrl(field(documents.value, "sourceUrl")), label: "Open Drive" }}>
+            <ul className="dash-list dash-folders">
+              {folders.length ? folders.map((folder, index) => {
+                const files = list(folder.files).length;
+                return (
+                  <li key={str(folder.label) || index}>
+                    <ItemTitle title={str(folder.label)} url={safeUrl(folder.url)} />
+                    <span className="dash-meta"><span>{files} recent file{files === 1 ? "" : "s"}</span></span>
+                  </li>
+                );
+              }) : <li className="dash-empty">No folders selected.</li>}
+            </ul>
+          </Panel>
+        </div>
       </div>
     </div>
   );
