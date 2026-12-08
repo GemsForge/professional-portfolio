@@ -264,17 +264,20 @@ export function BrandKit() {
     </div>
   );
 
-  /** A one-rule-per-line list (logo rules, voice). */
-  const linesField = (field: "logoRules" | "voice", label: string, hint: string) => (
-    <div className="home-field">
-      <label htmlFor={brandFieldId(field)}>{label}</label>
-      <textarea id={brandFieldId(field)} rows={Math.max(4, content[field].length + 1)} value={content[field].join("\n")} {...invalid(field)}
-        onChange={(event) => update((draft) => ({ ...draft, [field]: event.currentTarget.value.split("\n") }))} />
-      <p className="home-hint">{hint}</p>
-      {errorText(field)}
-      {content[field].map((_, index) => errorText(`${field}.${index}`))}
-    </div>
-  );
+  /**
+   * A one-per-line list (logo rules, voice) shown read-only with an Edit button.
+   * Errors can name the list or one line in it (`voice.3`); either keeps it open for editing.
+   */
+  const rulesField = (field: "logoRules" | "voice", label: string, description: string, hint: string) => {
+    const lineErrors = errors.filter((error) => error.field === field || error.field.startsWith(`${field}.`));
+    return (
+      <BrandRulesField id={brandFieldId(field)} label={label} description={description} hint={hint}
+        rules={content[field]} invalid={lineErrors.length > 0}
+        inputProps={lineErrors.length ? { "aria-invalid": true, "aria-describedby": lineErrors.map((error) => `${brandFieldId(error.field)}-error`).join(" ") } : {}}
+        errors={<>{errorText(field)}{content[field].map((_, index) => errorText(`${field}.${index}`))}</>}
+        onChange={(lines) => update((draft) => ({ ...draft, [field]: lines }))} />
+    );
+  };
 
   /** Family, fallback and optional font file for one typeface role. */
   const fontField = (role: "headings" | "body", label: string) => {
@@ -350,18 +353,7 @@ export function BrandKit() {
             </div>
             {imageField("logo", "Logo", content.logo, (picture) => update((draft) => ({ ...draft, logo: picture })), "PNG, JPEG or WebP, up to 3 MB. SVG is not accepted.")}
             {imageField("logoOnDark", "Logo for dark backgrounds", content.logoOnDark, (picture) => update((draft) => ({ ...draft, logoOnDark: picture })), "Optional. Shown on a dark tile in the brand book.", true)}
-            {(() => {
-              // Errors can name the list or one rule in it (logoRules.3); either keeps the list open for editing.
-              const ruleErrors = errors.filter((error) => error.field === "logoRules" || error.field.startsWith("logoRules."));
-              return (
-                <BrandRulesField id={brandFieldId("logoRules")} label="Logo rules"
-                  description="How the logo may be placed, sized and colored. They print in the brand book and BRAND.md."
-                  rules={content.logoRules} invalid={ruleErrors.length > 0}
-                  inputProps={ruleErrors.length ? { "aria-invalid": true, "aria-describedby": ruleErrors.map((error) => `${brandFieldId(error.field)}-error`).join(" ") } : {}}
-                  errors={<>{errorText("logoRules")}{content.logoRules.map((_, index) => errorText(`logoRules.${index}`))}</>}
-                  onChange={(rules) => update((draft) => ({ ...draft, logoRules: rules }))} />
-              );
-            })()}
+            {rulesField("logoRules", "Logo rules", "How the logo may be placed, sized and colored. They print in the brand book and BRAND.md.", "One rule per line. Saved with the rest of the kit.")}
             <h3>Banners</h3>
             <p className="home-hint">Up to {BRAND_LIMITS.banners}. The first banner also appears on the brand book cover.</p>
             {errorText("banners")}
@@ -463,7 +455,7 @@ export function BrandKit() {
               <p className="home-hint">For example, which font a platform uses instead.</p>
               {errorText("type.notes")}
             </div>
-            {linesField("voice", "Voice guidelines", "One guideline per line.")}
+            {rulesField("voice", "Voice guidelines", "How GemsForge sounds in email, proposals and docs. They print in the brand book and BRAND.md.", "One guideline per line. Saved with the rest of the kit.")}
           </section>
 
           <section aria-labelledby="brand-contacts-heading" hidden={section !== "contacts"}>

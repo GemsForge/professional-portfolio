@@ -9,6 +9,8 @@ export interface BrandRulesFieldProps {
   label: string;
   /** Subtext under the label saying what the rules are for. Shown in both views. */
   description: string;
+  /** Shown under the textarea while editing, such as "One rule per line." */
+  hint: string;
   rules: string[];
   onChange: (rules: string[]) => void;
   /** True when validation flagged the list; the field then stays open for editing so the error can be fixed. */
@@ -20,12 +22,12 @@ export interface BrandRulesFieldProps {
 }
 
 /**
- * A one-rule-per-line list (#240) shown read-only as a list with an **Edit**
+ * A one-per-line list (#240: logo rules, voice) shown read-only as a list with an **Edit**
  * button. Edit opens a textarea; **Done** returns to the list. Focus moves to
  * the textarea on Edit and back to Edit on Done. A field with errors always
  * shows the textarea, so the error summary can focus it.
  */
-export function BrandRulesField({ id, label, description, rules, onChange, invalid, inputProps, errors }: BrandRulesFieldProps) {
+export function BrandRulesField({ id, label, description, hint, rules, onChange, invalid, inputProps, errors }: BrandRulesFieldProps) {
   const [editing, setEditing] = useState(false);
   const open = editing || invalid;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -57,7 +59,7 @@ export function BrandRulesField({ id, label, description, rules, onChange, inval
         <textarea ref={textareaRef} id={id} rows={Math.max(4, rules.length + 1)} value={rules.join("\n")} {...inputProps}
           aria-describedby={[descriptionId, `${id}-hint`, inputProps["aria-describedby"]].filter(Boolean).join(" ")}
           onChange={(event) => onChange(event.currentTarget.value.split("\n"))} />
-        <p className="home-hint" id={`${id}-hint`}>One rule per line. Saved with the rest of the kit.</p>
+        <p className="home-hint" id={`${id}-hint`}>{hint}</p>
       </> : shown.length
         ? <ul className="brand-rules-list" aria-labelledby={`${id}-title`}>{shown.map((rule, index) => <li key={index}>{rule}</li>)}</ul>
         : <p className="brand-rules-empty">No rules yet. Choose Edit to add them.</p>}
