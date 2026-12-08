@@ -151,6 +151,16 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     actionLabel: "Open the dashboard",
     issue: 209,
   },
+  {
+    id: "settings",
+    icon: "settings",
+    label: "Settings",
+    description: "Choose and publish the site theme, see site identity, set studio preferences, and find every site configuration.",
+    href: "/admin/settings",
+    status: "available",
+    actionLabel: "Open settings",
+    issue: 238,
+  },
 ];
 
 /** Tools that work today, in navigation order. */
