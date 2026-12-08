@@ -1,14 +1,13 @@
 // Native anchors on purpose: owner routes use full browser navigation, like SiteHeader and SiteFooter.
 import type { ReactNode } from "react";
-import { SiteFooter } from "@/components/site-footer";
-import { SiteHeader } from "@/components/site-header";
+import { ThemeToggle } from "@/components/theme-toggle";
 import {
   AVAILABLE_STUDIO_TOOLS,
   PLANNED_STUDIO_TOOLS,
   type StudioTool,
 } from "@/lib/studio-tools";
-import { STUDIO_HOME_PATH } from "@/lib/studio-routes";
-import { renderStudioNavInner } from "@/lib/studio-nav";
+import { STUDIO_ACTIONS_SLOT_ID, STUDIO_HOME_PATH } from "@/lib/studio-routes";
+import { STUDIO_HOME_ID, renderStudioNavInner, studioNavCurrentLabel } from "@/lib/studio-nav";
 import { StudioToolStats } from "@/components/studio-tool-stats";
 import { StudioNextActions } from "@/components/studio-next-actions";
 import { StudioIcon } from "@/components/studio-icon";
@@ -52,8 +51,38 @@ export function StudioNav({ activeId }: {
 }
 
 /**
- * Page frame for owner studio routes: the site header, the studio navigation
- * beside the page content, and the site footer. Pages supply their own `<h1>`.
+ * Sticky studio top bar: skip link, studio brand, a breadcrumb naming the
+ * current tool, the page-actions slot, and the theme toggle. It replaces the
+ * public site header on studio pages so the workspace can fill the window.
+ */
+function StudioTopbar({ activeId }: { activeId: string }) {
+  const home = activeId === STUDIO_HOME_ID;
+  return (
+    <header className="studio-topbar">
+      <a className="skip" href="#main">Skip to content</a>
+      <a className="studio-topbar-brand" href={STUDIO_HOME_PATH}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- small static crest, same file the nav renderer uses */}
+        <img src="/assets/gemsforge-crest.webp" alt="" width="28" height="28" />
+        <span>Studio</span>
+      </a>
+      <nav className="studio-crumbs" aria-label="Breadcrumb">
+        <ol>
+          {home ? null : <li><a href={STUDIO_HOME_PATH}>Home</a></li>}
+          <li aria-current="page">{studioNavCurrentLabel(activeId)}</li>
+        </ol>
+      </nav>
+      <div className="studio-topbar-actions" id={STUDIO_ACTIONS_SLOT_ID} />
+      <ThemeToggle />
+    </header>
+  );
+}
+
+/**
+ * Full-window app frame for owner studio routes (#235): a sticky top bar, the
+ * studio navigation as a full-height sidebar (an icon rail at mid widths, a
+ * collapsible menu on phones), and the page content beside it. There is no
+ * site header, footer or max-width wrapper, so tools use the whole screen.
+ * Pages supply their own `<h1>`.
  */
 export function StudioShell({ activeId, children }: {
   /** Tool id of the current page, or "home". */
@@ -61,17 +90,14 @@ export function StudioShell({ activeId, children }: {
   children: ReactNode;
 }) {
   return (
-    <>
-      <SiteHeader pathname={STUDIO_HOME_PATH} />
-      <div className="wrap studio-page">
-        <div className="studio-layout">
-          <StudioNav activeId={activeId} />
-          <main id="main" className="studio-main">{children}</main>
-        </div>
+    <div className="studio-page studio-app">
+      <StudioTopbar activeId={activeId} />
+      <div className="studio-body">
+        <StudioNav activeId={activeId} />
+        <main id="main" className="studio-main">{children}</main>
       </div>
-      <SiteFooter />
       <script src="/assets/studio-nav.js" defer />
-    </>
+    </div>
   );
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { useHomepageEditor, type LibraryImage } from "@/hooks/use-homepage-editor";
 import {
   DEFAULT_HOMEPAGE_CONTENT,
@@ -15,11 +16,46 @@ import {
   type HomepageContent,
   type HomepageFieldError,
 } from "@/lib/homepage-content";
+import { STUDIO_ACTIONS_SLOT_ID } from "@/lib/studio-routes";
 
 /** Input id for a field path such as `links.1.href`; error summary links target it. */
 const fieldId = (field: string) => `home-${field.replace(/\./g, "-")}`;
 /** Id of the inline error shown under a field. */
 const errorId = (field: string) => `${fieldId(field)}-error`;
+
+/** Id of the inspector form; the top bar's Save draft button submits it with `form=`. */
+const FORM_ID = "home-form";
+/** Id of the inspector body the outline buttons control. */
+const INSPECTOR_ID = "home-inspector";
+
+/** Sections of the homepage shown in the editor outline; the inspector shows one at a time (#235). */
+type SectionId = "identity" | "highlights" | "links" | "photo" | "posts";
+const SECTIONS: readonly { id: SectionId; label: string; hint: string }[] = [
+  { id: "identity", label: "Identity", hint: "Your name, role, focus and location lines. Plain text only." },
+  { id: "highlights", label: HOMEPAGE_FIELD_LABELS.highlights, hint: "Short proof lines under your role, one paragraph each." },
+  { id: "links", label: HOMEPAGE_FIELD_LABELS.links, hint: "Links must be a site path (such as /about/), an https:// address, or mailto:." },
+  { id: "photo", label: HOMEPAGE_FIELD_LABELS.avatar, hint: "The photo beside your name and its alt text." },
+  { id: "posts", label: "Project posts", hint: "Choose which project posts appear in the homepage grid." },
+];
+
+/** The top bar never adds or removes its actions slot after load, so there is nothing to subscribe to. */
+const subscribeNever = () => () => {};
+/** Finds the studio top bar's actions slot (see `STUDIO_ACTIONS_SLOT_ID`). */
+const findActionsSlot = () => document.getElementById(STUDIO_ACTIONS_SLOT_ID);
+
+/**
+ * Section that holds a validation field path such as `links.1.href`, so an
+ * error can open the section where it can be fixed. Unknown paths fall back to
+ * Identity, which holds the single-line fields.
+ */
+function sectionOf(field: string): SectionId {
+  const key = field.split(".")[0];
+  if (key === "highlights") return "highlights";
+  if (key === "links") return "links";
+  if (key === "avatar") return "photo";
+  if (key === "hiddenPosts") return "posts";
+  return "identity";
+}
 
 /**
  * Moves keyboard focus to an element after React has applied the current
@@ -81,11 +117,25 @@ function GroupError({ field, errors }: { field: string; errors: HomepageFieldErr
  *
  * Text is plain text only. The profile photo comes from the media library or
  * a new upload into its Homepage folder. Nothing reaches visitors until Publish.
+ *
+ * Layout (#235): a section outline, an inspector form showing one section at a
+ * time, and the live preview. Draft state, History, Save draft and Publish are
+ * portalled into the studio top bar (`STUDIO_ACTIONS_SLOT_ID`) so they never
+ * scroll away; Save submits the form through `form="home-form"`. A failed Save
+ * or Publish opens the section with the first error, and error-summary links
+ * open their field's section before focusing it. Published versions open in a
+ * modal History dialog.
  */
 export function HomepageEditor() {
   const editor = useHomepageEditor();
   const { content, setContent, errors, status, message, published, draft, versions, images, previewKey, dirty, publishable, photoHidden, photoUnknown } = editor;
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
+  const [section, setSection] = useState<SectionId>("identity");
+  const historyRef = useRef<HTMLDialogElement>(null);
+
+  // The studio top bar's actions slot, outside this component. It is null on the
+  // server and during hydration, so the actions render in place until then.
+  const actionsSlot = useSyncExternalStore(subscribeNever, findActionsSlot, () => null);
   const busy = status !== "ready";
   const summaryRef = useRef<HTMLDivElement>(null);
   // Explains a disabled Publish, or warns that publishing re-shares a photo hidden in Project assets
@@ -97,6 +147,15 @@ export function HomepageEditor() {
       : photoUnknown
         ? "The media library could not be loaded, so this page cannot tell whether the profile photo is hidden. If it is, publishing makes it public again."
         : null;
+
+  // A failed Save or Publish opens the section holding the first problem, so its
+  // inline error is on screen next to the summary. Adjusted during render when a
+  // new errors list arrives (React's pattern for state derived from a prop change).
+  const [seenErrors, setSeenErrors] = useState(errors);
+  if (errors !== seenErrors) {
+    setSeenErrors(errors);
+    if (errors.length) setSection(sectionOf(errors[0].field));
+  }
 
   // Errors only change after Save, Publish, Restore, or Upload, so focusing the
   // summary then tells keyboard and screen-reader users what to fix.
@@ -132,125 +191,188 @@ export function HomepageEditor() {
     );
   }
 
+  // Error counts per section, shown in the outline so problems in other sections are visible.
+  const errorCounts = errors.reduce<Partial<Record<SectionId, number>>>((counts, error) => {
+    const id = sectionOf(error.field);
+    counts[id] = (counts[id] ?? 0) + 1;
+    return counts;
+  }, {});
+  const current = SECTIONS.find((item) => item.id === section) ?? SECTIONS[0];
+  const draftState = dirty ? "Unsaved changes" : draft ? `Draft saved ${when(draft.savedAt)}` : "No draft saved";
+
+  // Draft state, History, Save draft and Publish. Portalled into the studio top
+  // bar so they never scroll away; Save submits the inspector form by its id.
+  const actions = (
+    <div className="ws-actions">
+      <p className="ws-draft-state">{draftState}</p>
+      <button type="button" className="ws-bar-button" onClick={() => historyRef.current?.showModal()}>History</button>
+      <button type="submit" form={FORM_ID} className="ws-bar-button" disabled={busy}>{status === "saving" ? "Saving…" : "Save draft"}</button>
+      <button
+        type="button"
+        className="ws-bar-button ws-bar-primary"
+        disabled={busy || !publishable}
+        aria-describedby={publishHint ? "home-publish-hint" : undefined}
+        onClick={() => void editor.publishDraft()}
+      >
+        {status === "publishing" ? "Publishing…" : dirty ? "Save and publish" : "Publish draft"}
+      </button>
+    </div>
+  );
+
   return (
-    <div className="home-editor">
-      <p className="home-status" role="status" aria-live="polite">{message}</p>
-      <dl className="home-state">
-        <div><dt>Visitors see</dt><dd>{published ? `Version published ${when(published.publishedAt)}` : "The built-in homepage (nothing published yet)"}</dd></div>
-        <div><dt>Draft</dt><dd>{dirty ? "Unsaved changes" : draft ? `Saved ${when(draft.savedAt)}` : "No draft saved"}</dd></div>
-      </dl>
+    <div className="home-editor ws-editor">
+      {actionsSlot ? createPortal(actions, actionsSlot) : actions}
+
+      <div className="ws-status-row">
+        <dl className="home-state">
+          <div><dt>Visitors see</dt><dd>{published ? `Version published ${when(published.publishedAt)}` : "The built-in homepage (nothing published yet)"}</dd></div>
+        </dl>
+        {/* The draft state is shown with the actions in the top bar. */}
+        <p className="home-status" role="status" aria-live="polite">{message}</p>
+        {publishHint ? <p className="home-hint" id="home-publish-hint">{publishHint}</p> : null}
+      </div>
 
       {errors.length ? (
         <div className="home-error-summary" role="alert" aria-labelledby="home-error-heading" tabIndex={-1} ref={summaryRef}>
           <h2 id="home-error-heading">Fix {errors.length === 1 ? "this field" : `these ${errors.length} fields`}</h2>
           <ul>
-            {errors.map((error) => <li key={error.field + error.message}><a href={`#${fieldId(error.field)}`}>{error.message}</a></li>)}
+            {errors.map((error) => (
+              <li key={error.field + error.message}>
+                <a href={`#${fieldId(error.field)}`} onClick={(event) => {
+                  // The field may be in a section that is not showing: open it first.
+                  event.preventDefault();
+                  // Render the section synchronously so the field exists to focus.
+                  flushSync(() => setSection(sectionOf(error.field)));
+                  document.getElementById(fieldId(error.field))?.focus();
+                }}>{error.message}</a>
+              </li>
+            ))}
           </ul>
         </div>
       ) : null}
 
-      <div className="home-columns">
-        <form className="home-form" onSubmit={onSubmit} aria-labelledby="home-form-heading" noValidate>
-          <h2 id="home-form-heading">Profile header</h2>
-          <p className="home-hint">Plain text only. Links must be a site path (such as /about/), an https:// address, or mailto:.</p>
-
-          <TextField field="name" label={HOMEPAGE_FIELD_LABELS.name} value={content.name} max={HOMEPAGE_LIMITS.name} errors={errors} onChange={(value) => update("name", value)} />
-          <TextField field="role" label={HOMEPAGE_FIELD_LABELS.role} value={content.role} max={HOMEPAGE_LIMITS.role} errors={errors} onChange={(value) => update("role", value)} />
-          <TextField field="focus" label={HOMEPAGE_FIELD_LABELS.focus} value={content.focus} max={HOMEPAGE_LIMITS.focus} errors={errors} onChange={(value) => update("focus", value)} />
-
-          <fieldset className="home-group" aria-describedby={errors.some((e) => e.field === "highlights") ? errorId("highlights") : undefined}>
-            <legend>{HOMEPAGE_FIELD_LABELS.highlights}</legend>
-            <GroupError field="highlights" errors={errors} />
-            {content.highlights.map((line, index) => (
-              <div className="home-row" key={index}>
-                <TextField
-                  field={`highlights.${index}`}
-                  label={`Highlight ${index + 1}`}
-                  value={line}
-                  max={HOMEPAGE_LIMITS.highlight}
-                  errors={errors}
-                  onChange={(value) => update("highlights", content.highlights.map((item, i) => (i === index ? value : item)))}
-                />
-                <button type="button" className="home-remove" disabled={content.highlights.length === 1} onClick={() => {
-                  update("highlights", content.highlights.filter((_, i) => i !== index));
-                  // Focus the line that moved into this place, or the new last line.
-                  focusAfterRender(fieldId(`highlights.${Math.min(index, content.highlights.length - 2)}`));
-                }}>
-                  Remove highlight {index + 1}
-                </button>
-              </div>
-            ))}
-            <button type="button" className="studio-button studio-button-secondary" disabled={content.highlights.length >= HOMEPAGE_LIMITS.highlights} onClick={() => update("highlights", [...content.highlights, ""])}>
-              Add a highlight
-            </button>
-          </fieldset>
-
-          <TextField field="location" label={HOMEPAGE_FIELD_LABELS.location} value={content.location} max={HOMEPAGE_LIMITS.location} errors={errors} onChange={(value) => update("location", value)} />
-
-          <fieldset className="home-group">
-            <legend>{HOMEPAGE_FIELD_LABELS.links}</legend>
-            <GroupError field="links" errors={errors} />
-            {content.links.map((link, index) => {
-              const setLink = (patch: Partial<typeof link>) => update("links", content.links.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+      <div className="ws-grid">
+        <nav className="ws-outline" aria-label="Homepage sections">
+          <ul>
+            {SECTIONS.map((item) => {
+              const count = errorCounts[item.id] ?? 0;
               return (
-                <div className="home-row home-link-row" key={index}>
-                  <TextField field={`links.${index}.label`} label={`Link ${index + 1} text`} value={link.label} max={HOMEPAGE_LIMITS.linkLabel} errors={errors} onChange={(label) => setLink({ label })} />
-                  <TextField field={`links.${index}.href`} label={`Link ${index + 1} address`} value={link.href} max={HOMEPAGE_LIMITS.href} errors={errors} onChange={(href) => setLink({ href })} />
-                  <button type="button" className="home-remove" disabled={content.links.length === 1} onClick={() => {
-                    update("links", content.links.filter((_, i) => i !== index));
-                    focusAfterRender(fieldId(`links.${Math.min(index, content.links.length - 2)}.label`));
-                  }}>
-                    Remove link {index + 1}
+                <li key={item.id}>
+                  <button type="button" aria-current={item.id === section ? "true" : undefined} aria-controls={INSPECTOR_ID} onClick={() => setSection(item.id)}>
+                    <span>{item.label}</span>
+                    {count ? <span className="ws-outline-issue">{count} to fix</span> : null}
                   </button>
-                </div>
+                </li>
               );
             })}
-            <button type="button" className="studio-button studio-button-secondary" disabled={content.links.length >= HOMEPAGE_LIMITS.links} onClick={() => update("links", [...content.links, { label: "", href: "" }])}>
-              Add a link
-            </button>
-          </fieldset>
+          </ul>
+        </nav>
 
-          <AvatarPicker
-            images={images}
-            content={content}
-            errors={errors}
-            busy={busy}
-            onSelect={(src) => update("avatar", { ...content.avatar, src })}
-            onAlt={(alt) => update("avatar", { ...content.avatar, alt })}
-            onUpload={(file) => void editor.uploadImage(file)}
-          />
+        <form id={FORM_ID} className="home-form ws-inspector" onSubmit={onSubmit} aria-labelledby="home-form-heading" noValidate>
+          <div id={INSPECTOR_ID} className="ws-inspector-body">
+            <h2 id="home-form-heading">{current.label}</h2>
+            <p className="home-hint">{current.hint}</p>
 
-          <PostVisibility
-            hidden={content.hiddenPosts ?? []}
-            errors={errors}
-            onChange={(hiddenPosts) => update("hiddenPosts", hiddenPosts)}
-          />
+            {section === "identity" ? (
+              <>
+                <TextField field="name" label={HOMEPAGE_FIELD_LABELS.name} value={content.name} max={HOMEPAGE_LIMITS.name} errors={errors} onChange={(value) => update("name", value)} />
+                <TextField field="role" label={HOMEPAGE_FIELD_LABELS.role} value={content.role} max={HOMEPAGE_LIMITS.role} errors={errors} onChange={(value) => update("role", value)} />
+                <TextField field="focus" label={HOMEPAGE_FIELD_LABELS.focus} value={content.focus} max={HOMEPAGE_LIMITS.focus} errors={errors} onChange={(value) => update("focus", value)} />
+                <TextField field="location" label={HOMEPAGE_FIELD_LABELS.location} value={content.location} max={HOMEPAGE_LIMITS.location} errors={errors} onChange={(value) => update("location", value)} />
+              </>
+            ) : null}
 
-          <div className="home-actions">
-            <button type="submit" className="studio-button" disabled={busy}>{status === "saving" ? "Saving…" : "Save draft"}</button>
-            <button
-              type="button"
-              className="studio-button studio-button-secondary"
-              disabled={busy || !publishable}
-              aria-describedby={publishHint ? "home-publish-hint" : undefined}
-              onClick={() => void editor.publishDraft()}
-            >
-              {status === "publishing" ? "Publishing…" : dirty ? "Save and publish" : "Publish draft"}
-            </button>
-            {publishHint ? <p className="home-hint" id="home-publish-hint">{publishHint}</p> : null}
+            {section === "highlights" ? (
+              <fieldset className="home-group" aria-describedby={errors.some((e) => e.field === "highlights") ? errorId("highlights") : undefined}>
+                <legend>{HOMEPAGE_FIELD_LABELS.highlights}</legend>
+                <GroupError field="highlights" errors={errors} />
+                {content.highlights.map((line, index) => (
+                  <div className="home-row" key={index}>
+                    <TextField
+                      field={`highlights.${index}`}
+                      label={`Highlight ${index + 1}`}
+                      value={line}
+                      max={HOMEPAGE_LIMITS.highlight}
+                      errors={errors}
+                      onChange={(value) => update("highlights", content.highlights.map((item, i) => (i === index ? value : item)))}
+                    />
+                    <button type="button" className="home-remove" disabled={content.highlights.length === 1} onClick={() => {
+                      update("highlights", content.highlights.filter((_, i) => i !== index));
+                      // Focus the line that moved into this place, or the new last line.
+                      focusAfterRender(fieldId(`highlights.${Math.min(index, content.highlights.length - 2)}`));
+                    }}>
+                      Remove highlight {index + 1}
+                    </button>
+                  </div>
+                ))}
+                <button type="button" className="studio-button studio-button-secondary" disabled={content.highlights.length >= HOMEPAGE_LIMITS.highlights} onClick={() => update("highlights", [...content.highlights, ""])}>
+                  Add a highlight
+                </button>
+              </fieldset>
+            ) : null}
+
+            {section === "links" ? (
+              <fieldset className="home-group">
+                <legend>{HOMEPAGE_FIELD_LABELS.links}</legend>
+                <GroupError field="links" errors={errors} />
+                {content.links.map((link, index) => {
+                  const setLink = (patch: Partial<typeof link>) => update("links", content.links.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+                  return (
+                    <div className="home-row home-link-row" key={index}>
+                      <TextField field={`links.${index}.label`} label={`Link ${index + 1} text`} value={link.label} max={HOMEPAGE_LIMITS.linkLabel} errors={errors} onChange={(label) => setLink({ label })} />
+                      <TextField field={`links.${index}.href`} label={`Link ${index + 1} address`} value={link.href} max={HOMEPAGE_LIMITS.href} errors={errors} onChange={(href) => setLink({ href })} />
+                      <button type="button" className="home-remove" disabled={content.links.length === 1} onClick={() => {
+                        update("links", content.links.filter((_, i) => i !== index));
+                        focusAfterRender(fieldId(`links.${Math.min(index, content.links.length - 2)}.label`));
+                      }}>
+                        Remove link {index + 1}
+                      </button>
+                    </div>
+                  );
+                })}
+                <button type="button" className="studio-button studio-button-secondary" disabled={content.links.length >= HOMEPAGE_LIMITS.links} onClick={() => update("links", [...content.links, { label: "", href: "" }])}>
+                  Add a link
+                </button>
+              </fieldset>
+            ) : null}
+
+            {section === "photo" ? (
+              <AvatarPicker
+                images={images}
+                content={content}
+                errors={errors}
+                busy={busy}
+                onSelect={(src) => update("avatar", { ...content.avatar, src })}
+                onAlt={(alt) => update("avatar", { ...content.avatar, alt })}
+                onUpload={(file) => void editor.uploadImage(file)}
+              />
+            ) : null}
+
+            {section === "posts" ? (
+              <PostVisibility
+                hidden={content.hiddenPosts ?? []}
+                errors={errors}
+                onChange={(hiddenPosts) => update("hiddenPosts", hiddenPosts)}
+              />
+            ) : null}
+          </div>
+
+          <div className="home-actions ws-inspector-footer">
             <button type="button" className="home-reset" disabled={busy} onClick={() => setContent(draft?.content ?? published?.content ?? DEFAULT_HOMEPAGE_CONTENT)}>
               Discard unsaved changes
             </button>
           </div>
         </form>
 
-        <section className="home-preview" aria-labelledby="home-preview-heading">
-          <h2 id="home-preview-heading">Preview</h2>
-          <p className="home-hint">Shows the last saved draft on the real homepage. Save to refresh it.</p>
-          <div className="home-device" role="group" aria-label="Preview width">
-            <button type="button" aria-pressed={device === "desktop"} onClick={() => setDevice("desktop")}>Desktop</button>
-            <button type="button" aria-pressed={device === "phone"} onClick={() => setDevice("phone")}>Phone (375px)</button>
+        <section className="home-preview ws-preview" aria-labelledby="home-preview-heading">
+          <div className="ws-preview-head">
+            <h2 id="home-preview-heading">Preview</h2>
+            <div className="home-device" role="group" aria-label="Preview width">
+              <button type="button" aria-pressed={device === "desktop"} onClick={() => setDevice("desktop")}>Desktop</button>
+              <button type="button" aria-pressed={device === "phone"} onClick={() => setDevice("phone")}>Phone (375px)</button>
+            </div>
           </div>
+          <p className="home-hint">Shows the last saved draft on the real homepage. Save to refresh it. <a href={`${SITE_CONTENT_API}/preview?source=draft`} target="_blank" rel="noopener">Open the draft preview in a new tab</a></p>
           <div className={`home-frame home-frame-${device}`}>
             <iframe
               key={previewKey}
@@ -258,12 +380,15 @@ export function HomepageEditor() {
               src={`${SITE_CONTENT_API}/preview?source=${draft ? "draft" : "published"}&v=${previewKey}`}
             />
           </div>
-          <a className="studio-card-link" href={`${SITE_CONTENT_API}/preview?source=draft`} target="_blank" rel="noopener">Open the draft preview in a new tab</a>
         </section>
       </div>
 
-      <section className="home-history" aria-labelledby="home-history-heading">
-        <h2 id="home-history-heading">Published versions</h2>
+      {/* Published versions open in a modal dialog from the top bar's History button. */}
+      <dialog ref={historyRef} className="home-history ws-history" aria-labelledby="home-history-heading">
+        <div className="ws-history-head">
+          <h2 id="home-history-heading">Published versions</h2>
+          <button type="button" className="home-remove" onClick={() => historyRef.current?.close()}>Close</button>
+        </div>
         {versions.length ? (
           <ol>
             {versions.map((version) => {
@@ -286,7 +411,7 @@ export function HomepageEditor() {
           </ol>
         ) : <p className="home-hint">Nothing has been published yet. Visitors see the built-in homepage.</p>}
         <p className="home-hint">Restoring publishes that version again as a new version and replaces your draft with it (you are asked first if that would lose work). It changes only homepage text and the photo choice, never media files or code.</p>
-      </section>
+      </dialog>
     </div>
   );
 }
