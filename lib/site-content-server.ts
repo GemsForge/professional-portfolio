@@ -148,7 +148,34 @@ async function prepareAvatar(bucket: R2Bucket, content: HomepageContent): Promis
  * built-in portrait, so the live homepage never shows a broken image.
  */
 async function withLoadableAvatar(bucket: R2Bucket, content: HomepageContent): Promise<HomepageContent> {
-  return (await avatarLoadable(bucket, content)) ? content : { ...content, avatar: DEFAULT_HOMEPAGE_CONTENT.avatar };
+  const withAvatar = (await avatarLoadable(bucket, content)) ? content : { ...content, avatar: DEFAULT_HOMEPAGE_CONTENT.avatar };
+  // A highlight circle whose media image can no longer load shows its icon instead (#235).
+  const circles = await Promise.all(withAvatar.circles.map(async (circle) =>
+    circle.cover === "image" && !(await mediaImageLoadable(bucket, circle.image)) ? { ...circle, cover: "icon" as const } : circle));
+  return { ...withAvatar, circles };
+}
+
+/** True for a built-in `/assets/` image, or a media library image that exists, is an image, and is published. */
+async function mediaImageLoadable(bucket: R2Bucket, src: string): Promise<boolean> {
+  const id = MEDIA_IMAGE_PATTERN.exec(src)?.[1];
+  if (!id) return true;
+  const record = await readJson<MediaRecord>(bucket, mediaRecordKey(id));
+  return !!record?.published && isImageRecord(record);
+}
+
+/**
+ * Highlight circle covers from the media library must already be published
+ * images (#235): unlike the profile photo, publishing the homepage never
+ * publishes a circle's image, so a private draft cannot appear broken.
+ *
+ * @returns One field error per circle whose image visitors could not load.
+ */
+async function circleImageErrors(bucket: R2Bucket, content: HomepageContent): Promise<HomepageFieldError[]> {
+  const checks = await Promise.all(content.circles.map(async (circle, index) =>
+    circle.cover === "image" && !(await mediaImageLoadable(bucket, circle.image))
+      ? { field: `circles.${index}.image`, message: `Circle ${index + 1}: that image is missing or not published. Publish it in Project assets, or choose another.` }
+      : null));
+  return checks.filter((error): error is HomepageFieldError => !!error);
 }
 
 /**
@@ -279,6 +306,8 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
     if (sameAsLive && (await avatarLoadable(bucket, result.content))) {
       return json({ published: live, unchanged: true });
     }
+    const circleErrors = await circleImageErrors(bucket, result.content);
+    if (circleErrors.length) return invalid(circleErrors);
     const avatarError = await prepareAvatar(bucket, result.content);
     if (avatarError) return invalid([avatarError]);
     return json({ published: await publish(bucket, result.content) });
@@ -298,6 +327,8 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
     if (!earlier) return json({ error: "That version no longer exists." }, 404);
     const result = readStored(earlier.content);
     if (!result.ok) return invalid(result.errors);
+    const circleErrors = await circleImageErrors(bucket, result.content);
+    if (circleErrors.length) return invalid(circleErrors);
     const avatarError = await prepareAvatar(bucket, result.content);
     if (avatarError) return invalid([avatarError]);
     const published = await publish(bucket, result.content, versionId);
