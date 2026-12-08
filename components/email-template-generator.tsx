@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { createPortal, flushSync } from "react-dom";
 import {
   DEFAULT_EMAIL_FIELDS,
   EMAIL_FIELD_LABELS,
@@ -11,9 +12,30 @@ import {
   validateEmailFields,
   type EmailFields,
 } from "@/lib/email-templates";
+import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
+import { WorkspaceOutline } from "@/components/workspace-outline";
 
 /** Input id for a field; error summary links target it. */
 const fieldId = (field: keyof EmailFields) => `email-${field}`;
+
+/** Id of the form, so the top bar's Copy email button can submit it from outside. */
+const FORM_ID = "email-form";
+/** Id of the inspector the outline switches. */
+const INSPECTOR_ID = "email-inspector";
+
+/** Inspector sections (#235); each groups related email fields. */
+type SectionId = "message" | "checklists" | "folder" | "next";
+const SECTIONS: readonly { id: SectionId; label: string; fields: readonly (keyof EmailFields)[] }[] = [
+  { id: "message", label: "Message", fields: ["subject", "firstName", "project", "milestone"] },
+  { id: "checklists", label: "Checklists", fields: ["needed", "review"] },
+  { id: "folder", label: "Project folder", fields: ["includeFolder", "folderUrl", "files", "uploadFolder"] },
+  { id: "next", label: "Next steps and timing", fields: ["nextTasks", "dueDate", "requiredItem", "includeSecurity"] },
+];
+
+/** Section that holds `field`, so an error can open the right one. */
+function sectionOf(field: keyof EmailFields): SectionId {
+  return SECTIONS.find((section) => section.fields.includes(field))?.id ?? "message";
+}
 
 /**
  * Values the server page reads from `lib/brand-guide.ts` and passes in, so
@@ -36,12 +58,19 @@ export interface EmailTemplateGeneratorProps {
  *
  * Any field change clears the status line, so a stale "Fix N fields" or
  * "copied" message never outlives the content it described.
+ *
+ * Layout (#235): a section outline, the live preview, and an inspector that
+ * shows one section's fields at a time. Copy and Download sit in the studio
+ * top bar. A blocked export opens the section with the first problem, and each
+ * error-summary link opens its field's section before moving focus there.
  */
 export function EmailTemplateGenerator({ senderAddress, brandRevision }: EmailTemplateGeneratorProps) {
   const [fields, setFields] = useState<EmailFields>(DEFAULT_EMAIL_FIELDS);
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
   const [status, setStatus] = useState<{ message: string; error: boolean }>({ message: "", error: false });
   const [showErrors, setShowErrors] = useState(false);
+  const [section, setSection] = useState<SectionId>("message");
+  const actionsSlot = useStudioActionsSlot();
   const errors = useMemo(() => validateEmailFields(fields), [fields]);
   const html = useMemo(() => renderEmailHtml(fields), [fields]);
 
@@ -56,6 +85,7 @@ export function EmailTemplateGenerator({ senderAddress, brandRevision }: EmailTe
   const ready = () => {
     if (!errors.length) return true;
     setShowErrors(true);
+    setSection(sectionOf(errors[0].field));
     setStatus({ message: `Fix ${errors.length === 1 ? "1 field" : `${errors.length} fields`} before copying or exporting.`, error: true });
     return false;
   };
@@ -118,73 +148,109 @@ export function EmailTemplateGenerator({ senderAddress, brandRevision }: EmailTe
     );
   };
 
+  const shown = SECTIONS.find((item) => item.id === section) ?? SECTIONS[0];
+  const issues = (id: SectionId) => (showErrors ? errors.filter((error) => sectionOf(error.field) === id).length : 0);
+
+  // Copy and Download, portalled into the studio top bar so they never scroll
+  // away. Labels are short so all three fit one row on a phone. "Copy email"
+  // copies the formatted email, with a plain-text version alongside, and submits the
+  // form by its id.
+  const actions = (
+    <div className="ws-actions">
+      <p className="ws-draft-state">Not saved: this tab only</p>
+      <button type="button" className="ws-bar-button" onClick={() => void copyPlain()}>Copy text</button>
+      <button type="button" className="ws-bar-button" onClick={download}>Download HTML</button>
+      <button type="submit" form={FORM_ID} className="ws-bar-button ws-bar-primary">Copy email</button>
+    </div>
+  );
+
   return (
-    <div className="home-editor">
-      <dl className="home-state">
-        <div><dt>Template</dt><dd>{WHAT_I_NEED_SOURCE.name} · from the {WHAT_I_NEED_SOURCE.capture}</dd></div>
-        <div><dt>Brand guide</dt><dd>BRAND.md revision of <time dateTime={brandRevision.dateTime}>{brandRevision.label}</time>, correspondence treatment</dd></div>
-        <div><dt>Saved</dt><dd>Nothing. Fields stay in this tab only and are cleared on reload.</dd></div>
-      </dl>
+    <div className="home-editor ws-editor">
+      {actionsSlot ? createPortal(actions, actionsSlot) : actions}
+      <div className="ws-status-row">
+        <dl className="home-state">
+          <div><dt>Template</dt><dd>{WHAT_I_NEED_SOURCE.name} · from the {WHAT_I_NEED_SOURCE.capture}</dd></div>
+          <div><dt>Brand guide</dt><dd>BRAND.md revision of <time dateTime={brandRevision.dateTime}>{brandRevision.label}</time>, correspondence treatment</dd></div>
+        </dl>
+        <p className={`home-status${status.error ? " email-status-error" : ""}`} role="status" aria-live="polite">{status.message || (errors.length ? "Fill the required fields to copy or export." : "Ready to copy or download.")}</p>
+      </div>
 
       {showErrors && errors.length ? (
         <div className="home-error-summary" role="alert" aria-labelledby="email-error-heading">
           <h2 id="email-error-heading">Fix {errors.length === 1 ? "this field" : `these ${errors.length} fields`}</h2>
-          <ul>{errors.map((error) => <li key={error.field + error.message}><a href={`#${fieldId(error.field)}`}>{error.message}</a></li>)}</ul>
+          <ul>{errors.map((error) => (
+            <li key={error.field + error.message}>
+              <a href={`#${fieldId(error.field)}`} onClick={(event) => {
+                // The field may sit in a hidden section: render it first, then focus it.
+                event.preventDefault();
+                flushSync(() => setSection(sectionOf(error.field)));
+                document.getElementById(fieldId(error.field))?.focus();
+              }}>{error.message}</a>
+            </li>
+          ))}</ul>
         </div>
       ) : null}
 
-      <div className="home-columns">
-        <form className="home-form" aria-labelledby="email-form-heading" noValidate onSubmit={(event) => { event.preventDefault(); void copyFormatted(); }}>
-          <h2 id="email-form-heading">Write the message</h2>
-          {field("subject", { hint: "Also used as the email's only headline." })}
-          {field("firstName")}
-          {field("project")}
-          {field("milestone")}
-          <fieldset className="home-group">
-            <legend>Checklists</legend>
-            {field("needed", { multiline: true, rows: 6, hint: "One item per line: Label | explanation. Delete lines you don't need." })}
-            {field("review", { multiline: true, hint: "Optional. Same format." })}
-          </fieldset>
-          <fieldset className="home-group">
-            <legend>Project folder</legend>
-            <label className="email-check"><input type="checkbox" checked={fields.includeFolder} onChange={(event) => set("includeFolder", event.target.checked)} /> {EMAIL_FIELD_LABELS.includeFolder}</label>
-            {fields.includeFolder ? (
-              <>
-                {field("folderUrl", { type: "url", hint: "A full https:// link." })}
-                {field("files", { hint: "For example: proposal and review notes" })}
-                {field("uploadFolder", { hint: "For example: 03 Source assets" })}
-              </>
-            ) : null}
-          </fieldset>
-          <fieldset className="home-group">
-            <legend>Next steps and timing</legend>
-            {field("nextTasks", { multiline: true, hint: "Optional. One task or milestone per line." })}
-            {field("dueDate", { hint: "For example: Friday, December 11" })}
-            {field("requiredItem", { hint: "For example: signed agreement" })}
-            <label className="email-check"><input type="checkbox" checked={fields.includeSecurity} onChange={(event) => set("includeSecurity", event.target.checked)} /> {EMAIL_FIELD_LABELS.includeSecurity}</label>
-          </fieldset>
-          <div className="home-actions">
-            <button type="submit" className="studio-button">Copy formatted email</button>
-            <button type="button" className="studio-button studio-button-secondary" onClick={() => void copyPlain()}>Copy plain text</button>
-            <button type="button" className="studio-button studio-button-secondary" onClick={download}>Download HTML</button>
-          </div>
-          <p className={`home-status${status.error ? " email-status-error" : ""}`} role="status" aria-live="polite">{status.message || (errors.length ? "Fill the required fields to copy or export." : "Ready to copy or download.")}</p>
-          <p className="home-hint">Nothing is sent from here. Direct client email comes from {senderAddress}; check the From and Reply-To addresses and the app&rsquo;s live signature before sending.</p>
-        </form>
+      <div className="ws-grid">
+        <WorkspaceOutline label="Email sections" current={section} controls={INSPECTOR_ID} onSelect={setSection}
+          sections={SECTIONS.map((item) => ({ id: item.id, label: item.label, badge: issues(item.id) ? `${issues(item.id)} to fix` : undefined }))} />
 
-        <section className="home-preview" aria-labelledby="email-preview-heading">
-          <h2 id="email-preview-heading">Live preview</h2>
-          <p className="home-hint">Message body only, with no signature. Check it again in the sending app, especially on a phone.</p>
-          <div className="home-device" role="group" aria-label="Preview width">
-            <button type="button" aria-pressed={device === "desktop"} onClick={() => setDevice("desktop")}>Desktop</button>
-            <button type="button" aria-pressed={device === "phone"} onClick={() => setDevice("phone")}>Phone (375px)</button>
+        <section className="home-preview ws-preview" aria-labelledby="email-preview-heading">
+          <div className="ws-preview-head">
+            <h2 id="email-preview-heading">Live preview</h2>
+            <div className="home-device" role="group" aria-label="Preview width">
+              <button type="button" aria-pressed={device === "desktop"} onClick={() => setDevice("desktop")}>Desktop</button>
+              <button type="button" aria-pressed={device === "phone"} onClick={() => setDevice("phone")}>Phone (375px)</button>
+            </div>
           </div>
+          <p className="home-hint">Message body only, with no signature. Check it again in the sending app, especially on a phone.</p>
           <p className="email-subject"><strong>Subject:</strong> {fields.subject.trim() || "[SUBJECT]"}</p>
           <div className={`home-frame home-frame-${device}`}>
             {/* Empty sandbox: the preview runs no scripts and cannot reach this page. */}
             <iframe title={`Email preview, ${device} width`} sandbox="" srcDoc={html} />
           </div>
         </section>
+
+        <form id={FORM_ID} className="home-form ws-inspector" aria-labelledby="email-form-heading" noValidate onSubmit={(event) => { event.preventDefault(); void copyFormatted(); }}>
+          <div className="ws-inspector-body" id={INSPECTOR_ID}>
+            <h2 id="email-form-heading">{shown.label}</h2>
+            {section === "message" ? (
+              <>
+                {field("subject", { hint: "Also used as the email's only headline." })}
+                {field("firstName")}
+                {field("project")}
+                {field("milestone")}
+              </>
+            ) : null}
+            {section === "checklists" ? (
+              <>
+                {field("needed", { multiline: true, rows: 6, hint: "One item per line: Label | explanation. Delete lines you don't need." })}
+                {field("review", { multiline: true, hint: "Optional. Same format." })}
+              </>
+            ) : null}
+            {section === "folder" ? (
+              <>
+                <label className="email-check"><input type="checkbox" checked={fields.includeFolder} onChange={(event) => set("includeFolder", event.target.checked)} /> {EMAIL_FIELD_LABELS.includeFolder}</label>
+                {fields.includeFolder ? (
+                  <>
+                    {field("folderUrl", { type: "url", hint: "A full https:// link." })}
+                    {field("files", { hint: "For example: proposal and review notes" })}
+                    {field("uploadFolder", { hint: "For example: 03 Source assets" })}
+                  </>
+                ) : null}
+              </>
+            ) : null}
+            {section === "next" ? (
+              <>
+                {field("nextTasks", { multiline: true, hint: "Optional. One task or milestone per line." })}
+                {field("dueDate", { hint: "For example: Friday, December 11" })}
+                {field("requiredItem", { hint: "For example: signed agreement" })}
+                <label className="email-check"><input type="checkbox" checked={fields.includeSecurity} onChange={(event) => set("includeSecurity", event.target.checked)} /> {EMAIL_FIELD_LABELS.includeSecurity}</label>
+              </>
+            ) : null}
+          </div>
+          <p className="home-hint ws-inspector-footer">Nothing is saved or sent from here; fields are cleared on reload. Direct client email comes from {senderAddress}. Check the From and Reply-To addresses and the app&rsquo;s live signature before sending.</p>
+        </form>
       </div>
     </div>
   );

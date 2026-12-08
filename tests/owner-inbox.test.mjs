@@ -288,3 +288,13 @@ test('the owner list pages through every inquiry, 50 at a time (#208 review)', a
   assert.equal(new Set(seen).size, 120, 'no inquiry is skipped or repeated, even with equal timestamps');
   assert.equal((await (await ownerCall(env, '?before=junk')).json()).inquiries.length, 50, 'a malformed cursor reads the first page');
 });
+
+test('the inbox shows list, message and follow-up side by side (#235)', async () => {
+  const component = await readFile(new URL('../components/owner-inbox.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
+  assert.match(component, /className="ws-grid ws-grid-inbox"/);
+  assert.match(component, /className="inbox-list-pane"/);
+  assert.match(component, /className="ws-inspector inbox-inspector"/);
+  // Breakpoint overrides must come after the base rule, or the three columns never stack on phones.
+  assert.ok(css.lastIndexOf('.ws-grid-inbox{grid-template-columns:minmax(0,1fr)') > css.indexOf('.ws-grid-inbox{grid-template-columns:minmax(260px'));
+});
