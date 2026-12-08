@@ -137,7 +137,7 @@ test('the brand kit shows one section at a time beside its source details (#235)
   const outline = await readFile(new URL('../components/workspace-outline.tsx', import.meta.url), 'utf8');
   const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
   assert.match(kit, /<WorkspaceOutline\b/);
-  assert.match(kit, /className="ws-grid ws-pane-grid"/);
+  assert.match(kit, /className="ws-grid ws-pane-grid brand-grid"/);
   assert.match(kit, /<aside className="ws-aside brand-source"/);
   assert.match(outline, /aria-current=\{item\.id === current \? "true" : undefined\}/);
   assert.match(outline, /aria-controls=\{controls\}/);
