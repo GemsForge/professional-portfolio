@@ -444,7 +444,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .theme-chip{position:relative;width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,var(--chip-bg) 0 45%,var(--chip-accent) 45% 58%,var(--chip-band) 58%);box-shadow:0 0 0 1px var(--line-strong)}
 .theme-choice:has(input:checked) .theme-chip{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--accent-text)}
 .theme-choice:has(input:focus-visible){outline:3px solid var(--focus);outline-offset:1px}
-.theme-chip-live{position:absolute;top:-2px;right:-2px;width:10px;height:10px;border:2px solid var(--surface);border-radius:50%;background:#2e7d4f}
 .theme-choice-name{color:var(--muted);font-size:12px;line-height:1.2}
 .theme-choice:has(input:checked) .theme-choice-name{color:var(--ink);font-weight:700}
 .theme-swatch{display:inline-grid;grid-template-columns:repeat(4,6px);height:18px;overflow:hidden;border:1px solid var(--line-strong);border-radius:4px}

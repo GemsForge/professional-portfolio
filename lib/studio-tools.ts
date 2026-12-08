@@ -155,7 +155,7 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     id: "settings",
     icon: "settings",
     label: "Settings",
-    description: "Choose and publish the site theme, see site identity, set studio preferences, and find every site configuration.",
+    description: "Choose the Studio theme, see site identity, set studio preferences, and find every site configuration.",
     href: "/admin/settings",
     status: "available",
     actionLabel: "Open settings",

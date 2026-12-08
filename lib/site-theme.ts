@@ -1,17 +1,17 @@
 /**
- * Published site theme (#238): the named palette every visitor of the public
- * portfolio sees, chosen in GemsForge Studio → Settings. GemsForge Studio
- * itself uses the same published theme, including its top bar and nav.
+ * Theme catalog (#238): named palettes for GemsForge Studio, chosen in
+ * Studio → Settings. Today a theme colors the Studio only (`lib/studio-theme-server.ts`
+ * stores the owner's choice and the worker adds its CSS to Studio pages);
+ * visitors always see the built-in look. The palettes already define the
+ * public site's tokens too, so extending a theme to the site later is a
+ * worker change, not a new catalog.
  *
- * Pure and isomorphic. `lib/site-theme-server.ts` validates and stores the
- * choice with the #158 draft → preview → publish → restore model, and the
- * worker injects the published theme's CSS into public pages before first
- * paint. The studio editor shows the same catalog and validation.
+ * Pure and isomorphic: the worker renders the CSS and the Settings page
+ * repaints with the same function when the owner picks a theme.
  *
  * Invariants:
- * - The theme is a site-wide choice; each visitor's System / Light / Dark
- *   toggle (`gf-theme`) still applies, so every theme defines both modes.
- * - `forest` is the built-in default and today's look. It injects no CSS, so
+ * - The light/dark choice (`gf-theme`) still applies, so every theme defines both modes.
+ * - `forest` is the built-in default and today's look. It renders no CSS, so
  *   a storage problem or an unknown id always falls back to the built pages.
  * - Theme ids share Aura Logbook's names (Ocean, Sunset, Amethyst, Midnight)
  *   so a later cross-project theme catalog can map them one to one.
@@ -19,8 +19,8 @@
  *   `tests/site-theme.test.mjs` checks it with `contrastRatio`.
  */
 
-/** Owner API for the site theme. */
-export const SITE_THEME_API = "/api/site-content/theme";
+/** Owner API for the Studio theme. */
+export const STUDIO_THEME_API = "/api/studio/theme";
 
 /** Supported theme ids, in the order the studio lists them. */
 export const SITE_THEME_IDS = ["forest", "ocean", "sunset", "amethyst", "midnight"] as const;
@@ -208,34 +208,6 @@ export function renderSiteThemeCss(id: unknown): string {
   ].join("\n");
 }
 
-/**
- * Adds the theme's `<style id="site-theme">` at the end of `<head>` and marks
- * `<html data-site-theme>`. The default theme, or a page with no `</head>`,
- * returns the page unchanged, so a template change can never break it.
- */
-export function applySiteTheme(html: string, id: unknown): string {
-  const css = renderSiteThemeCss(id);
-  if (!css || !html.includes("</head>")) return html;
-  const theme = siteTheme(id).id;
-  return html
-    .replace("</head>", `<style id="site-theme">${css}</style></head>`)
-    .replace(/<html\b/, `<html data-site-theme="${theme}"`);
-}
-
-/** True when the form's choice differs from the saved draft. */
-export function siteThemeFormDirty(content: SiteThemeContent, draft: { content: SiteThemeContent } | null): boolean {
-  return !draft || content.theme !== draft.content.theme;
-}
-
-/**
- * Why Publish is unavailable in the theme editor, or null when it may run.
- * Same rule as Booking (#168): Publish makes only the saved, previewed draft live.
- */
-export function siteThemePublishBlocker(content: SiteThemeContent, draft: { content: SiteThemeContent } | null): string | null {
-  if (!draft) return "Save a draft first. Publish makes the saved draft live after you check it in the preview.";
-  if (siteThemeFormDirty(content, draft)) return "You have unsaved changes. Save the draft and check the preview before publishing.";
-  return null;
-}
 
 /** WCAG relative luminance of a `#rrggbb` color. */
 function luminance(hex: string): number {

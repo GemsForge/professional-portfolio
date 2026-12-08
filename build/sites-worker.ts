@@ -11,8 +11,8 @@ import { PROMOTION_API } from "../lib/content-package";
 import { contentPromotionRequest } from "../lib/content-promotion-server";
 import { BOOKING_API } from "../lib/booking-content";
 import { bookingRequest, publishedContactPage } from "../lib/booking-server";
-import { SITE_THEME_API, applySiteTheme, renderSiteThemeCss } from "../lib/site-theme";
-import { publishedSiteTheme, siteThemeRequest } from "../lib/site-theme-server";
+import { STUDIO_THEME_API, renderSiteThemeCss } from "../lib/site-theme";
+import { savedStudioTheme, studioThemeRequest } from "../lib/studio-theme-server";
 import { isStudioPath, resolveStudioRoute } from "../lib/studio-routes";
 import { OWNER_DASHBOARD_API } from "../lib/owner-dashboard";
 import { ownerDashboardRequest } from "../lib/owner-dashboard-server";
@@ -55,15 +55,14 @@ function privateOwnerPage(response: Response) {
 }
 
 /**
- * Applies the published site theme (#238) to a streamed HTML page (React pages, public or
- * studio, and the static Project assets page): the theme's
- * `<style id="site-theme">` goes at the end of `<head>` so it is in place
- * before first paint. Non-HTML responses and the default theme pass through
- * unchanged; static pages use the string form, `applySiteTheme`.
+ * Adds the owner's Studio theme (#238) to a Studio HTML page: the theme's
+ * `<style id="site-theme">` goes at the end of `<head>`, so it is in place
+ * before first paint. Non-HTML responses (such as the sign-in redirect) and
+ * the default theme pass through unchanged. Public pages never call this.
  */
-async function themedReactPage(response: Response, env: Cloudflare.Env): Promise<Response> {
+async function studioThemedPage(response: Response, env: Cloudflare.Env): Promise<Response> {
   if (!(response.headers.get('Content-Type') ?? '').includes('text/html')) return response;
-  const theme = await publishedSiteTheme(env);
+  const theme = await savedStudioTheme(env);
   const css = renderSiteThemeCss(theme);
   if (!css) return response;
   return new HTMLRewriter()
@@ -75,19 +74,18 @@ async function themedReactPage(response: Response, env: Cloudflare.Env): Promise
 /**
  * Serves an owner studio request using the rules in `lib/studio-routes.ts`.
  * Canonical redirects happen first; every rendered route then passes the
- * owner gate, and React responses are marked private and unindexed. Studio
- * pages carry the published site theme like the public site (#238).
+ * owner gate, and React responses are marked private and unindexed. Every
+ * Studio page, including Project assets, carries the owner's Studio theme.
  */
 function ownerWorkspaceRequest(request: Request, url: URL, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
   const route = resolveStudioRoute(url);
   if (route.kind === 'redirect') return Response.redirect(route.location, 308);
-  // The gate's sign-in redirect is not HTML, so only the rendered page is themed.
-  if (route.kind === 'assets') return themedReactPage(adminPageRequest(request, managerPages[url.searchParams.get('step') === 'wiki-uploader' ? 'wiki-uploader' : 'project-assets'], route.returnTo), env);
+  if (route.kind === 'assets') return studioThemedPage(adminPageRequest(request, managerPages[url.searchParams.get('step') === 'wiki-uploader' ? 'wiki-uploader' : 'project-assets'], route.returnTo), env);
   const gate = ownerPageGate(request, route.returnTo);
   if (gate) return gate;
   // Unknown owner paths stay private and answer 404 instead of the public home page.
   if (route.kind === 'notFound') return new Response('Not found.', { status: 404, headers: { 'Cache-Control': 'private, no-store', 'Content-Type': 'text/plain; charset=utf-8', 'X-Robots-Tag': 'noindex, nofollow' } });
-  return handler.fetch(request, env, ctx).then((response: Response)=>themedReactPage(response,env)).then(privateOwnerPage);
+  return handler.fetch(request, env, ctx).then((response: Response)=>studioThemedPage(response,env)).then(privateOwnerPage);
 }
 
 const site = {
@@ -101,13 +99,13 @@ const site = {
     if(url.pathname === '/api/knowledge' || url.pathname.startsWith('/api/knowledge/')) {
       return knowledgeRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}}));
     }
+    // Owner-only Studio theme (#238); public pages never read it.
+    if(url.pathname === STUDIO_THEME_API) {
+      return studioThemeRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
     // Owner-only booking link setting (#168); drafts and previews never leave it.
     if(url.pathname === BOOKING_API || url.pathname.startsWith(BOOKING_API + '/')) {
       return bookingRequest(request,env,{contactHtml:(pages as Record<string,string>)['/contact/']}).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
-    }
-    // Owner-only site theme (#238); drafts and previews never leave it.
-    if(url.pathname === SITE_THEME_API || url.pathname.startsWith(SITE_THEME_API + '/')) {
-      return siteThemeRequest(request,env,{homeHtml:(pages as Record<string,string>)['/']}).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
     }
     // Owner-only homepage content API (#158); drafts and previews never leave it.
     if(url.pathname === SITE_CONTENT_API || url.pathname.startsWith(SITE_CONTENT_API + '/')) {
@@ -145,7 +143,7 @@ const site = {
         url.pathname = url.pathname.slice(0, -1);
         return Response.redirect(url.toString(), 308);
       }
-      return handler.fetch(request, env, ctx).then((response: Response)=>themedReactPage(response,env));
+      return handler.fetch(request, env, ctx);
     }
     const route = url.pathname.endsWith('/') ? url.pathname : url.pathname + '/';
     // Retired public routes keep inbound links working via a permanent redirect.
@@ -156,13 +154,11 @@ const site = {
       const headers={'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=0, must-revalidate'};
       if(request.method==='HEAD') return new Response(null,{headers});
       // The homepage and its /portfolio/ alias carry the owner's published profile content (#158).
-      // Every static page then carries the published site theme (#238).
-      const themed = (html: string) => publishedSiteTheme(env).then((theme)=>new Response(applySiteTheme(html,theme),{headers}));
-      if(route==='/'||route==='/portfolio/') return publishedHomepage(env,page).then(themed);
+      if(route==='/'||route==='/portfolio/') return publishedHomepage(env,page).then((html)=>new Response(html,{headers}));
       // The Contact page carries the owner's published booking button, if any (#168), and the
       // message form once the inbox is fully set up (#167); each fills its own comment slot.
-      if(route==='/contact/') return publishedContactPage(env,page).then((html)=>themed(contactPageWithInquiryForm(env,html)));
-      return themed(page);
+      if(route==='/contact/') return publishedContactPage(env,page).then((html)=>new Response(contactPageWithInquiryForm(env,html),{headers}));
+      return new Response(page,{headers});
     }
     let binding = ctx.props?.CONNECTORS;
     // Local preview emulates the same request-scoped capability. This branch and
@@ -183,7 +179,7 @@ const site = {
         },
       };
     }
-    return runWithConnectorBinding(binding, () => handler.fetch(request, env, ctx)).then((response: Response)=>themedReactPage(response,env));
+    return runWithConnectorBinding(binding, () => handler.fetch(request, env, ctx));
   },
 };
 
