@@ -432,6 +432,46 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 /* Dark theme: the error red used on light surfaces is too dark on the dark surface, so outline issue counts use a lighter red. */
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .ws-outline-issue{color:#ff8a80}}
 :root[data-theme="dark"] .ws-outline-issue{color:#ff8a80}
+/* Studio Settings (#238): theme choices as color buttons, plus read-only link lists. */
+.settings-card{display:grid;gap:12px;min-width:0;padding:18px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.settings-card h2{margin:0;font-size:20px}
+.settings-card h3{margin:0;font-size:17px}
+/* Card title row with one action pinned top right (e.g. Site identity → Edit). */
+.settings-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.settings-card-action{min-height:36px;padding:6px 14px;font-size:14px}
+.settings-card .home-status:empty{display:none}
+/* A group inside a settings card (Configurations: Booking link, Other settings), separated by a rule. */
+.settings-subcard{display:grid;gap:12px;min-width:0;padding-top:14px;border-top:1px solid var(--line)}
+.settings-subcard .home-status:empty{display:none}
+.settings-actions{display:flex;flex-wrap:wrap;gap:8px}
+.theme-picker{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 20px}
+.theme-choices{display:flex;flex-wrap:wrap;gap:2px;margin:0;padding:0;border:0}
+.theme-choice{position:relative;display:grid;justify-items:center;gap:3px;min-width:52px;padding:4px 2px;border-radius:8px;cursor:pointer}
+.theme-choice:hover{background:var(--surface-2)}
+.theme-chip{position:relative;width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,var(--chip-bg) 0 45%,var(--chip-accent) 45% 58%,var(--chip-band) 58%);box-shadow:0 0 0 1px var(--line-strong)}
+.theme-choice:has(input:checked) .theme-chip{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--accent-text)}
+.theme-choice:has(input:focus-visible){outline:3px solid var(--focus);outline-offset:1px}
+.theme-choice-name{color:var(--muted);font-size:12px;line-height:1.2}
+.theme-choice:has(input:checked) .theme-choice-name{color:var(--ink);font-weight:700}
+/* Outline + pane with no side panel (Settings): the pane takes the aside's width; below 1280px the outline stacks above it. */
+.ws-grid.ws-pane-only{grid-template-columns:200px minmax(0,1fr);grid-template-areas:"outline preview"}
+@media (max-width:1279px){.ws-grid.ws-pane-only{grid-template-columns:minmax(0,1fr);grid-template-areas:"outline" "preview"}}
+.settings-links,.settings-projects{display:grid;gap:0;margin:0;padding:0;list-style:none;border-top:1px solid var(--line)}
+.settings-links li,.settings-projects>li{display:grid;gap:4px;padding:12px 0;border-bottom:1px solid var(--line)}
+.settings-links a{display:inline-flex;align-items:center;min-height:44px;color:var(--accent-text)}
+.settings-links span,.settings-projects p{margin:0;color:var(--muted);font-size:14px}
+.settings-facts{display:grid;gap:8px;margin:0}
+.settings-facts div{display:grid;grid-template-columns:minmax(120px,160px) minmax(0,1fr);gap:12px}
+.settings-facts dt{color:var(--muted);font-size:14px}
+.settings-facts dd{margin:0;overflow-wrap:anywhere}
+.settings-radios{display:grid;gap:4px;margin:0;padding:0;border:0}
+.settings-radios legend{margin-bottom:6px;font-weight:700}
+.settings-radios label{display:flex;align-items:center;gap:10px;min-height:44px}
+.settings-radios input{width:20px;height:20px;margin:0;accent-color:var(--accent-text)}
+.settings-tag{margin-left:6px;padding:2px 8px;border:1px solid var(--line-strong);border-radius:999px;color:var(--muted);font-size:12px;font-weight:600;vertical-align:middle}
+.settings-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 0;padding:0;list-style:none}
+.settings-chips li{padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:var(--surface-2);font-size:13px}
+@media (max-width:700px){.settings-facts div{grid-template-columns:minmax(0,1fr);gap:2px}}
 /* Dev Wiki library (#235): browse rail | handbooks | shelves on the catalog; folders beside a module switcher on module pages.
    Below 900px app/knowledge/knowledge.css turns the rail into a scrolling row of filters. */
 .knowledge-studio .wiki-rail{grid-area:outline;top:calc(var(--studio-topbar-h,56px) + 16px)}

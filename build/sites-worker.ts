@@ -11,6 +11,10 @@ import { PROMOTION_API } from "../lib/content-package";
 import { contentPromotionRequest } from "../lib/content-promotion-server";
 import { BOOKING_API } from "../lib/booking-content";
 import { bookingRequest, publishedContactPage } from "../lib/booking-server";
+import { STUDIO_THEME_API, renderSiteThemeCss } from "../lib/site-theme";
+import { savedStudioTheme, studioThemeRequest } from "../lib/studio-theme-server";
+import { OWNER_PROFILE_API } from "../lib/owner-profile";
+import { ownerProfileRequest } from "../lib/owner-profile-server";
 import { BRAND_KIT_API } from "../lib/brand-kit-content";
 import { brandKitRequest } from "../lib/brand-kit-server";
 import { isStudioPath, resolveStudioRoute } from "../lib/studio-routes";
@@ -55,19 +59,37 @@ function privateOwnerPage(response: Response) {
 }
 
 /**
+ * Adds the owner's Studio theme (#238) to a Studio HTML page: the theme's
+ * `<style id="site-theme">` goes at the end of `<head>`, so it is in place
+ * before first paint. Non-HTML responses (such as the sign-in redirect) and
+ * the default theme pass through unchanged. Public pages never call this.
+ */
+async function studioThemedPage(response: Response, env: Cloudflare.Env): Promise<Response> {
+  if (!(response.headers.get('Content-Type') ?? '').includes('text/html')) return response;
+  const theme = await savedStudioTheme(env);
+  const css = renderSiteThemeCss(theme);
+  if (!css) return response;
+  return new HTMLRewriter()
+    .on('html', { element(element) { element.setAttribute('data-site-theme', theme); } })
+    .on('head', { element(element) { element.append(`<style id="site-theme">${css}</style>`, { html: true }); } })
+    .transform(response);
+}
+
+/**
  * Serves an owner studio request using the rules in `lib/studio-routes.ts`.
  * Canonical redirects happen first; every rendered route then passes the
- * owner gate, and React responses are marked private and unindexed.
+ * owner gate, and React responses are marked private and unindexed. Every
+ * Studio page, including Project assets, carries the owner's Studio theme.
  */
 function ownerWorkspaceRequest(request: Request, url: URL, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
   const route = resolveStudioRoute(url);
   if (route.kind === 'redirect') return Response.redirect(route.location, 308);
-  if (route.kind === 'assets') return adminPageRequest(request, managerPages[url.searchParams.get('step') === 'wiki-uploader' ? 'wiki-uploader' : 'project-assets'], route.returnTo);
+  if (route.kind === 'assets') return studioThemedPage(adminPageRequest(request, managerPages[url.searchParams.get('step') === 'wiki-uploader' ? 'wiki-uploader' : 'project-assets'], route.returnTo), env);
   const gate = ownerPageGate(request, route.returnTo);
   if (gate) return gate;
   // Unknown owner paths stay private and answer 404 instead of the public home page.
   if (route.kind === 'notFound') return new Response('Not found.', { status: 404, headers: { 'Cache-Control': 'private, no-store', 'Content-Type': 'text/plain; charset=utf-8', 'X-Robots-Tag': 'noindex, nofollow' } });
-  return handler.fetch(request, env, ctx).then(privateOwnerPage);
+  return handler.fetch(request, env, ctx).then((response: Response)=>studioThemedPage(response,env)).then(privateOwnerPage);
 }
 
 const site = {
@@ -80,6 +102,14 @@ const site = {
     // Keep the knowledge API out of static routes so authorization runs on every request.
     if(url.pathname === '/api/knowledge' || url.pathname.startsWith('/api/knowledge/')) {
       return knowledgeRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
+    // Owner-only Studio theme (#238); public pages never read it.
+    if(url.pathname === STUDIO_THEME_API) {
+      return studioThemeRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
+    // Owner-only profile (#238): Settings saves it; page editors copy it into their own drafts.
+    if(url.pathname === OWNER_PROFILE_API) {
+      return ownerProfileRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
     }
     // Owner-only Brand kit (#240): the saved kit, its uploaded files, and the brand book and BRAND.md downloads.
     if(url.pathname === BRAND_KIT_API || url.pathname.startsWith(BRAND_KIT_API + '/')) {
