@@ -185,3 +185,12 @@ test('Publish is disabled with an explained hint until the form is saved and pre
   assert.match(editor, /body: JSON\.stringify\(\{ versionId, baseSavedAt: draft\?\.savedAt \?\? null \}\)/, 'restore names the draft it started from');
   assert.match(editor, /data\.draftChanged \? data\.warning/);
 });
+
+test('the booking editor uses the shared panel layout with top-bar actions (#235)', async () => {
+  const editor = await readFile(new URL('../components/booking-editor.tsx', import.meta.url), 'utf8');
+  assert.match(editor, /useStudioActionsSlot\(\)/);
+  assert.match(editor, /actionsSlot \? createPortal\(actions, actionsSlot\) : actions/);
+  assert.match(editor, /form=\{FORM_ID\}/);
+  assert.match(editor, /className="ws-grid ws-grid-single"/);
+  assert.match(editor, /<dialog ref=\{historyRef\}/);
+});

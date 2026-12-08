@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useHomepageEditor, type LibraryImage } from "@/hooks/use-homepage-editor";
 import {
@@ -16,7 +16,8 @@ import {
   type HomepageContent,
   type HomepageFieldError,
 } from "@/lib/homepage-content";
-import { STUDIO_ACTIONS_SLOT_ID } from "@/lib/studio-routes";
+import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
+import { WorkspaceOutline } from "@/components/workspace-outline";
 
 /** Input id for a field path such as `links.1.href`; error summary links target it. */
 const fieldId = (field: string) => `home-${field.replace(/\./g, "-")}`;
@@ -37,11 +38,6 @@ const SECTIONS: readonly { id: SectionId; label: string; hint: string }[] = [
   { id: "photo", label: HOMEPAGE_FIELD_LABELS.avatar, hint: "The photo beside your name and its alt text." },
   { id: "posts", label: "Project posts", hint: "Choose which project posts appear in the homepage grid." },
 ];
-
-/** The top bar never adds or removes its actions slot after load, so there is nothing to subscribe to. */
-const subscribeNever = () => () => {};
-/** Finds the studio top bar's actions slot (see `STUDIO_ACTIONS_SLOT_ID`). */
-const findActionsSlot = () => document.getElementById(STUDIO_ACTIONS_SLOT_ID);
 
 /**
  * Section that holds a validation field path such as `links.1.href`, so an
@@ -133,9 +129,8 @@ export function HomepageEditor() {
   const [section, setSection] = useState<SectionId>("identity");
   const historyRef = useRef<HTMLDialogElement>(null);
 
-  // The studio top bar's actions slot, outside this component. It is null on the
-  // server and during hydration, so the actions render in place until then.
-  const actionsSlot = useSyncExternalStore(subscribeNever, findActionsSlot, () => null);
+  // The studio top bar's actions slot; null until hydrated, so actions render in place until then.
+  const actionsSlot = useStudioActionsSlot();
   const busy = status !== "ready";
   const summaryRef = useRef<HTMLDivElement>(null);
   // Explains a disabled Publish, or warns that publishing re-shares a photo hidden in Project assets
@@ -252,21 +247,13 @@ export function HomepageEditor() {
       ) : null}
 
       <div className="ws-grid">
-        <nav className="ws-outline" aria-label="Homepage sections">
-          <ul>
-            {SECTIONS.map((item) => {
-              const count = errorCounts[item.id] ?? 0;
-              return (
-                <li key={item.id}>
-                  <button type="button" aria-current={item.id === section ? "true" : undefined} aria-controls={INSPECTOR_ID} onClick={() => setSection(item.id)}>
-                    <span>{item.label}</span>
-                    {count ? <span className="ws-outline-issue">{count} to fix</span> : null}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
+        <WorkspaceOutline
+          label="Homepage sections"
+          sections={SECTIONS.map((item) => ({ ...item, badge: errorCounts[item.id] ? `${errorCounts[item.id]} to fix` : undefined }))}
+          current={section}
+          controls={INSPECTOR_ID}
+          onSelect={setSection}
+        />
 
         <form id={FORM_ID} className="home-form ws-inspector" onSubmit={onSubmit} aria-labelledby="home-form-heading" noValidate>
           <div id={INSPECTOR_ID} className="ws-inspector-body">

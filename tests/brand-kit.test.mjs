@@ -122,3 +122,16 @@ test('brand tables keep their headers and table semantics on narrow screens', as
   assert.equal(tables.length, 3);
   assert.equal(regions.length, tables.length, 'every brand table sits in a labelled scroll region');
 });
+
+test('the brand kit shows one section at a time beside its source details (#235)', async () => {
+  const kit = await readFile(new URL('../components/brand-kit.tsx', import.meta.url), 'utf8');
+  const outline = await readFile(new URL('../components/workspace-outline.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
+  assert.match(kit, /<WorkspaceOutline\b/);
+  assert.match(kit, /className="ws-grid ws-pane-grid"/);
+  assert.match(kit, /<aside className="ws-aside brand-source"/);
+  assert.match(outline, /aria-current=\{item\.id === current \? "true" : undefined\}/);
+  assert.match(outline, /aria-controls=\{controls\}/);
+  // Wide tables scroll inside their wrapper instead of stretching the pane past the screen.
+  assert.match(css, /\.ws-pane\{[^}]*grid-template-columns:minmax\(0,1fr\)/);
+});
