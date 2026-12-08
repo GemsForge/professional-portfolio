@@ -198,3 +198,15 @@ test('the worker routes the Brand kit API before static pages, and the editor ke
   assert.match(editor, /href=\{`\$\{BRAND_KIT_API\}\/brand\.md`\} download/);
   assert.doesNotMatch(page, /Read-only/);
 });
+
+test('logo rules read as a list with Edit, keep a description under the label, and open for editing on errors', async () => {
+  const [kit, field] = await Promise.all([
+    readFile(new URL('../components/brand-kit.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/brand-rules-field.tsx', import.meta.url), 'utf8'),
+  ]);
+  assert.match(kit, /<BrandRulesField id=\{brandFieldId\("logoRules"\)\} label="Logo rules"/);
+  assert.match(kit, /description="How the logo may be placed/);
+  assert.match(field, /const open = editing \|\| invalid;/, 'errors keep the textarea open so the summary can focus it');
+  assert.match(field, /className="home-hint brand-rules-description" id=\{descriptionId\}/);
+  assert.match(field, />Edit<span className="visually-hidden">/);
+});

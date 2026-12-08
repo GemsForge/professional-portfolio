@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { BrandDriveUpdate } from "@/components/brand-drive-update";
+import { BrandRulesField } from "@/components/brand-rules-field";
 import { WorkspaceOutline } from "@/components/workspace-outline";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import {
@@ -349,7 +350,18 @@ export function BrandKit() {
             </div>
             {imageField("logo", "Logo", content.logo, (picture) => update((draft) => ({ ...draft, logo: picture })), "PNG, JPEG or WebP, up to 3 MB. SVG is not accepted.")}
             {imageField("logoOnDark", "Logo for dark backgrounds", content.logoOnDark, (picture) => update((draft) => ({ ...draft, logoOnDark: picture })), "Optional. Shown on a dark tile in the brand book.", true)}
-            {linesField("logoRules", "Logo rules", "One rule per line.")}
+            {(() => {
+              // Errors can name the list or one rule in it (logoRules.3); either keeps the list open for editing.
+              const ruleErrors = errors.filter((error) => error.field === "logoRules" || error.field.startsWith("logoRules."));
+              return (
+                <BrandRulesField id={brandFieldId("logoRules")} label="Logo rules"
+                  description="How the logo may be placed, sized and colored. They print in the brand book and BRAND.md."
+                  rules={content.logoRules} invalid={ruleErrors.length > 0}
+                  inputProps={ruleErrors.length ? { "aria-invalid": true, "aria-describedby": ruleErrors.map((error) => `${brandFieldId(error.field)}-error`).join(" ") } : {}}
+                  errors={<>{errorText("logoRules")}{content.logoRules.map((_, index) => errorText(`logoRules.${index}`))}</>}
+                  onChange={(rules) => update((draft) => ({ ...draft, logoRules: rules }))} />
+              );
+            })()}
             <h3>Banners</h3>
             <p className="home-hint">Up to {BRAND_LIMITS.banners}. The first banner also appears on the brand book cover.</p>
             {errorText("banners")}
