@@ -5,7 +5,10 @@
  * source of truth. This file records which Drive version it mirrors
  * (`BRAND_SOURCE`). When BRAND.md changes, update it first, then update this
  * file and `BRAND_SOURCE` in one commit (the "reconcile" path documented in
- * README). The studio never writes to Drive, Gmail, Canva, or mail signatures.
+ * README). Since #240 the studio Brand kit is the source of truth: these are
+ * its starting values, and it can replace BRAND.md in Drive on the owner's
+ * request (docs/brand-kit-drive.md). It never writes to Gmail, Canva, or mail
+ * signatures.
  *
  * Kept free of framework imports so Node tests can check the rules directly.
  */

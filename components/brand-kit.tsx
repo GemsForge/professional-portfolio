@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { BrandDriveUpdate } from "@/components/brand-drive-update";
 import { WorkspaceOutline } from "@/components/workspace-outline";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import {
@@ -555,9 +556,10 @@ export function BrandKit() {
           <a className="studio-button" href={`${BRAND_KIT_API}/book`} download>Download brand book</a>
           <a className="studio-button studio-button-secondary" href={`${BRAND_KIT_API}/book?view=1`} target="_blank" rel="noopener">Open to print as PDF<span className="visually-hidden"> (opens in a new tab)</span></a>
           <a className="studio-button studio-button-secondary" href={`${BRAND_KIT_API}/brand.md`} download>Download BRAND.md</a>
+          <BrandDriveUpdate savedAt={saved?.savedAt ?? null} dirty={dirty} />
           <h2 id="brand-source-heading">Source</h2>
           <dl aria-labelledby="brand-source-heading">
-            <div><dt>Source of truth</dt><dd>This Brand kit. Download BRAND.md to update the copy in Drive.</dd></div>
+            <div><dt>Source of truth</dt><dd>This Brand kit. Update or download BRAND.md to bring the Drive copy in line.</dd></div>
             <div><dt>Started from</dt><dd><a href={BRAND_SOURCE.url} target="_blank" rel="noopener noreferrer">{BRAND_SOURCE.title}<span className="visually-hidden"> (opens Google Drive in a new tab)</span></a>, revision <time dateTime={BRAND_SOURCE.modifiedTime}>{sourceRevision()}</time></dd></div>
             <div><dt>Read-only here</dt><dd>Audience rules, previews and platform treatments.</dd></div>
           </dl>

@@ -24,5 +24,9 @@ declare namespace Cloudflare {
     GITHUB_TOKEN?: string;
     CLOUDFLARE_TOKEN?: string;
     CLOUDFLARE_ACCOUNT_ID?: string;
+    /** Google service account JSON key that may edit BRAND.md in Drive (#240; Worker secret, never in Git). See docs/brand-kit-drive.md. */
+    GOOGLE_DRIVE_SERVICE_ACCOUNT?: string;
+    /** Drive file id the Brand kit writes BRAND.md to (#240); defaults to the BRAND.md the kit started from. */
+    BRAND_DRIVE_FILE_ID?: string;
   }
 }

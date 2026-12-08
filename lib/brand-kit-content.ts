@@ -304,7 +304,7 @@ export function renderBrandMarkdown(content: BrandKitContent, savedAt: string | 
   const push = (...lines: string[]) => out.push(...lines);
   push(`# ${md(content.identity.name)} brand guide`, "");
   if (content.identity.tagline) push(md(content.identity.tagline), "");
-  push(`_Generated from the GemsForge Studio Brand kit on ${stamp(now)}${savedAt ? `, from the kit saved ${stamp(savedAt)}` : ", from the starting values (not yet saved)"}. The studio is the source of truth; edit it there and download this file again._`, "");
+  push(`_Generated from the GemsForge Studio Brand kit on ${stamp(now)}${savedAt ? `, from the kit saved ${stamp(savedAt)}` : ", from the starting values (not yet saved)"}. The studio is the source of truth; edit it there, then update or download this file again._`, "");
 
   push("## Logo", "");
   if (content.logo) push(`- Primary logo: ${md(content.logo.alt)} (embedded in the brand book)`);

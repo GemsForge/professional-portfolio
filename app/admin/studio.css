@@ -535,3 +535,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
   .brand-color-row .brand-swatch{margin-top:0;width:100%;height:28px}
   .brand-color-row .brand-hex,.brand-color-row .brand-role,.brand-row-actions{grid-column:1}
 }
+/* #240 Drive update block in the Brand kit aside: a quiet link under the button; errors reuse .home-error. */
+.ws-aside.brand-source .brand-drive-link{justify-self:start;color:var(--accent,inherit);text-underline-offset:3px}
+.ws-aside.brand-source code{overflow-wrap:anywhere}
