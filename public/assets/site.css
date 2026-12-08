@@ -201,11 +201,11 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var
 /* Keep supplied employer marks contained inside the existing circular highlight frame. */
 .sp-highlight-ring>img{width:100%;height:100%;padding:4px;border-radius:50%;object-fit:contain}
 .sp-highlight-ring svg{width:28px;height:28px;fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.sp-highlight-adp{background:var(--surface-2);color:var(--ink)}
-.sp-highlight-resume{border-color:#8eaf8b;background:#b5d7b6}
-.sp-highlight-sage{background:var(--surface-3)}
-.sp-highlight-light{background:var(--surface-2)}
-.sp-highlight-quiet{border-color:#b9b6a6;background:var(--surface-2)}
+
+
+
+
+
 .sp-highlight-label{font-size:13px;font-weight:600}
 .sp-highlights a:hover .sp-highlight-ring{transform:scale(1.04)}
 .sp-sections{margin-top:36px;border-top:1px solid #d9d6c8;display:flex;justify-content:center;gap:clamp(20px,6vw,48px)}
@@ -432,8 +432,8 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var
 @media(max-width:650px){.project-snapshot{gap:18px;margin-bottom:30px;padding:19px;border-radius:12px}.project-snapshot-facts{grid-template-columns:1fr;gap:13px}.case-project-actions{align-items:stretch}.case-project-actions .button{white-space:normal}.engineering-highlights{grid-template-columns:1fr}}
 /* Profile highlights (#131): the row is centered, and the Contact highlight takes over from the removed Contact and Résumé buttons. */
 .sp-highlights ul{justify-content:center}
-.sp-highlight-contact{background:#2f4e39;color:#f4f2e8}
-.sp-highlight-contact svg{stroke:#f4f2e8}
+
+
 /* Six highlights fit a 375px phone without sideways scrolling: smaller labels, even spacing. */
 @media(max-width:650px){.sp-highlights ul{justify-content:space-between}.sp-highlights li{flex:0 0 auto}.sp-highlights a{padding:0}.sp-highlights .sp-highlight-ring{width:48px;height:48px;font-size:13px}.sp-highlights .sp-highlight-ring svg{width:22px;height:22px}.sp-highlight-label{font-size:10px;letter-spacing:-.01em;white-space:nowrap}}
 /*
@@ -518,3 +518,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var
 :root:not([data-theme="light"]):not([data-theme="dark"]) .sp-theme-toggle svg[data-icon="system"],:root[data-theme="light"] .sp-theme-toggle svg[data-icon="light"],:root[data-theme="dark"] .sp-theme-toggle svg[data-icon="dark"]{display:block}
 /* Contact message form (#167). Shown only when the owner inbox is set up; labels stay visible, targets are at least 44px, and errors use text, not color alone. Field borders use --muted for 3:1 non-text contrast (WCAG 1.4.11), and error rules are scoped under .inquiry so `.contact p` cannot override their color. */
 .inquiry{margin-top:36px;max-width:620px}.inquiry h3{font-size:22px;margin:0 0 8px}.inquiry-form{display:grid;gap:16px}.inquiry-hint{margin:0;font-size:15px;color:var(--muted)}.inquiry-field{display:grid;gap:6px}.inquiry-field label{font-weight:600;font-size:16px}.inquiry-field input,.inquiry-field select,.inquiry-field textarea{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--muted);border-radius:4px;background:var(--surface);color:var(--ink);font:inherit}.inquiry-field textarea{resize:vertical}.inquiry-field input:focus-visible,.inquiry-field select:focus-visible,.inquiry-field textarea:focus-visible,.inquiry-consent input:focus-visible{outline:3px solid var(--focus);outline-offset:2px}.inquiry-field [aria-invalid="true"]{border-color:#b3261e;border-width:2px}.inquiry .inquiry-error{margin:0;color:#b3261e;font-size:15px;font-weight:600}:root[data-theme="dark"] .inquiry .inquiry-error{color:#f2b8b5}@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .inquiry .inquiry-error{color:#f2b8b5}}.inquiry-consent{display:flex;gap:12px;align-items:flex-start;font-size:15px}.inquiry-consent input{width:22px;height:22px;flex:none;margin-top:3px}.inquiry-trap{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}.inquiry-form .button{justify-self:start;cursor:pointer}.inquiry-form .button[disabled]{opacity:.6;cursor:progress}.inquiry-status{margin:0;font-weight:600;min-height:1.7em}
+/* Highlight circle colours (#235): names chosen in Site content (CIRCLE_RINGS and CIRCLE_FILLS in lib/homepage-content.ts). Icons get a stroke that stays readable on each fill in both themes. */
+.sp-highlight-ring[data-ring="accent"]{border-color:var(--accent-text)}.sp-highlight-ring[data-ring="sage"]{border-color:#8eaf8b}.sp-highlight-ring[data-ring="sand"]{border-color:#b9b6a6}.sp-highlight-ring[data-ring="gold"]{border-color:#c9a24a}.sp-highlight-ring[data-ring="ink"]{border-color:var(--ink)}
+.sp-highlight-ring[data-fill="surface"]{background:var(--surface-2)}.sp-highlight-ring[data-fill="muted"]{background:var(--surface-3)}.sp-highlight-ring[data-fill="mint"]{background:#b5d7b6}.sp-highlight-ring[data-fill="forest"]{background:#2f4e39}.sp-highlight-ring[data-fill="paper"]{background:var(--bg)}
+.sp-highlight-ring[data-fill="mint"] svg{stroke:#1e2823}.sp-highlight-ring[data-fill="forest"] svg{stroke:#f4f2e8}

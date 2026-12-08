@@ -356,6 +356,25 @@ test('the editor focuses the error summary and the row that replaces a removed o
   assert.match(editor, /aria-describedby=\{publishHint \? "home-publish-hint" : undefined\}/);
 });
 
+test('the workspace editor keeps actions in the top bar and routes errors to their section (#235)', async () => {
+  const [editor, shell, routes, css] = await Promise.all([
+    readFile(new URL('../components/homepage-editor.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/studio-workspace.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../lib/studio-routes.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8'),
+  ]);
+  assert.match(routes, /export const STUDIO_ACTIONS_SLOT_ID = "studio-topbar-actions";/);
+  assert.match(shell, /<div className="studio-topbar-actions" id=\{STUDIO_ACTIONS_SLOT_ID\} \/>/, 'the shell renders the actions slot');
+  assert.doesNotMatch(shell, /<SiteHeader|<SiteFooter|className="wrap/, 'studio pages fill the window without the public header, footer or wrapper');
+  assert.match(shell, /<a className="skip" href="#main">Skip to content<\/a>/, 'the studio keeps a skip link');
+  assert.match(editor, /actionsSlot \? createPortal\(actions, actionsSlot\) : actions/, 'actions fall back to the page when the slot is missing');
+  assert.match(editor, /<button type="submit" form=\{FORM_ID\}/, 'Save in the top bar still submits and validates the form');
+  assert.match(editor, /if \(errors\.length\) setSection\(sectionOf\(errors\[0\]\.field\)\);/, 'a failed save opens the first error section');
+  assert.match(editor, /flushSync\(\(\) => setSection\(sectionOf\(error\.field\)\)\);\s*document\.getElementById\(fieldId\(error\.field\)\)\?\.focus\(\);/, 'summary links open the section, then focus the field');
+  assert.match(editor, /<dialog ref=\{historyRef\}/, 'versions open in a modal dialog');
+  assert.match(css, /\.ws-history:not\(\[open\]\)\{display:none\}/, 'the closed dialog stays hidden despite .home-history display:grid');
+});
+
 
 test('restore and first saves do not replace a draft saved in another tab (#187 review)', async () => {
   const env = { BUCKET: new Bucket() };
@@ -666,4 +685,49 @@ test('the editor warns when the photo may be hidden and rechecks the live page o
   const refresh = hook.slice(hook.indexOf('const refreshLive'), hook.indexOf('document.addEventListener("visibilitychange"'));
   assert.match(refresh, /setPublished\(data\.published\)/);
   assert.doesNotMatch(refresh, /setContent|setDraft/, 'returning to the tab keeps unsaved edits and the loaded draft');
+});
+
+test('the handle, stats, and photo greeting are editable and older content keeps the built-in values (#235)', () => {
+  const html = applyHomepageContent(homeSource, edited({
+    name: 'Gem & Co',
+    handle: 'gem.forge',
+    stats: [{ value: '10+', label: 'projects' }, { value: '5', label: 'roles' }, { value: '12', label: 'years served' }],
+    greeting: 'Hi "there"',
+  }));
+  assert.match(html, /<!--home:handle--><a class="sp-handle" href="\/" aria-label="Gem &amp; Co portfolio home">gem\.forge<\/a><!--\/home:handle-->/);
+  assert.match(html, /<!--home:stats--><li><strong>10\+<\/strong> projects<\/li><li><strong>5<\/strong> roles<\/li><li><strong>12<\/strong> years served<\/li><!--\/home:stats-->/);
+  assert.match(html, /<span class="sp-hello-text" data-hello-text="Hi &quot;there&quot;"><\/span>/);
+  // Drafts, versions, and packages saved before these fields existed read as the defaults.
+  const { handle, stats, greeting, ...older } = structuredClone(DEFAULT_HOMEPAGE_CONTENT);
+  assert.deepEqual(validateHomepageContent(older, { stored: true }), { ok: true, content: DEFAULT_HOMEPAGE_CONTENT });
+  assert.deepEqual(validateHomepageContent(older), { ok: true, content: DEFAULT_HOMEPAGE_CONTENT });
+  const bad = validateHomepageContent(edited({ handle: '', stats: [{ value: '<b>', label: '' }], greeting: 'x'.repeat(41) }));
+  assert.equal(bad.ok, false);
+  for (const field of ['handle', 'stats.0.value', 'stats.0.label', 'greeting']) assert.ok(bad.errors.some((error) => error.field === field), `${field} rejected`);
+  assert.equal(validateHomepageContent(edited({ stats: [] })).ok, false);
+  assert.equal(validateHomepageContent(edited({ stats: Array(4).fill({ value: '1', label: 'x' }) })).ok, false);
+});
+
+test('highlight circles are editable: label, link, story, cover, and theme colours, with safe fallbacks (#235)', () => {
+  const circles = [
+    { label: 'Talks', href: 'https://example.com/talks', story: '', cover: 'icon', image: '', icon: 'star', ring: 'gold', fill: 'paper' },
+    { label: 'ADP & Co', href: '/work/enterprise-applications/', story: 'adp', cover: 'image', image: '/assets/experience-logos/adp.png', icon: 'briefcase', ring: 'ink', fill: 'muted' },
+    { label: 'Email', href: 'mailto:hi@example.com', story: '', cover: 'icon', image: '', icon: 'mail', ring: 'accent', fill: 'forest' },
+  ];
+  const html = applyHomepageContent(homeSource, edited({ circles }));
+  const row = html.slice(html.indexOf('<!--home:circles-->'), html.indexOf('<!--/home:circles-->'));
+  assert.match(row, /<li><a href="https:\/\/example\.com\/talks" target="_blank" rel="noopener noreferrer"><span class="sp-highlight-ring" data-ring="gold" data-fill="paper"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">/);
+  assert.match(row, /<a href="\/work\/enterprise-applications\/" data-highlight-link="adp"><span class="sp-highlight-ring" data-ring="ink" data-fill="muted"><img src="\/assets\/experience-logos\/adp\.png" alt="" aria-hidden="true"/);
+  assert.match(row, /ADP &amp; Co<\/span>/);
+  assert.match(row, /<li id="contact"><a href="mailto:hi@example\.com">/);
+  assert.equal((row.match(/id="contact"/g) || []).length, 1);
+  const bad = validateHomepageContent(edited({ circles: [
+    { label: '<b>', href: 'javascript:x', story: 'nope', cover: 'image', image: 'https://evil.example/a.png', icon: 'skull', ring: '#ff0000', fill: 'url(x)' },
+  ] }));
+  assert.equal(bad.ok, false);
+  for (const field of ['label', 'href', 'story', 'image', 'icon', 'ring', 'fill']) assert.ok(bad.errors.some((error) => error.field === `circles.0.${field}`), `${field} rejected`);
+  assert.equal(validateHomepageContent(edited({ circles: [] })).ok, false);
+  assert.equal(validateHomepageContent(edited({ circles: Array(9).fill(circles[0]) })).ok, false);
+  const { circles: _omitted, ...older } = structuredClone(DEFAULT_HOMEPAGE_CONTENT);
+  assert.deepEqual(validateHomepageContent(older, { stored: true }).content.circles, DEFAULT_HOMEPAGE_CONTENT.circles);
 });

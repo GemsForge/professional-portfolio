@@ -1,4 +1,4 @@
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createElement } from "react";
@@ -11,8 +11,28 @@ import ts from "typescript";
  * repo-relative layout so imports between the two folders still resolve.
  */
 const SOURCE_DIRS = ["components/case-studies", "content/case-studies"];
-/** Build cache for the compiled modules; inside the repo so `react` resolves from node_modules. */
-const OUT_DIR = path.resolve("node_modules/.cache/case-studies");
+/** Build cache root for the compiled modules; inside the repo so `react` resolves from node_modules. */
+const CACHE_ROOT = path.resolve("node_modules/.cache");
+
+/**
+ * Creates a fresh build folder for one render, `<CACHE_ROOT>/<prefix>-XXXXXX`.
+ * Each call gets its own folder because `node --test` runs test files in
+ * parallel processes: a shared folder let one run delete files another run
+ * was still writing or importing (ENOTEMPTY on rmdir in CI). A new folder also
+ * gives the compiled modules new import URLs, so no stale module is reused.
+ *
+ * @param {string} prefix Folder name prefix, e.g. "case-studies".
+ * Callers remove the folder once its modules are imported (static imports are
+ * resolved by then, so rendering needs no files on disk).
+ *
+ * @returns {Promise<string>} Absolute path of the new folder, holding an ESM `package.json`.
+ */
+async function freshBuildDir(prefix) {
+  await mkdir(CACHE_ROOT, { recursive: true });
+  const dir = await mkdtemp(path.join(CACHE_ROOT, `${prefix}-`));
+  await writeFile(path.join(dir, "package.json"), '{"type":"module"}\n');
+  return dir;
+}
 
 /** Formats diagnostics as `path(line,col): error TSxxxx: message`, relative to the repo. */
 function formatDiagnostics(diagnostics) {
@@ -90,11 +110,14 @@ function stripImagePreloads(html) {
  * @returns {Promise<Map<string, string>>} Document HTML keyed by route, e.g. `/portfolio/projects/dev-wiki/`.
  */
 export async function renderCaseStudyPages(projects) {
-  await rm(OUT_DIR, { recursive: true, force: true });
-  await mkdir(OUT_DIR, { recursive: true });
-  await writeFile(path.join(OUT_DIR, "package.json"), '{"type":"module"}\n');
-  compileCaseStudies(await caseStudySourceFiles(), OUT_DIR);
-  const { CASE_STUDIES } = await import(pathToFileURL(path.join(OUT_DIR, "components/case-studies/index.js")).href);
+  const outDir = await freshBuildDir("case-studies");
+  let CASE_STUDIES;
+  try {
+    compileCaseStudies(await caseStudySourceFiles(), outDir);
+    ({ CASE_STUDIES } = await import(pathToFileURL(path.join(outDir, "components/case-studies/index.js")).href));
+  } finally {
+    await rm(outDir, { recursive: true, force: true });
+  }
   const pages = new Map();
   for (const [slug, Component] of Object.entries(CASE_STUDIES)) {
     const project = projects[slug];
@@ -108,7 +131,6 @@ export async function renderCaseStudyPages(projects) {
 
 /** Folders compiled for the Shipped & Selling products (#153), kept apart from the case study cache. */
 const PRODUCT_DIRS = ["components/products", "content/products"];
-const PRODUCT_OUT_DIR = path.resolve("node_modules/.cache/products");
 
 /**
  * Renders the Projects page product section and the card badges from
@@ -124,16 +146,20 @@ const PRODUCT_OUT_DIR = path.resolve("node_modules/.cache/products");
  * problem, so a bad link or a dropped badge never publishes.
  */
 export async function renderProductMarkup(projectSlugs, products) {
-  await rm(PRODUCT_OUT_DIR, { recursive: true, force: true });
-  await mkdir(PRODUCT_OUT_DIR, { recursive: true });
-  await writeFile(path.join(PRODUCT_OUT_DIR, "package.json"), '{"type":"module"}\n');
   const files = [];
   for (const dir of PRODUCT_DIRS) {
     for (const name of await readdir(dir)) if (/\.tsx?$/.test(name)) files.push(path.resolve(dir, name));
   }
-  compileCaseStudies(files, PRODUCT_OUT_DIR);
-  const showcaseModule = await import(pathToFileURL(path.join(PRODUCT_OUT_DIR, "components/products/product-showcase.js")).href);
-  const list = products ?? (await import(pathToFileURL(path.join(PRODUCT_OUT_DIR, "content/products/index.js")).href)).PRODUCTS;
+  const outDir = await freshBuildDir("products");
+  let showcaseModule;
+  let list;
+  try {
+    compileCaseStudies(files, outDir);
+    showcaseModule = await import(pathToFileURL(path.join(outDir, "components/products/product-showcase.js")).href);
+    list = products ?? (await import(pathToFileURL(path.join(outDir, "content/products/index.js")).href)).PRODUCTS;
+  } finally {
+    await rm(outDir, { recursive: true, force: true });
+  }
   const problems = showcaseModule.validateProducts(list, projectSlugs);
   if (problems.length) throw new Error(`content/products/index.ts has invalid products:\n${problems.join("\n")}`);
   const showcase = renderToStaticMarkup(createElement(showcaseModule.ProductShowcase, { products: list }));

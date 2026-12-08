@@ -251,3 +251,14 @@ test('the Site errors card never reads a missing count as a healthy zero (#220 r
   assert.equal(both.chip.text, 'Healthy');
   assert.equal(both.detail, 'Worker errors in 24 h plus sites down');
 });
+
+test('the dashboard keeps its status in the top bar and reference panels in a side panel (#235)', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
+  assert.match(component, /actionsSlot \? createPortal\(statusLine, actionsSlot\) : statusLine/);
+  assert.match(component, /className="ws-grid ws-grid-aside dash-layout"/);
+  const aside = component.slice(component.indexOf('className="dash-aside"'));
+  assert.match(aside, /id="dash-sites"[\s\S]*id="dash-folders"/, 'Site health and Work folders sit in the side panel');
+  // The side-panel areas must come after the .ws-grid breakpoints, which would otherwise reorder them.
+  assert.ok(css.indexOf('.ws-grid-aside{grid-template-columns') > css.lastIndexOf('.ws-grid-single{grid-template-areas'));
+});

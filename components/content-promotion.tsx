@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { PROMOTION_API, type ContentDiffEntry, type Environment, type ImportRecord, type PackageSource } from "@/lib/content-package";
 import { SITE_CONTENT_API, requestJson, type HomepageDraft, type HomepageFieldError } from "@/lib/homepage-content";
+import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 
 /** Result of comparing a chosen package with this environment's live homepage. */
 interface Comparison {
@@ -34,6 +36,11 @@ const FIRST_PUBLISH_ROLLBACK = "Nothing was published here before, so there is n
  * so the text points to `FIRST_PUBLISH_ROLLBACK` (docs/release-flow.md).
  * All checks (schema, links, identity of the source, media) run on the server
  * in `lib/content-promotion-server.ts`; this component only shows the results.
+ *
+ * Layout (#235): the import review fills the main column, so the change table
+ * has room; export details and the import history sit in a side panel. The
+ * top bar holds Export and Import as draft, which stays disabled until a
+ * checked package with changes is under review.
  */
 export function ContentPromotion() {
   const [environment, setEnvironment] = useState<Environment | null>(null);
@@ -42,6 +49,7 @@ export function ContentPromotion() {
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const actionsSlot = useStudioActionsSlot();
 
   const load = useCallback(async () => {
     const [history, content] = await Promise.all([
@@ -104,78 +112,94 @@ export function ContentPromotion() {
   };
 
   const canImport = comparison && !comparison.errors.length && comparison.diff.length > 0;
+  const site = environment ?? "this site";
+
+  // Export and Import as draft, portalled into the studio top bar so they never scroll away.
+  const actions = (
+    <div className="ws-actions">
+      <p className="ws-draft-state">{comparison ? `Reviewing ${comparison.fileName}` : "No package under review"}</p>
+      <a className="ws-bar-button" href={`${PROMOTION_API}/export`} download>Export homepage</a>
+      <button type="button" className="ws-bar-button ws-bar-primary" disabled={!canImport || busy}
+        aria-describedby={canImport ? undefined : "promo-import-hint"} onClick={() => void importDraft()}>{busy ? "Working…" : "Import as draft"}</button>
+    </div>
+  );
 
   return (
-    <div className="promo">
+    <div className="promo ws-editor">
+      {actionsSlot ? createPortal(actions, actionsSlot) : actions}
       <p className="home-status" role="status" aria-live="polite">{message}</p>
 
-      <section className="promo-card" aria-labelledby="promo-export-heading">
-        <h2 id="promo-export-heading">Export from {environment ?? "this site"}</h2>
-        <p className="home-hint">Downloads the published homepage as a package. It holds text, links, and image references only, never secrets or files.</p>
-        <a className="studio-button" href={`${PROMOTION_API}/export`} download>Download the published homepage</a>
-      </section>
+      <div className="ws-grid ws-grid-aside">
+        <section className="promo-card ws-pane" aria-labelledby="promo-import-heading">
+          <h2 id="promo-import-heading">Import into {site}</h2>
+          <p className="home-hint" id="promo-import-hint">Choose a package exported from another environment. You will see every change before anything is saved. Importing creates a draft; nothing goes live until you publish it.</p>
+          <label className="home-field" htmlFor="promo-file">
+            <span>Content package (.json)</span>
+            <input id="promo-file" type="file" accept="application/json,.json" disabled={busy}
+              onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) void compare(file); event.currentTarget.value = ""; }} />
+          </label>
 
-      <section className="promo-card" aria-labelledby="promo-import-heading">
-        <h2 id="promo-import-heading">Import into {environment ?? "this site"}</h2>
-        <p className="home-hint">Choose a package exported from another environment. You will see every change before anything is saved. Importing creates a draft; nothing goes live until you publish it.</p>
-        <label className="home-field" htmlFor="promo-file">
-          <span>Content package (.json)</span>
-          <input id="promo-file" type="file" accept="application/json,.json" disabled={busy}
-            onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) void compare(file); event.currentTarget.value = ""; }} />
-        </label>
-
-        {comparison ? (
-          <div className="promo-review" aria-live="polite">
-            <h3>{comparison.fileName}</h3>
-            {comparison.source ? (
-              <p className="home-hint">
-                From {comparison.source.environment} ({comparison.source.host}), version {comparison.source.versionId}
-                {comparison.source.sha ? `, commit ${comparison.source.sha.slice(0, 7)}` : ""}.
-              </p>
-            ) : null}
-            {comparison.errors.length ? (
-              <div className="home-error-summary" role="alert">
-                <p>This package cannot be imported:</p>
-                <ul>{comparison.errors.map((error) => <li key={error.field + error.message}><code>{error.field}</code>: {error.message}</li>)}</ul>
+          {comparison ? (
+            <div className="promo-review" aria-live="polite">
+              <h3>{comparison.fileName}</h3>
+              {comparison.source ? (
+                <p className="home-hint">
+                  From {comparison.source.environment} ({comparison.source.host}), version {comparison.source.versionId}
+                  {comparison.source.sha ? `, commit ${comparison.source.sha.slice(0, 7)}` : ""}.
+                </p>
+              ) : null}
+              {comparison.errors.length ? (
+                <div className="home-error-summary" role="alert">
+                  <p>This package cannot be imported:</p>
+                  <ul>{comparison.errors.map((error) => <li key={error.field + error.message}><code>{error.field}</code>: {error.message}</li>)}</ul>
+                </div>
+              ) : comparison.diff.length === 0 ? (
+                <p>No changes: this site already publishes the same homepage.</p>
+              ) : (
+                <div className="promo-diff-scroll">
+                  <table className="promo-diff">
+                    <caption>Changes compared with the live homepage{comparison.publishedVersionId ? ` (version ${comparison.publishedVersionId})` : " (the built page; nothing is published yet)"}</caption>
+                    <thead><tr><th scope="col">Field</th><th scope="col">Live now</th><th scope="col">After import and publish</th></tr></thead>
+                    <tbody>
+                      {comparison.diff.map((entry) => (
+                        <tr key={entry.field}><th scope="row">{entry.label}</th><td>{entry.before || "—"}</td><td>{entry.after || "—"}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {canImport && !comparison.publishedVersionId ? <p className="home-hint">{FIRST_PUBLISH_ROLLBACK}</p> : null}
+              {draft && canImport ? <p className="home-hint">Importing replaces the current homepage draft saved {new Date(draft.savedAt).toLocaleString()}.</p> : null}
+              {canImport ? <p className="home-hint">When the changes look right, choose Import as draft in the top bar.</p> : null}
+              <div className="home-actions">
+                <button type="button" className="studio-button studio-button-secondary" disabled={busy} onClick={() => setComparison(null)}>Cancel</button>
               </div>
-            ) : comparison.diff.length === 0 ? (
-              <p>No changes: this site already publishes the same homepage.</p>
-            ) : (
-              <table className="promo-diff">
-                <caption>Changes compared with the live homepage{comparison.publishedVersionId ? ` (version ${comparison.publishedVersionId})` : " (the built page; nothing is published yet)"}</caption>
-                <thead><tr><th scope="col">Field</th><th scope="col">Live now</th><th scope="col">After import and publish</th></tr></thead>
-                <tbody>
-                  {comparison.diff.map((entry) => (
-                    <tr key={entry.field}><th scope="row">{entry.label}</th><td>{entry.before || "—"}</td><td>{entry.after || "—"}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-            {canImport && !comparison.publishedVersionId ? <p className="home-hint">{FIRST_PUBLISH_ROLLBACK}</p> : null}
-            {draft && canImport ? <p className="home-hint">Importing replaces the current homepage draft saved {new Date(draft.savedAt).toLocaleString()}.</p> : null}
-            <div className="home-actions">
-              <button type="button" className="studio-button" disabled={!canImport || busy} onClick={() => void importDraft()}>{busy ? "Working…" : "Import as draft"}</button>
-              <button type="button" className="studio-button studio-button-secondary" disabled={busy} onClick={() => setComparison(null)}>Cancel</button>
             </div>
-          </div>
-        ) : null}
-      </section>
+          ) : null}
+        </section>
 
-      <section className="promo-card" aria-labelledby="promo-history-heading">
-        <h2 id="promo-history-heading">Import history</h2>
-        {imports.length ? (
-          <ul className="promo-history">
-            {imports.map((record) => (
-              <li key={record.importId}>
-                <strong>{new Date(record.importedAt).toLocaleString()}</strong> by {record.reviewer}: {record.source.environment} version {record.source.versionId}.{" "}
-                {record.publishedAs ? `Published here as ${record.publishedAs}.` : "Not published unchanged yet."}{" "}
-                {record.replacesVersionId ? `Roll back by restoring ${record.replacesVersionId}.` : FIRST_PUBLISH_ROLLBACK}
-              </li>
-            ))}
-          </ul>
-        ) : <p className="home-hint">No packages imported here yet.</p>}
-        <Link className="studio-card-link" href="/admin/site-content">Preview, publish, or restore in Site content</Link>
-      </section>
+        <aside className="ws-aside promo-aside" aria-label="Export and import history">
+          <section aria-labelledby="promo-export-heading">
+            <h2 id="promo-export-heading">Export from {site}</h2>
+            <p className="home-hint">Export homepage, in the top bar, downloads the published homepage as a package. It holds text, links, and image references only, never secrets or files.</p>
+          </section>
+          <section aria-labelledby="promo-history-heading">
+            <h2 id="promo-history-heading">Import history</h2>
+            {imports.length ? (
+              <ul className="promo-history">
+                {imports.map((record) => (
+                  <li key={record.importId}>
+                    <strong>{new Date(record.importedAt).toLocaleString()}</strong> by {record.reviewer}: {record.source.environment} version {record.source.versionId}.{" "}
+                    {record.publishedAs ? `Published here as ${record.publishedAs}.` : "Not published unchanged yet."}{" "}
+                    {record.replacesVersionId ? `Roll back by restoring ${record.replacesVersionId}.` : FIRST_PUBLISH_ROLLBACK}
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="home-hint">No packages imported here yet.</p>}
+            <Link className="studio-card-link" href="/admin/site-content">Preview, publish, or restore in Site content</Link>
+          </section>
+        </aside>
+      </div>
     </div>
   );
 }

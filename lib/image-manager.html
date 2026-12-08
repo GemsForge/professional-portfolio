@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="robots" content="noindex,nofollow">
-    <title>Manage Project Assets · GemsForge</title>
+    <title>Manage Project Assets · GemsForge Studio</title>
     <link rel="stylesheet" href="/assets/site.css">
     <script src="/assets/theme.js"></script>
     <!--STUDIO_NAV_STYLES-->
@@ -30,27 +30,12 @@
       .skip{position:absolute;left:-9999px;top:auto}
       .skip:focus{position:static;display:block;padding:12px}
 
-      /* ---- Page wrapper ---- */
-      .page-wrap{padding:clamp(20px,3vw,36px) clamp(16px,3vw,36px);max-width:1200px;margin:0 auto}
-
-      /* ======= .ws card — exact wireframe structure =======
-         border-radius:24px, border, box-shadow, overflow:hidden
-         Two-column grid: 220px sidebar | main area               */
-      .ws{
-        display:grid;
-        grid-template-columns:256px minmax(0,1fr);
-        min-height:640px;
-        border:1px solid var(--line);
-        border-radius:24px;
-        overflow:hidden;
-        box-shadow:var(--shadow);
-        background:var(--surface)}
-
-      /* The forest studio navigation is styled by components/studio-nav.css, inlined by the worker. */
+      /* The top bar, the forest studio navigation and the page frame are styled by components/studio-nav.css
+         and components/studio-shell.css, which the worker inlines. */
 
       /* ---- Main workspace ---- */
-      .ws-main{min-width:0;padding:24px;background:var(--bg)}
-      /* .ws-top: title bar inside the card, matches wireframe exactly */
+      .ws-main{min-width:0;background:var(--bg)}
+      /* .ws-top: page header above the panels */
       .ws-top{
         display:flex;align-items:center;justify-content:space-between;gap:12px;
         padding-bottom:14px;margin-bottom:20px;border-bottom:1px solid var(--line)}
@@ -58,10 +43,11 @@
       .ws-top .mono{
         font-family:var(--mono);font-size:11px;letter-spacing:.12em;
         text-transform:uppercase;color:var(--gold-ink)}
-      /* 2-col: main panels | right rail */
+      /* Panel layout (#235): main panels | side panel. The side panel stays in view beside long lists
+         on wide screens and moves under the panels below 1100px. */
       .ws-content{
-        display:grid;grid-template-columns:minmax(0,1fr) 240px;
-        gap:14px;align-items:start}
+        display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,320px);
+        gap:20px;align-items:start}
 
       /* ---- Panel card ---- */
       .ws-panel{
@@ -228,7 +214,7 @@
       .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
 
       /* ======= Right rail — matches wireframe .ws-rail exactly ======= */
-      .ws-rail{display:flex;flex-direction:column;gap:14px;min-width:0}
+      .ws-rail{display:flex;flex-direction:column;gap:14px;min-width:0;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px)}
       .ws-rail-card{
         background:var(--surface);border:1px solid var(--line);border-radius:16px}
       .ws-rail-card h2{
@@ -252,11 +238,13 @@
         border-radius:999px;font:600 13px var(--body);text-align:center}
       .ws-wiki-btn:hover{background:#d4b47a}
 
-      /* ======= Responsive — studio navigation stacks above the workspace at ≤900px ======= */
+      /* ======= Responsive — the side panel moves under the panels; forms stack at ≤900px ======= */
+      @media(max-width:1100px){
+        .ws-content{grid-template-columns:minmax(0,1fr)}
+        .ws-rail{position:static;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+      }
       @media(max-width:900px){
-        .ws{grid-template-columns:1fr}
         .ws-form{grid-template-columns:1fr}
-        .ws-content{grid-template-columns:1fr}
       }
       @media(max-width:600px){
         .ws-row,.managed-image.ws-row{
@@ -307,30 +295,12 @@
     </style>
   </head>
   <body>
-    <a class="skip" href="#main">Skip to content</a>
-    <!-- Site header: same markup and links as components/site-header.tsx so every studio page shares one header.
-         theme.js adds the theme toggle. -->
-    <header class="sp-topbar">
-      <nav class="sp-topbar-inner" aria-label="Portfolio navigation">
-        <a class="sp-handle" href="/" aria-label="Diamond Brown portfolio home">
-          <img class="sp-handle-avatar" src="/assets/profile-avatar-320.jpg" alt="" width="44" height="44">
-          <span>diamond.brown</span>
-        </a>
-        <div class="sp-topbar-links">
-          <a href="/">Home</a>
-          <a href="/portfolio/projects/">Projects</a>
-          <a href="/about/">About</a>
-          <a href="/assets/diamond-brown-resume.pdf">Résumé</a>
-          <a href="/contact/">Contact</a>
-          <a href="/knowledge">Dev Wiki</a>
-        </div>
-      </nav>
-    </header>
-    <div class="page-wrap">
-      <!-- .ws card: the owner workspace, displayed as a card matching the wireframe.
-           manage-project-assets.js drives tab switching via [data-workspace-step] buttons
-           and shows/hides [data-workspace-panel] sections. -->
-      <div class="ws">
+    <!-- Studio app shell (#235): the worker fills the top bar and navigation from lib/studio-nav.ts and inlines
+         components/studio-shell.css, so this page shares the React studio's frame. manage-project-assets.js
+         drives tab switching via [data-workspace-step] buttons and shows/hides [data-workspace-panel] sections. -->
+    <div class="studio-page studio-app">
+      <!--STUDIO_TOPBAR-->
+      <div class="studio-body">
 
         <!-- Studio navigation: the worker replaces this marker with lib/studio-nav.ts output,
              the same menu every studio page shows. Its Project assets and Wiki uploader links
@@ -338,9 +308,9 @@
         <!--STUDIO_NAV-->
 
         <!-- ---- Main workspace ---- -->
-        <main id="main" class="ws-main">
+        <main id="main" class="studio-main ws-main">
 
-          <!-- ws-top: card header matching wireframe; the title is the page h1. -->
+          <!-- ws-top: page header; the title is the page h1. -->
           <div class="ws-top">
             <h1>Manage Project Assets</h1>
             <span class="mono">screenshots · wiki documents</span>
@@ -587,7 +557,7 @@
 
             </div>
 
-            <!-- ---- Right rail — matches wireframe .ws-rail exactly ----
+            <!-- ---- Side panel: recent activity and the Dev Wiki, sticky beside the panels on wide screens ----
                  ul/li with .ws-dot activity indicators, not generic cards. -->
             <aside class="ws-rail" aria-label="Workspace quick access">
               <div class="ws-rail-card">
@@ -614,21 +584,6 @@
         </main>
       </div>
     </div>
-
-    <!-- Site footer — matches the creator-footer used on the main portfolio (index.html) -->
-    <footer class="footer creator-footer">
-      <div class="wrap">
-        <div class="footer-brand">
-          <img src="/assets/brandmark.png" alt="" width="45" height="45">
-          <span>© 2026 Diamond Brown · GemsForge</span>
-        </div>
-        <nav aria-label="Footer navigation">
-          <a href="/portfolio/projects/">All project stories</a>
-          <a href="/about/">About</a>
-          <a href="/assets/diamond-brown-resume.pdf">Résumé</a>
-        </nav>
-      </div>
-    </footer>
 
     <!--WALKTHROUGH_STEPS-->
     <script type="module" src="/assets/image-manager.js"></script>

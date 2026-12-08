@@ -211,7 +211,9 @@ test('packages with an unsupported schema, the same environment, unsafe content,
 test('the diff lists only changed fields in homepage order, against the built page when nothing is published', () => {
   assert.deepEqual(diffHomepageContent(edited(), edited()), []);
   const first = diffHomepageContent(null, edited());
-  assert.equal(first[0].field, 'name');
+  // The top bar handle comes first in homepage order (#235).
+  assert.equal(first[0].field, 'handle');
+  assert.equal(first[1].field, 'name');
   assert.equal(first[0].before, '');
   const links = diffHomepageContent(edited(), edited({ links: [{ label: 'GitHub', href: 'https://github.com/GemCode' }] }));
   assert.deepEqual(links.map((e) => e.field), ['links']);
@@ -219,10 +221,21 @@ test('the diff lists only changed fields in homepage order, against the built pa
   const hiddenPosts = diffHomepageContent(edited(), edited({ hiddenPosts: [HOMEPAGE_POSTS[0].slug] }));
   assert.deepEqual(hiddenPosts.map((entry) => entry.field), ['hiddenPosts']);
   assert.equal(hiddenPosts[0].after, HOMEPAGE_POSTS[0].label);
+  const stats = diffHomepageContent(edited(), edited({ stats: [{ value: '9', label: 'projects' }] }));
+  assert.deepEqual(stats.map((entry) => [entry.field, entry.after]), [['stats', '9 projects']]);
 });
 
 test('the worker routes the promotion API before the public pages', async () => {
   const worker = await readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8');
   assert.ok(worker.indexOf('PROMOTION_API') < worker.indexOf("url.pathname.startsWith('/knowledge/')"));
   assert.match(worker, /contentPromotionRequest\(request,env,\{deployTarget:deploy\.DEPLOY_TARGET,deploySha:deploy\.DEPLOY_SHA\}\)/);
+});
+
+test('content promotion reviews imports in the main column with actions in the top bar (#235)', async () => {
+  const component = await readFile(new URL('../components/content-promotion.tsx', import.meta.url), 'utf8');
+  assert.match(component, /actionsSlot \? createPortal\(actions, actionsSlot\) : actions/);
+  assert.match(component, /className="ws-grid ws-grid-aside"/);
+  assert.match(component, /<aside className="ws-aside promo-aside"/);
+  // Import stays disabled until a checked package with changes is under review.
+  assert.match(component, /disabled=\{!canImport \|\| busy\}/);
 });

@@ -4,7 +4,7 @@ import { BrandKit } from "@/components/brand-kit";
 import "../studio.css";
 
 export const metadata: Metadata = {
-  title: "Brand kit · GemsForge studio",
+  title: "Brand kit · GemsForge Studio",
   robots: { index: false, follow: false },
 };
 
@@ -17,7 +17,6 @@ export default function BrandKitPage() {
   return (
     <StudioShell activeId="brand-kit">
       <div className="studio-intro">
-        <p className="eyebrow">Owner workspace</p>
         <h1>Brand kit</h1>
         <p className="lead">The current GemsForge identity and which treatment each audience gets. Read-only: the company Drive BRAND.md is the source.</p>
       </div>
