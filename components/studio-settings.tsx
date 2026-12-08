@@ -2,7 +2,7 @@
 
 // Native anchors on purpose: owner routes use full browser navigation, like the rest of the studio.
 /* eslint-disable @next/next/no-html-link-for-pages */
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { WorkspaceOutline, type WorkspaceSection } from "@/components/workspace-outline";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
@@ -146,32 +146,29 @@ export function StudioSettings() {
         <div id={PANE_ID} className="ws-pane">
           {section === "theme" ? (
             <section className="settings-card" aria-labelledby="theme-heading">
-              <h2 id="theme-heading">Site theme</h2>
-              <p className="home-hint">The palette every visitor sees. Visitors still choose light or dark; each theme has both.</p>
-              <p className="home-status" role="status" aria-live="polite">{message}</p>
-              {publishBlocked ? <p className="home-hint" id="theme-publish-hint">{publishBlocked}</p> : null}
-              <form id={FORM_ID} noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
-                {/* Compact pills: swatch and name only; the chosen theme's description follows as one line. */}
+              {/* Heading and color buttons share one row; one line below describes the pick. */}
+              <form id={FORM_ID} className="theme-picker" noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
+                <h2 id="theme-heading">Site theme</h2>
                 <fieldset className="theme-choices" aria-describedby="theme-choice-description">
                   <legend className="sr-only">Site theme</legend>
                   {SITE_THEMES.map((theme) => (
                     <label key={theme.id} className="theme-choice">
-                      <input type="radio" name="site-theme" value={theme.id} checked={content.theme === theme.id}
+                      <input className="sr-only" type="radio" name="site-theme" value={theme.id} checked={content.theme === theme.id}
                         onChange={() => setContent({ theme: theme.id })} />
-                      <ThemeSwatch id={theme.id} />
-                      <span>{theme.label}</span>
-                      {theme.id === live.id ? <span className="settings-tag">Live</span> : null}
+                      <ThemeChip id={theme.id} live={theme.id === live.id} />
+                      <span className="theme-choice-name">{theme.label}{theme.id === live.id ? <span className="sr-only"> (live)</span> : null}</span>
                     </label>
                   ))}
                 </fieldset>
               </form>
               <p className="home-hint" id="theme-choice-description">
-                {siteTheme(content.theme).description}
+                {siteTheme(content.theme).description}{" "}
                 {/* The Studio repaints on every pick, so say plainly that visitors are not affected yet. */}
-                {content.theme !== live.id ? ` Previewing in Studio only: visitors see ${live.label} until you publish.` : null}
+                {content.theme !== live.id ? `Previewing in Studio only: visitors see ${live.label} until you publish.` : "Live for visitors."}
               </p>
-              <div className="ws-preview-head"><h3 id="theme-preview-heading">Preview</h3></div>
-              <p className="home-hint">The real homepage in the theme you pick, updated as you choose. Switch your own light/dark toggle to check both.</p>
+              <p className="home-status" role="status" aria-live="polite">{message}</p>
+              {publishBlocked ? <p className="home-hint" id="theme-publish-hint">{publishBlocked}</p> : null}
+              <h3 className="sr-only" id="theme-preview-heading">Homepage preview</h3>
               {/* Loads the published page once; picks repaint it in place (same origin), so the preview is instant. */}
               <div className="home-frame"><iframe ref={previewRef} key={previewKey} title={`Homepage preview in the ${siteTheme(content.theme).label} theme`}
                 src={`${SITE_THEME_API}/preview?source=published`} onLoad={(event) => applyLiveTheme(content.theme, event.currentTarget.contentDocument)} /></div>
@@ -229,6 +226,22 @@ function applyLiveTheme(id: SiteThemeId, doc: Document | null | undefined = docu
   if (!style) { style = doc.createElement("style"); style.id = "site-theme"; doc.head.appendChild(style); }
   style.textContent = css;
   doc.documentElement.dataset.siteTheme = id;
+}
+
+/**
+ * Color button face for the theme picker: a circle split between the light
+ * page color, the accent and the dark band, so the theme reads at a glance.
+ * A small dot marks the live theme; the name beside it (and "(live)" for
+ * screen readers) carries the meaning, never the color alone.
+ */
+function ThemeChip({ id, live }: { id: SiteThemeId; live: boolean }) {
+  const theme = siteTheme(id);
+  const style = { "--chip-bg": theme.light.bg, "--chip-accent": theme.light.accent, "--chip-band": theme.band } as CSSProperties;
+  return (
+    <span className="theme-chip" style={style} aria-hidden="true">
+      {live ? <span className="theme-chip-live" /> : null}
+    </span>
+  );
 }
 
 /** Four-stripe sample of a theme: page background, accent and feature band. Decorative; the name is always beside it. */
