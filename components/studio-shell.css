@@ -8,6 +8,10 @@
  * height; sticky panels offset by it. Colour tokens are in components/studio-nav.css.
  */
 .studio-app{--studio-topbar-h:56px;min-height:100vh;display:flex;flex-direction:column;background:var(--bg)}
+/* In-page jumps clear the sticky top bar plus a 16px gap; site.css sizes this (90px) for the taller public header.
+   Studio targets then need no scroll-margin of their own. */
+html:has(.studio-app){scroll-padding-top:72px}
+@media (max-width:1279px){html:has(.studio-app){scroll-padding-top:118px}}
 .studio-topbar{position:sticky;top:0;z-index:30;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-height:var(--studio-topbar-h);padding:6px 12px 6px 16px;background:var(--studio-forest);color:var(--studio-on)}
 .studio-topbar a{color:inherit}
 .studio-topbar a:focus-visible,.studio-topbar button:focus-visible{outline:3px solid var(--studio-gold);outline-offset:2px}

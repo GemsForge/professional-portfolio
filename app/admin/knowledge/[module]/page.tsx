@@ -13,8 +13,8 @@ export const metadata: Metadata = {
 
 /**
  * Renders one owner-only library module in the GemsForge Studio frame (#235)
- * after the worker verifies the owner identity. The reader keeps its own
- * reading layout and site header.
+ * after the worker verifies the owner identity; `read` opens the handbook
+ * reader in the same frame.
  */
 export default async function KnowledgeModulePage({
   params,
@@ -26,7 +26,11 @@ export default async function KnowledgeModulePage({
   const [{ module }, { folder, id }] = await Promise.all([params, searchParams]);
   if (module === "read") {
     if (!id) notFound();
-    return <KnowledgeReader id={id} />;
+    return (
+      <StudioShell activeId="dev-wiki">
+        <KnowledgeReader id={id} />
+      </StudioShell>
+    );
   }
   if (!(["handbooks", "governance", "delivery", "assets"] as string[]).includes(module)) notFound();
 

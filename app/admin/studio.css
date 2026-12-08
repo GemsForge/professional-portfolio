@@ -10,11 +10,11 @@
 
 /* Main content */
 /* Page titles are workspace labels, not marketing headlines: keep them small so work content starts high. */
-.studio-main h1{margin:2px 0 6px;font-size:clamp(26px,2.6vw,32px);letter-spacing:-.6px;line-height:1.15}
+/* Page titles open each studio page directly, with no eyebrow above them. */
+.studio-main h1{margin:0 0 6px;font-size:clamp(26px,2.6vw,32px);letter-spacing:-.6px;line-height:1.15}
 .studio-main h2{margin:0 0 12px;font-size:22px;letter-spacing:-.3px;line-height:1.25}
 .studio-main h3{margin:0;font-size:18px;letter-spacing:-.2px;line-height:1.3}
 .studio-intro{padding-bottom:14px;margin-bottom:18px;border-bottom:1px solid var(--line)}
-.studio-intro .eyebrow{margin:0}
 .studio-intro .lead{max-width:640px;margin:0;font-size:15px}
 .studio-section{margin-bottom:32px}
 .studio-section-note{margin:-6px 0 14px;color:var(--muted);font-size:15px}
@@ -206,6 +206,8 @@
   .ws-actions{width:100%}
   .ws-draft-state{flex-basis:100%;margin:0;font-size:13px}
   .ws-bar-button{flex:1 1 0;min-width:0;min-height:44px;padding:0 8px}
+  /* Words a phone button can drop and still make sense; kept for screen readers. */
+  .ws-bar-optional{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 }
 /* Main column plus side panel (#235: Content promotion, Dashboard). Declared after the .ws-grid breakpoints so these areas win;
    the side panel moves under the main column below 1280px, where both need the width. */
@@ -355,7 +357,7 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
    warn/bad pairs meet 4.5:1 in light and dark themes. */
 /* Dashboard intro is compact so the banner, KPI row, and first panels fit one laptop screen. */
 .studio-intro-compact{padding-bottom:14px;margin-bottom:18px}
-.studio-main .studio-intro-compact h1{margin:4px 0 6px;font-size:clamp(26px,2.6vw,32px);letter-spacing:-.6px}
+.studio-main .studio-intro-compact h1{margin:0 0 6px;font-size:clamp(26px,2.6vw,32px);letter-spacing:-.6px}
 .studio-intro-compact .lead{font-size:15px}
 .dash{--dash-warn:#8a5a00;--dash-warn-bg:#fbf1dc;--dash-bad:#a8322b;--dash-bad-bg:#fbe9e7;--dash-quiet-bg:var(--surface-2);display:grid;gap:16px}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .dash{--dash-warn:#f2c46b;--dash-warn-bg:#3a2d12;--dash-bad:#f4a7a0;--dash-bad-bg:#3d1f1c}}
@@ -466,7 +468,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 @media (min-width:1280px){.wiki-studio-grid{grid-template-columns:200px minmax(0,1fr) minmax(280px,340px)}}
 .knowledge-studio .library-section{padding:0;border-top:0}
 .wiki-shelves .library-shelves{grid-template-columns:minmax(0,1fr);gap:24px;padding:0}
-.wiki-shelves .library-panel{scroll-margin-top:calc(var(--studio-topbar-h,56px) + 16px)}
+.wiki-shelves .library-panel{scroll-margin-top:0}
 .wiki-shelves .library-panel h2{font-size:18px}
 .wiki-module-nav ul{display:grid;gap:2px;margin:0;padding:0;list-style:none}
 .wiki-module-nav a{display:flex;align-items:center;min-height:44px;padding:8px 12px;border-radius:6px;color:var(--ink);text-decoration:none}
@@ -490,3 +492,40 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
   .wiki-module-nav a[aria-current]{box-shadow:inset 0 -3px 0 var(--accent-text)}
 }
 @media (max-width:650px){.wiki-shelves .library-shelves{grid-template-columns:minmax(0,1fr)}}
+/* Handbook reader (#235): pages | the page | search and contents. Headings clear the studio top bar through the scroll-padding in components/studio-shell.css.
+   Below 1280px the page list becomes a wrapping row above the page, and search and contents move under it. */
+.knowledge-studio-reader{padding:0}
+@media (min-width:1280px){.reader-studio-grid{grid-template-columns:220px minmax(0,1fr) minmax(260px,300px)}}
+.reader-pages{grid-area:outline;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px);display:grid;gap:8px;max-height:calc(100vh - var(--studio-topbar-h,56px) - 32px);overflow:auto}
+.reader-pages h2,.reader-contents .knowledge-toc h2{margin:0;font-size:15px;color:var(--muted)}
+.reader-pages [role="tablist"]{display:grid;gap:2px}
+.reader-pages [role="tab"]{width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:6px;background:transparent;color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.reader-pages [role="tab"]:hover{background:var(--surface-3)}
+.reader-pages [role="tab"][aria-selected="true"]{background:var(--surface-3);font-weight:700;box-shadow:inset 3px 0 0 var(--accent-text)}
+.reader-pages [role="tab"]:focus-visible{outline:3px solid var(--focus);outline-offset:-2px}
+.knowledge-studio-reader .knowledge-reader-content{max-width:none;margin:0;padding:clamp(20px,3vw,40px);border-color:var(--line);background:var(--surface)}
+.knowledge-studio-reader .knowledge-reader-content :is(h2,h3,h4,h5,h6){scroll-margin-top:0}
+.reader-contents{max-height:calc(100vh - var(--studio-topbar-h,56px) - 32px);overflow:auto}
+.reader-contents .knowledge-toc h2{margin-top:16px}
+.reader-contents .knowledge-toc ol{max-height:none;overflow:visible}
+.knowledge-studio-reader .knowledge-html-preview{height:calc(100vh - var(--studio-topbar-h,56px) - 180px)}
+@media (max-width:1279px){
+  .reader-pages{position:static;max-height:none}
+  .reader-pages [role="tablist"]{display:flex;flex-wrap:wrap;gap:6px}
+  .reader-pages [role="tab"]{width:auto;border:1px solid var(--line)}
+  .reader-pages [role="tab"][aria-selected="true"]{box-shadow:inset 0 -3px 0 var(--accent-text)}
+  .reader-contents{max-height:none}
+  .reader-contents .knowledge-toc ol{max-height:320px;overflow:auto}
+}
+@media (max-width:650px){.knowledge-studio-reader .knowledge-reader-content{padding:20px 16px}}
+/* Site content highlight circles (#235): one card per circle with a live swatch. Swatch colours mirror the
+   [data-ring] and [data-fill] rules in static-source/assets/site.css, which the studio does not load. */
+.home-circle-head{display:flex;align-items:center;gap:10px}
+.home-circle-swatch{display:inline-flex;flex:none;align-items:center;justify-content:center;width:44px;height:44px;overflow:hidden;border:3px solid var(--accent-text);border-radius:50%;background:var(--surface-2);box-shadow:inset 0 0 0 2px var(--bg)}
+.home-circle-swatch img{width:100%;height:100%;padding:3px;border-radius:50%;object-fit:contain}
+.home-circle-icon{width:20px;height:20px;background:var(--ink);-webkit-mask:var(--icon) center/contain no-repeat;mask:var(--icon) center/contain no-repeat}
+.home-circle-swatch[data-ring="sage"]{border-color:#8eaf8b}.home-circle-swatch[data-ring="sand"]{border-color:#b9b6a6}.home-circle-swatch[data-ring="gold"]{border-color:#c9a24a}.home-circle-swatch[data-ring="ink"]{border-color:var(--ink)}
+.home-circle-swatch[data-fill="muted"]{background:var(--surface-3)}.home-circle-swatch[data-fill="mint"]{background:#b5d7b6}.home-circle-swatch[data-fill="forest"]{background:#2f4e39}.home-circle-swatch[data-fill="paper"]{background:var(--bg)}
+.home-circle-swatch[data-fill="mint"] .home-circle-icon{background:#1e2823}.home-circle-swatch[data-fill="forest"] .home-circle-icon{background:#f4f2e8}
+.home-circle-actions{display:flex;flex-wrap:wrap;gap:8px}
+.home-field select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit}

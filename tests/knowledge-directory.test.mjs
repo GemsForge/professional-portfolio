@@ -340,7 +340,8 @@ test('public and owner directories share the existing reader while keeping owner
   assert.match(directory, /<time dateTime=\{resource\.createdAt\}>/);
   assert.match(directory, /href="\/api\/knowledge\/export">Download backup/);
   assert.match(directory, /<th scope="col">Date created<\/th>/);
-  assert.match(reader, /publicMode \? "\/knowledge\/" : "\/admin\/knowledge\/"/);
+  assert.match(reader, /const PUBLIC_LIBRARY_HREF = "\/knowledge\/";/);
+  assert.match(reader, /<a href=\{PUBLIC_LIBRARY_HREF\}>Developer Wiki<\/a>/);
   assert.match(reader, /className="reader-heading is-collapsed"/);
   assert.doesNotMatch(reader, /setReaderHeadingCollapsed/);
   assert.match(footer, /wikiMode \? "Portfolio" : "Dev Wiki"/);

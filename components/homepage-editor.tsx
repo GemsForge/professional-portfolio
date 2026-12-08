@@ -1,9 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useHomepageEditor, type LibraryImage } from "@/hooks/use-homepage-editor";
 import {
+  CIRCLE_BUILT_IN_IMAGES,
+  CIRCLE_FILLS,
+  CIRCLE_ICONS,
+  CIRCLE_RINGS,
+  CIRCLE_STORIES,
   DEFAULT_HOMEPAGE_CONTENT,
   HIDDEN_POSTS_LABEL,
   HOMEPAGE_FIELD_LABELS,
@@ -13,6 +18,7 @@ import {
   describeRestoreLoss,
   isLastVisiblePost,
   togglePostHidden,
+  type HomepageCircle,
   type HomepageContent,
   type HomepageFieldError,
 } from "@/lib/homepage-content";
@@ -30,12 +36,14 @@ const FORM_ID = "home-form";
 const INSPECTOR_ID = "home-inspector";
 
 /** Sections of the homepage shown in the editor outline; the inspector shows one at a time (#235). */
-type SectionId = "identity" | "highlights" | "links" | "photo" | "posts";
+type SectionId = "identity" | "stats" | "highlights" | "links" | "photo" | "circles" | "posts";
 const SECTIONS: readonly { id: SectionId; label: string; hint: string }[] = [
-  { id: "identity", label: "Identity", hint: "Your name, role, focus and location lines. Plain text only." },
+  { id: "identity", label: "Identity", hint: "Your top bar handle, name, role, focus and location lines. Plain text only." },
+  { id: "stats", label: HOMEPAGE_FIELD_LABELS.stats, hint: "Counts beside your name, such as 7 projects. Résumé facts only, never followers or likes." },
   { id: "highlights", label: HOMEPAGE_FIELD_LABELS.highlights, hint: "Short proof lines under your role, one paragraph each." },
   { id: "links", label: HOMEPAGE_FIELD_LABELS.links, hint: "Links must be a site path (such as /about/), an https:// address, or mailto:." },
-  { id: "photo", label: HOMEPAGE_FIELD_LABELS.avatar, hint: "The photo beside your name and its alt text." },
+  { id: "photo", label: HOMEPAGE_FIELD_LABELS.avatar, hint: "The photo beside your name, its alt text, and the greeting typed when a visitor hovers or taps it." },
+  { id: "circles", label: HOMEPAGE_FIELD_LABELS.circles, hint: "The circles under your profile: label, link, story, cover image or icon, and colours. Covers are decorative; the label is what screen readers announce." },
   { id: "posts", label: "Project posts", hint: "Choose which project posts appear in the homepage grid." },
 ];
 
@@ -46,6 +54,9 @@ const SECTIONS: readonly { id: SectionId; label: string; hint: string }[] = [
  */
 function sectionOf(field: string): SectionId {
   const key = field.split(".")[0];
+  if (key === "stats") return "stats";
+  if (key === "circles") return "circles";
+  if (key === "greeting") return "photo";
   if (key === "highlights") return "highlights";
   if (key === "links") return "links";
   if (key === "avatar") return "photo";
@@ -103,6 +114,107 @@ function TextField({ field, label, value, max, errors, onChange, hint }: {
 function GroupError({ field, errors }: { field: string; errors: HomepageFieldError[] }) {
   const error = errors.find((item) => item.field === field);
   return error ? <p className="home-error" id={errorId(field)}>{error.message}</p> : null;
+}
+
+/** A labelled select for a field path, with its inline error; option values are the stored names. */
+function SelectField({ field, label, value, options, errors, onChange }: {
+  field: string;
+  label: string;
+  value: string;
+  options: readonly { value: string; label: string }[];
+  errors: HomepageFieldError[];
+  onChange: (value: string) => void;
+}) {
+  const error = errors.find((item) => item.field === field);
+  return (
+    <div className="home-field">
+      <label htmlFor={fieldId(field)}>{label}</label>
+      <select id={fieldId(field)} value={value} aria-invalid={error ? true : undefined} aria-describedby={error ? errorId(field) : undefined} onChange={(event) => onChange(event.target.value)}>
+        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+      {error ? <p className="home-error" id={errorId(field)}>{error.message}</p> : null}
+    </div>
+  );
+}
+
+/** Turns a `{ name: label }` list (or `{ name: { label } }`) into select options. */
+const optionsOf = (list: Record<string, string | { label: string }>) =>
+  Object.entries(list).map(([value, entry]) => ({ value, label: typeof entry === "string" ? entry : entry.label }));
+
+/**
+ * Highlight circles editor (#235): one card per circle with its label, link,
+ * story, cover (a built-in or published media image, or a built-in icon), and
+ * ring and fill colours, plus a live swatch of the circle. Cards can be
+ * reordered, removed (one must stay), or added up to the limit. Media images
+ * must already be published, because publishing the homepage does not
+ * publish a circle's image (`lib/site-content-server.ts` checks this too).
+ */
+function CirclesEditor({ circles, images, errors, onChange }: {
+  circles: HomepageCircle[];
+  images: LibraryImage[];
+  errors: HomepageFieldError[];
+  onChange: (circles: HomepageCircle[]) => void;
+}) {
+  const imageOptions = [
+    ...CIRCLE_BUILT_IN_IMAGES.map((image) => ({ value: image.src, label: image.label })),
+    ...images.filter((image) => image.published).map((image) => ({ value: image.url, label: image.alt || "Media library image" })),
+  ];
+  const set = (index: number, patch: Partial<HomepageCircle>) => onChange(circles.map((circle, i) => (i === index ? { ...circle, ...patch } : circle)));
+  const move = (index: number, by: -1 | 1) => {
+    const next = [...circles];
+    [next[index], next[index + by]] = [next[index + by], next[index]];
+    onChange(next);
+    focusAfterRender(fieldId(`circles.${index + by}.label`));
+  };
+  return (
+    <fieldset className="home-group">
+      <legend>{HOMEPAGE_FIELD_LABELS.circles}</legend>
+      <GroupError field="circles" errors={errors} />
+      {circles.map((circle, index) => (
+        <div className="home-row home-circle" key={index}>
+          <div className="home-circle-head">
+            <span className="home-circle-swatch" data-ring={circle.ring} data-fill={circle.fill} aria-hidden="true">
+              {circle.cover === "image" && circle.image
+                // eslint-disable-next-line @next/next/no-img-element -- owner thumbnails come from built-in assets or the private media API
+                ? <img src={circle.image} alt="" width={40} height={40} />
+                // The icon is a CSS mask, so it takes the theme's ink colour (or a fixed one on dark and mint fills).
+                : <span className="home-circle-icon" style={{ "--icon": `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${CIRCLE_ICONS[circle.icon].paths}</svg>`)}")` } as CSSProperties} />}
+            </span>
+            <strong>Circle {index + 1}</strong>
+          </div>
+          <TextField field={`circles.${index}.label`} label="Label" value={circle.label} max={HOMEPAGE_LIMITS.circleLabel} errors={errors} onChange={(label) => set(index, { label })} />
+          <TextField field={`circles.${index}.href`} label="Link" hint="A site path, an https:// address, or mailto:." value={circle.href} max={HOMEPAGE_LIMITS.href} errors={errors} onChange={(href) => set(index, { href })} />
+          <SelectField field={`circles.${index}.story`} label="Opens" value={circle.story} errors={errors}
+            options={[{ value: "", label: "The link above" }, ...Object.entries(CIRCLE_STORIES).map(([value, label]) => ({ value, label: `Story: ${label}` }))]}
+            onChange={(story) => set(index, { story: story as HomepageCircle["story"] })} />
+          <SelectField field={`circles.${index}.cover`} label="Cover" value={circle.cover} errors={errors}
+            options={[{ value: "image", label: "Image" }, { value: "icon", label: "Icon" }]}
+            onChange={(cover) => set(index, { cover: cover as HomepageCircle["cover"], image: cover === "image" && !circle.image ? imageOptions[0].value : circle.image })} />
+          {circle.cover === "image" ? (
+            <SelectField field={`circles.${index}.image`} label="Cover image" value={circle.image} errors={errors}
+              options={imageOptions.some((option) => option.value === circle.image) ? imageOptions : [{ value: circle.image, label: "Current image (not in the library list)" }, ...imageOptions]}
+              onChange={(image) => set(index, { image })} />
+          ) : (
+            <SelectField field={`circles.${index}.icon`} label="Icon" value={circle.icon} errors={errors} options={optionsOf(CIRCLE_ICONS)} onChange={(icon) => set(index, { icon: icon as HomepageCircle["icon"] })} />
+          )}
+          <SelectField field={`circles.${index}.ring`} label="Ring colour" value={circle.ring} errors={errors} options={optionsOf(CIRCLE_RINGS)} onChange={(ring) => set(index, { ring: ring as HomepageCircle["ring"] })} />
+          <SelectField field={`circles.${index}.fill`} label="Fill colour" value={circle.fill} errors={errors} options={optionsOf(CIRCLE_FILLS)} onChange={(fill) => set(index, { fill: fill as HomepageCircle["fill"] })} />
+          <div className="home-circle-actions">
+            <button type="button" className="home-remove" disabled={index === 0} onClick={() => move(index, -1)}>Move circle {index + 1} up</button>
+            <button type="button" className="home-remove" disabled={index === circles.length - 1} onClick={() => move(index, 1)}>Move circle {index + 1} down</button>
+            <button type="button" className="home-remove" disabled={circles.length === 1} onClick={() => {
+              onChange(circles.filter((_, i) => i !== index));
+              focusAfterRender(fieldId(`circles.${Math.min(index, circles.length - 2)}.label`));
+            }}>Remove circle {index + 1}</button>
+          </div>
+        </div>
+      ))}
+      <button type="button" className="studio-button studio-button-secondary" disabled={circles.length >= HOMEPAGE_LIMITS.circles}
+        onClick={() => onChange([...circles, { label: "", href: "", story: "", cover: "icon", image: "", icon: "star", ring: "accent", fill: "surface" }])}>
+        Add a circle
+      </button>
+    </fieldset>
+  );
 }
 
 /**
@@ -262,11 +374,37 @@ export function HomepageEditor() {
 
             {section === "identity" ? (
               <>
+                <TextField field="handle" label={HOMEPAGE_FIELD_LABELS.handle} hint="The home link at the top of the homepage." value={content.handle} max={HOMEPAGE_LIMITS.handle} errors={errors} onChange={(value) => update("handle", value)} />
                 <TextField field="name" label={HOMEPAGE_FIELD_LABELS.name} value={content.name} max={HOMEPAGE_LIMITS.name} errors={errors} onChange={(value) => update("name", value)} />
                 <TextField field="role" label={HOMEPAGE_FIELD_LABELS.role} value={content.role} max={HOMEPAGE_LIMITS.role} errors={errors} onChange={(value) => update("role", value)} />
                 <TextField field="focus" label={HOMEPAGE_FIELD_LABELS.focus} value={content.focus} max={HOMEPAGE_LIMITS.focus} errors={errors} onChange={(value) => update("focus", value)} />
                 <TextField field="location" label={HOMEPAGE_FIELD_LABELS.location} value={content.location} max={HOMEPAGE_LIMITS.location} errors={errors} onChange={(value) => update("location", value)} />
               </>
+            ) : null}
+
+            {section === "stats" ? (
+              <fieldset className="home-group">
+                <legend>{HOMEPAGE_FIELD_LABELS.stats}</legend>
+                <GroupError field="stats" errors={errors} />
+                {content.stats.map((stat, index) => {
+                  const setStat = (patch: Partial<typeof stat>) => update("stats", content.stats.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+                  return (
+                    <div className="home-row home-link-row" key={index}>
+                      <TextField field={`stats.${index}.value`} label={`Stat ${index + 1} count`} value={stat.value} max={HOMEPAGE_LIMITS.statValue} errors={errors} onChange={(value) => setStat({ value })} />
+                      <TextField field={`stats.${index}.label`} label={`Stat ${index + 1} label`} value={stat.label} max={HOMEPAGE_LIMITS.statLabel} errors={errors} onChange={(label) => setStat({ label })} />
+                      <button type="button" className="home-remove" disabled={content.stats.length === 1} onClick={() => {
+                        update("stats", content.stats.filter((_, i) => i !== index));
+                        focusAfterRender(fieldId(`stats.${Math.min(index, content.stats.length - 2)}.value`));
+                      }}>
+                        Remove stat {index + 1}
+                      </button>
+                    </div>
+                  );
+                })}
+                <button type="button" className="studio-button studio-button-secondary" disabled={content.stats.length >= HOMEPAGE_LIMITS.stats} onClick={() => update("stats", [...content.stats, { value: "", label: "" }])}>
+                  Add a stat
+                </button>
+              </fieldset>
             ) : null}
 
             {section === "highlights" ? (
@@ -333,6 +471,13 @@ export function HomepageEditor() {
                 onAlt={(alt) => update("avatar", { ...content.avatar, alt })}
                 onUpload={(file) => void editor.uploadImage(file)}
               />
+            ) : null}
+            {section === "photo" ? (
+              <TextField field="greeting" label={HOMEPAGE_FIELD_LABELS.greeting} hint="Typed beside the photo when a visitor hovers or taps it." value={content.greeting} max={HOMEPAGE_LIMITS.greeting} errors={errors} onChange={(value) => update("greeting", value)} />
+            ) : null}
+
+            {section === "circles" ? (
+              <CirclesEditor circles={content.circles} images={images} errors={errors} onChange={(circles) => update("circles", circles)} />
             ) : null}
 
             {section === "posts" ? (
