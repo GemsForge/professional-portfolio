@@ -18,19 +18,18 @@
  * requests) with the same access token. A failed read keeps the saved mappings and
  * shows "Configuration Sheet" as a partial source in Recent progress.
  *
- * Every run then rebuilds `activity` from what is saved. Without the Google
- * secrets, calendar, mail and documents still come from the Apps Script push
- * (#210); while `DASHBOARD_WORKER_REFRESH` is `on`, the ingest keeps the
- * Worker's sections instead of the pushed ones.
+ * Every run then rebuilds `activity` from what is saved. The Worker is the
+ * only writer: the Apps Script push (#210) was removed in #212, so the Google
+ * secrets are required for the mappings and the Google sections.
  *
  * Each section fails on its own and keeps its last good value, exactly like
  * Apps Script. Writes are conditional on the R2 etag, so a refresh and a
  * push that race never overwrite each other; the loser re-reads and retries.
  */
 import { SECTION_NAMES, dayKey, validateSnapshot, type DashboardSnapshot, type Section, type SectionName } from "./owner-dashboard.ts";
-import { CONFIG_KEY, INGEST_TIMESTAMP_META, SNAPSHOT_KEY, STATE_KEY, WORKER_SECTIONS, workerRefreshOn } from "./owner-dashboard-keys.ts";
+import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY, workerRefreshOn } from "./owner-dashboard-keys.ts";
 
-export { CONFIG_KEY, STATE_KEY, WORKER_SECTIONS, workerRefreshOn };
+export { CONFIG_KEY, STATE_KEY, workerRefreshOn };
 import { googleAccessToken, googleConfigured, loadCalendar, loadDocuments, loadMail, loadSheetConfig, type GoogleEnv } from "./owner-dashboard-google.ts";
 import {
   Budget, BudgetExceeded, loadCloudflare, loadGitHub, loadNotionProjects, loadTasks, validateConfig,
@@ -139,8 +138,8 @@ const outcome = (prior: Section | undefined, result: { value: unknown } | { erro
 
 /**
  * Runs one source group and merges it into the stored snapshot. Needs the
- * bucket and a configuration, either pushed by Apps Script or read from the
- * Sheet; without them it does nothing and says why. `fetcher` and `now` are
+ * bucket and a configuration read from the Sheet (saved from an earlier run,
+ * or read now); without them it does nothing and says why. `fetcher` and `now` are
  * injectable for tests.
  */
 export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options: { fetcher?: Fetcher; now?: Date } = {}): Promise<RefreshResult> {
@@ -175,7 +174,7 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
   if (!loaded) {
     result.requests = budget.used;
     if (state.google) await bucket.put(STATE_KEY, JSON.stringify(state), { httpMetadata: { contentType: "application/json" } });
-    return { ...result, skipped: "No valid configuration has been read from the Sheet or pushed from Apps Script yet." };
+    return { ...result, skipped: "No valid configuration has been read from the Sheet yet." };
   }
   const config = loaded;
   const updates: Partial<Record<SectionName, { value: unknown } | { error: string }>> = {};
@@ -242,8 +241,6 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     const written = await bucket.put(SNAPSHOT_KEY, JSON.stringify(next), {
       onlyIf: current ? { etagMatches: current.etag } : new Headers({ "If-None-Match": "*" }),
       httpMetadata: { contentType: "application/json" },
-      // Keep the ingest replay guard's timestamp; the Worker's own writes don't change it.
-      customMetadata: current?.customMetadata?.[INGEST_TIMESTAMP_META] ? { [INGEST_TIMESTAMP_META]: current.customMetadata[INGEST_TIMESTAMP_META] } : {},
     });
     if (written) return result;
   }

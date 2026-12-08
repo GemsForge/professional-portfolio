@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY, INGEST_TIMESTAMP_META } from '../lib/owner-dashboard-keys.ts';
+import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY } from '../lib/owner-dashboard-keys.ts';
 import { groupForTime, refreshGroup, REFRESH_CRON } from '../lib/owner-dashboard-refresh.ts';
 import { Budget, validateConfig, githubToken } from '../lib/owner-dashboard-sources.ts';
-import { ownerDashboardIngest, signIngest, OWNER_DASHBOARD_INGEST_API } from '../lib/owner-dashboard-ingest.ts';
 import { ownerDashboardRequest, OWNER_DASHBOARD_REFRESH_API } from '../lib/owner-dashboard-server.ts';
 import { cronsFor, dashboardRefreshVarsFor, DASHBOARD_REFRESH_CRON } from '../scripts/deploy-target.mjs';
 import { GOOGLE_SCOPES, allDayStart, configFromTabs, tabRows } from '../lib/owner-dashboard-google.ts';
@@ -88,7 +87,7 @@ function upstream(overrides = {}) {
   return { fetcher, calls };
 }
 
-/** R2 stand-in with etags and conditional puts, as in the ingest tests. `failPuts` forces conflicts. */
+/** R2 stand-in with etags and conditional puts. `failPuts` forces conflicts. */
 class Bucket {
   constructor(objects = {}) { this.objects = new Map(); this.version = 0; this.failPuts = 0; for (const [k, v] of Object.entries(objects)) this.set(k, JSON.stringify(v)); }
   set(key, text, meta = {}) { this.version += 1; this.objects.set(key, { text, meta, etag: `v${this.version}` }); }
@@ -125,7 +124,7 @@ test('the refresh cron is production-only and the switch is off unless productio
   assert.throws(() => dashboardRefreshVarsFor('production', { DASHBOARD_WORKER_REFRESH: 'yes' }), /on or off/);
 });
 
-test('pushed mappings are validated: unknown fields dropped, links https only, IDs checked', () => {
+test('saved mappings are validated: unknown fields dropped, links https only, IDs checked', () => {
   const check = validateConfig({ ...config, secret: 'x', sourceLinks: { projects: 'javascript:alert(1)', tasks: 'https://ok.test' }, projects: [{ ...config.projects[0], extra: 'dropped' }] });
   assert.equal(check.ok, true);
   assert.equal(check.config.secret, undefined);
@@ -242,7 +241,7 @@ test('every run stays under the Workers Free subrequest limit', async () => {
   assert.equal(new Budget().max, 45);
 });
 
-test('nothing runs before Apps Script has pushed the mappings', async () => {
+test('nothing runs before the mappings have been read from the Sheet', async () => {
   const env = envWith({});
   const { fetcher, calls } = upstream();
   const result = await run('notion', env, fetcher);
@@ -251,36 +250,14 @@ test('nothing runs before Apps Script has pushed the mappings', async () => {
   assert.equal(env.BUCKET.objects.has(SNAPSHOT_KEY), false);
 });
 
-test('a refresh that races a push re-reads and retries instead of overwriting it, and keeps the push timestamp', async () => {
+test('a refresh that races another write re-reads and retries instead of overwriting it', async () => {
   const env = envWith();
-  env.BUCKET.set(SNAPSHOT_KEY, JSON.stringify({ refreshedAt: '2026-12-07T14:59:00Z', sections: { mail: { value: { followUpCount: 2 }, updatedAt: '2026-12-07T14:59:00Z', error: null } } }), { [INGEST_TIMESTAMP_META]: '1796655540' });
+  env.BUCKET.set(SNAPSHOT_KEY, JSON.stringify({ refreshedAt: '2026-12-07T14:59:00Z', sections: { mail: { value: { followUpCount: 2 }, updatedAt: '2026-12-07T14:59:00Z', error: null } } }));
   env.BUCKET.failPuts = 1;
   const result = await run('notion', env, upstream().fetcher);
   assert.equal(result.skipped, undefined);
   const stored = env.BUCKET.objects.get(SNAPSHOT_KEY);
-  assert.equal(JSON.parse(stored.text).sections.mail.value.followUpCount, 2, 'the pushed Google section survives');
-  assert.equal(stored.meta[INGEST_TIMESTAMP_META], '1796655540', 'the ingest replay guard is preserved');
-});
-
-/** Signs and sends a push carrying `config`, as the Apps Script push does. */
-async function pushWith(env, body, ts = Math.floor(Date.now() / 1000)) {
-  const text = JSON.stringify(body);
-  const request = new Request(site + OWNER_DASHBOARD_INGEST_API, { method: 'POST', body: text, headers: { 'X-Dashboard-Timestamp': String(ts), 'X-Dashboard-Signature': await signIngest('secret', String(ts), text) } });
-  return ownerDashboardIngest(request, { ...env, DASHBOARD_INGEST_SECRET: 'secret' });
-}
-
-test('the push saves the mappings, and while the Worker refresh is on it keeps the Worker sections', async () => {
-  const env = envWith({});
-  const pushed = (count) => ({ refreshedAt: '2026-12-07T15:00:00Z', sections: { projects: { value: { activeCount: count }, updatedAt: null, error: null }, mail: { value: { followUpCount: count }, updatedAt: null, error: null } }, config });
-  assert.equal((await pushWith(env, pushed(1))).status, 200);
-  assert.deepEqual(env.BUCKET.json(CONFIG_KEY).taskSources, config.taskSources, 'mappings saved for the Worker');
-  await run('notion', env, upstream().fetcher);
-  const on = { ...env, DASHBOARD_WORKER_REFRESH: 'on' };
-  assert.equal((await pushWith(on, pushed(9), Math.floor(Date.now() / 1000) + 1)).status, 200);
-  const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
-  assert.equal(sections.projects.value.activeCount, 2, 'Worker-owned projects kept');
-  assert.equal(sections.mail.value.followUpCount, 9, 'Google sections taken from the push');
-  assert.equal((await pushWith(env, { ...pushed(1), config: { notionProjectSource: 'bad' } }, Math.floor(Date.now() / 1000) + 2)).status, 422);
+  assert.equal(JSON.parse(stored.text).sections.mail.value.followUpCount, 2, 'the other writer\'s section survives');
 });
 
 test('the on-demand refresh is owner-only, same-origin, and returns a summary, not data', async () => {
@@ -435,15 +412,6 @@ test('Google: without a Settings tab, values Apps Script keeps in code come from
   assert.deepEqual(GOOGLE_SCOPES, CONSENT_SCOPES, 'the Worker and the consent helper ask for the same read-only scopes');
 });
 
-test('Google: once the Worker reads the Sheet, an Apps Script push no longer replaces the mappings', async () => {
-  const env = envWith(undefined, google);
-  await run('cloudflare', env, googleUpstream().fetcher);
-  const before = env.BUCKET.json(CONFIG_KEY);
-  const response = await pushWith(env, { refreshedAt: '2026-12-07T15:00:00Z', sections: {}, config: { ...config, highlights: [] } });
-  assert.equal(response.status, 200);
-  assert.deepEqual(env.BUCKET.json(CONFIG_KEY), before);
-});
-
 /* ---------- Calendar and Drive (#212, slice B) ---------- */
 
 test('Google: the Cloudflare tick fills calendar and work folders the way Apps Script does', async () => {
@@ -548,18 +516,6 @@ test('Google: when the Sheet read fails and no calendars or folders are saved, t
   assert.deepEqual([result.errors.calendar, result.errors.documents], ['Missing configuration tab: Highlights', 'Missing configuration tab: Highlights']);
 });
 
-test('Google: while the Worker reads Google and refreshes, a push keeps its calendar, mail and folders', async () => {
-  const env = envWith(undefined, google);
-  await run('cloudflare', env, googleUpstream().fetcher);
-  const on = { ...env, DASHBOARD_WORKER_REFRESH: 'on' };
-  const pushed = { refreshedAt: '2026-12-07T15:01:00Z', sections: { calendar: { value: { events: [] }, updatedAt: null, error: null }, documents: { value: { folders: [] }, updatedAt: null, error: null }, mail: { value: { followUpCount: 3 }, updatedAt: null, error: null } } };
-  assert.equal((await pushWith(on, pushed, Math.floor(Date.now() / 1000) + 5)).status, 200);
-  const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
-  assert.equal(sections.calendar.value.events.length, 2, 'Worker calendar kept');
-  assert.equal(sections.documents.value.folders.length, 1, 'Worker folders kept');
-  assert.equal(sections.mail.value.followUpCount, 4, 'Worker mail count kept');
-});
-
 /* ---------- Mail follow-ups (#212, slice C) ---------- */
 
 test('Google: the Cloudflare tick counts follow-up threads from label totals only', async () => {
@@ -593,10 +549,3 @@ test('Google: a revoked grant marks mail stale too, and a failed Sheet read does
   assert.equal(sheetDown.errors.mail, undefined);
 });
 
-test('Google: until a Sheet read succeeds, or while reads fail, an Apps Script push still updates the mappings', async () => {
-  const env = envWith(undefined, google);
-  await run('cloudflare', env, googleUpstream({ grant: 'revoked' }).fetcher);
-  const fresh = { ...config, highlights: [] };
-  assert.equal((await pushWith(env, { refreshedAt: '2026-12-07T15:00:00Z', sections: {}, config: fresh })).status, 200);
-  assert.deepEqual(env.BUCKET.json(CONFIG_KEY).highlights, [], 'pushed mappings saved while the Sheet read is failing');
-});

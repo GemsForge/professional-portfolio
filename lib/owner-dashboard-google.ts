@@ -8,8 +8,8 @@
  * Google readers. Nothing is written back to Google.
  *
  * Readers, each a port of its Apps Script loader:
- * - configuration Sheet (`readConfig_`, slice A), so the Worker no longer
- *   depends on the Apps Script push for its mappings;
+ * - configuration Sheet (`readConfig_`, slice A), the Worker's only source
+ *   of mappings now that the Apps Script push is gone (slice D);
  * - calendar (`loadCalendar_`) and work folders (`loadDocuments_`), slice B;
  * - mail follow-ups (`loadMail_`), slice C, with `gmail.metadata` only
  *   (label counts, never message content).
