@@ -255,7 +255,8 @@ test('studio pages label planned tools and every owner surface links back to the
   assert.match(manager, /<!--STUDIO_NAV_STYLES-->/);
   assert.doesNotMatch(manager, /data-workspace-step="walkthrough-uploader"|class="ws-side"/);
   assert.match(worker, /renderStudioNav\("wiki-uploader"\)/);
-  assert.equal((directory.match(/<a href="\/admin">Studio home<\/a>/g) || []).length, 2);
+  // Owner wiki views sit in the studio frame (#235), whose nav and crumbs lead home, so the old in-page links are gone.
+  assert.doesNotMatch(directory, /<a href="\/admin">Studio home<\/a>/);
   assert.doesNotMatch(directory, /href=\{?["`]\/admin\/\?step=/, 'wiki links point at the asset manager directly');
   assert.match(worker, /if\(isStudioPath\(url\.pathname\)\)/);
 });
@@ -298,4 +299,29 @@ test('studio pages drop the public site section spacing without overriding panel
   assert.match(shell, /\.studio-main :where\(section\)\{padding-block:0\}/);
   const script = await readFile(new URL('../public/assets/manage-project-assets.js', import.meta.url), 'utf8');
   assert.match(script, /\.studio-crumbs \[aria-current\]/, 'switching Project assets panels renames the breadcrumb');
+});
+
+test('the Dev Wiki library uses the GemsForge Studio frame and panel layout (#235)', async () => {
+  const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
+  const [directory, index, moduleRoute, handbooks, studioCss, publicPage] = await Promise.all([
+    read('../components/knowledge-directory.tsx'),
+    read('../app/admin/knowledge/page.tsx'),
+    read('../app/admin/knowledge/[module]/page.tsx'),
+    read('../app/admin/handbooks/page.tsx'),
+    read('../app/admin/studio.css'),
+    read('../app/knowledge/page.tsx'),
+  ]);
+  for (const page of [index, moduleRoute, handbooks]) {
+    assert.match(page, /<StudioShell activeId="dev-wiki">/);
+    assert.match(page, /GemsForge Studio"/);
+  }
+  assert.match(publicPage, /<KnowledgeDirectory publicMode \/>/);
+  const ownerView = directory.split('if (!publicMode) {')[1]?.split('\n  return (\n    <>')[0] ?? '';
+  assert.match(ownerView, /createPortal\(actions, actionsSlot\)/);
+  assert.match(ownerView, /className="ws-grid ws-pane-grid wiki-studio-grid"/);
+  assert.match(ownerView, /className="ws-grid ws-grid-aside wiki-module-grid"/);
+  assert.match(ownerView, /aria-label="Wiki modules"/);
+  assert.doesNotMatch(ownerView, /<SiteHeader|<SiteFooter|<main\b/, 'the studio shell supplies the header and main landmark');
+  assert.match(directory, /<SiteHeader pathname="\/knowledge\/" \/>/);
+  assert.match(studioCss, /\.knowledge-studio \.wiki-rail\{grid-area:outline/);
 });
