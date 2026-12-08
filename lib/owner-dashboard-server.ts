@@ -3,25 +3,23 @@
  *
  * The dashboard snapshot is one R2 object, `owner/dashboard/snapshot.json`, in
  * the site's `BUCKET`. No public route reads the `owner/` prefix: media and
- * knowledge routes only read their own prefixes by id. Phase 1 fills the
- * object from Apps Script through the signed ingest endpoint (#210); later
- * phases fill it from the Worker itself (#211, #212). This module reads it and
- * routes the two write paths below to their own checks.
+ * knowledge routes only read their own prefixes by id. The Worker fills the
+ * object itself (#211, #212); the Apps Script push and its signed ingest
+ * endpoint (#210) were removed in #212. This module reads it and runs the
+ * on-demand refresh below.
  *
  * Route (owner-only, `private, no-store`, `noindex`):
  * - `GET /api/owner-dashboard` → `{ snapshot }`, or `{ snapshot: null }` before
  *   the first refresh. A stored object that fails validation is reported as an
  *   error instead of being shown, so a broken write never renders as zeros.
  *
- * Signed out answers 401 and a signed-in non-owner 403, with no data. The one
- * exception is `POST /api/owner-dashboard/ingest` (#210), which writes only and
- * is authenticated by signature in `owner-dashboard-ingest.ts`.
+ * Signed out answers 401 and a signed-in non-owner 403, with no data.
  * - `POST /api/owner-dashboard/refresh` (#211): owner-only, same-origin; runs one
  *   source group now instead of waiting for the cron.
  */
 import { OWNER_DASHBOARD_API, validateSnapshot } from "./owner-dashboard.ts";
 import { isOwner } from "./media-server.ts";
-import { OWNER_DASHBOARD_INGEST_API, SNAPSHOT_KEY, ownerDashboardIngest } from "./owner-dashboard-ingest.ts";
+import { SNAPSHOT_KEY } from "./owner-dashboard-keys.ts";
 import { REFRESH_GROUPS, refreshGroup, type RefreshEnv } from "./owner-dashboard-refresh.ts";
 
 export { SNAPSHOT_KEY };
@@ -47,9 +45,7 @@ async function refreshRequest(request: Request, url: URL, env: RefreshEnv): Prom
   return json(await refreshGroup(group, env));
 }
 
-export async function ownerDashboardRequest(request: Request, env: RefreshEnv & { DASHBOARD_INGEST_SECRET?: string }): Promise<Response> {
-  // Apps Script has no owner session; the ingest route proves itself with an HMAC signature instead (#210).
-  if (new URL(request.url).pathname === OWNER_DASHBOARD_INGEST_API) return ownerDashboardIngest(request, env);
+export async function ownerDashboardRequest(request: Request, env: RefreshEnv): Promise<Response> {
   if (!isOwner(request)) {
     return json({ error: "Only the portfolio owner can view the dashboard." }, request.headers.get("oai-authenticated-user-id") ? 403 : 401);
   }

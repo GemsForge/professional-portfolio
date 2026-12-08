@@ -18,20 +18,20 @@
  * requests) with the same access token. A failed read keeps the saved mappings and
  * shows "Configuration Sheet" as a partial source in Recent progress.
  *
- * Every run then rebuilds `activity` from what is saved. Without the Google
- * secrets, calendar, mail and documents still come from the Apps Script push
- * (#210); while `DASHBOARD_WORKER_REFRESH` is `on`, the ingest keeps the
- * Worker's sections instead of the pushed ones.
+ * Every run then rebuilds `activity` from what is saved. The Worker is the
+ * only writer: the Apps Script push (#210) was removed in #212, so the Google
+ * secrets are required for the mappings and the Google sections.
  *
  * Each section fails on its own and keeps its last good value, exactly like
- * Apps Script. Writes are conditional on the R2 etag, so a refresh and a
- * push that race never overwrite each other; the loser re-reads and retries.
+ * Apps Script. Writes are conditional on the R2 etag, so two refreshes that
+ * race (cron and on-demand) never overwrite each other; the loser re-reads and
+ * retries.
  */
 import { SECTION_NAMES, dayKey, validateSnapshot, type DashboardSnapshot, type Section, type SectionName } from "./owner-dashboard.ts";
-import { CONFIG_KEY, INGEST_TIMESTAMP_META, SNAPSHOT_KEY, STATE_KEY, WORKER_SECTIONS, workerRefreshOn } from "./owner-dashboard-keys.ts";
+import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY, workerRefreshOn } from "./owner-dashboard-keys.ts";
 
-export { CONFIG_KEY, STATE_KEY, WORKER_SECTIONS, workerRefreshOn };
-import { googleAccessToken, googleConfigured, loadCalendar, loadDocuments, loadMail, loadSheetConfig, type GoogleEnv } from "./owner-dashboard-google.ts";
+export { CONFIG_KEY, STATE_KEY, workerRefreshOn };
+import { GOOGLE_NOT_SET, googleAccessToken, googleConfigured, loadCalendar, loadDocuments, loadMail, loadSheetConfig, type GoogleEnv } from "./owner-dashboard-google.ts";
 import {
   Budget, BudgetExceeded, loadCloudflare, loadGitHub, loadNotionProjects, loadTasks, validateConfig,
   type CompletedTask, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
@@ -139,8 +139,8 @@ const outcome = (prior: Section | undefined, result: { value: unknown } | { erro
 
 /**
  * Runs one source group and merges it into the stored snapshot. Needs the
- * bucket and a configuration, either pushed by Apps Script or read from the
- * Sheet; without them it does nothing and says why. `fetcher` and `now` are
+ * bucket and a configuration read from the Sheet (saved from an earlier run,
+ * or read now); without them it does nothing and says why. `fetcher` and `now` are
  * injectable for tests.
  */
 export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options: { fetcher?: Fetcher; now?: Date } = {}): Promise<RefreshResult> {
@@ -156,8 +156,10 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
   let loaded = saved.ok ? saved.config : null;
   /** The run's Google access token, or why there is none (shown on the Google sections). */
   let google: { token: string } | { error: string } | null = null;
+  // Without Google access there is no Sheet read, so an old Sheet error must not linger in Recent progress.
+  if (!googleConfigured(env)) delete state.google;
   // Read the Sheet on the Cloudflare tick, or on any tick when nothing is saved yet (#212).
-  if (googleConfigured(env) && (group === "cloudflare" || !loaded)) {
+  else if (group === "cloudflare" || !loaded) {
     try {
       google = { error: "" };
       const token = await googleAccessToken(fetcher, budget, env);
@@ -175,7 +177,8 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
   if (!loaded) {
     result.requests = budget.used;
     if (state.google) await bucket.put(STATE_KEY, JSON.stringify(state), { httpMetadata: { contentType: "application/json" } });
-    return { ...result, skipped: "No valid configuration has been read from the Sheet or pushed from Apps Script yet." };
+    // On a fresh environment the usual cause is missing Google secrets; say so rather than only "not read".
+    return { ...result, skipped: googleConfigured(env) ? "No valid configuration has been read from the Sheet yet." : `No valid configuration has been read from the Sheet yet. ${GOOGLE_NOT_SET}` };
   }
   const config = loaded;
   const updates: Partial<Record<SectionName, { value: unknown } | { error: string }>> = {};
@@ -215,10 +218,14 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
       const withToken = <T>(rows: unknown[], read: (token: string) => Promise<T>) => attempt(() => (
         !rows.length && configError ? Promise.reject(new Error(configError))
           : "token" in access ? read(access.token) : Promise.reject(new Error(access.error))));
+      // Mail first: it needs two requests and no Sheet rows, so calendar paging can't starve it
+      // and a failed Sheet read does not stop it.
+      updates.mail = await withToken([null], (token) => loadMail(fetcher, budget, token));
       updates.calendar = await withToken(config.calendars, (token) => loadCalendar(fetcher, budget, token, config, now));
       updates.documents = await withToken(config.folders, (token) => loadDocuments(fetcher, budget, token, config));
-      // Mail needs no Sheet rows, so a failed Sheet read does not stop it.
-      updates.mail = await withToken([null], (token) => loadMail(fetcher, budget, token));
+    } else if (!googleConfigured(env)) {
+      // Nothing else writes these sections now, so flag them as stale instead of showing old values as fresh.
+      for (const name of ["calendar", "mail", "documents"] as const) updates[name] = { error: GOOGLE_NOT_SET };
     }
   }
   result.requests = budget.used;
@@ -242,8 +249,6 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     const written = await bucket.put(SNAPSHOT_KEY, JSON.stringify(next), {
       onlyIf: current ? { etagMatches: current.etag } : new Headers({ "If-None-Match": "*" }),
       httpMetadata: { contentType: "application/json" },
-      // Keep the ingest replay guard's timestamp; the Worker's own writes don't change it.
-      customMetadata: current?.customMetadata?.[INGEST_TIMESTAMP_META] ? { [INGEST_TIMESTAMP_META]: current.customMetadata[INGEST_TIMESTAMP_META] } : {},
     });
     if (written) return result;
   }

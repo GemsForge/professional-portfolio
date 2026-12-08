@@ -8,8 +8,8 @@
  * Google readers. Nothing is written back to Google.
  *
  * Readers, each a port of its Apps Script loader:
- * - configuration Sheet (`readConfig_`, slice A), so the Worker no longer
- *   depends on the Apps Script push for its mappings;
+ * - configuration Sheet (`readConfig_`, slice A), the Worker's only source
+ *   of mappings now that the Apps Script push is gone (slice D);
  * - calendar (`loadCalendar_`) and work folders (`loadDocuments_`), slice B;
  * - mail follow-ups (`loadMail_`), slice C, with `gmail.metadata` only
  *   (label counts, never message content).
@@ -37,6 +37,9 @@ export const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/drive.metadata.readonly",
   "https://www.googleapis.com/auth/spreadsheets.readonly",
 ] as const;
+
+/** Shown on the Google sections when the Google secrets are not all set, so stale values are flagged (#212). */
+export const GOOGLE_NOT_SET = "Google access is not set up.";
 
 /** Shown when Google refuses the refresh token, so the owner knows to consent again. */
 export const GRANT_EXPIRED = "Google access has expired or was revoked. Run the consent helper again.";
@@ -259,9 +262,11 @@ export async function loadMail(fetcher: Fetcher, budget: Budget, accessToken: st
   const label = ((list.labels as { id?: string; name?: string }[] | undefined) ?? []).find((item) => item.name === FOLLOW_UP_LABEL);
   if (!label?.id) throw new Error(`Create Gmail label ${FOLLOW_UP_LABEL}.`);
   const detail = await googleGet(fetcher, budget, `${base}/${encodeURIComponent(label.id)}`, accessToken);
+  // A malformed total is an error, so the card keeps its last good count instead of showing "Clear".
   const count = Number(detail.threadsTotal ?? 0);
+  if (!Number.isInteger(count) || count < 0) throw new Error("Gmail returned an unreadable follow-up count.");
   return {
-    followUpCount: Number.isFinite(count) ? count : 0,
+    followUpCount: count,
     sourceUrl: `https://mail.google.com/mail/u/0/#label/${encodeURIComponent(FOLLOW_UP_LABEL)}`,
   };
 }
