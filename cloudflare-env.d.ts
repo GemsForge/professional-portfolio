@@ -14,7 +14,7 @@ declare namespace Cloudflare {
     TURNSTILE_SECRET_KEY?: string;
     /** Salt for the hashed rate-limit key (Worker secret, never in Git). */
     INQUIRY_HASH_SALT?: string;
-    /** `on` lets the Worker refresh Notion, GitHub and Cloudflare itself (#211); production build var, off by default. */
+    /** `on` runs the Worker refresh cron for every source, Google included (#211, #212); production build var, off by default. */
     DASHBOARD_WORKER_REFRESH?: string;
     /** Read-only source tokens for the Worker refresh (#211; Worker secrets, never in Git). GITHUB_TOKEN_<OWNER> overrides GITHUB_TOKEN per owner. */
     NOTION_TOKEN?: string;

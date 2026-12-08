@@ -205,7 +205,7 @@ test('Cloudflare: uptime, deployments and 24-hour errors per site', async () => 
   const env = envWith();
   const { fetcher } = upstream();
   const result = await run('cloudflare', env, fetcher);
-  assert.deepEqual(result.errors, {});
+  assert.equal(result.errors.cloudflare, undefined);
   const value = env.BUCKET.json(SNAPSHOT_KEY).sections.cloudflare.value;
   assert.deepEqual([value.hostedCount, value.errorCount, value.downCount], [2, 4, 1]);
   const [lantern, legacy] = value.sites;
@@ -537,6 +537,30 @@ test('Google: a missing follow-up label fails only mail, keeping the last count'
   const mail = env.BUCKET.json(SNAPSHOT_KEY).sections.mail;
   assert.equal(mail.value.followUpCount, 4, 'last good count kept');
   assert.equal(mail.error, 'Create Gmail label Dashboard/Follow-up.');
+});
+
+test('Google: without the Google secrets, calendar, mail and folders keep their values with a not-set-up note, and an old Sheet error is cleared', async () => {
+  const env = envWith(undefined, google);
+  await run('cloudflare', env, googleUpstream().fetcher);
+  const tabs = Object.fromEntries(Object.entries(sheetTabs).filter(([name]) => name !== 'Highlights'));
+  await refreshGroup('cloudflare', env, { fetcher: googleUpstream({ tabs }).fetcher, now: new Date(NOW.getTime() + 900_000) });
+  assert.ok(env.BUCKET.json(SNAPSHOT_KEY).sections.activity.value.partialSources.includes('Configuration Sheet'));
+  const rest = { ...env, GOOGLE_REFRESH_TOKEN: undefined };
+  const result = await refreshGroup('cloudflare', rest, { fetcher: upstream().fetcher, now: new Date(NOW.getTime() + 1_800_000) });
+  const note = 'Google access is not set up.';
+  assert.deepEqual([result.errors.calendar, result.errors.mail, result.errors.documents, result.errors.config], [note, note, note, undefined]);
+  const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
+  assert.deepEqual([sections.mail.value.followUpCount, sections.mail.error], [4, note], 'last count kept, flagged');
+  assert.equal(sections.calendar.value.events.length, 2);
+  assert.equal(sections.activity.value.partialSources.includes('Configuration Sheet'), false, 'old Sheet error cleared');
+});
+
+test('Google: mail is read before calendars, so calendar paging cannot starve it', async () => {
+  const env = envWith(undefined, google);
+  const { fetcher, calls } = googleUpstream();
+  await run('cloudflare', env, fetcher);
+  const order = calls.map((call) => call.url).filter((url) => /gmail\.googleapis|calendar\/v3/.test(url)).map((url) => (url.includes('gmail') ? 'mail' : 'calendar'));
+  assert.deepEqual(order, ['mail', 'mail', 'calendar']);
 });
 
 test('Google: a revoked grant marks mail stale too, and a failed Sheet read does not stop mail', async () => {

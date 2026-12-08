@@ -38,6 +38,9 @@ export const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/spreadsheets.readonly",
 ] as const;
 
+/** Shown on the Google sections when the Google secrets are not all set, so stale values are flagged (#212). */
+export const GOOGLE_NOT_SET = "Google access is not set up.";
+
 /** Shown when Google refuses the refresh token, so the owner knows to consent again. */
 export const GRANT_EXPIRED = "Google access has expired or was revoked. Run the consent helper again.";
 

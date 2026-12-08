@@ -23,14 +23,15 @@
  * secrets are required for the mappings and the Google sections.
  *
  * Each section fails on its own and keeps its last good value, exactly like
- * Apps Script. Writes are conditional on the R2 etag, so a refresh and a
- * push that race never overwrite each other; the loser re-reads and retries.
+ * Apps Script. Writes are conditional on the R2 etag, so two refreshes that
+ * race (cron and on-demand) never overwrite each other; the loser re-reads and
+ * retries.
  */
 import { SECTION_NAMES, dayKey, validateSnapshot, type DashboardSnapshot, type Section, type SectionName } from "./owner-dashboard.ts";
 import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY, workerRefreshOn } from "./owner-dashboard-keys.ts";
 
 export { CONFIG_KEY, STATE_KEY, workerRefreshOn };
-import { googleAccessToken, googleConfigured, loadCalendar, loadDocuments, loadMail, loadSheetConfig, type GoogleEnv } from "./owner-dashboard-google.ts";
+import { GOOGLE_NOT_SET, googleAccessToken, googleConfigured, loadCalendar, loadDocuments, loadMail, loadSheetConfig, type GoogleEnv } from "./owner-dashboard-google.ts";
 import {
   Budget, BudgetExceeded, loadCloudflare, loadGitHub, loadNotionProjects, loadTasks, validateConfig,
   type CompletedTask, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
@@ -155,8 +156,10 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
   let loaded = saved.ok ? saved.config : null;
   /** The run's Google access token, or why there is none (shown on the Google sections). */
   let google: { token: string } | { error: string } | null = null;
+  // Without Google access there is no Sheet read, so an old Sheet error must not linger in Recent progress.
+  if (!googleConfigured(env)) delete state.google;
   // Read the Sheet on the Cloudflare tick, or on any tick when nothing is saved yet (#212).
-  if (googleConfigured(env) && (group === "cloudflare" || !loaded)) {
+  else if (group === "cloudflare" || !loaded) {
     try {
       google = { error: "" };
       const token = await googleAccessToken(fetcher, budget, env);
@@ -214,10 +217,14 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
       const withToken = <T>(rows: unknown[], read: (token: string) => Promise<T>) => attempt(() => (
         !rows.length && configError ? Promise.reject(new Error(configError))
           : "token" in access ? read(access.token) : Promise.reject(new Error(access.error))));
+      // Mail first: it needs two requests and no Sheet rows, so calendar paging can't starve it
+      // and a failed Sheet read does not stop it.
+      updates.mail = await withToken([null], (token) => loadMail(fetcher, budget, token));
       updates.calendar = await withToken(config.calendars, (token) => loadCalendar(fetcher, budget, token, config, now));
       updates.documents = await withToken(config.folders, (token) => loadDocuments(fetcher, budget, token, config));
-      // Mail needs no Sheet rows, so a failed Sheet read does not stop it.
-      updates.mail = await withToken([null], (token) => loadMail(fetcher, budget, token));
+    } else if (!googleConfigured(env)) {
+      // Nothing else writes these sections now, so flag them as stale instead of showing old values as fresh.
+      for (const name of ["calendar", "mail", "documents"] as const) updates[name] = { error: GOOGLE_NOT_SET };
     }
   }
   result.requests = budget.used;

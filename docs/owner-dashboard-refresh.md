@@ -7,6 +7,19 @@ its signed `POST /api/owner-dashboard/ingest` endpoint (#210) were removed in
 #212. That path now needs an owner session like the rest of the API, so an
 old push gets 401.
 
+## Release gate (production)
+
+Before the release PR that carries #212 into `main`, confirm both on the
+production Worker. Without them, production has no writer once the push
+endpoint is gone:
+
+- the four Google secrets are set (see "Google access" below), and
+- the `DASHBOARD_WORKER_REFRESH` production variable is `on`.
+
+If the switch is on but a Google secret is missing, each cron run logs
+"Google access is not set up" in Workers Logs, and calendar, mail and work
+folders show "Google access is not set up." instead of looking current.
+
 ## Retiring the Apps Script push (owner, once)
 
 Do this after the Worker refresh below is on in production and the
@@ -121,9 +134,10 @@ Granting access (owner, once per environment):
 3. Add a `Settings` tab to the Sheet with `Key` and `Value` columns, holding
    the values Apps Script keeps in code (`NotionProjectSource`,
    `ProjectsLink`, `TasksLink`, `CloudflareLink`). A key that is missing keeps
-   the value already saved in `owner/dashboard/config.json`; on a fresh
-   environment with nothing saved, the read fails until
-   `NotionProjectSource` is there.
+   the value already saved in `owner/dashboard/config.json`. On a fresh
+   environment with nothing saved, the Sheet read still succeeds, but the
+   Projects card fails on the Notion tick until `NotionProjectSource` is
+   set.
 4. Check it: run the `cloudflare` group with the console snippet above. A
    result without `errors.config` means the Sheet was read.
 
