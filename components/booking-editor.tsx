@@ -1,10 +1,14 @@
 "use client";
 
+// Native anchors on purpose: owner routes use full browser navigation, like the rest of the studio.
+/* eslint-disable @next/next/no-html-link-for-pages */
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { BOOKING_API, BOOKING_LABEL_MAX, DEFAULT_BOOKING_CONTENT, bookingPublishBlocker, validateBookingContent, type BookingContent, type BookingFieldError } from "@/lib/booking-content";
 import type { BookingDraft, BookingVersion } from "@/lib/booking-server";
+import { useOwnerProfile } from "@/hooks/use-owner-profile";
 import { requestJson } from "@/lib/homepage-content";
 
 const JSON_HEADERS = { Accept: "application/json", "Content-Type": "application/json" };
@@ -34,6 +38,13 @@ export function BookingEditor() {
   const [errors, setErrors] = useState<BookingFieldError[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
+  // The booking URL comes from the owner profile in Settings (#238) once one is saved; the form copies it into the draft.
+  const { profile } = useOwnerProfile();
+  const [profileApplied, setProfileApplied] = useState(false);
+  if (profile && !profileApplied && !busy) {
+    setProfileApplied(true);
+    setContent((current) => ({ ...current, url: profile.bookingUrl }));
+  }
   const [previewKey, setPreviewKey] = useState(0);
   const historyRef = useRef<HTMLDialogElement>(null);
   // The studio top bar's actions slot; null until hydrated, so actions render in place until then.
@@ -146,9 +157,10 @@ export function BookingEditor() {
             </label>
             <div className="home-field">
               <label htmlFor="booking-url">Booking page link</label>
-              <input id="booking-url" type="text" inputMode="url" value={content.url} aria-invalid={!!fieldError("url")} aria-describedby={fieldError("url") ? "booking-url-error" : undefined}
+              <input id="booking-url" type="text" inputMode="url" value={content.url} readOnly={!!profile} aria-invalid={!!fieldError("url")} aria-describedby={fieldError("url") ? "booking-url-error" : undefined}
                 onChange={(event) => setContent({ ...content, url: event.currentTarget.value })} />
               {fieldError("url") ? <p className="home-error" id="booking-url-error">{fieldError("url")}</p> : null}
+        {profile ? <p className="home-hint">From your owner profile. <a className="studio-card-link" href="/admin/settings">Change it in Settings</a>, then save and publish here.</p> : null}
               {/* Owner-only check of the destination; external link, so a plain anchor is correct here. */}
               <a className="studio-card-link" href={content.url} target="_blank" rel="noopener noreferrer">Open this booking page to check it</a>
             </div>

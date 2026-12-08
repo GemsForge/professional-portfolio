@@ -1,23 +1,21 @@
 "use client";
 
-// Native anchors on purpose: owner routes use full browser navigation, like the rest of the studio.
-/* eslint-disable @next/next/no-html-link-for-pages */
 import { useEffect, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { OwnerProfileSection } from "@/components/owner-profile-form";
 import { ConfigurationsSection } from "@/components/settings-configurations";
 import { WorkspaceOutline, type WorkspaceSection } from "@/components/workspace-outline";
-import { DEFAULT_HOMEPAGE_CONTENT, SITE_CONTENT_API, requestJson, type HomepageContent } from "@/lib/homepage-content";
-import { SITE_NAV_LINKS } from "@/lib/site-nav";
+import { requestJson } from "@/lib/homepage-content";
 import { DEFAULT_SITE_THEME, SITE_THEMES, STUDIO_THEME_API, renderSiteThemeCss, siteTheme, type SiteThemeId } from "@/lib/site-theme";
 
 const JSON_HEADERS = { Accept: "application/json", "Content-Type": "application/json" };
 /** Id of the pane the outline switches. */
 const PANE_ID = "settings-pane";
 
-type SectionId = "preferences" | "configurations" | "identity" | "projects";
+type SectionId = "profile" | "preferences" | "configurations" | "projects";
 const SECTIONS: readonly WorkspaceSection<SectionId>[] = [
+  { id: "profile", label: "Owner profile" },
   { id: "preferences", label: "Studio preferences" },
   { id: "configurations", label: "Configurations" },
-  { id: "identity", label: "Site identity" },
   { id: "projects", label: "Connected projects" },
 ];
 
@@ -38,7 +36,7 @@ const AURA_THEMES: readonly { id: string; studio?: SiteThemeId }[] = [
  * step: nobody else sees it. A failed save puts the saved theme back.
  */
 export function StudioSettings() {
-  const [section, setSection] = useState<SectionId>("preferences");
+  const [section, setSection] = useState<SectionId>("profile");
   const [theme, setTheme] = useState<SiteThemeId>(DEFAULT_SITE_THEME);
   const [saved, setSaved] = useState<SiteThemeId>(DEFAULT_SITE_THEME);
   const [message, setMessage] = useState("");
@@ -98,7 +96,7 @@ export function StudioSettings() {
             </section>
           ) : null}
           {section === "configurations" ? <ConfigurationsSection /> : null}
-          {section === "identity" ? <IdentitySection /> : null}
+          {section === "profile" ? <OwnerProfileSection /> : null}
           {section === "projects" ? <ProjectsSection studio={saved} /> : null}
         </div>
       </div>
@@ -135,37 +133,6 @@ function ThemeChip({ id }: { id: SiteThemeId }) {
   return <span className="theme-chip" style={style} aria-hidden="true" />;
 }
 
-
-/** Read-only summary of who the site presents, from the published homepage; edited in Site content. */
-function IdentitySection() {
-  const [home, setHome] = useState<HomepageContent>(DEFAULT_HOMEPAGE_CONTENT);
-  const [note, setNote] = useState("Loading the published homepage…");
-  useEffect(() => {
-    let active = true;
-    void requestJson<{ published: { content: HomepageContent } | null }>(SITE_CONTENT_API, { headers: { Accept: "application/json" }, cache: "no-store" }).then(({ data }) => {
-      if (!active) return;
-      if (data?.published) { setHome(data.published.content); setNote(""); } else setNote("Showing the built-in homepage text; nothing is published, or it could not be loaded.");
-    });
-    return () => { active = false; };
-  }, []);
-  return (
-    <section className="settings-card" aria-labelledby="identity-heading">
-      {/* Heading and the edit action share the top row; the action is a link styled as a button because it navigates. */}
-      <div className="settings-card-head">
-        <h2 id="identity-heading">Site identity</h2>
-        <a className="studio-button studio-button-secondary settings-card-action" href="/admin/site-content" aria-label="Edit name, role and links in Site content">Edit</a>
-      </div>
-      {note ? <p className="home-hint" role="status">{note}</p> : null}
-      <dl className="settings-facts">
-        <div><dt>Name</dt><dd>{home.name}</dd></div>
-        <div><dt>Role</dt><dd>{home.role}</dd></div>
-        <div><dt>Location</dt><dd>{home.location}</dd></div>
-        <div><dt>Profile links</dt><dd>{home.links.map((link) => link.label).join(", ") || "None"}</dd></div>
-        <div><dt>Site navigation</dt><dd>{SITE_NAV_LINKS.map(([, label]) => label).join(", ")}</dd></div>
-      </dl>
-    </section>
-  );
-}
 
 type Appearance = "system" | "light" | "dark";
 /** Shared with components/theme-toggle.tsx and static-source/assets/theme.js; System stores nothing. */

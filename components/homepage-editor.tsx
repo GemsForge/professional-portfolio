@@ -1,5 +1,8 @@
 "use client";
 
+// Native anchors on purpose: owner routes use full browser navigation, like the rest of the studio.
+/* eslint-disable @next/next/no-html-link-for-pages */
+
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useHomepageEditor, type LibraryImage } from "@/hooks/use-homepage-editor";
@@ -23,6 +26,8 @@ import {
   type HomepageFieldError,
 } from "@/lib/homepage-content";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
+import { useOwnerProfile } from "@/hooks/use-owner-profile";
+import { applyOwnerProfile } from "@/lib/owner-profile";
 import { WorkspaceOutline } from "@/components/workspace-outline";
 
 /** Input id for a field path such as `links.1.href`; error summary links target it. */
@@ -77,11 +82,20 @@ function when(iso: string) {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
+/** Says where the locked identity fields come from and links to change them (#238). */
+function ProfileNote() {
+  return (
+    <p className="home-hint">
+      Filled from your owner profile. <a className="studio-card-link" href="/admin/settings">Change it in Settings</a>, then save and publish here.
+    </p>
+  );
+}
+
 /**
  * Text input bound to one homepage field, with its label, character limit,
  * and inline error wired up for assistive technology.
  */
-function TextField({ field, label, value, max, errors, onChange, hint }: {
+function TextField({ field, label, value, max, errors, onChange, hint, readOnly }: {
   field: string;
   label: string;
   value: string;
@@ -89,6 +103,8 @@ function TextField({ field, label, value, max, errors, onChange, hint }: {
   errors: HomepageFieldError[];
   onChange: (value: string) => void;
   hint?: string;
+  /** Set for fields filled from the owner profile in Settings (#238). */
+  readOnly?: boolean;
 }) {
   const error = errors.find((item) => item.field === field);
   const hintId = `${fieldId(field)}-hint`;
@@ -101,6 +117,7 @@ function TextField({ field, label, value, max, errors, onChange, hint }: {
         type="text"
         value={value}
         maxLength={max + 20}
+        readOnly={readOnly}
         aria-invalid={error ? true : undefined}
         aria-describedby={[hint ? hintId : "", error ? errorId(field) : ""].filter(Boolean).join(" ") || undefined}
         onChange={(event) => onChange(event.target.value)}
@@ -240,6 +257,14 @@ export function HomepageEditor() {
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
   const [section, setSection] = useState<SectionId>("identity");
   const historyRef = useRef<HTMLDialogElement>(null);
+  // Name, role, location and links come from the owner profile in Settings (#238) once one is saved.
+  const { profile } = useOwnerProfile();
+  const [profileApplied, setProfileApplied] = useState(false);
+  if (profile && !profileApplied && status === "ready") {
+    setProfileApplied(true);
+    setContent((current) => applyOwnerProfile(current, profile));
+  }
+  const fromProfile = !!profile;
 
   // The studio top bar's actions slot; null until hydrated, so actions render in place until then.
   const actionsSlot = useStudioActionsSlot();
@@ -374,11 +399,12 @@ export function HomepageEditor() {
 
             {section === "identity" ? (
               <>
+                {fromProfile ? <ProfileNote /> : null}
                 <TextField field="handle" label={HOMEPAGE_FIELD_LABELS.handle} hint="The home link at the top of the homepage." value={content.handle} max={HOMEPAGE_LIMITS.handle} errors={errors} onChange={(value) => update("handle", value)} />
-                <TextField field="name" label={HOMEPAGE_FIELD_LABELS.name} value={content.name} max={HOMEPAGE_LIMITS.name} errors={errors} onChange={(value) => update("name", value)} />
-                <TextField field="role" label={HOMEPAGE_FIELD_LABELS.role} value={content.role} max={HOMEPAGE_LIMITS.role} errors={errors} onChange={(value) => update("role", value)} />
+                <TextField field="name" label={HOMEPAGE_FIELD_LABELS.name} value={content.name} max={HOMEPAGE_LIMITS.name} errors={errors} onChange={(value) => update("name", value)} readOnly={fromProfile} />
+                <TextField field="role" label={HOMEPAGE_FIELD_LABELS.role} value={content.role} max={HOMEPAGE_LIMITS.role} errors={errors} onChange={(value) => update("role", value)} readOnly={fromProfile} />
                 <TextField field="focus" label={HOMEPAGE_FIELD_LABELS.focus} value={content.focus} max={HOMEPAGE_LIMITS.focus} errors={errors} onChange={(value) => update("focus", value)} />
-                <TextField field="location" label={HOMEPAGE_FIELD_LABELS.location} value={content.location} max={HOMEPAGE_LIMITS.location} errors={errors} onChange={(value) => update("location", value)} />
+                <TextField field="location" label={HOMEPAGE_FIELD_LABELS.location} value={content.location} max={HOMEPAGE_LIMITS.location} errors={errors} onChange={(value) => update("location", value)} readOnly={fromProfile} />
               </>
             ) : null}
 
@@ -440,13 +466,14 @@ export function HomepageEditor() {
               <fieldset className="home-group">
                 <legend>{HOMEPAGE_FIELD_LABELS.links}</legend>
                 <GroupError field="links" errors={errors} />
+                {fromProfile ? <ProfileNote /> : null}
                 {content.links.map((link, index) => {
                   const setLink = (patch: Partial<typeof link>) => update("links", content.links.map((item, i) => (i === index ? { ...item, ...patch } : item)));
                   return (
                     <div className="home-row home-link-row" key={index}>
-                      <TextField field={`links.${index}.label`} label={`Link ${index + 1} text`} value={link.label} max={HOMEPAGE_LIMITS.linkLabel} errors={errors} onChange={(label) => setLink({ label })} />
-                      <TextField field={`links.${index}.href`} label={`Link ${index + 1} address`} value={link.href} max={HOMEPAGE_LIMITS.href} errors={errors} onChange={(href) => setLink({ href })} />
-                      <button type="button" className="home-remove" disabled={content.links.length === 1} onClick={() => {
+                      <TextField field={`links.${index}.label`} label={`Link ${index + 1} text`} value={link.label} max={HOMEPAGE_LIMITS.linkLabel} errors={errors} onChange={(label) => setLink({ label })} readOnly={fromProfile} />
+                      <TextField field={`links.${index}.href`} label={`Link ${index + 1} address`} value={link.href} max={HOMEPAGE_LIMITS.href} errors={errors} onChange={(href) => setLink({ href })} readOnly={fromProfile} />
+                      <button type="button" className="home-remove" hidden={fromProfile} disabled={content.links.length === 1} onClick={() => {
                         update("links", content.links.filter((_, i) => i !== index));
                         focusAfterRender(fieldId(`links.${Math.min(index, content.links.length - 2)}.label`));
                       }}>
@@ -455,7 +482,7 @@ export function HomepageEditor() {
                     </div>
                   );
                 })}
-                <button type="button" className="studio-button studio-button-secondary" disabled={content.links.length >= HOMEPAGE_LIMITS.links} onClick={() => update("links", [...content.links, { label: "", href: "" }])}>
+                <button type="button" className="studio-button studio-button-secondary" hidden={fromProfile} disabled={content.links.length >= HOMEPAGE_LIMITS.links} onClick={() => update("links", [...content.links, { label: "", href: "" }])}>
                   Add a link
                 </button>
               </fieldset>
@@ -490,7 +517,10 @@ export function HomepageEditor() {
           </div>
 
           <div className="home-actions ws-inspector-footer">
-            <button type="button" className="home-reset" disabled={busy} onClick={() => setContent(draft?.content ?? published?.content ?? DEFAULT_HOMEPAGE_CONTENT)}>
+            <button type="button" className="home-reset" disabled={busy} onClick={() => {
+              const base = draft?.content ?? published?.content ?? DEFAULT_HOMEPAGE_CONTENT;
+              setContent(profile ? applyOwnerProfile(base, profile) : base);
+            }}>
               Discard unsaved changes
             </button>
           </div>

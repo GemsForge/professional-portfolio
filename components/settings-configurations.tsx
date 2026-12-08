@@ -9,6 +9,7 @@ import { BRAND_SOURCE } from "@/lib/brand-guide";
 import { PROMOTION_API, type ImportRecord } from "@/lib/content-package";
 import { SITE_CONTENT_API, requestJson, sameHomepageContent, type HomepageDraft, type HomepageVersion } from "@/lib/homepage-content";
 import { AVAILABLE_STUDIO_TOOLS } from "@/lib/studio-tools";
+import { useOwnerProfile } from "@/hooks/use-owner-profile";
 
 const JSON_HEADERS = { Accept: "application/json", "Content-Type": "application/json" };
 const GET_JSON = { headers: { Accept: "application/json" }, cache: "no-store" } as const;
@@ -46,6 +47,13 @@ function BookingSetting() {
   const [errors, setErrors] = useState<BookingFieldError[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
+  // The booking URL comes from the owner profile in Settings (#238) once one is saved; the form copies it into the draft.
+  const { profile } = useOwnerProfile();
+  const [profileApplied, setProfileApplied] = useState(false);
+  if (profile && !profileApplied && !busy) {
+    setProfileApplied(true);
+    setContent((current) => ({ ...current, url: profile.bookingUrl }));
+  }
 
   const load = useCallback(async () => {
     const { data, error } = await requestJson<{ draft: BookingDraft | null; published: BookingVersion | null }>(BOOKING_API, GET_JSON);
@@ -107,9 +115,10 @@ function BookingSetting() {
       </label>
       <div className="home-field">
         <label htmlFor="settings-booking-url">Booking page link</label>
-        <input id="settings-booking-url" type="text" inputMode="url" value={content.url} aria-invalid={!!fieldError("url")} aria-describedby={fieldError("url") ? "settings-booking-url-error" : undefined}
+        <input id="settings-booking-url" type="text" inputMode="url" value={content.url} readOnly={!!profile} aria-invalid={!!fieldError("url")} aria-describedby={fieldError("url") ? "settings-booking-url-error" : undefined}
           onChange={(event) => setContent({ ...content, url: event.currentTarget.value })} />
         {fieldError("url") ? <p className="home-error" id="settings-booking-url-error">{fieldError("url")}</p> : null}
+        {profile ? <p className="home-hint">From your owner profile; change it in the Owner profile section.</p> : null}
       </div>
       <div className="home-field">
         <label htmlFor="settings-booking-label">Button text</label>

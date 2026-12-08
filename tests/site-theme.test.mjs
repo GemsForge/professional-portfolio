@@ -112,7 +112,7 @@ test('the worker themes Studio pages only and serves the Studio theme API', asyn
   assert.equal((worker.match(/studioThemedPage\(/g) || []).length, 3, 'one definition and the two owner-page uses: public pages are never themed');
 });
 
-test('Settings is an owner route in the studio with the Studio theme, configurations, identity and projects', async () => {
+test('Settings is an owner route in the studio with the Studio theme, owner profile, configurations and projects', async () => {
   assert.equal(isStudioAppRoute('/admin/settings'), true);
   const tool = AVAILABLE_STUDIO_TOOLS.find((entry) => entry.id === 'settings');
   assert.equal(tool?.href, '/admin/settings');
@@ -123,7 +123,7 @@ test('Settings is an owner route in the studio with the Studio theme, configurat
   ]);
   assert.match(page, /<StudioShell activeId="settings">/);
   assert.match(page, /title: "Settings · GemsForge Studio"/);
-  for (const label of ['Studio preferences', 'Configurations', 'Site identity', 'Connected projects']) assert.match(settings, new RegExp(`label: "${label}"`));
+  for (const label of ['Owner profile', 'Studio preferences', 'Configurations', 'Connected projects']) assert.match(settings, new RegExp(`label: "${label}"`));
   assert.doesNotMatch(settings, /label: "Site theme"/, 'site themes come later');
   assert.match(settings, /<div className="ws-grid ws-pane-grid ws-pane-only">/, 'outline and pane only');
   assert.doesNotMatch(settings, /<aside/, 'no read-only theme panel: the picker already shows the current theme');

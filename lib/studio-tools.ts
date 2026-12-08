@@ -155,7 +155,7 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     id: "settings",
     icon: "settings",
     label: "Settings",
-    description: "Choose the Studio theme, see site identity, set studio preferences, and find every site configuration.",
+    description: "Set your owner profile once, choose the Studio theme, and manage the booking link and other settings.",
     href: "/admin/settings",
     status: "available",
     actionLabel: "Open settings",

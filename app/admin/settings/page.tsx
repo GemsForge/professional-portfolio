@@ -9,10 +9,10 @@ export const metadata: Metadata = {
 };
 
 /**
- * Owner-only Studio Settings (#238): the Studio theme, site
- * configurations, identity, studio preferences, and connected projects.
+ * Owner-only Studio Settings (#238): the owner profile, the Studio theme, site
+ * configurations, studio preferences, and connected projects.
  * `build/sites-worker.ts` applies the owner gate before this renders, and
- * `lib/studio-theme-server.ts` checks the owner again on every theme request.
+ * `lib/studio-theme-server.ts` and `lib/owner-profile-server.ts` check the owner again on every request.
  */
 export default function SettingsPage() {
   return (
@@ -20,7 +20,7 @@ export default function SettingsPage() {
       <div className="studio-intro">
         <p className="eyebrow">Owner workspace</p>
         <h1>Settings</h1>
-        <p className="lead">Choose the Studio theme, set studio preferences, and find every setting for this site in one place.</p>
+        <p className="lead">Set your owner profile once for every page, choose the Studio theme, and manage the booking link and other settings.</p>
       </div>
       <StudioSettings />
     </StudioShell>
