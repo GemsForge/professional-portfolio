@@ -686,3 +686,24 @@ test('the editor warns when the photo may be hidden and rechecks the live page o
   assert.match(refresh, /setPublished\(data\.published\)/);
   assert.doesNotMatch(refresh, /setContent|setDraft/, 'returning to the tab keeps unsaved edits and the loaded draft');
 });
+
+test('the handle, stats, and photo greeting are editable and older content keeps the built-in values (#235)', () => {
+  const html = applyHomepageContent(homeSource, edited({
+    name: 'Gem & Co',
+    handle: 'gem.forge',
+    stats: [{ value: '10+', label: 'projects' }, { value: '5', label: 'roles' }, { value: '12', label: 'years served' }],
+    greeting: 'Hi "there"',
+  }));
+  assert.match(html, /<!--home:handle--><a class="sp-handle" href="\/" aria-label="Gem &amp; Co portfolio home">gem\.forge<\/a><!--\/home:handle-->/);
+  assert.match(html, /<!--home:stats--><li><strong>10\+<\/strong> projects<\/li><li><strong>5<\/strong> roles<\/li><li><strong>12<\/strong> years served<\/li><!--\/home:stats-->/);
+  assert.match(html, /<span class="sp-hello-text" data-hello-text="Hi &quot;there&quot;"><\/span>/);
+  // Drafts, versions, and packages saved before these fields existed read as the defaults.
+  const { handle, stats, greeting, ...older } = structuredClone(DEFAULT_HOMEPAGE_CONTENT);
+  assert.deepEqual(validateHomepageContent(older, { stored: true }), { ok: true, content: DEFAULT_HOMEPAGE_CONTENT });
+  assert.deepEqual(validateHomepageContent(older), { ok: true, content: DEFAULT_HOMEPAGE_CONTENT });
+  const bad = validateHomepageContent(edited({ handle: '', stats: [{ value: '<b>', label: '' }], greeting: 'x'.repeat(41) }));
+  assert.equal(bad.ok, false);
+  for (const field of ['handle', 'stats.0.value', 'stats.0.label', 'greeting']) assert.ok(bad.errors.some((error) => error.field === field), `${field} rejected`);
+  assert.equal(validateHomepageContent(edited({ stats: [] })).ok, false);
+  assert.equal(validateHomepageContent(edited({ stats: Array(4).fill({ value: '1', label: 'x' }) })).ok, false);
+});

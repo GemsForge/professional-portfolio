@@ -15,7 +15,7 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="sp-topbar">
   <nav class="sp-topbar-inner" aria-label="Portfolio navigation">
-    <a class="sp-handle" href="/" aria-label="Diamond Brown portfolio home">diamond.brown</a>
+    <!--home:handle--><a class="sp-handle" href="/" aria-label="Diamond Brown portfolio home">diamond.brown</a><!--/home:handle-->
     <div class="sp-topbar-links"><a href="#posts">Posts</a><a href="#highlights">Experience</a><a href="#contact">Contact</a></div>
   </nav>
 </header>
@@ -25,16 +25,13 @@
     <!-- "home:FIELD" comment markers wrap the owner-editable profile fields (#158, lib/homepage-content.ts); the markup inside is the default until a version is published. -->
     <!-- The avatar uses a 320px copy of the portrait (2x its largest 150px display size). -->
     <!-- Decorative greeting: the blinking prompt tag hints at it; hover (or tap) draws the ring and types the message. -->
-    <div class="sp-avatar-ring" data-avatar-greeting><!--home:avatar--><img class="sp-avatar" src="/assets/profile-avatar-320.jpg" alt="Diamond Brown smiling at the camera." width="320" height="320" fetchpriority="high"><!--/home:avatar--><svg class="sp-avatar-draw" aria-hidden="true" focusable="false" viewBox="0 0 100 100"><circle class="sp-avatar-track" cx="50" cy="50" r="48.4" pathLength="100"></circle><circle class="sp-avatar-progress" cx="50" cy="50" r="48.4" pathLength="100"></circle></svg><span class="sp-hello" aria-hidden="true"><span class="sp-hello-prompt">&gt;</span><span class="sp-hello-text" data-hello-text="Hello World"></span><span class="sp-hello-caret">_</span></span></div>
+    <div class="sp-avatar-ring" data-avatar-greeting><!--home:avatar--><img class="sp-avatar" src="/assets/profile-avatar-320.jpg" alt="Diamond Brown smiling at the camera." width="320" height="320" fetchpriority="high"><!--/home:avatar--><svg class="sp-avatar-draw" aria-hidden="true" focusable="false" viewBox="0 0 100 100"><circle class="sp-avatar-track" cx="50" cy="50" r="48.4" pathLength="100"></circle><circle class="sp-avatar-progress" cx="50" cy="50" r="48.4" pathLength="100"></circle></svg><span class="sp-hello" aria-hidden="true"><span class="sp-hello-prompt">&gt;</span><!--home:greeting--><span class="sp-hello-text" data-hello-text="Hello World"></span><!--/home:greeting--><span class="sp-hello-caret">_</span></span></div>
     <div class="sp-profile-body">
       <div class="sp-name-row">
         <h1 id="creator-name"><!--home:name-->Diamond Brown<!--/home:name--></h1>
       </div>
-      <!-- Stats are counts from the résumé and project catalog, never social engagement. -->
-      <ul class="sp-stats" aria-label="Profile stats">
-        <li><strong>7</strong> projects</li>
-        <li><strong>4</strong> roles</li>
-      </ul>
+      <!-- Stats are owner-edited résumé and catalog counts (home:stats), never social engagement. -->
+      <ul class="sp-stats" aria-label="Profile stats"><!--home:stats--><li><strong>7</strong> projects</li><li><strong>4</strong> roles</li><!--/home:stats--></ul>
       <div class="sp-bio">
         <p class="sp-bio-role"><!--home:role-->Software Engineer Analyst @ ADP<!--/home:role--></p>
         <p class="sp-bio-muted"><!--home:focus-->Full-stack · React · TypeScript · C#/.NET · SQL<!--/home:focus--></p>

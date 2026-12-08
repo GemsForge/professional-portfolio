@@ -32,7 +32,7 @@ test("social profile shows the résumé-backed header, experience highlights, an
   assert.doesNotMatch(highlightRow, /mailto:[^"]*" data-highlight-link/, "Contact must stay a plain mailto link, not a story card");
   assert.match(highlightRow, /href="\/assets\/diamond-brown-resume\.pdf"><span class="sp-highlight-ring[^"]*">[\s\S]*?Résumé/);
   // Army service stays in the bio and the Army Guard highlight, so the stats row shows only portfolio and role counts.
-  assert.match(profile, /<li><strong>7<\/strong> projects<\/li>\s*<li><strong>4<\/strong> roles<\/li>\s*<\/ul>/);
+  assert.match(profile, /<!--home:stats--><li><strong>7<\/strong> projects<\/li><li><strong>4<\/strong> roles<\/li><!--\/home:stats--><\/ul>/);
   assert.doesNotMatch(profile, /yrs Army Guard/);
   assert.doesNotMatch(html, /followers|likes|following/i, "stats must be résumé counts, not social engagement");
   for (const line of ["Software Engineer Analyst @ ADP", "U.S. Secret clearance · Army National Guard since 2013", "Cut dev onboarding from two weeks to three days.", "Atlanta · open to remote or hybrid"]) {
@@ -196,7 +196,7 @@ test("avatar greeting is decorative, cued, and respects reduced motion", async (
   // The photo keeps its alt text; the drawn ring and the typed tag are hidden from assistive technology.
   assert.match(ring, /alt="Diamond Brown smiling at the camera\."/);
   assert.match(ring, /<svg class="sp-avatar-draw" aria-hidden="true"/);
-  assert.match(ring, /<span class="sp-hello" aria-hidden="true"><span class="sp-hello-prompt">&gt;<\/span><span class="sp-hello-text" data-hello-text="Hello World"><\/span><span class="sp-hello-caret">_<\/span><\/span>/);
+  assert.match(ring, /<span class="sp-hello" aria-hidden="true"><span class="sp-hello-prompt">&gt;<\/span><!--home:greeting--><span class="sp-hello-text" data-hello-text="Hello World"><\/span><!--\/home:greeting--><span class="sp-hello-caret">_<\/span><\/span>/);
   assert.match(css, /\.is-greeting \.sp-avatar-progress\{stroke-dashoffset:0\}/);
   assert.match(css, /@media\(prefers-reduced-motion:reduce\)\{\.sp-avatar-progress\{transition:none\}\.sp-hello-caret\{animation:none\}\}/);
   assert.match(script, /function setUpAvatarGreeting\(\)/);

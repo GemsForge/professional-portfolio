@@ -30,12 +30,13 @@ const FORM_ID = "home-form";
 const INSPECTOR_ID = "home-inspector";
 
 /** Sections of the homepage shown in the editor outline; the inspector shows one at a time (#235). */
-type SectionId = "identity" | "highlights" | "links" | "photo" | "posts";
+type SectionId = "identity" | "stats" | "highlights" | "links" | "photo" | "posts";
 const SECTIONS: readonly { id: SectionId; label: string; hint: string }[] = [
-  { id: "identity", label: "Identity", hint: "Your name, role, focus and location lines. Plain text only." },
+  { id: "identity", label: "Identity", hint: "Your top bar handle, name, role, focus and location lines. Plain text only." },
+  { id: "stats", label: HOMEPAGE_FIELD_LABELS.stats, hint: "Counts beside your name, such as 7 projects. Résumé facts only, never followers or likes." },
   { id: "highlights", label: HOMEPAGE_FIELD_LABELS.highlights, hint: "Short proof lines under your role, one paragraph each." },
   { id: "links", label: HOMEPAGE_FIELD_LABELS.links, hint: "Links must be a site path (such as /about/), an https:// address, or mailto:." },
-  { id: "photo", label: HOMEPAGE_FIELD_LABELS.avatar, hint: "The photo beside your name and its alt text." },
+  { id: "photo", label: HOMEPAGE_FIELD_LABELS.avatar, hint: "The photo beside your name, its alt text, and the greeting typed when a visitor hovers or taps it." },
   { id: "posts", label: "Project posts", hint: "Choose which project posts appear in the homepage grid." },
 ];
 
@@ -46,6 +47,8 @@ const SECTIONS: readonly { id: SectionId; label: string; hint: string }[] = [
  */
 function sectionOf(field: string): SectionId {
   const key = field.split(".")[0];
+  if (key === "stats") return "stats";
+  if (key === "greeting") return "photo";
   if (key === "highlights") return "highlights";
   if (key === "links") return "links";
   if (key === "avatar") return "photo";
@@ -262,11 +265,37 @@ export function HomepageEditor() {
 
             {section === "identity" ? (
               <>
+                <TextField field="handle" label={HOMEPAGE_FIELD_LABELS.handle} hint="The home link at the top of the homepage." value={content.handle} max={HOMEPAGE_LIMITS.handle} errors={errors} onChange={(value) => update("handle", value)} />
                 <TextField field="name" label={HOMEPAGE_FIELD_LABELS.name} value={content.name} max={HOMEPAGE_LIMITS.name} errors={errors} onChange={(value) => update("name", value)} />
                 <TextField field="role" label={HOMEPAGE_FIELD_LABELS.role} value={content.role} max={HOMEPAGE_LIMITS.role} errors={errors} onChange={(value) => update("role", value)} />
                 <TextField field="focus" label={HOMEPAGE_FIELD_LABELS.focus} value={content.focus} max={HOMEPAGE_LIMITS.focus} errors={errors} onChange={(value) => update("focus", value)} />
                 <TextField field="location" label={HOMEPAGE_FIELD_LABELS.location} value={content.location} max={HOMEPAGE_LIMITS.location} errors={errors} onChange={(value) => update("location", value)} />
               </>
+            ) : null}
+
+            {section === "stats" ? (
+              <fieldset className="home-group">
+                <legend>{HOMEPAGE_FIELD_LABELS.stats}</legend>
+                <GroupError field="stats" errors={errors} />
+                {content.stats.map((stat, index) => {
+                  const setStat = (patch: Partial<typeof stat>) => update("stats", content.stats.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+                  return (
+                    <div className="home-row home-link-row" key={index}>
+                      <TextField field={`stats.${index}.value`} label={`Stat ${index + 1} count`} value={stat.value} max={HOMEPAGE_LIMITS.statValue} errors={errors} onChange={(value) => setStat({ value })} />
+                      <TextField field={`stats.${index}.label`} label={`Stat ${index + 1} label`} value={stat.label} max={HOMEPAGE_LIMITS.statLabel} errors={errors} onChange={(label) => setStat({ label })} />
+                      <button type="button" className="home-remove" disabled={content.stats.length === 1} onClick={() => {
+                        update("stats", content.stats.filter((_, i) => i !== index));
+                        focusAfterRender(fieldId(`stats.${Math.min(index, content.stats.length - 2)}.value`));
+                      }}>
+                        Remove stat {index + 1}
+                      </button>
+                    </div>
+                  );
+                })}
+                <button type="button" className="studio-button studio-button-secondary" disabled={content.stats.length >= HOMEPAGE_LIMITS.stats} onClick={() => update("stats", [...content.stats, { value: "", label: "" }])}>
+                  Add a stat
+                </button>
+              </fieldset>
             ) : null}
 
             {section === "highlights" ? (
@@ -333,6 +362,9 @@ export function HomepageEditor() {
                 onAlt={(alt) => update("avatar", { ...content.avatar, alt })}
                 onUpload={(file) => void editor.uploadImage(file)}
               />
+            ) : null}
+            {section === "photo" ? (
+              <TextField field="greeting" label={HOMEPAGE_FIELD_LABELS.greeting} hint="Typed beside the photo when a visitor hovers or taps it." value={content.greeting} max={HOMEPAGE_LIMITS.greeting} errors={errors} onChange={(value) => update("greeting", value)} />
             ) : null}
 
             {section === "posts" ? (

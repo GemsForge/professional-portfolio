@@ -203,6 +203,7 @@ function fieldText(content: HomepageContent, field: keyof HomepageContent | "ava
     case "hiddenPosts": return (content.hiddenPosts ?? []).map((slug) => HOMEPAGE_POSTS.find((post) => post.slug === slug)?.label ?? slug).join("\n");
     case "highlights": return content.highlights.join("\n");
     case "links": return content.links.map((link) => `${link.label} → ${link.href}`).join("\n");
+    case "stats": return content.stats.map((stat) => `${stat.value} ${stat.label}`).join("\n");
     case "avatar.src": return content.avatar.src;
     case "avatar.alt": return content.avatar.alt;
     case "avatar": return "";
@@ -217,7 +218,7 @@ function fieldText(content: HomepageContent, field: keyof HomepageContent | "ava
  * `hiddenPosts` lists the posts left out of the grid; missing counts as none.
  */
 export function diffHomepageContent(before: HomepageContent | null, after: HomepageContent): ContentDiffEntry[] {
-  const fields = ["name", "role", "focus", "highlights", "location", "links", "avatar.src", "avatar.alt", "hiddenPosts"] as const;
+  const fields = ["handle", "name", "stats", "role", "focus", "highlights", "location", "links", "avatar.src", "avatar.alt", "greeting", "hiddenPosts"] as const;
   const entries: ContentDiffEntry[] = [];
   for (const field of fields) {
     const was = before ? fieldText(before, field) : "";

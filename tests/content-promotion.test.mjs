@@ -211,7 +211,9 @@ test('packages with an unsupported schema, the same environment, unsafe content,
 test('the diff lists only changed fields in homepage order, against the built page when nothing is published', () => {
   assert.deepEqual(diffHomepageContent(edited(), edited()), []);
   const first = diffHomepageContent(null, edited());
-  assert.equal(first[0].field, 'name');
+  // The top bar handle comes first in homepage order (#235).
+  assert.equal(first[0].field, 'handle');
+  assert.equal(first[1].field, 'name');
   assert.equal(first[0].before, '');
   const links = diffHomepageContent(edited(), edited({ links: [{ label: 'GitHub', href: 'https://github.com/GemCode' }] }));
   assert.deepEqual(links.map((e) => e.field), ['links']);
@@ -219,6 +221,8 @@ test('the diff lists only changed fields in homepage order, against the built pa
   const hiddenPosts = diffHomepageContent(edited(), edited({ hiddenPosts: [HOMEPAGE_POSTS[0].slug] }));
   assert.deepEqual(hiddenPosts.map((entry) => entry.field), ['hiddenPosts']);
   assert.equal(hiddenPosts[0].after, HOMEPAGE_POSTS[0].label);
+  const stats = diffHomepageContent(edited(), edited({ stats: [{ value: '9', label: 'projects' }] }));
+  assert.deepEqual(stats.map((entry) => [entry.field, entry.after]), [['stats', '9 projects']]);
 });
 
 test('the worker routes the promotion API before the public pages', async () => {

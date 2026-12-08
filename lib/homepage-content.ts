@@ -3,7 +3,8 @@
  * the homepage fields the owner may change from the studio Site content tool.
  *
  * Editable components: the profile header (name heading, role, focus line,
- * highlight lines, location, profile links, avatar image; #158) and which
+ * highlight lines, location, profile links, avatar image; #158; plus the top
+ * bar handle, the stat counts, and the photo greeting; #235) and which
  * project posts appear in the homepage grid (`hiddenPosts`; #93). Everything
  * else on the homepage stays in `static-source/index.html` and the project
  * catalog (`scripts/project-catalog.mts`).
@@ -40,6 +41,14 @@ export interface HomepageImage {
   alt: string;
 }
 
+/** One profile stat, such as "7 projects": a short count and what it counts. */
+export interface HomepageStat {
+  /** The bold count, such as "7" or "10+". */
+  value: string;
+  /** What is counted, such as "projects". */
+  label: string;
+}
+
 /** Every editable homepage field. All text is plain text; no markup is allowed. */
 export interface HomepageContent {
   /** The page's `<h1>`. */
@@ -56,6 +65,12 @@ export interface HomepageContent {
   links: HomepageLink[];
   /** Profile photo. */
   avatar: HomepageImage;
+  /** Handle shown as the homepage top bar's home link, such as "diamond.brown" (#235). */
+  handle: string;
+  /** Counts beside the name, such as projects and roles; résumé facts, never social engagement (#235). */
+  stats: HomepageStat[];
+  /** Message typed beside the photo when a visitor hovers or taps it (#235). */
+  greeting: string;
   /**
    * Slugs of project posts left out of the homepage grid (#93), from
    * `HOMEPAGE_POSTS`. Optional so versions published before #93 stay valid;
@@ -94,7 +109,14 @@ export interface HomepageVersion {
 }
 
 /** Profile header fields in the order the editor shows them; each one fills a `home:FIELD` slot. */
-export const HOMEPAGE_FIELDS = ["name", "role", "focus", "highlights", "location", "links", "avatar"] as const;
+export const HOMEPAGE_FIELDS = ["name", "role", "focus", "highlights", "location", "links", "avatar", "handle", "stats", "greeting"] as const;
+
+/**
+ * Fields added after content was first stored (#235). Drafts, versions, and
+ * content packages saved before then do not carry them, so a missing value
+ * means the built-in default instead of an error.
+ */
+const LATER_FIELDS = ["handle", "stats", "greeting"] as const;
 
 /** Every key the homepage content object may carry: the profile slots plus post visibility. */
 const CONTENT_KEYS: readonly string[] = [...HOMEPAGE_FIELDS, "hiddenPosts"];
@@ -135,6 +157,11 @@ export const HOMEPAGE_LIMITS = {
   links: 5,
   href: 300,
   alt: 200,
+  handle: 40,
+  statValue: 8,
+  statLabel: 24,
+  stats: 3,
+  greeting: 40,
 } as const;
 
 /** Human labels used in validation messages and the editor. */
@@ -146,6 +173,9 @@ export const HOMEPAGE_FIELD_LABELS: Record<(typeof HOMEPAGE_FIELDS)[number], str
   location: "Location line",
   links: "Profile links",
   avatar: "Profile photo",
+  handle: "Top bar handle",
+  stats: "Profile stats",
+  greeting: "Photo greeting",
 };
 
 /** Editor and validation label for the project post visibility group (#93). */
@@ -168,6 +198,12 @@ export const DEFAULT_HOMEPAGE_CONTENT: HomepageContent = {
     { label: "LinkedIn", href: "https://www.linkedin.com/in/diamond-brown/" },
   ],
   avatar: { src: "/assets/profile-avatar-320.jpg", alt: "Diamond Brown smiling at the camera." },
+  handle: "diamond.brown",
+  stats: [
+    { value: "7", label: "projects" },
+    { value: "4", label: "roles" },
+  ],
+  greeting: "Hello World",
   hiddenPosts: [],
 };
 
@@ -256,10 +292,29 @@ export function validateHomepageContent(input: unknown, options: HomepageValidat
   }
   const alt = text("avatar.alt", avatarInput.alt, "Profile photo alt text", HOMEPAGE_LIMITS.alt);
 
+  // Fields added in #235 fall back to the built-in default when absent (see LATER_FIELDS).
+  const later = { ...Object.fromEntries(LATER_FIELDS.map((key) => [key, structuredClone(DEFAULT_HOMEPAGE_CONTENT[key])])), ...Object.fromEntries(LATER_FIELDS.filter((key) => input[key] !== undefined).map((key) => [key, input[key]])) };
+  const handle = text("handle", later.handle, HOMEPAGE_FIELD_LABELS.handle, HOMEPAGE_LIMITS.handle);
+  const greeting = text("greeting", later.greeting, HOMEPAGE_FIELD_LABELS.greeting, HOMEPAGE_LIMITS.greeting);
+  const stats: HomepageStat[] = [];
+  if (!Array.isArray(later.stats) || later.stats.length === 0) {
+    errors.push({ field: "stats", message: "Add at least one stat." });
+  } else if (later.stats.length > HOMEPAGE_LIMITS.stats) {
+    errors.push({ field: "stats", message: `Use ${HOMEPAGE_LIMITS.stats} stats or fewer.` });
+  } else {
+    later.stats.forEach((stat, index) => {
+      const row = isRecord(stat) ? stat : {};
+      stats.push({
+        value: text(`stats.${index}.value`, row.value, `Stat ${index + 1} count`, HOMEPAGE_LIMITS.statValue),
+        label: text(`stats.${index}.label`, row.label, `Stat ${index + 1} label`, HOMEPAGE_LIMITS.statLabel),
+      });
+    });
+  }
+
   const hiddenPosts = validateHiddenPosts(input.hiddenPosts, errors, options.stored ?? false);
 
   if (errors.length) return { ok: false, errors };
-  return { ok: true, content: { name, role, focus, highlights, location, links, avatar: { src, alt }, hiddenPosts } };
+  return { ok: true, content: { name, role, focus, highlights, location, links, avatar: { src, alt }, handle, stats, greeting, hiddenPosts } };
 }
 
 /**
@@ -451,6 +506,11 @@ export function renderHomepageSlots(content: HomepageContent): Record<(typeof HO
       .join(""),
     // Fixed dimensions keep the layout stable; CSS crops any aspect ratio to the circle.
     avatar: `<img class="sp-avatar" src="${escapeHtml(content.avatar.src)}" alt="${escapeHtml(content.avatar.alt)}" width="320" height="320" fetchpriority="high">`,
+    // The whole home link, so its accessible name follows the name heading.
+    handle: `<a class="sp-handle" href="/" aria-label="${escapeHtml(content.name)} portfolio home">${escapeHtml(content.handle)}</a>`,
+    stats: content.stats.map(({ value, label }) => `<li><strong>${escapeHtml(value)}</strong> ${escapeHtml(label)}</li>`).join(""),
+    // creator-profile.js types data-hello-text when the photo is hovered or tapped.
+    greeting: `<span class="sp-hello-text" data-hello-text="${escapeHtml(content.greeting)}"></span>`,
   };
 }
 
