@@ -117,6 +117,18 @@ export function BrandKit() {
   const [busy, setBusy] = useState(true);
   const [uploading, setUploading] = useState<string | null>(null);
   const historyRef = useRef<HTMLDialogElement>(null);
+  // Contact identities show read-only until Edit (#240). `contactsMoved` is set when the owner switches views,
+  // so focus follows the switch (first address on Edit, the Edit button on Done) but not the first render.
+  const [contactsEditing, setContactsEditing] = useState(false);
+  const contactsEditRef = useRef<HTMLButtonElement>(null);
+  const contactsMoved = useRef(false);
+  useEffect(() => {
+    if (!contactsMoved.current) return;
+    contactsMoved.current = false;
+    // With no addresses yet, Edit lands on "Add an address" instead.
+    if (contactsEditing) (document.getElementById(brandFieldId("contacts.0.address")) ?? document.querySelector<HTMLElement>('[aria-labelledby="brand-contacts-heading"] .studio-button'))?.focus();
+    else contactsEditRef.current?.focus();
+  }, [contactsEditing]);
   const actionsSlot = useStudioActionsSlot();
 
   const load = useCallback(async () => {
@@ -152,6 +164,10 @@ export function BrandKit() {
   const errorText = (field: string) => fieldError(field) ? <p className="home-error" id={`${brandFieldId(field)}-error`}>{fieldError(field)}</p> : null;
   const issues = (id: BrandSectionId) => errors.filter((error) => brandSectionOf(error.field) === id).length;
   const update = (change: (draft: BrandKitContent) => BrandKitContent) => setContent((current) => (current ? change(current) : current));
+  /** Contacts stay open for editing while any address, use or the note has an error, so the summary can focus it. */
+  const contactsInvalid = errors.some((error) => brandSectionOf(error.field) === "contacts");
+  const contactsOpen = contactsEditing || contactsInvalid;
+  const switchContacts = (next: boolean) => { contactsMoved.current = true; setContactsEditing(next); };
 
   /** Validates, then saves; on errors opens the first one's section and focuses the summary. */
   const save = async () => {
@@ -459,8 +475,15 @@ export function BrandKit() {
           </section>
 
           <section aria-labelledby="brand-contacts-heading" hidden={section !== "contacts"}>
-            <h2 id="brand-contacts-heading">Contact identities</h2>
+            <div className="brand-section-head">
+              <h2 id="brand-contacts-heading">Contact identities</h2>
+              {contactsOpen
+                ? (contactsInvalid ? null : <button type="button" className="home-remove" onClick={() => switchContacts(false)}>Done<span className="visually-hidden"> editing contact identities</span></button>)
+                : <button ref={contactsEditRef} type="button" className="home-remove" onClick={() => switchContacts(true)}>Edit<span className="visually-hidden"> contact identities</span></button>}
+            </div>
+            <p className="home-hint brand-rules-description">Which address to send from for each kind of message. They print in the brand book and BRAND.md.</p>
             {errorText("contacts")}
+            {contactsOpen ? <>
             <ol className="brand-contact-list">
               {content.contacts.map((contact, index) => {
                 const set = (next: Partial<typeof contact>) => update((draft) => ({ ...draft, contacts: draft.contacts.map((item, i) => (i === index ? { ...item, ...next } : item)) }));
@@ -489,6 +512,16 @@ export function BrandKit() {
                 onChange={(event) => update((draft) => ({ ...draft, contactNote: event.currentTarget.value }))} />
               {errorText("contactNote")}
             </div>
+            </> : <>
+              {content.contacts.length ? (
+                <dl className="brand-contact-view" aria-labelledby="brand-contacts-heading">
+                  {content.contacts.map((contact, index) => (
+                    <div key={index}><dt>{contact.address || "No address"}</dt><dd>{contact.role || "No use given"}</dd></div>
+                  ))}
+                </dl>
+              ) : <p className="brand-rules-empty">No addresses yet. Choose Edit to add them.</p>}
+              {content.contactNote.trim() ? <p className="brand-contact-note"><strong>Note:</strong> {content.contactNote}</p> : null}
+            </>}
           </section>
 
           <section aria-labelledby="brand-audience-heading" hidden={section !== "audience"}>

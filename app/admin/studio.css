@@ -641,3 +641,14 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .brand-rules-description{margin:0}
 .brand-rules-list{display:grid;gap:4px;margin:0;padding:10px 12px 10px 28px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-size:15px}
 .brand-rules-empty{margin:0;padding:10px 12px;border:1px dashed var(--line-strong);border-radius:8px;color:var(--muted,inherit);font-size:14px}
+/* Contact identities read view (#240): address and its use side by side, stacked in a narrow form. */
+.brand-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.brand-section-head h2{margin:0}
+.brand-contact-view{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);margin:0;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+/* Rows share the parent's columns (subgrid), so every address column is as wide as the longest address. */
+.brand-contact-view div{display:grid;grid-column:1 / -1;grid-template-columns:subgrid;gap:4px 16px;padding:8px 12px;border-top:1px solid var(--line)}
+.brand-contact-view div:first-child{border-top:0}
+.brand-contact-view dt{font-size:15px;font-weight:700;overflow-wrap:break-word}
+.brand-contact-view dd{margin:0;font-size:15px}
+.brand-contact-note{margin:0;font-size:14px}
+@container brand-pane (max-width:560px){.brand-contact-view{grid-template-columns:minmax(0,1fr)}.brand-contact-view div{grid-template-columns:minmax(0,1fr)}}

@@ -211,3 +211,11 @@ test('logo rules and voice read as a list with Edit, keep a description under th
   assert.match(field, /className="home-hint brand-rules-description" id=\{descriptionId\}/);
   assert.match(field, />Edit<span className="visually-hidden">/);
 });
+
+test('contact identities read as a list with Edit, and errors keep them open for editing', async () => {
+  const kit = await readFile(new URL('../components/brand-kit.tsx', import.meta.url), 'utf8');
+  assert.match(kit, /const contactsOpen = contactsEditing \|\| contactsInvalid;/);
+  assert.match(kit, /<dl className="brand-contact-view" aria-labelledby="brand-contacts-heading">/);
+  assert.match(kit, />Edit<span className="visually-hidden"> contact identities<\/span>/);
+  assert.match(kit, /Which address to send from for each kind of message\./);
+});
