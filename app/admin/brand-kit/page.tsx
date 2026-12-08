@@ -9,16 +9,17 @@ export const metadata: Metadata = {
 };
 
 /**
- * Owner-only Brand kit (#159): a read-only mirror of the company Drive
- * BRAND.md (`lib/brand-guide.ts`). `build/sites-worker.ts` applies the owner
- * gate to every /admin route before this renders; the page has no API.
+ * Owner-only Brand kit (#159, #240): the editable brand guide, saved through
+ * the owner-only `/api/brand-kit` (`lib/brand-kit-server.ts`) and started from
+ * the BRAND.md mirror in `lib/brand-guide.ts`. `build/sites-worker.ts` applies
+ * the owner gate to every /admin route before this renders.
  */
 export default function BrandKitPage() {
   return (
     <StudioShell activeId="brand-kit">
       <div className="studio-intro">
         <h1>Brand kit</h1>
-        <p className="lead">The current GemsForge identity and which treatment each audience gets. Read-only: the company Drive BRAND.md is the source.</p>
+        <p className="lead">Your logo, banners, colors, type, voice and contact identities. Save here, then download the brand book or BRAND.md.</p>
       </div>
       <BrandKit />
     </StudioShell>

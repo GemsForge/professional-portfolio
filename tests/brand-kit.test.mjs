@@ -47,7 +47,7 @@ test('the three audience rules and four contact roles match BRAND.md', () => {
   ]);
 });
 
-test('the brand kit is an available, owner-gated, read-only studio tool', async () => {
+test('the brand kit is an available, owner-gated studio tool that saves through its owner API (#240)', async () => {
   const tool = STUDIO_TOOLS.find((item) => item.id === 'brand-kit');
   assert.equal(tool.status, 'available');
   assert.equal(tool.href, '/admin/brand-kit');
@@ -57,7 +57,16 @@ test('the brand kit is an available, owner-gated, read-only studio tool', async 
   ]);
   assert.match(page, /robots: \{ index: false, follow: false \}/);
   assert.match(page, /<StudioShell activeId="brand-kit">/);
-  assert.doesNotMatch(component, /<form\b|fetch\(|method=|dangerouslySetInnerHTML/, 'no editing or API calls');
+  assert.match(component, /<form id=\{FORM_ID\}/);
+  assert.match(component, /BRAND_KIT_API/);
+  assert.doesNotMatch(component, /dangerouslySetInnerHTML/);
+  // Audience rules, previews and platform treatments stay read-only (#240 non-goal).
+  for (const id of ['brand-audience-heading', 'brand-previews-heading', 'brand-platforms-heading']) {
+    const start = component.indexOf(`id="${id}"`);
+    const section = component.slice(start, component.indexOf('</section>', start));
+    assert.ok(start > 0, id);
+    assert.doesNotMatch(section, /<input|<textarea|onChange/, `${id} has no fields`);
+  }
 });
 
 /**
@@ -119,7 +128,7 @@ test('brand tables keep their headers and table semantics on narrow screens', as
   assert.match(component, /className="brand-table-scroll" role="region" aria-label=\{label\} tabIndex=\{0\}/);
   const tables = component.match(/<table className="brand-table">/g) ?? [];
   const regions = component.match(/<TableRegion label="[^"]+">\s*<table className="brand-table">/g) ?? [];
-  assert.equal(tables.length, 3);
+  assert.equal(tables.length, 2, 'computed text pairs and platform treatments');
   assert.equal(regions.length, tables.length, 'every brand table sits in a labelled scroll region');
 });
 
@@ -128,7 +137,7 @@ test('the brand kit shows one section at a time beside its source details (#235)
   const outline = await readFile(new URL('../components/workspace-outline.tsx', import.meta.url), 'utf8');
   const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
   assert.match(kit, /<WorkspaceOutline\b/);
-  assert.match(kit, /className="ws-grid ws-pane-grid"/);
+  assert.match(kit, /className="ws-grid ws-pane-grid brand-grid"/);
   assert.match(kit, /<aside className="ws-aside brand-source"/);
   assert.match(outline, /aria-current=\{item\.id === current \? "true" : undefined\}/);
   assert.match(outline, /aria-controls=\{controls\}/);

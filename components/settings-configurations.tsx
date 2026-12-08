@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { BOOKING_API, BOOKING_LABEL_MAX, DEFAULT_BOOKING_CONTENT, bookingPublishBlocker, validateBookingContent, type BookingContent, type BookingFieldError } from "@/lib/booking-content";
 import type { BookingDraft, BookingVersion } from "@/lib/booking-server";
 import { BRAND_SOURCE } from "@/lib/brand-guide";
+import { BRAND_KIT_API } from "@/lib/brand-kit-content";
 import { PROMOTION_API, type ImportRecord } from "@/lib/content-package";
 import { SITE_CONTENT_API, requestJson, sameHomepageContent, type HomepageDraft, type HomepageVersion } from "@/lib/homepage-content";
 import { AVAILABLE_STUDIO_TOOLS } from "@/lib/studio-tools";
@@ -160,25 +161,33 @@ async function promotionStatus(): Promise<string> {
   return `Last import ${when(latest.importedAt)}; ${latest.publishedAs ? "published" : "not published yet"}.`;
 }
 
+/** Reads when the Brand kit (#240) was last saved, or says it still uses the built-in BRAND.md values. */
+async function brandKitStatus(): Promise<string> {
+  const { data } = await requestJson<{ kit: { savedAt: string } | null }>(BRAND_KIT_API, GET_JSON);
+  if (!data) return "Status unavailable right now.";
+  return data.kit ? `Saved ${when(data.kit.savedAt)}.` : `Built-in kit from ${BRAND_SOURCE.title} (Drive revision ${when(BRAND_SOURCE.modifiedTime)}); nothing saved yet.`;
+}
+
 /**
- * Live status for the settings that keep their own tools. Site content and
- * Content promotion are read from their owner APIs; Brand kit and Templates
- * have no saved state, so their line says what they are.
+ * Live status for the settings that keep their own tools. Site content,
+ * Content promotion and Brand kit are read from their owner APIs; Templates
+ * and Project assets have no single saved state, so their line says what they are.
  */
 function ConfigurationStatus() {
   const [rows, setRows] = useState<StatusRow[]>([
     { id: "site-content", status: "Checking…" },
     { id: "content-promotion", status: "Checking…" },
-    { id: "brand-kit", status: `Read-only mirror of ${BRAND_SOURCE.title}, Drive revision ${when(BRAND_SOURCE.modifiedTime)}.` },
+    { id: "brand-kit", status: "Checking…" },
     { id: "templates", status: "Built-in client email template; nothing to configure." },
     { id: "project-assets", status: "Uploads are published per project in the assets manager." },
   ]);
 
   useEffect(() => {
     let active = true;
-    void Promise.all([siteContentStatus(), promotionStatus()]).then(([site, promotion]) => {
+    void Promise.all([siteContentStatus(), promotionStatus(), brandKitStatus()]).then(([site, promotion, brand]) => {
       if (!active) return;
-      setRows((current) => current.map((row) => row.id === "site-content" ? { ...row, status: site } : row.id === "content-promotion" ? { ...row, status: promotion } : row));
+      const live: Record<string, string> = { "site-content": site, "content-promotion": promotion, "brand-kit": brand };
+      setRows((current) => current.map((row) => (row.id in live ? { ...row, status: live[row.id] } : row)));
     });
     return () => { active = false; };
   }, []);
