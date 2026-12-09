@@ -2,12 +2,14 @@
 
 **Messenger (#251)** is this inbox grown into one place for every message people send you. It lives at the same `/admin/inbox` route:
 
-- **One conversation per person.** Messages from the same address are grouped, latest activity first. Each row shows the channels used, the message count, and how long a new message has waited.
+- **One conversation per person.** Messages from the same address are grouped into one card, latest activity first. Each card shows an initial avatar, the name, the message count, a status badge, the topic and a preview, and how long ago they wrote. The card's left edge and avatar take the status color; a new card also says how long it has waited and shows your next action.
+- **Views and search.** Status pills along the top (All, New with its count, Triaged, Waiting on them, Replied, Closed, Spam), a search box that looks through every message, and a channel filter.
 - **Two channels.** The Contact form (`site-contact`) and Gmail messages you label for the Messenger (`email`, see "Email channel: Gmail" below).
-- **Timeline.** Each conversation shows messages, private notes, status changes and reply handoffs in time order. You can set one status for the whole conversation, or change one message.
-- **Replies stay a handoff, at no cost.** **Reply from forgekeeper@** opens a Gmail compose window. **Reply with template** opens Templates with the contact's first name, project and address filled in, where **Save as Gmail draft** puts the formatted email in your Gmail drafts. Both are recorded in the history. Nothing is sent from the studio, and no paid email service is used.
+- **Cards open in place.** Click a card to open its chat thread; one card is open at a time. The bar at the top shows the address, the channels and the conversation status, which you can change. In the thread, their messages sit on the left (each with a delete button), your Gmail replies and drafts on the right, private notes in the middle with a dashed outline, and status changes as small lines.
+- **Composer tabs.** **Reply** lets you type a reply here, then **Open in Gmail** opens it as a Gmail draft from forgekeeper@. **Template** opens Templates with the contact's first name, project and address filled in, where **Save as Gmail draft** puts the formatted email in your Gmail drafts. **Private note** and **Next action** save to the latest message. Replies and drafts are recorded in the thread. Nothing is sent from the studio, and no paid email service is used.
+- **Light and dark.** Colors follow the studio's theme switch. Status colors always sit beside status text.
 
-Model: the Tax Client Platform inbox (`worker/inbox.js`), adapted to this repository's owner gate, D1 schema and the #167 rule that nothing is sent automatically.
+Model: the Capital Tax Pros Tax Client Platform inbox (`worker/inbox.js` and its Messages screen in `public/admin`), adapted to this repository's owner gate, D1 schema and the #167 rule that nothing is sent automatically.
 
 ## Email channel: Gmail (#251)
 
