@@ -39,6 +39,8 @@ export interface CreatedPage {
   layout: string;
   name: string;
   createdAt: string;
+  /** Route of the index page that shows its card while it is published; null for a layout with no index. */
+  index?: string | null;
 }
 
 const JSON_HEADERS = { Accept: "application/json", "Content-Type": "application/json" };

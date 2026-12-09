@@ -1,13 +1,17 @@
 import { aboutContent } from "../../content/pages/about.ts";
+import { caseStudyBlueprint } from "../../content/pages/case-study.ts";
 import { contactContent } from "../../content/pages/contact.ts";
 import { homeContent } from "../../content/pages/home.ts";
 import { projectsContent } from "../../content/pages/projects.ts";
+import { textPageBlueprint } from "../../content/pages/text.ts";
 import { workDetailBlueprint, workDetailContent, workIndexContent } from "../../content/pages/work.ts";
 import { AboutPage } from "./about.tsx";
+import { CaseStudyLayoutPage } from "./case-study.tsx";
 import { ContactPage, LegacyContactsPage } from "./contact.tsx";
 import { HomePage } from "./home.tsx";
 import { sitePage, type SitePageEntry } from "./page-document.tsx";
 import { ProjectsPage } from "./projects.tsx";
+import { TextPage } from "./text.tsx";
 import { WorkDetailPage, WorkIndexPage } from "./work.tsx";
 
 /**
@@ -38,6 +42,19 @@ export interface PageLayoutEntry {
   route: string;
   /** The layout's component with its starting text. */
   entry: SitePageEntry;
+  /**
+   * Set when published pages of this layout get a card on an index page:
+   * which page (`/work/` or `/portfolio/projects/`), the field keys the card's
+   * text comes from, and for an image card the image it shows. Layouts
+   * without it are listed in the sitemap only.
+   */
+  card?: { index: string; fields: { meta: string; title: string; text: string; tags: string }; image?: string };
+  /**
+   * A choice made once in the "New page" form. `focus` is the Projects page
+   * filter a case study belongs to; the build supplies its options from the
+   * project catalog.
+   */
+  choice?: "focus";
 }
 
 /**
@@ -47,5 +64,23 @@ export interface PageLayoutEntry {
  * are stored with each created page: rename one only with a migration.
  */
 export const PAGE_LAYOUTS: Record<string, PageLayoutEntry> = {
-  career: { name: "Career page", route: "/work/layout-page-slug/", entry: sitePage(workDetailBlueprint, WorkDetailPage) },
+  career: {
+    name: "Career page",
+    route: "/work/layout-page-slug/",
+    entry: sitePage(workDetailBlueprint, WorkDetailPage),
+    card: { index: "/work/", fields: { meta: "eyebrow", title: "heading", text: "lead", tags: "tags" } },
+  },
+  "case-study": {
+    name: "Case study",
+    route: "/portfolio/projects/layout-page-slug/",
+    entry: sitePage(caseStudyBlueprint, CaseStudyLayoutPage),
+    card: {
+      index: "/portfolio/projects/",
+      fields: { meta: "project.preTitle", title: "project.name", text: "project.description", tags: "project.primaryTools" },
+      image: caseStudyBlueprint.project.image,
+    },
+    choice: "focus",
+  },
+  // A text page lives at the top level, so its address is also checked against reserved names.
+  text: { name: "Text page", route: "/layout-page-slug/", entry: sitePage(textPageBlueprint, TextPage) },
 };

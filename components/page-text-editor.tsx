@@ -52,7 +52,12 @@ interface LayoutSummary {
   name: string;
   /** Where its pages live, e.g. `/work/`. */
   prefix: string;
+  /** A choice made once when the page is created, e.g. a case study's focus. */
+  choice?: { key: string; label: string; options: Record<string, string> };
 }
+
+/** How the editor names the index page a created page's card appears on. */
+const INDEX_NAMES: Record<string, string> = { "/work/": "the Work page", "/portfolio/projects/": "the Projects page" };
 
 const FORM_ID = "page-text-form";
 
@@ -181,7 +186,11 @@ function NewPageForm({ layouts, onCreated }: { layouts: LayoutSummary[]; onCreat
   const [errors, setErrors] = useState<PageFieldError[]>([]);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
-  const prefix = layouts.find((item) => item.id === layout)?.prefix ?? "/";
+  const [choice, setChoice] = useState("");
+  const picked = layouts.find((item) => item.id === layout);
+  const prefix = picked?.prefix ?? "/";
+  // A layout's choice starts on its first option, so the form never submits an empty one.
+  const choiceValue = picked?.choice ? (Object.hasOwn(picked.choice.options, choice) ? choice : Object.keys(picked.choice.options)[0]) : "";
   const errorFor = (field: string) => errors.find((error) => error.field === field)?.message;
 
   const submit = async (event: FormEvent) => {
@@ -193,7 +202,7 @@ function NewPageForm({ layouts, onCreated }: { layouts: LayoutSummary[]; onCreat
     const result = await requestJson<{ created: { route: string; name: string } }>(`${PAGE_CONTENT_API}/create`, {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify({ layout, slug, name }),
+      body: JSON.stringify({ layout, slug, name, ...(choiceValue ? { choice: choiceValue } : {}) }),
     });
     setBusy(false);
     if (!result.data) return setErrors(result.errors?.length ? result.errors : [{ field: "form", message: result.error ?? "Could not create the page." }]);
@@ -215,6 +224,16 @@ function NewPageForm({ layouts, onCreated }: { layouts: LayoutSummary[]; onCreat
             {layouts.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.prefix}…)</option>)}
           </select>
         </div>
+        {picked?.choice ? (
+          <div className="home-field">
+            <label htmlFor="page-new-choice">{picked.choice.label}</label>
+            <select id="page-new-choice" value={choiceValue} aria-describedby="page-new-choice-hint" onChange={(event) => setChoice(event.target.value)}>
+              {Object.entries(picked.choice.options).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            <p className="home-hint" id="page-new-choice-hint">The Projects page filter this page's card appears under. It cannot be changed later.</p>
+            {errorFor("choice") ? <p className="home-error">{errorFor("choice")}</p> : null}
+          </div>
+        ) : null}
         <div className="home-field">
           <label htmlFor="page-new-name">Name</label>
           <input id="page-new-name" type="text" value={name} maxLength={PAGE_NAME_MAX} aria-invalid={errorFor("name") ? true : undefined} aria-describedby={errorFor("name") ? "page-new-name-error" : "page-new-name-hint"} onChange={(event) => setName(event.target.value)} />
@@ -540,7 +559,7 @@ function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (na
 
       {created ? (
         <div className="page-text-created">
-          <p className="home-hint">Created in Studio at <strong>{created.route}</strong>. {published ? <>It is online, with a card on the Work page and an entry in the sitemap. <a href={created.route} target="_blank" rel="noopener">Open the live page in a new tab</a></> : "Replace the prompt text, then publish to put it online."}</p>
+          <p className="home-hint">Created in Studio at <strong>{created.route}</strong>. {published ? <>It is online and in the sitemap{created.index && INDEX_NAMES[created.index] ? `, with a card on ${INDEX_NAMES[created.index]}` : ""}. <a href={created.route} target="_blank" rel="noopener">Open the live page in a new tab</a></> : "Replace the prompt text, then publish to put it online."}</p>
           <div className="page-text-item-actions">
             {published ? (
               <button type="button" className="home-remove" disabled={busy} onClick={() => {

@@ -327,7 +327,7 @@ export async function renderSitePages(projects) {
     const { SITE_PAGES, PAGE_LAYOUTS } = await import(pathToFileURL(path.join(outDir, "components/pages/index.js")).href);
     const pages = new Map();
     // Layouts for Studio-created pages (#258) are rendered like pages, at their stand-in route, and marked.
-    const layouts = Object.entries(PAGE_LAYOUTS).map(([id, layout]) => [layout.route, { ...layout.entry, layout: { id, name: layout.name } }]);
+    const layouts = Object.entries(PAGE_LAYOUTS).map(([id, layout]) => [layout.route, { ...layout.entry, layout: { id, name: layout.name, card: layout.card, choice: layout.choice } }]);
     for (const [route, entry] of [...Object.entries(SITE_PAGES), ...layouts]) {
       const render = (content) => {
         let html = restoreHtmlComments(stripImagePreloads(renderToStaticMarkup(entry.render(content, projects))));

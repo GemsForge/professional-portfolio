@@ -1,11 +1,11 @@
-import { cp, writeFile } from "node:fs/promises";
+import { cp, readdir, writeFile } from "node:fs/promises";
 import { siApple, siDotnet, siMui, siMoq, siOpenjdk, siPostgresql, siSpotify, siTestinglibrary, siVitest } from "simple-icons";
 // Node 22.13+ strips the catalog's TypeScript types at import time; no runtime
 // transpiler or JSX dependency is needed for this build-time-only module.
 import { renderDependencyGroup } from "./auralogbook-dependencies.mts";
 import { LEGACY_REDIRECTS, SITE_ORIGIN, applySocialMetadata, renderRobots } from "./site-metadata.mjs";
 import { cardSetSentinel, fillTemplate } from "../lib/page-content.ts";
-import { HOME_PROJECT_SLUGS, PORTFOLIO_POSTS, PROJECTS, renderProjectCards } from "./project-catalog.mts";
+import { HOME_PROJECT_SLUGS, PORTFOLIO_POSTS, PROJECTS, PROJECT_FOCUS_LABELS, renderProjectCards } from "./project-catalog.mts";
 import { renderCaseStudyPages, renderProductMarkup, renderSitePages } from "./render-case-studies.mjs";
 import { applySiteRedesign } from "./site-redesign.mjs";
 import { SITE_CONFIG, assertValidSiteConfig } from "../lib/site-config.mjs";
@@ -316,9 +316,21 @@ function extractProjectCards(template) {
   return { template: template.slice(0, start) + cardSetSentinel(0) + template.slice(start + run.length), cardSets: [set] };
 }
 
+/** Choices a layout can ask for in Studio's "New page" form (#258), by the name used in `PAGE_LAYOUTS`. */
+const LAYOUT_CHOICES = {
+  // The Projects page filter a created case study belongs to; the same focus areas as catalog projects.
+  focus: { key: "focus", label: "Focus", options: PROJECT_FOCUS_LABELS },
+};
+/**
+ * First path segments a top-level created page may never use, whether or not
+ * a page is built there today: the Worker's own paths, the app's routes, and
+ * static folders.
+ */
+const RESERVED_SEGMENTS = ["api", "admin", "knowledge", "assets", "portfolio", "work", "_next", "cdn-cgi", "sitemap", "robots", "favicon", "index", "sign-in", "sign-out", "login", "logout"];
+
 const sitePages = await renderSitePages(PROJECTS);
 /** @type {import("../lib/page-content.ts").PageTemplates} */
-const pageTemplates = { pages: [], routes: {}, layouts: {}, builtRoutes: [] };
+const pageTemplates = { pages: [], routes: {}, layouts: {}, builtRoutes: [], reservedSegments: [] };
 /** Card sets cut out of a page's template, by the page's base route. */
 const pageCardSets = new Map();
 for (const [baseRoute, { html, template, fields, lists, layout }] of sitePages) {
@@ -329,7 +341,12 @@ for (const [baseRoute, { html, template, fields, lists, layout }] of sitePages) 
     // The Worker swaps the stand-in route for the new page's own, so the stand-in must only ever appear as that whole route.
     const slug = baseRoute.split("/").at(-2);
     if (built.split(slug).length !== built.split(baseRoute).length) throw new Error(`The ${layout.id} layout uses its stand-in slug outside its route.`);
-    pageTemplates.layouts[layout.id] = { name: layout.name, route: baseRoute, template: built, fields, lists };
+    // A card's text comes from the layout's own fields, so a renamed field fails here rather than leaving a card blank.
+    const missing = Object.values(layout.card?.fields ?? {}).filter((key) => !fields.some((field) => field.key === key));
+    if (missing.length) throw new Error(`The ${layout.id} layout's card uses unknown field(s): ${missing.join(", ")}.`);
+    const choice = layout.choice ? LAYOUT_CHOICES[layout.choice] : undefined;
+    if (layout.choice && !choice) throw new Error(`The ${layout.id} layout asks for an unknown choice "${layout.choice}".`);
+    pageTemplates.layouts[layout.id] = { name: layout.name, route: baseRoute, template: built, fields, lists, ...(layout.card ? { card: layout.card } : {}), ...(choice ? { choice } : {}) };
     continue;
   }
   // The alias points search engines at the homepage, so the two URLs are not indexed as duplicates.
@@ -360,6 +377,8 @@ for (const [route, html] of await renderCaseStudyPages(PROJECTS)) {
 await writeFile("lib/static-pages.json", JSON.stringify(pages));
 // Every address the build serves or redirects, so a Studio-created page can never take one (#258).
 pageTemplates.builtRoutes = Object.keys(pages).sort();
+const appFolders = (await readdir("app", { withFileTypes: true })).filter((entry) => entry.isDirectory() && /^[a-z0-9-]+$/.test(entry.name)).map((entry) => entry.name);
+pageTemplates.reservedSegments = [...new Set([...RESERVED_SEGMENTS, ...appFolders, ...Object.keys(pages).map((route) => route.split("/")[1]).filter(Boolean)])].sort();
 await writeFile("lib/page-templates.json", JSON.stringify(pageTemplates));
 // The owner asset manager lists these step titles so an upload can target a walkthrough step.
 const walkthroughSteps = Object.fromEntries(GRID_POSTS.filter((post) => post.walkthrough?.length).map((post) => [post.slug, post.walkthrough.map((step) => step.title)]));

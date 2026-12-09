@@ -76,15 +76,17 @@ export interface StoredPage {
   name: string;
   createdAt: string;
   /**
-   * Set while a version is published: when, and the text for the page's card
-   * on the Work index. Kept here so the Work index and the sitemap need only
-   * this list, not one read per page. The page itself is still served from its
-   * own published copy.
+   * Set while a version is published: when, and (for a layout with an index
+   * card) the card's text. Kept here so the index pages and the sitemap need
+   * only this list, not one read per page. The page itself is still served
+   * from its own published copy.
    */
-  published?: { at: string; card: CreatedPageCard };
+  published?: { at: string; card?: CreatedPageCard };
+  /** The option picked for the layout's choice when the page was created, e.g. a case study's focus. */
+  choice?: string;
 }
 
-/** Text of a created page's card on the Work index, taken from its published values. */
+/** Text of a created page's card on its index page, taken from its published values. */
 export interface CreatedPageCard {
   meta: string;
   title: string;
@@ -129,7 +131,10 @@ function storedDefinition(stored: StoredPage): ResolvedPage {
 export function isStoredPageRoute(route: string): boolean {
   return Object.values(TEMPLATES.layouts).some((layout) => {
     const prefix = layoutPrefix(layout);
-    return route.startsWith(prefix) && route.endsWith("/") && PAGE_SLUG_PATTERN.test(route.slice(prefix.length, -1));
+    if (!route.startsWith(prefix) || !route.endsWith("/")) return false;
+    const slug = route.slice(prefix.length, -1);
+    // A top-level page may not use a name the app, the API, or static files answer to.
+    return PAGE_SLUG_PATTERN.test(slug) && !(prefix === "/" && TEMPLATES.reservedSegments.includes(slug));
   });
 }
 
@@ -277,16 +282,18 @@ export async function storedPageResponse(env: Cloudflare.Env, route: string, now
   }
 }
 
-/** Layout fields a created page's Work index card is made from. */
-const CARD_FIELDS: Record<keyof CreatedPageCard, string> = { meta: "eyebrow", title: "heading", text: "lead", tags: "tags" };
-
-/** The card text for a created page with these published values; unset fields use the layout's text. */
-function cardFor({ page }: ResolvedPage, values: PageValues): CreatedPageCard {
+/**
+ * The card text for a created page with these published values, or undefined
+ * for a layout with no index card. Unset fields use the layout's text.
+ */
+function cardFor({ page, stored }: ResolvedPage, values: PageValues): CreatedPageCard | undefined {
+  const from = stored && TEMPLATES.layouts[stored.layout]?.card?.fields;
+  if (!from) return undefined;
   const text = (key: string) => {
     const field = page.fields.find((item) => item.key === key);
     return field ? fieldText(field, values).replace(/\s+/g, " ").trim() : "";
   };
-  return { meta: text(CARD_FIELDS.meta), title: text(CARD_FIELDS.title), text: text(CARD_FIELDS.text), tags: text(CARD_FIELDS.tags) };
+  return { meta: text(from.meta), title: text(from.title), text: text(from.text), tags: text(from.tags) };
 }
 
 /**
@@ -300,14 +307,24 @@ async function recordPublished(bucket: R2Bucket, resolved: ResolvedPage, values:
     const saved = await writeStoredPages(bucket, (pages) => pages.map((stored) => {
       if (stored.route !== route) return stored;
       const { published: _was, ...rest } = stored;
-      return values ? { ...rest, published: { at, card: cardFor(resolved, values) } } : rest;
+      const card = values && cardFor(resolved, values);
+      return values ? { ...rest, published: { at, ...(card ? { card } : {}) } } : rest;
     }));
     if (saved) return true;
   }
   return false;
 }
 
-const NOT_LISTED = "The page is online, but the Work page and the sitemap could not be updated. Publish again to retry.";
+const NOT_LISTED = "The page is online, but its index card and the sitemap could not be updated. Publish again to retry.";
+
+/** Index pages that list created pages. */
+const WORK_INDEX = "/work/";
+const PROJECTS_INDEX = "/portfolio/projects/";
+
+/** The published created pages that have a card on the index page at `index`, oldest first. */
+const listedOn = (pages: StoredPage[], index: string) => pages
+  .filter((page) => page.published?.card && TEMPLATES.layouts[page.layout]?.card?.index === index && isStoredPageRoute(page.route) && !TEMPLATES.builtRoutes.includes(page.route))
+  .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
 /**
  * Created pages that are published, oldest first: the ones visitors can open.
@@ -352,8 +369,8 @@ function layoutVisual(id: string): string {
  */
 export async function workIndexWithCreatedPages(env: Cloudflare.Env, html: string, now = Date.now()): Promise<string> {
   if (!html.includes(CREATED_PAGES_SLOT)) return html;
-  const cards = (await publishedCreatedPages(env, now)).map(({ route, layout, published }) => {
-    const { meta, title, text, tags } = published!.card;
+  const cards = listedOn(await publishedCreatedPages(env, now), WORK_INDEX).map(({ route, layout, published }) => {
+    const { meta, title, text, tags } = published!.card!;
     const visual = layoutVisual(layout);
     return `<article class="project">${visual ? `<a href="${route}" class="project-visual" tabindex="-1" aria-hidden="true">${visual}</a>` : ""}`
       + `<div class="project-meta">${escapeHtml(meta)}</div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(text)}</p><div class="tags">${escapeHtml(tags)}</div>`
@@ -362,8 +379,38 @@ export async function workIndexWithCreatedPages(env: Cloudflare.Env, html: strin
   return cards.length ? html.replace(CREATED_PAGES_SLOT, () => `<!--created-pages-->${cards.join("")}<!--/created-pages-->`) : html;
 }
 
+/**
+ * The Projects page card for a published created case study: the markup of
+ * `renderProjectCard` (scripts/project-catalog.mts), which a test compares it
+ * with. Its filter and cover label come from the focus picked at creation;
+ * each part of the tools line between " · " is a tag. All text is escaped.
+ */
+export function createdProjectCard(stored: StoredPage): string {
+  const layout = TEMPLATES.layouts[stored.layout];
+  const { meta, title, text, tags } = stored.published!.card!;
+  const focus = stored.choice && layout.choice?.options[stored.choice] ? stored.choice : "";
+  const chips = tags.split("·").map((tag) => tag.trim()).filter(Boolean).map((tag) => `<span class="tech-chip"><span>${escapeHtml(tag)}</span></span>`).join("");
+  return `<article class="project rd-post" data-filter="${focus}"><a href="${stored.route}" class="project-visual" tabindex="-1" aria-hidden="true"><img src="${escapeHtml(layout.card?.image ?? "")}" alt="" loading="lazy">`
+    + `<span class="rd-kind">${focus ? escapeHtml(layout.choice!.options[focus]) : ""}</span></a><div class="rd-post-body"><div class="project-meta">${escapeHtml(meta)}</div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(text)}</p>`
+    + `<div class="tags" aria-label="Technologies and project themes">${chips}</div><a class="worklink" href="${stored.route}">Explore ${escapeHtml(title)}</a></div></article>`;
+}
+
+/**
+ * The Projects page with a card for each published created case study added
+ * to its card set, after the catalog cards. The owner arranges and hides them
+ * like any other card; `cardArrangement` already tolerates cards that come and
+ * go. Any other page, or no created case studies, is returned as it is.
+ */
+function withCreatedCards(page: EditablePage, created: StoredPage[]): EditablePage {
+  const listed = page.route === PROJECTS_INDEX ? listedOn(created, PROJECTS_INDEX) : [];
+  if (!listed.length || !page.cardSets?.length) return page;
+  const [set, ...rest] = page.cardSets;
+  const cards = listed.map((stored) => ({ id: stored.route.split("/").at(-2)!, name: stored.published!.card!.title, html: createdProjectCard(stored) }));
+  return { ...page, cardSets: [{ ...set, cards: [...set.cards, ...cards.filter((card) => !set.cards.some((built) => built.id === card.id))] }, ...rest] };
+}
+
 /** Checks a "New page" request; returns the page to add or the problems found. */
-function checkNewPage(body: { layout?: unknown; slug?: unknown; name?: unknown } | null, existing: StoredPage[]): { stored: StoredPage } | { errors: PageFieldError[]; status: number } {
+function checkNewPage(body: { layout?: unknown; slug?: unknown; name?: unknown; choice?: unknown } | null, existing: StoredPage[]): { stored: StoredPage } | { errors: PageFieldError[]; status: number } {
   const errors: PageFieldError[] = [];
   const layout = typeof body?.layout === "string" ? TEMPLATES.layouts[body.layout] : undefined;
   if (!layout) errors.push({ field: "layout", message: "Choose a layout." });
@@ -371,14 +418,19 @@ function checkNewPage(body: { layout?: unknown; slug?: unknown; name?: unknown }
   if (!PAGE_SLUG_PATTERN.test(slug) || slug.length > PAGE_SLUG_MAX) errors.push({ field: "slug", message: `Address: use lowercase letters, numbers, and single hyphens (up to ${PAGE_SLUG_MAX} characters), for example “acme-platform”.` });
   const name = typeof body?.name === "string" ? body.name.trim() : "";
   if (!name || name.length > PAGE_NAME_MAX || /[\u0000-\u001f\u007f]/.test(name)) errors.push({ field: "name", message: `Name: enter a name of up to ${PAGE_NAME_MAX} characters on one line.` });
+  const choice = typeof body?.choice === "string" ? body.choice : "";
+  if (layout?.choice && !Object.hasOwn(layout.choice.options, choice)) errors.push({ field: "choice", message: `${layout.choice.label}: choose one of the options.` });
   if (errors.length || !layout) return { errors, status: 400 };
   const route = `${layoutPrefix(layout)}${slug}/`;
+  if (layoutPrefix(layout) === "/" && TEMPLATES.reservedSegments.includes(slug)) {
+    return { errors: [{ field: "slug", message: `Address: “${slug}” is reserved for the site itself. Choose another address.` }], status: 409 };
+  }
   // Code-defined pages and redirects always win; a created page can never shadow one.
   if (TEMPLATES.builtRoutes.includes(route) || existing.some((page) => page.route === route)) {
     return { errors: [{ field: "slug", message: `Address: ${route} is already a page. Choose another address.` }], status: 409 };
   }
   if (existing.length >= STORED_PAGE_MAX) return { errors: [{ field: "slug", message: `You can create up to ${STORED_PAGE_MAX} pages. Delete one you no longer need first.` }], status: 409 };
-  return { stored: { route, layout: body!.layout as string, name, createdAt: new Date().toISOString() } };
+  return { stored: { route, layout: body!.layout as string, name, createdAt: new Date().toISOString(), ...(layout.choice ? { choice } : {}) } };
 }
 
 const PAGE_LIST_CHANGED = "The list of pages changed in another tab or window. Reload and try again.";
@@ -416,8 +468,10 @@ export async function publishedPageText(env: Cloudflare.Env, route: string, now 
   try {
     const bucket = env.BUCKET;
     const entry = TEMPLATES.routes[route];
-    const page = entry && PAGES.get(entry.page);
-    if (!bucket || !entry || !page) return null;
+    const builtPage = entry && PAGES.get(entry.page);
+    if (!bucket || !entry || !builtPage) return null;
+    // The Projects page also shows published created case studies, even before any of its own text is published.
+    const page = entry.page === PROJECTS_INDEX ? withCreatedCards(builtPage, await storedPages(bucket, { now })) : builtPage;
     let byPage = publishedCache.get(bucket);
     if (!byPage) publishedCache.set(bucket, (byPage = new Map()));
     let cached = byPage.get(entry.page);
@@ -430,7 +484,7 @@ export async function publishedPageText(env: Cloudflare.Env, route: string, now 
       cached = { at: now, values: usable && Object.keys(usable.values).length ? usable.values : null };
       if (generation === publishGeneration) byPage.set(entry.page, cached);
     }
-    return cached.values ? fillTemplate(entry.template, page, cached.values) : null;
+    return cached.values || page !== builtPage ? fillTemplate(entry.template, page, cached.values ?? {}) : null;
   } catch {
     return null;
   }
@@ -452,13 +506,13 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
     const created = (await storedPages(bucket, { fresh: true })).map((stored) => ({ ...summary(storedDefinition(stored).page), layout: stored.layout }));
     return json({
       pages: [...TEMPLATES.pages.map(summary), ...created],
-      layouts: Object.entries(TEMPLATES.layouts).map(([id, layout]) => ({ id, name: layout.name, prefix: layoutPrefix(layout) })),
+      layouts: Object.entries(TEMPLATES.layouts).map(([id, layout]) => ({ id, name: layout.name, prefix: layoutPrefix(layout), ...(layout.choice ? { choice: layout.choice } : {}) })),
     });
   }
 
   if (request.method === "POST" && action === "create") {
     if (request.headers.get("Origin") !== url.origin) return json({ error: "Please submit from this website." }, 403);
-    const body = await request.json().catch(() => null) as { layout?: unknown; slug?: unknown; name?: unknown } | null;
+    const body = await request.json().catch(() => null) as { layout?: unknown; slug?: unknown; name?: unknown; choice?: unknown } | null;
     const checked = checkNewPage(body, await storedPages(bucket, { fresh: true }));
     if ("errors" in checked) return json({ error: checked.errors[0].message, errors: checked.errors }, checked.status);
     // Checked again inside the write, against the list as it is at that moment.
@@ -475,7 +529,8 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
   const builtPage = routeParam ? PAGES.get(routeParam) : undefined;
   const storedPage = routeParam && !builtPage ? (await storedPages(bucket, { fresh: true })).find((stored) => stored.route === routeParam) : undefined;
   const resolved: ResolvedPage | null = builtPage
-    ? { page: builtPage, template: TEMPLATES.routes[builtPage.route].template }
+    // The Projects page's card set also holds the published created case studies, so they can be arranged and hidden.
+    ? { page: builtPage.route === PROJECTS_INDEX ? withCreatedCards(builtPage, await storedPages(bucket, { fresh: true })) : builtPage, template: TEMPLATES.routes[builtPage.route].template }
     : storedPage ? storedDefinition(storedPage) : null;
   if (!resolved) return json({ error: "Choose a page to edit." }, 404);
   const { page } = resolved;
@@ -488,7 +543,7 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
       readJson<PageVersion>(bucket, publishedKey),
       history(bucket, route),
     ]);
-    return json({ page, draft: cleanStored(page, draft), published: cleanStored(page, published), versions, created: resolved.stored ?? null });
+    return json({ page, draft: cleanStored(page, draft), published: cleanStored(page, published), versions, created: resolved.stored ? { ...resolved.stored, index: TEMPLATES.layouts[resolved.stored.layout].card?.index ?? null } : null });
   }
 
   if (request.method === "GET" && action === "preview") {

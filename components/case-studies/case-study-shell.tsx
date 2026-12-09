@@ -26,8 +26,15 @@ export interface CaseStudyProps {
   projects: Record<string, ProjectDefinition>;
 }
 
+/**
+ * The catalog fields the hero shows. A case study created in Studio (#258) has
+ * no catalog entry and supplies just these.
+ */
+export type HeroProject = Pick<ProjectDefinition, "name" | "preTitle" | "description" | "image" | "imageAlt" | "primaryTools">;
+
 interface CaseStudyDocumentProps {
-  project: ProjectDefinition;
+  /** Only the name is used, for the browser title. */
+  project: Pick<ProjectDefinition, "name">;
   /** Search and social preview description for the page. */
   description: string;
   /** Page-specific stylesheets loaded after the base site.css. */
@@ -88,7 +95,7 @@ export function CaseStudyDocument({
 }
 
 interface CaseStudyHeroProps {
-  project: ProjectDefinition;
+  project: HeroProject;
   /** "full" links Portfolio / Projects; "short" links only Projects. */
   breadcrumb?: "full" | "short";
   /** First fact chip describing who owned the work. */

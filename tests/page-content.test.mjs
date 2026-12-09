@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { PAGE_LIST_MAX, layoutPrefix, layoutTemplate, cardArrangement, cardSetSentinel, cardsHtml, escapeHtml, fieldLabel, fillListForEditing, fillTemplate, fillTemplateForEditing, itemSentinel, listSentinel, pageStorageId, sameListItems, samePageValues, sentinel, usablePageValues, validatePageValues } from '../lib/page-content.ts';
-import { PUBLISHED_PAGE_CACHE_MS, isStoredPageRoute, pageContentRequest, publishedCreatedPages, publishedPageText, storedPageResponse, workIndexWithCreatedPages } from '../lib/page-content-server.ts';
+import { PUBLISHED_PAGE_CACHE_MS, isStoredPageRoute, pageContentRequest, createdProjectCard, publishedCreatedPages, publishedPageText, storedPageResponse, workIndexWithCreatedPages } from '../lib/page-content-server.ts';
 import { SITE_CONFIG } from '../lib/site-config.mjs';
+import { PROJECT_FOCUS_LABELS, renderProjectCard } from '../scripts/project-catalog.mts';
 
 /**
  * Page text editing (#257); editable lists, project card order, and pages
@@ -527,7 +528,11 @@ test('creating a page checks the owner, the address, and the name', async () => 
   assert.deepEqual(await fieldsOf(good), [409, 'slug']);
 
   const list = await (await call(env, API)).json();
-  assert.deepEqual(list.layouts, [{ id: 'career', name: 'Career page', prefix: '/work/' }]);
+  assert.deepEqual(list.layouts, [
+    { id: 'career', name: 'Career page', prefix: '/work/' },
+    { id: 'case-study', name: 'Case study', prefix: '/portfolio/projects/', choice: { key: 'focus', label: 'Focus', options: { ...PROJECT_FOCUS_LABELS } } },
+    { id: 'text', name: 'Text page', prefix: '/' },
+  ]);
   assert.deepEqual(list.pages.at(-1), { route: '/work/acme/', name: 'Acme', fieldCount: career.fields.length, listCount: 2, layout: 'career' });
   assert.equal(list.pages.filter((page) => page.layout).length, 1);
 });
@@ -673,4 +678,156 @@ test('the Work index and sitemap survive a storage outage and ignore unusable li
   ] }));
   assert.deepEqual(await publishedCreatedPages(env), []);
   assert.equal(await workIndexWithCreatedPages(env, work), work);
+});
+
+const caseStudy = templates.layouts['case-study'];
+const textLayout = templates.layouts.text;
+const publishNew = async (env, body, values = {}) => {
+  const { created } = await (await create(env, body)).json();
+  const { draft } = await (await save(env, values, created.route)).json();
+  await call(env, pageApi(created.route, 'publish'), { method: 'POST', body: { savedAt: draft.savedAt } });
+  return created.route;
+};
+/** Stylesheets and scripts a page loads, in order. */
+const assetsOf = (html) => [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"|<script src="([^"]+)"/g)].map((match) => match[1] ?? match[2]);
+/** Class names used inside `<main>`, each once. */
+const classesIn = (html) => [...new Set([...html.split('<main')[1].split('</main>')[0].matchAll(/class="([^"]+)"/g)].flatMap((match) => match[1].split(' ')))].sort();
+
+test('the case study and text layouts are templates built from the existing page components', () => {
+  assert.equal(layoutPrefix(caseStudy), '/portfolio/projects/');
+  assert.equal(layoutPrefix(textLayout), '/');
+  for (const layout of [caseStudy, textLayout]) {
+    for (const field of layout.fields) assert.ok(field.default, field.key);
+    assert.ok(!templates.builtRoutes.includes(layout.route) && pages[layout.route] === undefined);
+    assert.doesNotMatch(fillTemplate(layoutTemplate(layout, `${layoutPrefix(layout)}acme/`), layout), /layout-page-slug|[-]/);
+  }
+  // A created case study is the standard case study page: same assets, and no class the built ones do not use.
+  const built = pages['/portfolio/projects/hair-log/'];
+  const study = fillTemplate(layoutTemplate(caseStudy, '/portfolio/projects/acme/'), caseStudy);
+  assert.deepEqual(assetsOf(study), assetsOf(built));
+  for (const name of classesIn(study)) assert.ok(classesIn(built).includes(name), name);
+  for (const part of ['class="case-banner"', 'class="case-nav"', '<article class="case-content">', '<nav class="next-project" aria-label="Project navigation"><a href="/portfolio/projects/">All projects</a></nav>']) assert.ok(study.includes(part), part);
+  assert.match(study, /<title>New project · Diamond Brown<\/title>/);
+  assert.match(study, /<a href="#overview">Overview<\/a><a href="#problem">Problem<\/a><a href="#approach">Approach<\/a><a href="#outcome">Outcome<\/a>/);
+  assert.deepEqual(caseStudy.lists.map((list) => list.key), [0, 1, 2, 3].map((index) => `sections.${index}.blocks`));
+  // The name fills the title, the breadcrumb, and the heading from one field.
+  const renamed = fillTemplate(layoutTemplate(caseStudy, '/portfolio/projects/acme/'), caseStudy, { 'project.name': 'Acme <CLI>' });
+  assert.equal(renamed.split('Acme &lt;CLI&gt;').length - 1, study.split('New project').length - 1);
+  assert.ok(renamed.split('Acme &lt;CLI&gt;').length - 1 >= 3);
+
+  // A text page uses only About's classes, without its portrait and logo.
+  const about = pages['/about/'];
+  const text = fillTemplate(layoutTemplate(textLayout, '/now/'), textLayout);
+  assert.deepEqual(assetsOf(text), assetsOf(about));
+  for (const name of classesIn(text)) assert.ok(classesIn(about).includes(name), name);
+  assert.doesNotMatch(text.split('<main')[1].split('</main>')[0], /<img/);
+  assert.deepEqual(textLayout.lists.map((list) => list.key), ['body.paragraphs', 'body.points']);
+  // With every point removed, the grid is gone, as on About.
+  assert.doesNotMatch(fillTemplate(textLayout.template, textLayout, { 'body.points': [] }), /class="capabilities"/);
+  assert.deepEqual([caseStudy.card.index, templates.layouts.career.card.index, textLayout.card], ['/portfolio/projects/', '/work/', undefined]);
+});
+
+test('top-level addresses the site uses are never treated as created pages', async () => {
+  for (const route of ['/now/', '/speaking-2027/', '/portfolio/projects/acme/']) assert.ok(isStoredPageRoute(route), route);
+  for (const name of ['api', 'admin', 'knowledge', 'assets', 'portfolio', 'work', 'about', 'contact', 'contacts', '_next', 'cdn-cgi']) {
+    assert.ok(templates.reservedSegments.includes(name), name);
+    assert.ok(!isStoredPageRoute(`/${name}/`), name);
+  }
+  for (const route of ['/', '/now', '/now/more/', '/Now/', '/portfolio/projects/', '/portfolio/projects/a/b/', '/favicon.ico/']) assert.ok(!isStoredPageRoute(route), route);
+  const env = { BUCKET: new Bucket() };
+  const text = { layout: 'text', name: 'Now' };
+  for (const slug of ['admin', 'api', 'knowledge', 'assets', 'sitemap']) {
+    const response = await create(env, { ...text, slug });
+    assert.equal(response.status, 409, slug);
+    assert.match((await response.json()).error, /reserved/);
+  }
+  // Built addresses are refused as taken, and a reserved word is fine below another prefix.
+  assert.equal((await create(env, { ...text, slug: 'about' })).status, 409);
+  assert.equal((await create(env, { layout: 'career', slug: 'admin', name: 'Admin tools' })).status, 201);
+  // A storage outage gives a 503 only where a created page could be; app and API addresses fall through.
+  const broken = { BUCKET: { get: async () => { throw new Error('R2 down'); } } };
+  assert.equal((await storedPageResponse(broken, '/now/')).status, 503);
+  for (const route of ['/admin/', '/knowledge/', '/api/', '/portfolio/']) assert.equal(await storedPageResponse(broken, route), null, route);
+});
+
+test('a text page is served at the top level and listed in the sitemap only', async () => {
+  const env = { BUCKET: new Bucket() };
+  const route = await publishNew(env, { layout: 'text', slug: 'now', name: 'Now' }, { 'hero.heading': 'What I am doing now', 'body.paragraphs': ['Building <things>.'], 'body.points': [] });
+  assert.equal(route, '/now/');
+  const later = Date.now() + 60_000;
+  const html = await (await storedPageResponse(env, route, later)).text();
+  assert.match(html, /<h1>What I am doing now<\/h1>/);
+  assert.match(html, /<div class="about-copy"><p>Building &lt;things&gt;\.<\/p><\/div>/);
+  assert.match(html, /rel="canonical" href="https:\/\/www\.gemsforge\.com\/now\/"/);
+  const [listed] = await publishedCreatedPages(env, later);
+  assert.deepEqual([listed.route, listed.published.card], ['/now/', undefined]);
+  assert.equal((await (await call(env, pageApi(route))).json()).created.index, null);
+  // No index page changes for it.
+  assert.equal(await workIndexWithCreatedPages(env, pages['/work/'], later), pages['/work/']);
+  assert.equal(await publishedPageText(env, '/portfolio/projects/', later), null);
+});
+
+test('a published case study joins the Projects page cards and can be arranged, hidden, and removed', async () => {
+  const env = { BUCKET: new Bucket() };
+  const projectsRoute = '/portfolio/projects/';
+  const good = { layout: 'case-study', slug: 'acme-cli', name: 'Acme CLI' };
+  // The focus is required and must be one of the catalog's.
+  for (const choice of [undefined, '', 'nope', 'constructor']) {
+    const response = await create(env, { ...good, choice });
+    assert.deepEqual([response.status, (await response.json()).errors.map((error) => error.field)], [400, ['choice']], String(choice));
+  }
+  assert.equal((await create(env, { ...good, slug: 'hair-log', choice: 'automation' })).status, 409);
+  const values = { 'project.name': 'Acme CLI', 'project.preTitle': 'Command-line tool · Shipped', 'project.description': 'A CLI that scaffolds services.', 'project.primaryTools': 'Go · Cobra ·  · Docker' };
+  const route = await publishNew(env, { ...good, choice: 'automation' }, values);
+  assert.equal(route, '/portfolio/projects/acme-cli/');
+  let now = Date.now();
+  const projectsPage = async () => publishedPageText(env, projectsRoute, (now += 60_000));
+
+  // Its card is the catalog card markup, placed after the catalog cards.
+  const [stored] = await publishedCreatedPages(env, (now += 60_000));
+  assert.equal(stored.choice, 'automation');
+  const card = createdProjectCard(stored);
+  assert.equal(card, renderProjectCard({
+    slug: 'acme-cli', name: 'Acme CLI', preTitle: values['project.preTitle'], description: values['project.description'], image: caseStudy.card.image,
+    technologies: [{ label: 'Go' }, { label: 'Cobra' }, { label: 'Docker' }], focus: 'automation', cardLinkLabel: 'Explore Acme CLI',
+  }));
+  const built = pages[projectsRoute];
+  const withCard = await projectsPage();
+  const lastBuilt = projectCards.cards.at(-1).html;
+  assert.equal(withCard, built.replace(lastBuilt, lastBuilt + card));
+  // Card text is escaped, and an unknown stored focus leaves the card unfiltered rather than broken.
+  const unsafe = createdProjectCard({ ...stored, choice: '"><script>', published: { at: '', card: { meta: '<b>', title: 'A & "B"', text: '<i>', tags: '<u> · ok' } } });
+  assert.doesNotMatch(unsafe, /<b>|<i>|<u>|<script>/);
+  assert.match(unsafe, /data-filter=""[^]*<h3>A &amp; &quot;B&quot;<\/h3>[^]*Explore A &amp; &quot;B&quot;<\/a>/);
+
+  // The Projects page editor sees it as one more card.
+  const state = await (await call(env, pageApi(projectsRoute))).json();
+  const ids = state.page.cardSets[0].cards.map((item) => item.id);
+  assert.deepEqual(ids, [...projectCards.cards.map((item) => item.id), 'acme-cli']);
+  assert.deepEqual(state.page.cardSets[0].cards.at(-1), { id: 'acme-cli', name: 'Acme CLI', html: card });
+  assert.equal((await (await call(env, pageApi(route))).json()).created.index, projectsRoute);
+
+  // Moved first, then hidden: the card leaves the grid while the page stays online and in the sitemap.
+  const arrange = async (cardOrder) => {
+    const { draft } = await (await save(env, { cardOrder }, projectsRoute)).json();
+    return call(env, pageApi(projectsRoute, 'publish'), { method: 'POST', body: { savedAt: draft.savedAt } });
+  };
+  const first = ['acme-cli', ...ids.slice(0, -1)];
+  assert.equal((await arrange({ order: first, hidden: [] })).status, 200);
+  const movedFirst = await projectsPage();
+  assert.ok(movedFirst.indexOf(card) < movedFirst.indexOf(projectCards.cards[0].html) && movedFirst.includes(lastBuilt));
+  await arrange({ order: first, hidden: ['acme-cli'] });
+  assert.ok(!(await projectsPage()).includes('/portfolio/projects/acme-cli/'));
+  assert.equal((await storedPageResponse(env, route, (now += 60_000))).status, 200);
+  assert.equal((await publishedCreatedPages(env, (now += 60_000))).length, 1);
+
+  // Unpublishing removes the card for good; the stored arrangement is fitted to the cards that remain.
+  await arrange({ order: first, hidden: [] });
+  await call(env, pageApi(route, 'unpublish'), { method: 'POST' });
+  // (null means the Worker serves the built page as it is.)
+  assert.equal((await projectsPage()) ?? built, built);
+  // With the created card gone, the stored order is the built one again, so nothing is left to apply.
+  assert.equal((await (await call(env, pageApi(projectsRoute))).json()).published.values.cardOrder, undefined);
+  // A new save that still names the removed card is refused.
+  assert.equal((await save(env, { cardOrder: { order: first, hidden: [] } }, projectsRoute)).status, 400);
 });
