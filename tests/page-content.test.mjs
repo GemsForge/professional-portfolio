@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { IMAGE_ATTRIBUTE, PAGE_LIST_MAX, fillImageForEditing, fillSectionsForEditing, hiddenSectionPrefixes, layoutPrefix, layoutTemplate, cardArrangement, cardSetSentinel, cardsHtml, escapeHtml, fieldLabel, fillListForEditing, fillTemplate, fillTemplateForEditing, itemSentinel, listSentinel, pageStorageId, sameListItems, samePageValues, sentinel, usablePageValues, validatePageValues } from '../lib/page-content.ts';
-import { PUBLISHED_PAGE_CACHE_MS, isStoredPageRoute, pageContentRequest, createdProjectCard, publishedCreatedPages, publishedPageText, storedPageResponse, workIndexWithCreatedPages } from '../lib/page-content-server.ts';
+import { PUBLISHED_PAGE_CACHE_MS, homepageWithCreatedProjects, isStoredPageRoute, pageContentRequest, createdProjectCard, publishedCreatedPages, publishedPageText, storedPageResponse, workIndexWithCreatedPages } from '../lib/page-content-server.ts';
 import { SITE_CONFIG } from '../lib/site-config.mjs';
 import { PROJECT_FOCUS_LABELS, renderProjectCard } from '../scripts/project-catalog.mts';
 
@@ -1040,4 +1040,51 @@ test('a created case study is served with the sections its owner arranged', asyn
   assert.doesNotMatch(html, /page-list|[-]/);
   const preview = await (await call(env, `${pageApi(route, 'preview')}&source=draft&mode=edit`)).text();
   assert.ok(preview.includes('<!--page-list:sectionOrder#0--><a href="#outcome">'));
+});
+
+test('published created case studies get a homepage tile that follows the Projects card order', async () => {
+  const env = { BUCKET: new Bucket() };
+  const home = pages['/'];
+  assert.ok(home.includes('<!--post:apple-ecosystem-->') && home.includes('<!--/post:apple-ecosystem--><!--created-posts--><!--/created-posts--></div>'));
+  assert.ok(pages['/portfolio/'].includes('<!--created-posts--><!--/created-posts-->'));
+  let now = Date.now();
+  // Nothing created: the page is returned as it is.
+  assert.equal(await homepageWithCreatedProjects(env, home, now), home);
+  const publishStudy = async (slug, name, extra = {}) => {
+    await create(env, { layout: 'case-study', slug, name, choice: 'automation' });
+    const route = `/portfolio/projects/${slug}/`;
+    const { draft } = await (await save(env, { 'project.name': name, ...extra }, route)).json();
+    assert.equal((await call(env, pageApi(route, 'publish'), { method: 'POST', body: { savedAt: draft.savedAt } })).status, 200);
+  };
+  await create(env, { layout: 'career', slug: 'acme', name: 'Acme' });
+  await create(env, { layout: 'case-study', slug: 'draft-only', name: 'Draft only', choice: 'automation' });
+  await addMedia(env, 1, {});
+  await publishStudy('acme-cli', 'Acme <CLI>', { 'project.image': { src: mediaSrc(1), alt: 'CLI' } });
+  await publishStudy('beta-app', 'Beta app');
+  const tiles = (html) => [...html.split('<!--created-posts-->')[1].split('<!--/created-posts-->')[0].matchAll(/<a class="creator-post-tile tile-created" href="([^"]+)"/g)].map((match) => match[1]);
+  const filled = await homepageWithCreatedProjects(env, home, (now += 60_000));
+  // Only published case studies, in creation order; never career pages or unpublished drafts.
+  assert.deepEqual(tiles(filled), ['/portfolio/projects/acme-cli/', '/portfolio/projects/beta-app/']);
+  assert.ok(filled.includes(`<a class="creator-post-tile tile-created" href="/portfolio/projects/acme-cli/" aria-label="Open project: Acme &lt;CLI&gt;. Kind of project · Status. One or two sentences on what this project is and who it is for."><img src="${mediaSrc(1)}" alt="" width="720" height="720" loading="lazy"><span class="sp-tile-bar">Acme &lt;CLI&gt;</span></a>`));
+  assert.ok(filled.includes(`href="/portfolio/projects/beta-app/" aria-label="Open project: Beta app. `) && filled.includes(`<img src="${caseStudy.card.image}" alt="" width="720"`));
+  // A plain link: the profile script opens post views only for data-post-link tiles.
+  assert.doesNotMatch(filled.split('<!--created-posts-->')[1].split('<!--/created-posts-->')[0], /data-post-link/);
+  // Everything outside the slot is the built page.
+  assert.equal(filled.replace(/<!--created-posts-->[^]*<!--\/created-posts-->/, '<!--created-posts--><!--/created-posts-->'), home);
+
+  // Reordering and hiding cards on the Projects page reorders and hides the tiles.
+  const state = await (await call(env, pageApi('/portfolio/projects/'))).json();
+  const ids = state.page.cardSets[0].cards.map((card) => card.id);
+  const order = [...ids.filter((id) => id !== 'acme-cli' && id !== 'beta-app'), 'beta-app', 'acme-cli'];
+  const { draft } = await (await save(env, { cardOrder: { order, hidden: [] } }, '/portfolio/projects/')).json();
+  await call(env, pageApi('/portfolio/projects/', 'publish'), { method: 'POST', body: { savedAt: draft.savedAt } });
+  assert.deepEqual(tiles(await homepageWithCreatedProjects(env, home, (now += PUBLISHED_PAGE_CACHE_MS + 1))), ['/portfolio/projects/beta-app/', '/portfolio/projects/acme-cli/']);
+  const hide = await (await save(env, { cardOrder: { order, hidden: ['beta-app'] } }, '/portfolio/projects/')).json();
+  await call(env, pageApi('/portfolio/projects/', 'publish'), { method: 'POST', body: { savedAt: hide.draft.savedAt } });
+  assert.deepEqual(tiles(await homepageWithCreatedProjects(env, home, (now += PUBLISHED_PAGE_CACHE_MS + 1))), ['/portfolio/projects/acme-cli/']);
+
+  // Unpublishing removes the tile; storage that cannot be read leaves the built page.
+  assert.equal((await call(env, pageApi('/portfolio/projects/acme-cli/', 'unpublish'), { method: 'POST' })).status, 200);
+  assert.equal(await homepageWithCreatedProjects(env, home, (now += 60_000)), home);
+  assert.equal(await homepageWithCreatedProjects({ BUCKET: { get: async () => { throw new Error('down'); }, list: async () => { throw new Error('down'); } } }, home, (now += 60_000)), home);
 });

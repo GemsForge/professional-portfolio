@@ -7,7 +7,7 @@ import { renderStudioNav, renderStudioTopbar } from "../lib/studio-nav";
 import {adminPageRequest,mediaRequest,ownerPageGate} from "../lib/media-server";
 import {knowledgeRequest,publicKnowledgeRequest} from "../lib/knowledge-server";
 import { SITE_CONTENT_API, publishedHomepage, siteContentRequest } from "../lib/site-content-server";
-import { PAGE_CONTENT_API, isStoredPageRoute, pageContentRequest, publishedCreatedPages, publishedPageText, storedPageResponse, workIndexWithCreatedPages } from "../lib/page-content-server";
+import { PAGE_CONTENT_API, isStoredPageRoute, pageContentRequest, publishedCreatedPages, publishedPageText, storedPageResponse, homepageWithCreatedProjects, workIndexWithCreatedPages } from "../lib/page-content-server";
 import { PROMOTION_API } from "../lib/content-package";
 import { contentPromotionRequest } from "../lib/content-promotion-server";
 import { BOOKING_API } from "../lib/booking-content";
@@ -192,7 +192,8 @@ const site = {
       return publishedPageText(env,route).then(async (text)=>{
         const page = text ?? builtPage;
         // The homepage and its /portfolio/ alias carry the owner's published profile content (#158).
-        if(route==='/'||route==='/portfolio/') return new Response(await publishedHomepage(env,page),{headers});
+        // Published case studies created in Studio get a tile at the end of its post grid (#258).
+        if(route==='/'||route==='/portfolio/') return new Response(await publishedHomepage(env,await homepageWithCreatedProjects(env,page)),{headers});
         // The Contact page carries the owner's published booking button, if any (#168), and the
         // message form once the inbox is fully set up (#167); each fills its own comment slot.
         if(route==='/contact/') return new Response(contactPageWithInquiryForm(env,await publishedContactPage(env,page)),{headers});

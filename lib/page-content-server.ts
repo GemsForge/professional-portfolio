@@ -46,6 +46,7 @@ import {
   imageValue,
   isImageValue,
   fillTemplate,
+  shownCardIds,
   fillTemplateForEditing,
   layoutPrefix,
   layoutTemplate,
@@ -503,21 +504,73 @@ export async function publishedPageText(env: Cloudflare.Env, route: string, now 
     if (!bucket || !entry || !builtPage) return null;
     // The Projects page also shows published created case studies, even before any of its own text is published.
     const page = entry.page === PROJECTS_INDEX ? withCreatedCards(builtPage, await storedPages(bucket, { now })) : builtPage;
-    let byPage = publishedCache.get(bucket);
-    if (!byPage) publishedCache.set(bucket, (byPage = new Map()));
-    let cached = byPage.get(entry.page);
-    if (!cached || now - cached.at >= PUBLISHED_PAGE_CACHE_MS) {
-      const generation = publishGeneration;
-      const published = await readJson<PageVersion>(bucket, keys(entry.page).published);
-      const usable = published ? usablePageValues(published.values, page) : null;
-      // Keep every valid edit; a value that no longer passes is skipped and logged, not allowed to hide the rest.
-      if (usable?.dropped.length) console.warn(`Page text for ${entry.page} skipped invalid stored values`, usable.dropped);
-      cached = { at: now, values: usable && Object.keys(usable.values).length ? usable.values : null };
-      if (generation === publishGeneration) byPage.set(entry.page, cached);
-    }
-    return cached.values || page !== builtPage ? fillTemplate(entry.template, page, cached.values ?? {}) : null;
+    const values = await cachedPublishedValues(bucket, entry.page, page, now);
+    return values || page !== builtPage ? fillTemplate(entry.template, page, values ?? {}) : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * The usable published values of the page stored under `pageKey`, or null when
+ * nothing is published, read through the per-isolate cache that
+ * `publishedPageText` uses (so the homepage can read the Projects card order
+ * without a second R2 read). Throws if R2 cannot be read.
+ */
+async function cachedPublishedValues(bucket: R2Bucket, pageKey: string, page: EditablePage, now: number): Promise<PageValues | null> {
+  let byPage = publishedCache.get(bucket);
+  if (!byPage) publishedCache.set(bucket, (byPage = new Map()));
+  let cached = byPage.get(pageKey);
+  if (!cached || now - cached.at >= PUBLISHED_PAGE_CACHE_MS) {
+    const generation = publishGeneration;
+    const published = await readJson<PageVersion>(bucket, keys(pageKey).published);
+    const usable = published ? usablePageValues(published.values, page) : null;
+    // Keep every valid edit; a value that no longer passes is skipped and logged, not allowed to hide the rest.
+    if (usable?.dropped.length) console.warn(`Page text for ${pageKey} skipped invalid stored values`, usable.dropped);
+    cached = { at: now, values: usable && Object.keys(usable.values).length ? usable.values : null };
+    if (generation === publishGeneration) byPage.set(pageKey, cached);
+  }
+  return cached.values;
+}
+
+/** The slot at the end of the homepage post grid (scripts/prepare-pages.mjs) that created-project tiles fill. */
+const CREATED_POSTS_SLOT = "<!--created-posts--><!--/created-posts-->";
+
+/**
+ * The profile homepage (or its `/portfolio/` alias) with a grid tile for each
+ * published created case study (#258), after the catalog tiles. The tiles
+ * follow the Projects page Cards panel: a created project whose card is
+ * hidden there is left out here too, and the tiles keep that panel's order.
+ * A tile is a plain link to the page, without `data-post-link`, so the
+ * profile script leaves it alone (created pages have no post view). It shows
+ * the card image (the chosen library picture, or the layout's own). Returns
+ * `html` unchanged when there is no slot, nothing to add, or R2 cannot be read.
+ */
+export async function homepageWithCreatedProjects(env: Cloudflare.Env, html: string, now = Date.now()): Promise<string> {
+  if (!html.includes(CREATED_POSTS_SLOT)) return html;
+  try {
+    const bucket = env.BUCKET;
+    const entry = TEMPLATES.routes[PROJECTS_INDEX];
+    const projectsPage = entry && PAGES.get(entry.page);
+    if (!bucket || !projectsPage) return html;
+    const created = listedOn(await publishedCreatedPages(env, now), PROJECTS_INDEX);
+    if (!created.length) return html;
+    const page = withCreatedCards(projectsPage, created);
+    const values = (await cachedPublishedValues(bucket, entry.page, page, now)) ?? {};
+    const byId = new Map(created.map((stored) => [stored.route.split("/").at(-2)!, stored]));
+    const shown = page.cardSets?.[0] ? shownCardIds(page.cardSets[0], values) : [...byId.keys()];
+    const tiles = shown.flatMap((id) => {
+      const stored = byId.get(id);
+      if (!stored) return [];
+      const layout = TEMPLATES.layouts[stored.layout];
+      const { meta, title, text, image } = stored.published!.card!;
+      const cover = image && PAGE_MEDIA_IMAGE_PATTERN.test(image) ? image : layout.card?.image ?? "";
+      return [`<a class="creator-post-tile tile-created" href="${stored.route}" aria-label="Open project: ${escapeHtml([title, meta, text].filter(Boolean).join(". "))}">`
+        + `<img src="${escapeHtml(cover)}" alt="" width="720" height="720" loading="lazy"><span class="sp-tile-bar">${escapeHtml(title)}</span></a>`];
+    });
+    return tiles.length ? html.replace(CREATED_POSTS_SLOT, () => `<!--created-posts-->${tiles.join("")}<!--/created-posts-->`) : html;
+  } catch {
+    return html;
   }
 }
 

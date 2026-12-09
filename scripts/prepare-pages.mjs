@@ -218,7 +218,9 @@ function buildSitePage(route, html) {
     if (route === "/" || route === "/portfolio/") {
       text = text.replace(
         /<div id="creator-post-grid" class="creator-post-grid" aria-label="Portfolio posts"><\/div>/,
-        `<div id="creator-post-grid" class="creator-post-grid" aria-label="Portfolio posts">${renderCreatorGrid()}</div>`,
+        // The empty slot after the catalog tiles takes a tile for each published case study created in Studio
+        // (#258); the Worker fills it (homepageWithCreatedProjects in lib/page-content-server.ts).
+        `<div id="creator-post-grid" class="creator-post-grid" aria-label="Portfolio posts">${renderCreatorGrid()}<!--created-posts--><!--/created-posts--></div>`,
       );
       // Keep the full story catalog mounted separately so filtering and the dialog can move one story without losing the others.
       text = text.replace('<div id="post-stories"></div>', `<div id="post-stories">${renderPostViews()}</div>`);
