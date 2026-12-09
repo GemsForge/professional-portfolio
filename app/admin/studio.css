@@ -791,6 +791,10 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .page-text-list summary:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .page-text-list ol{display:grid;gap:12px;margin:8px 0;padding:0;list-style:none}
 .page-text-list li{display:grid;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.page-text-new{max-width:520px;margin:0 0 12px}
+.page-text-new form{margin-top:8px}
+.page-text-created{display:grid;gap:4px;margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.page-text-created p{margin:0}
 .page-text-card-name{margin:0;font-weight:700;font-size:14px}
 .page-text-card-hidden .page-text-card-name{font-weight:400;opacity:.7}
 .page-text-card-show{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 6px;font-size:14px;cursor:pointer}

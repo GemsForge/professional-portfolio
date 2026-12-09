@@ -2,7 +2,7 @@ import { aboutContent } from "../../content/pages/about.ts";
 import { contactContent } from "../../content/pages/contact.ts";
 import { homeContent } from "../../content/pages/home.ts";
 import { projectsContent } from "../../content/pages/projects.ts";
-import { workDetailContent, workIndexContent } from "../../content/pages/work.ts";
+import { workDetailBlueprint, workDetailContent, workIndexContent } from "../../content/pages/work.ts";
 import { AboutPage } from "./about.tsx";
 import { ContactPage, LegacyContactsPage } from "./contact.tsx";
 import { HomePage } from "./home.tsx";
@@ -24,4 +24,28 @@ export const SITE_PAGES: Record<string, SitePageEntry> = {
   "/portfolio/projects/": sitePage(projectsContent, ProjectsPage),
   "/work/": sitePage(workIndexContent, WorkIndexPage),
   ...Object.fromEntries(Object.entries(workDetailContent).map(([route, content]) => [route, sitePage(content, WorkDetailPage)])),
+};
+
+/** A layout the owner can make new pages from in Studio (#258). */
+export interface PageLayoutEntry {
+  /** Name shown in Studio's "New page" form. */
+  name: string;
+  /**
+   * Route the layout is built at. Its last segment is a stand-in: the Worker
+   * swaps the whole route for the new page's own (`/work/<slug>/`), so the
+   * part before the stand-in is where pages of this layout live.
+   */
+  route: string;
+  /** The layout's component with its starting text. */
+  entry: SitePageEntry;
+}
+
+/**
+ * Layouts for pages created in Studio, keyed by layout id. The build renders
+ * each one into an editable template (never a served page), so a new page is
+ * the same markup and styles as a code-defined page of that layout. Layout ids
+ * are stored with each created page: rename one only with a migration.
+ */
+export const PAGE_LAYOUTS: Record<string, PageLayoutEntry> = {
+  career: { name: "Career page", route: "/work/layout-page-slug/", entry: sitePage(workDetailBlueprint, WorkDetailPage) },
 };

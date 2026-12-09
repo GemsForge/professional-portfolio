@@ -9,6 +9,9 @@ import {
   ITEM_ATTRIBUTE,
   PAGE_CONTENT_API,
   PAGE_LIST_MAX,
+  PAGE_NAME_MAX,
+  PAGE_SLUG_MAX,
+  PAGE_SLUG_PATTERN,
   PAGE_TEXT_MAX,
   SUB_ATTRIBUTE,
   cardArrangement,
@@ -39,6 +42,16 @@ interface PageSummary {
   route: string;
   name: string;
   fieldCount: number;
+  /** Layout id, on pages created in Studio. */
+  layout?: string;
+}
+
+/** A layout new pages can be made from, as the API lists it. */
+interface LayoutSummary {
+  id: string;
+  name: string;
+  /** Where its pages live, e.g. `/work/`. */
+  prefix: string;
 }
 
 const FORM_ID = "page-text-form";
@@ -77,7 +90,9 @@ body:hover [${EDITABLE_ATTRIBUTE}]{outline-color:rgba(127,127,127,.45)}
  * bullets, simple cards) can also gain, lose, and reorder items: from the bar
  * above the page for the selected item, or from the Lists panel beside it;
  * the page redraws the list in place. Card sets (the project cards on the
- * Projects page) can be reordered and hidden from the Cards panel. Same save draft → publish →
+ * Projects page) can be reordered and hidden from the Cards panel. **New
+ * page** makes a page from an existing layout at a new address; it is edited
+ * the same way, goes online when published, and can be unpublished or deleted. Same save draft → publish →
  * restore flow as the homepage header editor; links, images, and layout stay
  * in code. Actions portal into the studio top bar, so mount only one editor
  * that does so at a time.
@@ -85,14 +100,32 @@ body:hover [${EDITABLE_ATTRIBUTE}]{outline-color:rgba(127,127,127,.45)}
 export function PageTextEditor() {
   const [pages, setPages] = useState<PageSummary[] | null>(null);
   const [route, setRoute] = useState("/about/");
+  const [layouts, setLayouts] = useState<LayoutSummary[]>([]);
   const [loadError, setLoadError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  /** Loads the page list, then shows `select` (a page just created) or keeps the current page if it still exists. */
+  const loadPages = useCallback(async (select?: string) => {
+    const { data, error } = await requestJson<{ pages: PageSummary[]; layouts?: LayoutSummary[] }>(PAGE_CONTENT_API, { headers: { Accept: "application/json" }, cache: "no-store" });
+    if (!data) return setLoadError(error ?? "Could not load the site pages.");
+    setPages(data.pages);
+    setLayouts(data.layouts ?? []);
+    setRoute((current) => {
+      const wanted = select ?? current;
+      return data.pages.some((page) => page.route === wanted) ? wanted : data.pages.find((page) => page.route === "/about/")?.route ?? data.pages[0]?.route ?? wanted;
+    });
+  }, []);
 
   useEffect(() => {
-    void requestJson<{ pages: PageSummary[] }>(PAGE_CONTENT_API, { headers: { Accept: "application/json" }, cache: "no-store" }).then(({ data, error }) => {
+    let active = true;
+    void requestJson<{ pages: PageSummary[]; layouts?: LayoutSummary[] }>(PAGE_CONTENT_API, { headers: { Accept: "application/json" }, cache: "no-store" }).then(({ data, error }) => {
+      if (!active) return;
       if (!data) return setLoadError(error ?? "Could not load the site pages.");
       setPages(data.pages);
+      setLayouts(data.layouts ?? []);
       if (!data.pages.some((page) => page.route === "/about/") && data.pages[0]) setRoute(data.pages[0].route);
     });
+    return () => { active = false; };
   }, []);
 
   if (!pages) return <p className="home-status" role="status">{loadError || "Loading site pages…"}</p>;
@@ -102,11 +135,13 @@ export function PageTextEditor() {
       <div className="home-field page-text-picker">
         <label htmlFor="page-text-page">Page</label>
         <select id="page-text-page" value={route} onChange={(event) => setRoute(event.target.value)}>
-          {pages.map((page) => <option key={page.route} value={page.route}>{page.name} ({page.route})</option>)}
+          {pages.map((page) => <option key={page.route} value={page.route}>{page.name} ({page.route}){page.layout ? " · created in Studio" : ""}</option>)}
         </select>
       </div>
+      {layouts.length ? <NewPageForm layouts={layouts} onCreated={(created) => { setNotice(`Created ${created.name} at ${created.route}. It goes online when you publish it.`); void loadPages(created.route); }} /> : null}
+      <p className="home-status" role="status" aria-live="polite">{notice}</p>
       {/* Keyed by route so switching pages starts from that page's saved state. */}
-      <PageTextWorkspace key={route} route={route} />
+      <PageTextWorkspace key={route} route={route} onDeleted={(name) => { setNotice(`Deleted ${name}.`); void loadPages(); }} />
     </div>
   );
 }
@@ -128,6 +163,77 @@ function targetOf(span: Element): Target {
   const key = span.getAttribute(EDITABLE_ATTRIBUTE) ?? "";
   const index = span.getAttribute(ITEM_ATTRIBUTE);
   return index === null ? { key } : { key, index: Number(index), sub: span.getAttribute(SUB_ATTRIBUTE) ?? "" };
+}
+
+/**
+ * "New page" (#258): makes a page from an existing layout at a new address.
+ * The name is for Studio's page picker; the address is the last part of the
+ * page's URL, after the layout's prefix. The page starts as a draft with
+ * prompt text and is not online until it is published. Errors come back from
+ * the server tied to a field, and are announced.
+ *
+ * @param onCreated Called with the new page once it exists, so the editor can open it.
+ */
+function NewPageForm({ layouts, onCreated }: { layouts: LayoutSummary[]; onCreated: (page: { route: string; name: string }) => void }) {
+  const [layout, setLayout] = useState(layouts[0].id);
+  const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [errors, setErrors] = useState<PageFieldError[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const prefix = layouts.find((item) => item.id === layout)?.prefix ?? "/";
+  const errorFor = (field: string) => errors.find((error) => error.field === field)?.message;
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    // The same address rule as the server, checked first so a typo is caught without a request.
+    if (!PAGE_SLUG_PATTERN.test(slug)) return setErrors([{ field: "slug", message: "Address: use lowercase letters, numbers, and single hyphens, for example “acme-platform”." }]);
+    if (!name.trim()) return setErrors([{ field: "name", message: "Name: enter a name for the page." }]);
+    setBusy(true);
+    const result = await requestJson<{ created: { route: string; name: string } }>(`${PAGE_CONTENT_API}/create`, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ layout, slug, name }),
+    });
+    setBusy(false);
+    if (!result.data) return setErrors(result.errors?.length ? result.errors : [{ field: "form", message: result.error ?? "Could not create the page." }]);
+    setErrors([]);
+    setName("");
+    setSlug("");
+    setOpen(false);
+    onCreated(result.data.created);
+  };
+
+  return (
+    <details className="page-text-list page-text-new" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>New page</summary>
+      <form className="home-form" onSubmit={(event) => void submit(event)} noValidate>
+        <p className="home-hint">Make a page from an existing layout. It starts as a draft with prompt text and goes online when you publish it.</p>
+        <div className="home-field">
+          <label htmlFor="page-new-layout">Layout</label>
+          <select id="page-new-layout" value={layout} onChange={(event) => setLayout(event.target.value)}>
+            {layouts.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.prefix}…)</option>)}
+          </select>
+        </div>
+        <div className="home-field">
+          <label htmlFor="page-new-name">Name</label>
+          <input id="page-new-name" type="text" value={name} maxLength={PAGE_NAME_MAX} aria-invalid={errorFor("name") ? true : undefined} aria-describedby={errorFor("name") ? "page-new-name-error" : "page-new-name-hint"} onChange={(event) => setName(event.target.value)} />
+          <p className="home-hint" id="page-new-name-hint">Shown in the page list here, not on the page.</p>
+          {errorFor("name") ? <p className="home-error" id="page-new-name-error">{errorFor("name")}</p> : null}
+        </div>
+        <div className="home-field">
+          <label htmlFor="page-new-slug">Address</label>
+          <input id="page-new-slug" type="text" value={slug} maxLength={PAGE_SLUG_MAX} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-invalid={errorFor("slug") ? true : undefined} aria-describedby={`page-new-slug-hint${errorFor("slug") ? " page-new-slug-error" : ""}`} onChange={(event) => setSlug(event.target.value.toLowerCase().replace(/\s+/g, "-"))} />
+          <p className="home-hint" id="page-new-slug-hint">The page will be at <strong>{prefix}{slug || "your-address"}/</strong>. It cannot be changed later.</p>
+          {errorFor("slug") ? <p className="home-error" id="page-new-slug-error">{errorFor("slug")}</p> : null}
+        </div>
+        <div role="alert">{errorFor("layout") || errorFor("form") ? <p className="home-error">{errorFor("layout") ?? errorFor("form")}</p> : null}</div>
+        <div className="page-text-item-actions">
+          <button type="submit" className="studio-button" disabled={busy}>{busy ? "Creating…" : "Create page"}</button>
+        </div>
+      </form>
+    </details>
+  );
 }
 
 /** Editable text runs in the preview document, by marker. */
@@ -196,9 +302,9 @@ function moved<T>(items: readonly T[], from: number, to: number): T[] {
 }
 
 /** One page: the click-to-edit preview, the panel for text not on the page, actions, and history. */
-function PageTextWorkspace({ route }: { route: string }) {
+function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (name: string) => void }) {
   const editor = usePageTextEditor(route);
-  const { page, text, draft, published, versions, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, updateCards } = editor;
+  const { page, text, draft, published, versions, created, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, updateCards } = editor;
   const frameRef = useRef<HTMLIFrameElement>(null);
   const historyRef = useRef<HTMLDialogElement>(null);
   const actionsSlot = useStudioActionsSlot();
@@ -426,11 +532,29 @@ function PageTextWorkspace({ route }: { route: string }) {
 
       <div className="ws-status-row">
         <dl className="home-state">
-          <div><dt>Visitors see</dt><dd>{published ? `Version published ${when(published.publishedAt)}` : "The built-in text (nothing published yet)"}</dd></div>
+          <div><dt>Visitors see</dt><dd>{published ? `Version published ${when(published.publishedAt)}` : created ? "Nothing yet: this page is not online until you publish it" : "The built-in text (nothing published yet)"}</dd></div>
           <div><dt>Changed from built-in</dt><dd>{changedFields === 1 ? "1 piece of text" : `${changedFields} pieces of text`}{changedLists ? `, ${changedLists === 1 ? "1 list" : `${changedLists} lists`}` : ""}{changedCards ? ", card order or visibility" : ""}</dd></div>
         </dl>
         <p className="home-status" role="status" aria-live="polite">{message}</p>
       </div>
+
+      {created ? (
+        <div className="page-text-created">
+          <p className="home-hint">Created in Studio at <strong>{created.route}</strong>. {published ? <a href={created.route} target="_blank" rel="noopener">Open the live page in a new tab</a> : "Replace the prompt text, then publish to put it online."}</p>
+          <div className="page-text-item-actions">
+            {published ? (
+              <button type="button" className="home-remove" disabled={busy} onClick={() => {
+                if (window.confirm(`Take ${created.route} offline? Visitors will get “page not found” there. Your draft and history are kept, and you can publish it again.`)) void editor.unpublish();
+              }}>Unpublish</button>
+            ) : null}
+            <button type="button" className="home-remove" disabled={busy} onClick={() => {
+              // Deleting removes the draft and every published version, so it is confirmed and cannot be undone.
+              if (!window.confirm(`Delete “${created.name}” (${created.route})? This removes the page, its draft, and its history. It cannot be undone.`)) return;
+              void editor.remove().then((gone) => { if (gone) onDeleted(created.name); });
+            }}>Delete page</button>
+          </div>
+        </div>
+      ) : null}
 
       {errors.length ? <ErrorSummary errors={errors} onPick={focusField} /> : null}
 

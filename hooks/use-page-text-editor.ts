@@ -31,7 +31,15 @@ export interface PageHistoryItem {
 }
 
 /** What the editor is doing; drives button states and the status message. */
-export type PageEditorStatus = "loading" | "ready" | "saving" | "publishing" | "restoring" | "error";
+export type PageEditorStatus = "loading" | "ready" | "saving" | "publishing" | "restoring" | "removing" | "error";
+
+/** Set on a page created in Studio (#258); such a page is online only while a version is published. */
+export interface CreatedPage {
+  route: string;
+  layout: string;
+  name: string;
+  createdAt: string;
+}
 
 const JSON_HEADERS = { Accept: "application/json", "Content-Type": "application/json" };
 
@@ -45,7 +53,7 @@ type PageState = Awaited<ReturnType<typeof fetchPageState>>;
 
 /** Loads a page's fields, draft, published version, and history. Never throws. */
 function fetchPageState(route: string) {
-  return requestJson<{ page: EditablePage; draft: PageDraft | null; published: PageVersion | null; versions: PageHistoryItem[] }>(
+  return requestJson<{ page: EditablePage; draft: PageDraft | null; published: PageVersion | null; versions: PageHistoryItem[]; created?: CreatedPage | null }>(
     pageApi(route), { headers: { Accept: "application/json" }, cache: "no-store" });
 }
 
@@ -112,6 +120,7 @@ export function usePageTextEditor(route: string) {
   const [draft, setDraft] = useState<PageDraft | null>(null);
   const [published, setPublished] = useState<PageVersion | null>(null);
   const [versions, setVersions] = useState<PageHistoryItem[]>([]);
+  const [created, setCreated] = useState<CreatedPage | null>(null);
   const [status, setStatus] = useState<PageEditorStatus>("loading");
   const [message, setMessage] = useState("Loading this page's text…");
   const [errors, setErrors] = useState<PageFieldError[]>([]);
@@ -127,6 +136,7 @@ export function usePageTextEditor(route: string) {
     setDraft(data.draft);
     setPublished(data.published);
     setVersions(data.versions);
+    setCreated(data.created ?? null);
     setText(textFor(data.page, data.draft?.values ?? data.published?.values ?? {}));
     setErrors([]);
     setStatus("ready");
@@ -237,11 +247,34 @@ export function usePageTextEditor(route: string) {
     setMessage(result.data.warning ?? "Restored and published. Visitors now see that version.");
   }, [draft, load, route]);
 
+  /** Takes a page created in Studio offline; its draft and history stay. */
+  const unpublish = useCallback(async () => {
+    setStatus("removing");
+    const result = await requestJson<{ unpublished: boolean }>(pageApi(route, "unpublish"), { method: "POST", headers: JSON_HEADERS });
+    if (!result.data) {
+      setStatus("ready");
+      setMessage(result.error ?? "Could not unpublish this page.");
+      return;
+    }
+    await load();
+    setMessage("Unpublished. Visitors can no longer open this page. Your draft and history are kept.");
+  }, [load, route]);
+
+  /** Deletes a page created in Studio with its draft and history; resolves true once it is gone. */
+  const remove = useCallback(async (): Promise<boolean> => {
+    setStatus("removing");
+    const result = await requestJson<{ deleted: boolean }>(pageApi(route, "delete"), { method: "POST", headers: JSON_HEADERS });
+    if (result.data) return true;
+    setStatus("ready");
+    setMessage(result.error ?? "Could not delete this page.");
+    return false;
+  }, [route]);
+
   /** Puts the working text back to the saved draft (or live text). */
   const discard = useCallback(() => {
     if (page) setText(textFor(page, baseline));
     setErrors([]);
   }, [baseline, page]);
 
-  return { page, text, draft, published, versions, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, updateCards, save, publish, restore, discard, reload: load };
+  return { page, text, draft, published, versions, created, unpublish, remove, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, updateCards, save, publish, restore, discard, reload: load };
 }

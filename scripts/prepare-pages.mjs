@@ -318,10 +318,20 @@ function extractProjectCards(template) {
 
 const sitePages = await renderSitePages(PROJECTS);
 /** @type {import("../lib/page-content.ts").PageTemplates} */
-const pageTemplates = { pages: [], routes: {} };
+const pageTemplates = { pages: [], routes: {}, layouts: {}, builtRoutes: [] };
 /** Card sets cut out of a page's template, by the page's base route. */
 const pageCardSets = new Map();
-for (const [baseRoute, { html, template, fields, lists }] of sitePages) {
+for (const [baseRoute, { html, template, fields, lists, layout }] of sitePages) {
+  // A layout for Studio-created pages (#258) is a template only: never a served page or a sitemap entry.
+  if (layout) {
+    const built = buildSitePage(baseRoute, template);
+    if (fillTemplate(built, { fields, lists }) !== buildSitePage(baseRoute, html)) throw new Error(`The ${layout.id} layout template changed during the build transforms.`);
+    // The Worker swaps the stand-in route for the new page's own, so the stand-in must only ever appear as that whole route.
+    const slug = baseRoute.split("/").at(-2);
+    if (built.split(slug).length !== built.split(baseRoute).length) throw new Error(`The ${layout.id} layout uses its stand-in slug outside its route.`);
+    pageTemplates.layouts[layout.id] = { name: layout.name, route: baseRoute, template: built, fields, lists };
+    continue;
+  }
   // The alias points search engines at the homepage, so the two URLs are not indexed as duplicates.
   const routes = baseRoute === "/" ? { "/": "", "/portfolio/": `<link rel="canonical" href="${SITE_ORIGIN}/">` } : { [baseRoute]: "" };
   for (const [route, extraHead] of Object.entries(routes)) {
@@ -348,6 +358,8 @@ for (const [route, html] of await renderCaseStudyPages(PROJECTS)) {
   pages[route] = finalizePage(route, html);
 }
 await writeFile("lib/static-pages.json", JSON.stringify(pages));
+// Every address the build serves or redirects, so a Studio-created page can never take one (#258).
+pageTemplates.builtRoutes = Object.keys(pages).sort();
 await writeFile("lib/page-templates.json", JSON.stringify(pageTemplates));
 // The owner asset manager lists these step titles so an upload can target a walkthrough step.
 const walkthroughSteps = Object.fromEntries(GRID_POSTS.filter((post) => post.walkthrough?.length).map((post) => [post.slug, post.walkthrough.map((step) => step.title)]));

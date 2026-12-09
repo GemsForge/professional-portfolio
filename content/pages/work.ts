@@ -103,6 +103,42 @@ export const workIndexContent: WorkIndexContent = {
 };
 
 /** Career pages keyed by route. */
+/**
+ * Starting text for a career page created in Studio (#258). It is never served
+ * as written: the build turns it into the "Career page" layout
+ * (`PAGE_LAYOUTS` in components/pages/index.ts), and every string here becomes
+ * a placeholder the owner types over. Keep the wording as a prompt for what
+ * belongs in each spot.
+ */
+export const workDetailBlueprint: WorkDetailContent = {
+  meta: {
+    title: "New career page · Diamond Brown",
+    description: "Describe this role in one or two sentences for search results and link previews.",
+  },
+  note: NOTE,
+  breadcrumb: "New page",
+  eyebrow: "Employer · Role · Dates",
+  heading: "A short headline for this role.",
+  lead: "One or two sentences on what you built or ran, and for whom.",
+  tags: "Skill · Skill · Skill",
+  impact: {
+    label: "Impact in this role",
+    cards: [
+      { figure: "Figure", title: "First win", text: "What changed, and how you know." },
+      { figure: "Figure", title: "Second win", text: "What changed, and how you know." },
+    ],
+  },
+  visual: { illustration: "application", label: "Illustration · Not a production screen" },
+  evidence: { title: EVIDENCE_TITLE, text: RECORDS_EVIDENCE },
+  sections: [
+    { title: "What I shipped", text: "Describe the work in plain language." },
+    { title: "How I worked", text: "Describe the team, process, or tools." },
+    { title: "What I learned", text: "Describe what you would carry forward." },
+  ],
+  artifact: "Say what proof of this work is published, or still to come.",
+  actions: [DISCUSS],
+};
+
 export const workDetailContent: Record<string, WorkDetailContent> = {
   "/work/enterprise-applications/": {
     meta: {

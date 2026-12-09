@@ -314,18 +314,21 @@ function findListPattern(render, content, path, itemKeys) {
  *   at all are left out automatically.
  *
  * @param {Record<string, import("./project-catalog.mts").ProjectDefinition>} projects Catalog projects keyed by slug.
- * @returns {Promise<Map<string, { html: string, template: string, fields: import("../lib/page-content.ts").PageField[], lists: import("../lib/page-content.ts").PageList[] }>>}
+ * @returns {Promise<Map<string, { html: string, template: string, fields: import("../lib/page-content.ts").PageField[], lists: import("../lib/page-content.ts").PageList[], layout?: { id: string, name: string } }>>}
  *   Per route: document HTML before the shared page transforms, the same document with placeholders, and the
- *   fields and lists in placeholder order.
+ *   fields and lists in placeholder order. Entries with `layout` are layouts for Studio-created pages
+ *   (`PAGE_LAYOUTS`), keyed by their stand-in route; they are templates only and must not be served.
  * @throws When a template filled with its defaults does not reproduce the page exactly.
  */
 export async function renderSitePages(projects) {
   const sourceFiles = await caseStudySourceFiles(SITE_PAGE_DIRS);
   return withRenderDir("site-pages", async (outDir) => {
     compileCaseStudies(sourceFiles, outDir);
-    const { SITE_PAGES } = await import(pathToFileURL(path.join(outDir, "components/pages/index.js")).href);
+    const { SITE_PAGES, PAGE_LAYOUTS } = await import(pathToFileURL(path.join(outDir, "components/pages/index.js")).href);
     const pages = new Map();
-    for (const [route, entry] of Object.entries(SITE_PAGES)) {
+    // Layouts for Studio-created pages (#258) are rendered like pages, at their stand-in route, and marked.
+    const layouts = Object.entries(PAGE_LAYOUTS).map(([id, layout]) => [layout.route, { ...layout.entry, layout: { id, name: layout.name } }]);
+    for (const [route, entry] of [...Object.entries(SITE_PAGES), ...layouts]) {
       const render = (content) => {
         let html = restoreHtmlComments(stripImagePreloads(renderToStaticMarkup(entry.render(content, projects))));
         // The homepage header slots render empty; their built-in defaults come from the Site content schema (#158),
@@ -373,7 +376,7 @@ export async function renderSitePages(projects) {
         template = template.slice(0, region.start) + listSentinel(region.index) + template.slice(region.end);
       });
       if (fillTemplate(template, { fields, lists }) !== html) throw new Error(`The editable template for ${route} does not reproduce the page.`);
-      pages.set(route, { html, template, fields, lists });
+      pages.set(route, { html, template, fields, lists, ...(entry.layout ? { layout: entry.layout } : {}) });
     }
     return pages;
   });

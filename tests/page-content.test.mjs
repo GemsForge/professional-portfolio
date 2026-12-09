@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { PAGE_LIST_MAX, cardArrangement, cardSetSentinel, cardsHtml, escapeHtml, fieldLabel, fillListForEditing, fillTemplate, fillTemplateForEditing, itemSentinel, listSentinel, pageStorageId, sameListItems, samePageValues, sentinel, usablePageValues, validatePageValues } from '../lib/page-content.ts';
-import { PUBLISHED_PAGE_CACHE_MS, pageContentRequest, publishedPageText } from '../lib/page-content-server.ts';
+import { PAGE_LIST_MAX, layoutPrefix, layoutTemplate, cardArrangement, cardSetSentinel, cardsHtml, escapeHtml, fieldLabel, fillListForEditing, fillTemplate, fillTemplateForEditing, itemSentinel, listSentinel, pageStorageId, sameListItems, samePageValues, sentinel, usablePageValues, validatePageValues } from '../lib/page-content.ts';
+import { PUBLISHED_PAGE_CACHE_MS, isStoredPageRoute, pageContentRequest, publishedPageText, storedPageResponse } from '../lib/page-content-server.ts';
 import { SITE_CONFIG } from '../lib/site-config.mjs';
 
 /**
- * Page text editing (#257), editable lists, and project card order (#258): generated templates,
+ * Page text editing (#257); editable lists, project card order, and pages
+ * created from layouts (#258): generated templates,
  * validation, owner-only API, draft and public separation, publish, restore,
  * and public rendering.
  */
@@ -16,6 +17,7 @@ class Bucket {
   data = new Map(); version = 0;
   async put(key, value, options = {}) { const old = this.data.get(key); const cond = options.onlyIf; if (cond instanceof Headers ? cond.get('If-None-Match') === '*' && old : cond && old?.etag !== cond.etagMatches) return null; const etag = String(++this.version); this.data.set(key, { text: value, etag }); return { etag }; }
   async get(key) { const item = this.data.get(key); return item ? { etag: item.etag, json: async () => JSON.parse(item.text) } : null; }
+  async delete(keys) { for (const key of [keys].flat()) this.data.delete(key); }
   async list({ prefix }) { return { objects: [...this.data.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }; }
 }
 
@@ -473,4 +475,137 @@ test('a card arrangement is saved, published, and restored; hidden projects stay
   assert.equal(await publishedPageText(env, route), null);
   await call(env, `${API}/restore?route=${encodeURIComponent(route)}`, { method: 'POST', body: { versionId: published.versionId, baseSavedAt: reset.draft.savedAt } });
   assert.deepEqual(cardSlugs(await publishedPageText(env, route)), shown);
+});
+
+const career = templates.layouts.career;
+const create = (env, body, headers = owner) => call(env, `${API}/create`, { method: 'POST', body, headers });
+const pageApi = (route, action = '') => `${API}${action ? `/${action}` : ''}?route=${encodeURIComponent(route)}`;
+
+test('the career layout is a template whose every string is a prompt to replace', () => {
+  assert.equal(career.name, 'Career page');
+  assert.equal(layoutPrefix(career), '/work/');
+  assert.ok(career.fields.length >= 12 && career.lists.length === 2);
+  for (const field of career.fields) assert.ok(field.default, field.key);
+  // A layout is never a served page, a sitemap entry, or an editable page of its own.
+  assert.equal(pages[career.route], undefined);
+  assert.ok(!templates.builtRoutes.includes(career.route));
+  assert.ok(!templates.pages.some((page) => page.route === career.route));
+  assert.deepEqual(templates.builtRoutes, Object.keys(pages).sort());
+  // Its stand-in route is swapped whole for the new page's route.
+  const template = layoutTemplate(career, '/work/acme/');
+  assert.ok(!template.includes('layout-page-slug'));
+  assert.match(template, /rel="canonical" href="https:\/\/www\.gemsforge\.com\/work\/acme\/"/);
+  // Same markup as a code-defined career page: the same elements in the same order.
+  const shape = (html) => [...html.replace(/<article>.*?<\/article>|<h4>.*?<\/h4><p>.*?<\/p>/g, '').matchAll(/<(main|section|aside|div class="[^"]*")/g)].map((match) => match[1]);
+  const built = pages['/work/enterprise-applications/'];
+  assert.deepEqual(shape(fillTemplate(template, career).split('<main')[1]), shape(built.split('<main')[1]).filter((tag) => !tag.includes('employer-logo')));
+});
+
+test('only addresses shaped like a created page are looked up', () => {
+  assert.ok(isStoredPageRoute('/work/acme/'));
+  assert.ok(isStoredPageRoute('/work/acme-platform-2/'));
+  for (const route of ['/work/', '/work/acme', '/work/acme/more/', '/work/Acme/', '/work/a--b/', '/about/', '/api/media/', '/admin/work/x/']) assert.ok(!isStoredPageRoute(route), route);
+});
+
+test('creating a page checks the owner, the address, and the name', async () => {
+  const env = { BUCKET: new Bucket() };
+  const good = { layout: 'career', slug: 'acme', name: 'Acme' };
+  assert.equal((await create(env, good, {})).status, 401);
+  assert.equal((await create(env, good, other)).status, 403);
+  assert.equal((await create(env, good, { ...owner, Origin: 'https://evil.example' })).status, 403);
+  const fieldsOf = async (body) => { const response = await create(env, body); return [response.status, ...(await response.json()).errors.map((error) => error.field)]; };
+  assert.deepEqual(await fieldsOf({}), [400, 'layout', 'slug', 'name']);
+  assert.deepEqual(await fieldsOf({ ...good, layout: 'nope' }), [400, 'layout']);
+  for (const slug of ['', 'Acme', 'a b', '-a', 'a-', 'a--b', '../x', 'a/b', 'x'.repeat(61)]) assert.deepEqual(await fieldsOf({ ...good, slug }), [400, 'slug'], slug);
+  for (const name of ['', '   ', 'x'.repeat(81), 'a\nb']) assert.deepEqual(await fieldsOf({ ...good, name }), [400, 'name'], name);
+  // Code-defined pages keep their addresses.
+  assert.deepEqual(await fieldsOf({ ...good, slug: 'enterprise-applications' }), [409, 'slug']);
+
+  const created = await create(env, { ...good, name: '  Acme  ' });
+  assert.equal(created.status, 201);
+  assert.deepEqual((({ route, layout, name }) => ({ route, layout, name }))((await created.json()).created), { route: '/work/acme/', layout: 'career', name: 'Acme' });
+  assert.deepEqual(await fieldsOf(good), [409, 'slug']);
+
+  const list = await (await call(env, API)).json();
+  assert.deepEqual(list.layouts, [{ id: 'career', name: 'Career page', prefix: '/work/' }]);
+  assert.deepEqual(list.pages.at(-1), { route: '/work/acme/', name: 'Acme', fieldCount: career.fields.length, listCount: 2, layout: 'career' });
+  assert.equal(list.pages.filter((page) => page.layout).length, 1);
+});
+
+test('a created page goes online when published, offline when unpublished, and away when deleted', async () => {
+  const env = { BUCKET: new Bucket() };
+  const route = '/work/acme/';
+  await create(env, { layout: 'career', slug: 'acme', name: 'Acme' });
+  const state = await (await call(env, pageApi(route))).json();
+  assert.equal(state.created.layout, 'career');
+  assert.equal(state.page.route, route);
+  assert.deepEqual([state.draft, state.published, state.versions], [null, null, []]);
+  assert.equal(await storedPageResponse(env, route), null, 'not online before publishing');
+
+  const values = { heading: 'Platform work at <Acme>', 'impact.cards': [{ figure: '3x', title: 'Faster', text: 'Builds went from 30 to 10 minutes.' }], sections: [] };
+  const { draft } = await (await save(env, values, route)).json();
+  assert.equal(await storedPageResponse(env, route), null, 'drafts are never public');
+  const preview = await (await call(env, `${pageApi(route, 'preview')}&source=draft&mode=edit`)).text();
+  assert.match(preview, /<h1><span data-page-field="heading">Platform work at &lt;Acme&gt;<\/span><\/h1>/);
+
+  const { published } = await (await call(env, pageApi(route, 'publish'), { method: 'POST', body: { savedAt: draft.savedAt } })).json();
+  assert.ok(published.versionId);
+  const live = await storedPageResponse(env, route);
+  assert.equal(live.status, 200);
+  assert.match(live.headers.get('Content-Type'), /text\/html/);
+  const html = await live.text();
+  assert.equal(html, fillTemplate(layoutTemplate(career, route), career, values));
+  assert.match(html, /<h1>Platform work at &lt;Acme&gt;<\/h1>/);
+  assert.match(html, /og:url" content="https:\/\/www\.gemsforge\.com\/work\/acme\/"/);
+  assert.doesNotMatch(html, /layout-page-slug|[-]|<h4>/);
+  assert.equal((html.match(/<article>/g) ?? []).length, 1);
+  // It is not a built page, and other addresses of the same shape stay not found.
+  assert.equal(await publishedPageText(env, route), null);
+  assert.equal(await storedPageResponse(env, '/work/other/'), null);
+
+  // Unpublishing takes it offline and keeps the draft and history; publishing puts it back.
+  assert.equal((await call(env, pageApi(route, 'unpublish'), { method: 'POST', headers: { ...owner, Origin: 'https://evil.example' } })).status, 403);
+  assert.equal((await call(env, pageApi(route, 'unpublish'), { method: 'POST' })).status, 200);
+  assert.equal(await storedPageResponse(env, route), null);
+  const offline = await (await call(env, pageApi(route))).json();
+  assert.equal(offline.published, null);
+  assert.deepEqual(offline.draft.values, values);
+  assert.equal(offline.versions.length, 1);
+  await call(env, pageApi(route, 'publish'), { method: 'POST', body: { savedAt: draft.savedAt } });
+  assert.equal((await storedPageResponse(env, route)).status, 200);
+
+  // Deleting removes the page and everything stored for it.
+  assert.equal((await call(env, pageApi(route, 'delete'), { method: 'POST' })).status, 200);
+  assert.equal(await storedPageResponse(env, route), null);
+  assert.equal((await call(env, pageApi(route))).status, 404);
+  assert.deepEqual([...env.BUCKET.data.keys()], ['site-content/stored-pages.json']);
+  assert.ok(!(await (await call(env, API)).json()).pages.some((page) => page.route === route));
+  // The address is free again.
+  assert.equal((await create(env, { layout: 'career', slug: 'acme', name: 'Acme again' })).status, 201);
+});
+
+test('code-defined pages cannot be unpublished, deleted, or shadowed', async () => {
+  const env = { BUCKET: new Bucket() };
+  for (const action of ['unpublish', 'delete']) assert.equal((await call(env, pageApi('/about/', action), { method: 'POST' })).status, 400);
+  // Even a hand-edited list cannot put a created page on a built address or use a missing layout.
+  await env.BUCKET.put('site-content/stored-pages.json', JSON.stringify({ pages: [
+    { route: '/work/enterprise-applications/', layout: 'career', name: 'Shadow', createdAt: '' },
+    { route: '/work/ghost/', layout: 'gone', name: 'Ghost', createdAt: '' },
+  ] }));
+  await env.BUCKET.put('site-content/pages/work--enterprise-applications/published.json', JSON.stringify({ versionId: 'v', publishedAt: '', values: { heading: 'Shadowed' } }));
+  await env.BUCKET.put('site-content/pages/work--ghost/published.json', JSON.stringify({ versionId: 'v', publishedAt: '', values: {} }));
+  assert.equal(await storedPageResponse(env, '/work/enterprise-applications/'), null);
+  assert.equal(await storedPageResponse(env, '/work/ghost/'), null);
+  assert.equal((await call(env, pageApi('/work/enterprise-applications/'))).status, 200);
+  assert.equal((await (await call(env, pageApi('/work/enterprise-applications/'))).json()).created, null);
+});
+
+test('a storage outage gives created-page addresses a plain 503 and leaves the rest alone', async () => {
+  const broken = { BUCKET: { get: async () => { throw new Error('R2 down'); } } };
+  const response = await storedPageResponse(broken, '/work/acme/');
+  assert.equal(response.status, 503);
+  assert.match(await response.text(), /temporarily unavailable/);
+  assert.equal(await storedPageResponse(broken, '/about/'), null);
+  assert.equal(await storedPageResponse(broken, '/work/enterprise-applications/'), null);
+  assert.equal(await storedPageResponse({}, '/work/acme/'), null);
 });
