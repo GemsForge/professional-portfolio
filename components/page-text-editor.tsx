@@ -11,6 +11,8 @@ import {
   PAGE_LIST_MAX,
   PAGE_TEXT_MAX,
   SUB_ATTRIBUTE,
+  cardArrangement,
+  cardsHtml,
   fieldText,
   fillListForEditing,
   itemErrorKey,
@@ -19,8 +21,12 @@ import {
   listEndComment,
   listItems,
   listStartComment,
+  sameArrangement,
   sameListItems,
+  shownCardIds,
   type EditablePage,
+  type PageCardArrangement,
+  type PageCardSet,
   type PageField,
   type PageFieldError,
   type PageList,
@@ -70,7 +76,8 @@ body:hover [${EDITABLE_ATTRIBUTE}]{outline-color:rgba(127,127,127,.45)}
  * text in closed dialogs) is listed beside it. Lists (heading lines, chips,
  * bullets, simple cards) can also gain, lose, and reorder items: from the bar
  * above the page for the selected item, or from the Lists panel beside it;
- * the page redraws the list in place. Same save draft → publish →
+ * the page redraws the list in place. Card sets (the project cards on the
+ * Projects page) can be reordered and hidden from the Cards panel. Same save draft → publish →
  * restore flow as the homepage header editor; links, images, and layout stay
  * in code. Actions portal into the studio top bar, so mount only one editor
  * that does so at a time.
@@ -133,7 +140,7 @@ function spansIn(doc: Document | null | undefined) {
   return byMarker;
 }
 
-/** A list's place in the preview: the comments the edit-mode page puts around its items. */
+/** A list's or card set's place in the preview: the comments the edit-mode page puts around it. */
 interface ListRegion {
   start: Comment;
   end: Comment;
@@ -172,7 +179,7 @@ function drawnItemCount({ start, end }: ListRegion): number {
   return count;
 }
 
-/** Replaces a region's items with `html`, parsed in the context of the list's parent element. */
+/** Replaces a region's content with `html`, parsed in the context of the region's parent element. */
 function drawList({ start, end }: ListRegion, html: string) {
   const range = start.ownerDocument.createRange();
   range.setStartAfter(start);
@@ -182,7 +189,7 @@ function drawList({ start, end }: ListRegion, html: string) {
 }
 
 /** `items` with the item at `from` moved to `to`. */
-function moved(items: readonly PageListItem[], from: number, to: number): PageListItem[] {
+function moved<T>(items: readonly T[], from: number, to: number): T[] {
   const next = [...items];
   next.splice(to, 0, ...next.splice(from, 1));
   return next;
@@ -191,16 +198,20 @@ function moved(items: readonly PageListItem[], from: number, to: number): PageLi
 /** One page: the click-to-edit preview, the panel for text not on the page, actions, and history. */
 function PageTextWorkspace({ route }: { route: string }) {
   const editor = usePageTextEditor(route);
-  const { page, text, draft, published, versions, status, message, errors, dirty, publishable, busy, update, updateList, updateItem } = editor;
+  const { page, text, draft, published, versions, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, updateCards } = editor;
   const frameRef = useRef<HTMLIFrameElement>(null);
   const historyRef = useRef<HTMLDialogElement>(null);
   const actionsSlot = useStudioActionsSlot();
   /** Keys of fields and lists shown (visible) on the page; null until the preview has loaded. */
   const [onPage, setOnPage] = useState<Set<string> | null>(null);
   const [selected, setSelected] = useState<Target | null>(null);
-  /** List regions in the loaded preview, and how many items each currently shows. */
+  /**
+   * List and card-set regions in the loaded preview, and what each currently
+   * shows: a list's item count, or a card set's shown ids. A region is drawn
+   * again only when that changes.
+   */
   const regionsRef = useRef(new Map<string, ListRegion[]>());
-  const drawnRef = useRef(new WeakMap<Comment, number>());
+  const drawnRef = useRef(new WeakMap<Comment, string>());
   /** Marker of the text to focus in the page once a list change has been drawn. */
   const focusAfterDraw = useRef<string | null>(null);
   /**
@@ -290,7 +301,8 @@ function PageTextWorkspace({ route }: { route: string }) {
     prepare(doc);
     const regions = listRegionsIn(doc);
     regionsRef.current = regions;
-    for (const list of regions.values()) for (const region of list) drawnRef.current.set(region.start, drawnItemCount(region));
+    // Lists start from what the preview drew; card sets are left unset, so they are drawn once from the working state.
+    for (const list of page.lists) for (const region of regions.get(list.key) ?? []) drawnRef.current.set(region.start, String(drawnItemCount(region)));
     const visible = new Set<string>();
     doc.querySelectorAll<HTMLElement>(`[${EDITABLE_ATTRIBUTE}]`).forEach((span) => {
       if (span.getClientRects().length) visible.add(targetOf(span).key);
@@ -309,10 +321,19 @@ function PageTextWorkspace({ route }: { route: string }) {
     for (const list of page.lists) {
       const items = listItems(list, text);
       for (const region of regionsRef.current.get(list.key) ?? []) {
-        if (drawnRef.current.get(region.start) === items.length) continue;
+        if (drawnRef.current.get(region.start) === String(items.length)) continue;
         drawList(region, fillListForEditing(list, items, page, text));
-        drawnRef.current.set(region.start, items.length);
+        drawnRef.current.set(region.start, String(items.length));
         if (region.start.parentElement) prepare(region.start.parentElement);
+      }
+    }
+    // Card sets: drawn again whenever the shown cards or their order change.
+    for (const set of page.cardSets ?? []) {
+      const ids = shownCardIds(set, text);
+      for (const region of regionsRef.current.get(set.key) ?? []) {
+        if (drawnRef.current.get(region.start) === ids.join(",")) continue;
+        drawList(region, cardsHtml(set, ids));
+        drawnRef.current.set(region.start, ids.join(","));
       }
     }
     const byMarker = spansIn(doc);
@@ -369,6 +390,8 @@ function PageTextWorkspace({ route }: { route: string }) {
   const selectedIndex = selectedList && selected?.index !== undefined && selected.index < selectedItems.length ? selected.index : null;
   const changedFields = page.fields.filter((field) => fieldText(field, text) !== field.default).length;
   const changedLists = page.lists.filter((list) => !sameListItems(listItems(list, text), list.default)).length;
+  const cardSets = page.cardSets ?? [];
+  const changedCards = cardSets.some((set) => !sameArrangement(cardArrangement(set, text), cardArrangement(set, {})));
 
   /** Changes the selected item's list from the bar above the page, then puts the cursor on `focusIndex` there. */
   const changeSelectedList = (items: PageListItem[], focusIndex: number | null) => {
@@ -404,7 +427,7 @@ function PageTextWorkspace({ route }: { route: string }) {
       <div className="ws-status-row">
         <dl className="home-state">
           <div><dt>Visitors see</dt><dd>{published ? `Version published ${when(published.publishedAt)}` : "The built-in text (nothing published yet)"}</dd></div>
-          <div><dt>Changed from built-in</dt><dd>{changedFields === 1 ? "1 piece of text" : `${changedFields} pieces of text`}{changedLists ? `, ${changedLists === 1 ? "1 list" : `${changedLists} lists`}` : ""}</dd></div>
+          <div><dt>Changed from built-in</dt><dd>{changedFields === 1 ? "1 piece of text" : `${changedFields} pieces of text`}{changedLists ? `, ${changedLists === 1 ? "1 list" : `${changedLists} lists`}` : ""}{changedCards ? ", card order or visibility" : ""}</dd></div>
         </dl>
         <p className="home-status" role="status" aria-live="polite">{message}</p>
       </div>
@@ -462,6 +485,15 @@ function PageTextWorkspace({ route }: { route: string }) {
               ))}
             </fieldset>
           ))}
+          {cardSets.length ? (
+            <>
+              <h2 id="page-text-cards-heading">Cards</h2>
+              <p className="home-hint">Reorder cards or hide them. A hidden card leaves this page only; what it links to stays online.</p>
+              {cardSets.map((set) => (
+                <CardSetEditor key={set.key} set={set} arrangement={cardArrangement(set, text)} error={errors.find((error) => error.field === set.key)?.message} onChange={(arrangement) => updateCards(set.key, arrangement)} />
+              ))}
+            </>
+          ) : null}
           {onPage && page.lists.length ? (
             <>
               <h2 id="page-text-lists-heading">Lists</h2>
@@ -538,6 +570,84 @@ function accessibleName(page: EditablePage, target: Target): string {
   const list = page.lists.find((item) => item.key === target.key);
   if (!list) return "";
   return `${list.group}: ${list.label}, item ${target.index + 1}${isPlainList(list) ? "" : `, ${itemFieldLabel(target.sub ?? "")}`}`;
+}
+
+/**
+ * One card set in the side panel (#258): every card in order with Move up,
+ * Move down, and a Show checkbox, plus a reset to the built-in arrangement.
+ * Hidden cards stay in the list (marked) so they can be shown again and keep
+ * their place. The last shown card cannot be hidden. Focus follows a moved
+ * card and each change is announced.
+ *
+ * @param onChange Receives the full new arrangement.
+ */
+function CardSetEditor({ set, arrangement, error, onChange }: {
+  set: PageCardSet;
+  arrangement: PageCardArrangement;
+  error?: string;
+  onChange: (arrangement: PageCardArrangement) => void;
+}) {
+  const id = inputId(set.key);
+  const [announcement, setAnnouncement] = useState("");
+  /** Id of the control to focus once the change has rendered. */
+  const focusNext = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusNext.current) return;
+    document.getElementById(focusNext.current)?.focus();
+    focusNext.current = null;
+  });
+
+  const { order, hidden } = arrangement;
+  const names = new Map(set.cards.map((card) => [card.id, card.name]));
+  const shown = order.length - hidden.length;
+  const changed = !sameArrangement(arrangement, cardArrangement(set, {}));
+
+  const move = (from: number, to: number) => {
+    // Keep focus on the same direction's button while it can still be used, so a card can be moved several places.
+    const direction = to < from ? "up" : "down";
+    const usable = direction === "up" ? to > 0 : to < order.length - 1;
+    focusNext.current = `${id}-${usable ? direction : direction === "up" ? "down" : "up"}-${to}`;
+    setAnnouncement(`${names.get(order[from])} moved to position ${to + 1} of ${order.length}.`);
+    onChange({ order: moved(order, from, to), hidden });
+  };
+  const setShown = (cardId: string, show: boolean) => {
+    setAnnouncement(`${names.get(cardId)} ${show ? "shown" : "hidden"}. ${shown + (show ? 1 : -1)} of ${order.length} cards shown.`);
+    onChange({ order, hidden: show ? hidden.filter((other) => other !== cardId) : [...hidden, cardId] });
+  };
+
+  return (
+    <details className="page-text-list" id={id} open>
+      <summary>{set.label} <span className="home-hint">({shown} of {order.length} shown{changed ? ", changed" : ""})</span></summary>
+      {error ? <p className="home-error">{error}</p> : null}
+      <ol>
+        {order.map((cardId, index) => {
+          const isHidden = hidden.includes(cardId);
+          const name = names.get(cardId) ?? cardId;
+          return (
+            <li key={cardId} className={isHidden ? "page-text-card-hidden" : undefined}>
+              <p className="page-text-card-name">{index + 1}. {name}{isHidden ? <span className="home-hint"> (hidden)</span> : null}</p>
+              <div className="page-text-item-actions">
+                <button type="button" className="home-remove" id={`${id}-up-${index}`} disabled={index === 0} aria-label={`Move ${name} up`} title="Move up" onClick={() => move(index, index - 1)}>↑</button>
+                <button type="button" className="home-remove" id={`${id}-down-${index}`} disabled={index === order.length - 1} aria-label={`Move ${name} down`} title="Move down" onClick={() => move(index, index + 1)}>↓</button>
+                <label className="page-text-card-show">
+                  {/* The last shown card stays shown, so the grid is never empty. */}
+                  <input type="checkbox" checked={!isHidden} disabled={!isHidden && shown === 1} aria-label={`Show ${name} on the page`} onChange={(event) => setShown(cardId, event.target.checked)} />
+                  Show
+                </label>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      {shown === 1 ? <p className="home-hint">At least one card stays shown.</p> : null}
+      {changed ? (
+        <div className="page-text-item-actions">
+          <button type="button" className="home-remove" onClick={() => { setAnnouncement("Cards reset to the built-in order, all shown."); onChange(cardArrangement(set, {})); }}>Reset cards</button>
+        </div>
+      ) : null}
+      <p className="page-text-announce" role="status">{announcement}</p>
+    </details>
+  );
 }
 
 /**
