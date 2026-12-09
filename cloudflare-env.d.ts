@@ -14,6 +14,10 @@ declare namespace Cloudflare {
     TURNSTILE_SECRET_KEY?: string;
     /** Salt for the hashed rate-limit key (Worker secret, never in Git). */
     INQUIRY_HASH_SALT?: string;
+    /** Refresh token of the Messenger's own Gmail grant (#251; Worker secret, never in Git). See docs/owner-inbox.md. */
+    MESSENGER_GOOGLE_REFRESH_TOKEN?: string;
+    /** Gmail label the Messenger reads (#251); defaults to `Messenger`. */
+    MESSENGER_GMAIL_LABEL?: string;
     /** `on` runs the Worker refresh cron for every source, Google included (#211, #212); production build var, off by default. */
     DASHBOARD_WORKER_REFRESH?: string;
     /** Read-only source tokens for the Worker refresh (#211; Worker secrets, never in Git). GITHUB_TOKEN_<OWNER> overrides GITHUB_TOKEN per owner. */

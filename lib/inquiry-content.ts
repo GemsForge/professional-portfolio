@@ -34,14 +34,19 @@ export const RATE_LIMIT = { max: 5, windowHours: 24 } as const;
 export const INQUIRY_TOPICS = ["A role or interview", "A client project", "Something else"] as const;
 export type InquiryTopic = (typeof INQUIRY_TOPICS)[number];
 
-export const INQUIRY_STATUSES = ["new", "triaged", "waiting", "replied", "closed", "spam"] as const;
+/**
+ * Message statuses. New, Needs reply (stored as `triaged`), and Replied are set
+ * automatically by the Messenger (#251, `lib/messenger-status.ts`); Closed and
+ * Spam are yours. `waiting` was retired in migration 0003 (it meant Replied);
+ * the database still allows it so a rolled-back Worker keeps working.
+ */
+export const INQUIRY_STATUSES = ["new", "triaged", "replied", "closed", "spam"] as const;
 export type InquiryStatus = (typeof INQUIRY_STATUSES)[number];
 
 /** Owner-facing status names. */
 export const STATUS_LABELS: Record<InquiryStatus, string> = {
   new: "New",
-  triaged: "Triaged",
-  waiting: "Waiting on them",
+  triaged: "Needs reply",
   replied: "Replied",
   closed: "Closed",
   spam: "Spam",
@@ -65,9 +70,10 @@ export type SubmissionCheck =
   | { ok: true; submission: InquirySubmission; honeypot: boolean; token: string }
   | { ok: false; errors: FieldError[] };
 
-const EMAIL = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[A-Za-z]{2,}$/;
-// Control characters other than tab and newline never belong in a message.
-const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+/** A reply-able address; shared with the Messenger email channel (#251). */
+export const EMAIL_PATTERN = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[A-Za-z]{2,}$/;
+/** Control characters other than tab and newline never belong in a message. */
+export const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 
 /**
  * Checks a Contact form submission from an untrusted source. Text is trimmed,
@@ -85,12 +91,12 @@ export function validateSubmission(input: unknown): SubmissionCheck {
   const topic = text(record.topic);
   const message = text(record.message);
   const errors: FieldError[] = [];
-  if (!name || name.length > LIMITS.name || CONTROL.test(name) || name.includes("\n")) {
+  if (!name || name.length > LIMITS.name || CONTROL_CHARS.test(name) || name.includes("\n")) {
     errors.push({ field: "name", message: `Enter your name (up to ${LIMITS.name} characters).` });
   }
-  if (!EMAIL.test(email) || email.length > LIMITS.email) errors.push({ field: "email", message: "Enter an email address I can reply to, like name@example.com." });
+  if (!EMAIL_PATTERN.test(email) || email.length > LIMITS.email) errors.push({ field: "email", message: "Enter an email address I can reply to, like name@example.com." });
   if (!(INQUIRY_TOPICS as readonly string[]).includes(topic)) errors.push({ field: "topic", message: "Choose what this is about." });
-  if (message.length < 10 || message.length > LIMITS.message || CONTROL.test(message)) {
+  if (message.length < 10 || message.length > LIMITS.message || CONTROL_CHARS.test(message)) {
     errors.push({ field: "message", message: `Write a message between 10 and ${LIMITS.message} characters.` });
   }
   if (record.consent !== true) errors.push({ field: "consent", message: "Agree to the storage note so I can keep your message and reply." });
@@ -135,13 +141,23 @@ export function validateOwnerUpdate(input: unknown): { ok: true; update: OwnerUp
  * visitor's address and a `Re:` subject filled in. Opening it sends nothing.
  */
 export function replyComposeUrl(inquiry: { email: string; topic: string; name: string }): string {
+  const subject = /^re:/i.test(inquiry.topic) ? inquiry.topic : `Re: ${inquiry.topic}`;
+  return gmailComposeUrl({ to: inquiry.email, subject, body: `Hi ${inquiry.name.split(/\s+/)[0]},\n\n` });
+}
+
+/**
+ * Gmail compose link signed in as `REPLY_FROM`. Used by the inbox reply and
+ * by Templates when the Messenger hands over a contact (#251). Opening it
+ * sends nothing; the owner reviews and sends in Gmail.
+ */
+export function gmailComposeUrl({ to, subject, body = "" }: { to: string; subject: string; body?: string }): string {
   const url = new URL("https://mail.google.com/mail/");
   url.searchParams.set("authuser", REPLY_FROM);
   url.searchParams.set("view", "cm");
   url.searchParams.set("fs", "1");
-  url.searchParams.set("to", inquiry.email);
-  url.searchParams.set("su", `Re: ${inquiry.topic}`);
-  url.searchParams.set("body", `Hi ${inquiry.name.split(/\s+/)[0]},\n\n`);
+  url.searchParams.set("to", to);
+  url.searchParams.set("su", subject);
+  if (body) url.searchParams.set("body", body);
   return url.toString();
 }
 

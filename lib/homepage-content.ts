@@ -7,10 +7,10 @@
  * bar handle, the stat counts, the photo greeting, and the highlight circles
  * under the header; #235) and which
  * project posts appear in the homepage grid (`hiddenPosts`; #93). Everything
- * else on the homepage stays in `static-source/index.html` and the project
+ * else on the homepage stays in `content/pages/home.ts` and the project
  * catalog (`scripts/project-catalog.mts`).
  *
- * Each profile field fills one slot in `static-source/index.html`, written as
+ * Each profile field fills one slot in the homepage (`components/pages/home.tsx`), written as
  * `<!--home:FIELD-->…<!--/home:FIELD-->`. The markup between the markers is the
  * built-in default; `applyHomepageContent` replaces it with escaped values.
  * `DEFAULT_HOMEPAGE_CONTENT` must render to exactly that default markup
@@ -77,8 +77,8 @@ export type CircleFill = keyof typeof CIRCLE_FILLS;
 
 /**
  * Experience stories in the homepage highlight dialog (`data-highlight-view`
- * in `static-source/index.html`). A circle may open one of them; otherwise it
- * follows its link. Story text itself stays in the page source.
+ * in `components/pages/home.tsx`). A circle may open one of them; otherwise it
+ * follows its link. Story text itself stays in `content/pages/home.ts`.
  */
 export const CIRCLE_STORIES = { adp: "ADP", gemsforge: "GemsForge", apprentice: "Apprenticeship", army: "Army National Guard" } as const;
 export type CircleStory = keyof typeof CIRCLE_STORIES;
@@ -248,7 +248,7 @@ export const HOMEPAGE_FIELD_LABELS: Record<(typeof HOMEPAGE_FIELDS)[number], str
 /** Editor and validation label for the project post visibility group (#93). */
 export const HIDDEN_POSTS_LABEL = "Project posts on the homepage";
 
-/** The homepage as shipped in `static-source/index.html`; used before anything is published. */
+/** The homepage as shipped in `content/pages/home.ts`; used before anything is published. */
 export const DEFAULT_HOMEPAGE_CONTENT: HomepageContent = {
   name: "Diamond Brown",
   role: "Software Engineer Analyst @ ADP",

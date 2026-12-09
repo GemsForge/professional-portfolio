@@ -21,6 +21,7 @@ import { PUBLISHED_CACHE_MS, publishedHomepage, siteContentRequest } from '../li
 import { PORTFOLIO_POSTS } from '../scripts/project-catalog.mts';
 // Owner requests use the active site's first owner, so they pass for any site (#165).
 import { SITE_CONFIG } from '../lib/site-config.mjs';
+import { siteSource } from "./site-page-source.mjs";
 
 /**
  * Homepage content editing (#158): validation, owner-only access, draft and
@@ -40,7 +41,7 @@ const site = 'https://www.gemsforge.com';
 const API = '/api/site-content/homepage';
 const owner = { 'oai-authenticated-user-id': 'owner-site-id', 'oai-authenticated-user-email': SITE_CONFIG.ownerEmails[0], Origin: site };
 const other = { 'oai-authenticated-user-id': 'other', 'oai-authenticated-user-email': 'other@example.com', Origin: site };
-const homeSource = await readFile(new URL('../static-source/index.html', import.meta.url), 'utf8');
+const homeSource = await siteSource('/');
 const pages = JSON.parse(await readFile(new URL('../lib/static-pages.json', import.meta.url), 'utf8'));
 const context = { homeHtml: pages['/'] };
 
@@ -196,7 +197,7 @@ test('the worker serves published content on the homepage and keeps the API owne
     readFile(new URL('../components/homepage-editor.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../hooks/use-homepage-editor.ts', import.meta.url), 'utf8'),
   ]);
-  assert.match(worker, /if\(route==='\/'\|\|route==='\/portfolio\/'\) return publishedHomepage\(env,page\)/);
+  assert.match(worker, /if\(route==='\/'\|\|route==='\/portfolio\/'\) return new Response\(await publishedHomepage\(env,page\)/);
   assert.match(worker, /return siteContentRequest\(request,env,\{homeHtml:/);
   assert.doesNotMatch(editor + hook, /from "[^"]*site-content-server/, 'the client bundle never imports the server module');
   assert.doesNotMatch(editor, /dangerouslySetInnerHTML/);

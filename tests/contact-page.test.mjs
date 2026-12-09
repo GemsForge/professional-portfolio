@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { siteSource } from "./site-page-source.mjs";
 
-const page = new URL("../static-source/contact/index.html", import.meta.url);
 test("contact page stays text-led and does not duplicate the profile photo", async () => {
-  const html = await readFile(page, "utf8");
+  const html = await siteSource("/contact/");
 
-  assert.match(html, /<h1>A useful conversation<br>starts here\.<\/h1>/);
+  assert.match(html, /<h1>A useful conversation<br\/?>starts here\.<\/h1>/);
   assert.match(html, /mailto:diamondbrown\.tech@gmail\.com/);
   assert.match(html, /href="https:\/\/www\.linkedin\.com\/in\/diamond-brown\/"/);
   assert.match(html, /href="https:\/\/www\.upwork\.com\/freelancers\/~0197547516c060948d\?mp_source=share"/);

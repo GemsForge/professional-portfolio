@@ -8,6 +8,7 @@ import { summarizeStudioStats, studioNextActions } from '../lib/studio-stats.ts'
 import { AVAILABLE_STUDIO_TOOLS, PLANNED_STUDIO_TOOLS, STUDIO_TOOLS, plannedStudioTool } from '../lib/studio-tools.ts';
 // Owner requests use the active site's first owner, so they pass for any site (#165).
 import { SITE_CONFIG } from '../lib/site-config.mjs';
+import { siteSource } from "./site-page-source.mjs";
 
 const site = 'https://www.gemsforge.com';
 const ownerHeaders = {
@@ -95,7 +96,7 @@ test('Manage Project Assets gives both upload steps the same panel and a clear W
 
 test('generated footer links to Admin without client-side identity checks', async () => {
   const [home, generatedPages, stylesheet] = await Promise.all([
-    readFile(new URL('../static-source/index.html', import.meta.url), 'utf8'),
+    siteSource('/'),
     readFile(new URL('../lib/static-pages.json', import.meta.url), 'utf8'),
     readFile(new URL('../static-source/assets/site.css', import.meta.url), 'utf8'),
   ]);
@@ -299,6 +300,12 @@ test('studio pages drop the public site section spacing without overriding panel
   assert.match(shell, /\.studio-main :where\(section\)\{padding-block:0\}/);
   const script = await readFile(new URL('../public/assets/manage-project-assets.js', import.meta.url), 'utf8');
   assert.match(script, /\.studio-crumbs \[aria-current\]/, 'switching Project assets panels renames the breadcrumb');
+});
+
+test('stacked studio pages start right under the menu, even when short (#251)', async () => {
+  const shell = await readFile(new URL('../components/studio-shell.css', import.meta.url), 'utf8');
+  // Without align-content:start the stacked grid shares spare height between the menu row and the page, so a short page's heading drops mid-screen.
+  assert.match(shell, /@media \(max-width:900px\)\{[^}]*\.studio-body\{grid-template-columns:1fr;align-content:start\}/);
 });
 
 test('the Dev Wiki library uses the GemsForge Studio frame and panel layout (#235)', async () => {

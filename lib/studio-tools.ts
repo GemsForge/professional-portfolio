@@ -134,12 +134,12 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
   {
     id: "inbox",
     icon: "inbox",
-    label: "Inbox",
-    description: "Triage messages from the Contact form, set the next action, and reply from the GemsForge address.",
+    label: "Messenger",
+    description: "Every message from the Contact form and email, one conversation per person, with statuses that update themselves. Reply from your Gmail.",
     href: "/admin/inbox",
     status: "available",
-    actionLabel: "Open the inbox",
-    issue: 167,
+    actionLabel: "Open the Messenger",
+    issue: 251,
   },
   {
     id: "dashboard",

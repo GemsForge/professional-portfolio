@@ -1,10 +1,10 @@
 /**
  * Owner inbox (#167): authorization, validation, spam and abuse controls,
  * persistence, retention, and that the public API never returns stored data.
- * D1 is stood in for by Node's built-in SQLite running the real migration.
+ * D1 is stood in for by Node's built-in SQLite running the real migrations in order.
  */
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { CONSENT_VERSION, REPLY_FROM, applyInquiryForm, monthsBefore, replyComposeUrl, validateSubmission } from '../lib/inquiry-content.ts';
@@ -12,9 +12,11 @@ import { inquiryConfigFor } from '../scripts/deploy-target.mjs';
 import { contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from '../lib/inquiry-server.ts';
 import { STUDIO_TOOLS } from '../lib/studio-tools.ts';
 import { isStudioAppRoute } from '../lib/studio-routes.ts';
+import { siteSource } from "./site-page-source.mjs";
 
 const site = 'https://www.gemsforge.com';
-const migration = await readFile(new URL('../migrations/0001_inquiries.sql', import.meta.url), 'utf8');
+const migrationsDir = new URL('../migrations/', import.meta.url);
+const migrations = await Promise.all((await readdir(migrationsDir)).filter((name) => name.endsWith('.sql')).sort().map((name) => readFile(new URL(name, migrationsDir), 'utf8')));
 const owner = { 'oai-authenticated-user-id': 'owner', 'oai-authenticated-user-email': 'diamondbrown79@gmail.com', Origin: site };
 const other = { 'oai-authenticated-user-id': 'other', 'oai-authenticated-user-email': 'other@example.com', Origin: site };
 
@@ -22,7 +24,7 @@ const other = { 'oai-authenticated-user-id': 'other', 'oai-authenticated-user-em
 function fakeD1() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec('PRAGMA foreign_keys = ON;');
-  sqlite.exec(migration);
+  for (const sql of migrations) sqlite.exec(sql);
   const statement = (sql, args = []) => ({
     bind: (...values) => statement(sql, values),
     first: async () => sqlite.prepare(sql).get(...args) ?? null,
@@ -211,7 +213,7 @@ test('the reply handoff writes from the GemsForge address and sends nothing', ()
 });
 
 test('the form is accessible, escaped, and sits after the Email Diamond link', async () => {
-  const contact = await readFile(new URL('../static-source/contact/index.html', import.meta.url), 'utf8');
+  const contact = await siteSource('/contact/');
   assert.ok(contact.indexOf('<!--inquiry-->') > contact.indexOf('Email Diamond'), 'email stays the first, fallback option');
   const html = applyInquiryForm(contact, 'key"><script>');
   for (const id of ['inquiry-name', 'inquiry-email', 'inquiry-topic', 'inquiry-message', 'inquiry-consent']) {
@@ -227,15 +229,15 @@ test('the inbox is an owner studio tool with a private route', () => {
   const tool = STUDIO_TOOLS.find((t) => t.id === 'inbox');
   assert.equal(tool?.href, '/admin/inbox');
   assert.equal(tool?.status, 'available');
-  assert.equal(tool?.issue, 167);
+  assert.equal(tool?.issue, 251, 'the inbox grew into the Messenger (#251)');
   assert.ok(isStudioAppRoute('/admin/inbox'));
 });
 
 test('the worker routes the inbox APIs before public pages and runs retention on a cron', async () => {
   const worker = await readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8');
-  assert.ok(worker.indexOf('url.pathname === INQUIRY_API') < worker.indexOf("const page = (pages"));
-  assert.ok(worker.indexOf('OWNER_INQUIRY_API') < worker.indexOf("const page = (pages"));
-  assert.match(worker, /route==='\/contact\/'\) return publishedContactPage\(env,page\)\.then\(\(html\)=>new Response\(contactPageWithInquiryForm\(env,html\)/);
+  assert.ok(worker.indexOf('url.pathname === INQUIRY_API') < worker.indexOf("const builtPage = (pages"));
+  assert.ok(worker.indexOf('OWNER_INQUIRY_API') < worker.indexOf("const builtPage = (pages"));
+  assert.match(worker, /route==='\/contact\/'\) return new Response\(contactPageWithInquiryForm\(env,await publishedContactPage\(env,page\)\)/);
   assert.match(worker, /async scheduled\([\s\S]*purgeExpiredInquiries/);
   const vite = await readFile(new URL('../vite.config.ts', import.meta.url), 'utf8');
   // Crons come from cronsFor (#211); the daily retention run is on every target.
@@ -289,12 +291,16 @@ test('the owner list pages through every inquiry, 50 at a time (#208 review)', a
   assert.equal((await (await ownerCall(env, '?before=junk')).json()).inquiries.length, 50, 'a malformed cursor reads the first page');
 });
 
-test('the inbox shows list, message and follow-up side by side (#235)', async () => {
-  const component = await readFile(new URL('../components/owner-inbox.tsx', import.meta.url), 'utf8');
+test('the Messenger is one column of cards that open in place, like the Capital Tax Pros inbox (#251)', async () => {
+  const component = await readFile(new URL('../components/owner-messenger.tsx', import.meta.url), 'utf8');
   const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
-  assert.match(component, /className="ws-grid ws-grid-inbox"/);
-  assert.match(component, /className="inbox-list-pane"/);
-  assert.match(component, /className="ws-inspector inbox-inspector"/);
-  // Breakpoint overrides must come after the base rule, or the three columns never stack on phones.
-  assert.ok(css.lastIndexOf('.ws-grid-inbox{grid-template-columns:minmax(0,1fr)') > css.indexOf('.ws-grid-inbox{grid-template-columns:minmax(260px'));
+  assert.match(component, /className="msgr-list"/);
+  assert.match(component, /className="msgr-head" aria-expanded=\{open\} aria-controls=\{bodyId\}/, 'each card head says whether it is open');
+  assert.match(component, /className="msgr-tabs" role="group"/);
+  assert.match(component, /aria-pressed=\{mode === value\}/, 'composer tabs report which one is chosen');
+  assert.doesNotMatch(component, /ws-grid-inbox|ws-inspector/, 'no three-column layout');
+  assert.doesNotMatch(css, /ws-grid-inbox|\.inbox-item/, 'old inbox styles are gone');
+  // Dark colors are set for both the system preference and the theme switch.
+  assert.match(css, /prefers-color-scheme:dark\)\{:root:not\(\[data-theme="light"\]\) \.messenger\{/);
+  assert.match(css, /:root\[data-theme="dark"\] \.messenger\{/);
 });

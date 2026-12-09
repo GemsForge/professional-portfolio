@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { siteSource } from "./site-page-source.mjs";
 import {
   applySocialMetadata,
   renderRobots,
@@ -52,7 +53,7 @@ test("worker redirects legacy routes before serving pages", async () => {
 test("about, contact, and projects have distinct meta descriptions", async () => {
   const descriptions = await Promise.all(
     ["about", "contact", "portfolio/projects"].map(async (route) => {
-      const html = await readFile(new URL(`../static-source/${route}/index.html`, import.meta.url), "utf8");
+      const html = await siteSource(`/${route}/`);
       return /<meta name="description" content="([^"]*)"/.exec(html)?.[1];
     }),
   );

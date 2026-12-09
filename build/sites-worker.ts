@@ -7,6 +7,7 @@ import { renderStudioNav, renderStudioTopbar } from "../lib/studio-nav";
 import {adminPageRequest,mediaRequest,ownerPageGate} from "../lib/media-server";
 import {knowledgeRequest,publicKnowledgeRequest} from "../lib/knowledge-server";
 import { SITE_CONTENT_API, publishedHomepage, siteContentRequest } from "../lib/site-content-server";
+import { PAGE_CONTENT_API, pageContentRequest, publishedPageText } from "../lib/page-content-server";
 import { PROMOTION_API } from "../lib/content-package";
 import { contentPromotionRequest } from "../lib/content-promotion-server";
 import { BOOKING_API } from "../lib/booking-content";
@@ -23,6 +24,9 @@ import { ownerDashboardRequest } from "../lib/owner-dashboard-server";
 import { REFRESH_CRON, groupForTime, refreshGroup, workerRefreshOn } from "../lib/owner-dashboard-refresh";
 import { googleConfigured } from "../lib/owner-dashboard-google";
 import { INQUIRY_API, OWNER_INQUIRY_API, contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from "../lib/inquiry-server";
+import { OWNER_MESSENGER_API, messengerOwnerRequest } from "../lib/messenger-server";
+import { confirmContactForm, syncMessengerGmail } from "../lib/messenger-gmail";
+import { MESSENGER_CRON } from "../lib/messenger-content";
 import {PROJECT_OPTIONS_HTML} from "../lib/project-registry.ts";
 import walkthroughSteps from "../lib/walkthrough-steps.json";
 import handler from "vinext/server/fetch-handler";
@@ -124,6 +128,10 @@ const site = {
     if(url.pathname === SITE_CONTENT_API || url.pathname.startsWith(SITE_CONTENT_API + '/')) {
       return siteContentRequest(request,env,{homeHtml:(pages as Record<string,string>)['/']}).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
     }
+    // Owner-only page text API (#257); drafts and previews never leave it.
+    if(url.pathname === PAGE_CONTENT_API || url.pathname.startsWith(PAGE_CONTENT_API + '/')) {
+      return pageContentRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
     // Owner-only content promotion between environments (#164); imports land as drafts only.
     if(url.pathname === PROMOTION_API || url.pathname.startsWith(PROMOTION_API + '/')) {
       const deploy = env as unknown as DeployVars;
@@ -131,7 +139,9 @@ const site = {
     }
     // Contact form submissions (#167): public, but the response never returns stored data.
     if(url.pathname === INQUIRY_API) {
-      return inquiryPublicRequest(request,env).catch(()=>Response.json({error:'Your message could not be sent. Please use Email Diamond instead.'},{status:500,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}}));
+      // The Messenger's confirmation email goes out after the visitor has their answer (#251).
+      const confirm = (submission: { email: string; name: string; topic: string }) => ctx.waitUntil(confirmContactForm(env, submission).catch((error) => console.error('Messenger: Contact form confirmation failed', error)));
+      return inquiryPublicRequest(request,env,undefined,undefined,confirm).catch(()=>Response.json({error:'Your message could not be sent. Please use Email Diamond instead.'},{status:500,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}}));
     }
     // Owner-only dashboard snapshot (#209); read-only, never cached, never public.
     if(url.pathname === OWNER_DASHBOARD_API || url.pathname.startsWith(OWNER_DASHBOARD_API + '/')) {
@@ -140,6 +150,10 @@ const site = {
     // Owner inbox API (#167); every request is owner-checked inside.
     if(url.pathname === OWNER_INQUIRY_API || url.pathname.startsWith(OWNER_INQUIRY_API + '/')) {
       return inquiryOwnerRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
+    // Messenger API (#251): conversations per sender; every request is owner-checked inside.
+    if(url.pathname === OWNER_MESSENGER_API || url.pathname.startsWith(OWNER_MESSENGER_API + '/')) {
+      return messengerOwnerRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
     }
     if(url.pathname === '/api/media' || url.pathname.startsWith('/api/media/')) {
       return mediaRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'no-store'}}));
@@ -162,16 +176,20 @@ const site = {
     // Retired public routes keep inbound links working via a permanent redirect.
     const legacyTarget = (LEGACY_REDIRECTS as Record<string,string>)[route];
     if (legacyTarget) return Response.redirect(new URL(legacyTarget, url).toString(), 301);
-    const page = (pages as Record<string,string>)[route];
-    if(page && (request.method==='GET'||request.method==='HEAD')) {
+    const builtPage = (pages as Record<string,string>)[route];
+    if(builtPage && (request.method==='GET'||request.method==='HEAD')) {
       const headers={'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=0, must-revalidate'};
       if(request.method==='HEAD') return new Response(null,{headers});
-      // The homepage and its /portfolio/ alias carry the owner's published profile content (#158).
-      if(route==='/'||route==='/portfolio/') return publishedHomepage(env,page).then((html)=>new Response(html,{headers}));
-      // The Contact page carries the owner's published booking button, if any (#168), and the
-      // message form once the inbox is fully set up (#167); each fills its own comment slot.
-      if(route==='/contact/') return publishedContactPage(env,page).then((html)=>new Response(contactPageWithInquiryForm(env,html),{headers}));
-      return new Response(page,{headers});
+      // Text the owner published in Site content replaces the built text (#257); without any, the built page is served.
+      return publishedPageText(env,route).then(async (text)=>{
+        const page = text ?? builtPage;
+        // The homepage and its /portfolio/ alias carry the owner's published profile content (#158).
+        if(route==='/'||route==='/portfolio/') return new Response(await publishedHomepage(env,page),{headers});
+        // The Contact page carries the owner's published booking button, if any (#168), and the
+        // message form once the inbox is fully set up (#167); each fills its own comment slot.
+        if(route==='/contact/') return new Response(contactPageWithInquiryForm(env,await publishedContactPage(env,page)),{headers});
+        return new Response(page,{headers});
+      });
     }
     let binding = ctx.props?.CONNECTORS;
     // Local preview emulates the same request-scoped capability. This branch and
@@ -220,6 +238,8 @@ export default {
   },
   /**
    * Crons (`cronsFor` in scripts/deploy-target.mjs):
+   * - Every 10 minutes, every target: the Messenger Gmail sync (#251). Does
+   *   nothing until the Messenger Google grant and `INQUIRIES_DB` exist.
    * - Daily: applies the #167 inbox retention rules. Does nothing until the
    *   `INQUIRIES_DB` database exists.
    * - Every 5 minutes, production only: refreshes one owner dashboard source
@@ -234,6 +254,13 @@ export default {
       const group = groupForTime(controller.scheduledTime);
       if (group === "cloudflare" && !googleConfigured(env)) console.error("Owner dashboard: Google access is not set up, so calendar, mail, work folders and the Sheet mappings are not refreshing. See docs/owner-dashboard-refresh.md.");
       ctx.waitUntil(refreshGroup(group, env).then(() => undefined));
+      return;
+    }
+    if (controller.cron === MESSENGER_CRON) {
+      // Messenger Gmail channel (#251): reads newly labelled mail. Does nothing until the Messenger grant and INQUIRIES_DB exist.
+      ctx.waitUntil(syncMessengerGmail(env)
+        .then((result) => { if (result.stored || Object.keys(result.skipped).length || result.note) console.log("Messenger: Gmail sync", result); })
+        .catch((error) => console.error("Messenger: Gmail sync failed", error instanceof Error ? error.message : error)));
       return;
     }
     if (env.INQUIRIES_DB) ctx.waitUntil(purgeExpiredInquiries(env.INQUIRIES_DB).then(() => undefined));

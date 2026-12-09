@@ -230,7 +230,7 @@ test('only https links are rendered, and dates use the owner’s time zone', () 
 
 test('the worker routes the dashboard API before public pages and the page is a studio tool', async () => {
   const worker = await readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8');
-  assert.ok(worker.indexOf('OWNER_DASHBOARD_API') < worker.indexOf('const page = (pages'));
+  assert.ok(worker.indexOf('OWNER_DASHBOARD_API') < worker.indexOf('const builtPage = (pages'));
   const { AVAILABLE_STUDIO_TOOLS } = await import('../lib/studio-tools.ts');
   assert.equal(AVAILABLE_STUDIO_TOOLS.find((tool) => tool.id === 'dashboard')?.href, '/admin/dashboard');
 });
