@@ -7,9 +7,11 @@ import {
   PAGE_LIST_MAX,
   cardArrangement,
   fieldText,
+  imageValue,
   itemText,
   listItems,
   sameArrangement,
+  sameImage,
   sameListItems,
   samePageValues,
   validatePageValues,
@@ -17,6 +19,7 @@ import {
   type PageCardArrangement,
   type PageDraft,
   type PageFieldError,
+  type PageImageValue,
   type PageList,
   type PageListItem,
   type PageValues,
@@ -86,6 +89,8 @@ function textFor(page: EditablePage, values: PageValues): PageValues {
     ...page.fields.map((field) => [field.key, fieldText(field, values)]),
     ...page.lists.map((list) => [list.key, shapedItems(list, listItems(list, values))]),
     ...(page.cardSets ?? []).map((set) => [set.key, cardArrangement(set, values)]),
+    // An image slot with nothing chosen and no image of its own (a drawing) has no entry.
+    ...(page.images ?? []).flatMap((image) => { const value = imageValue(image, values); return value ? [[image.key, value]] : []; }),
   ]);
 }
 
@@ -95,7 +100,17 @@ function editsIn(page: EditablePage, text: PageValues): PageValues {
     ...page.fields.filter((field) => fieldText(field, text) !== field.default).map((field) => [field.key, fieldText(field, text)]),
     ...page.lists.filter((list) => !sameListItems(listItems(list, text), list.default)).map((list) => [list.key, listItems(list, text)]),
     ...(page.cardSets ?? []).filter((set) => !sameArrangement(cardArrangement(set, text), cardArrangement(set, {}))).map((set) => [set.key, cardArrangement(set, text)]),
+    ...(page.images ?? []).filter((image) => !sameImage(imageValue(image, text), image.default)).map((image) => [image.key, imageValue(image, text)]),
   ]);
+}
+
+/** A published image in the owner's media library, as the image picker lists it. */
+export interface LibraryImage {
+  id: string;
+  /** `/api/media/<id>`: the only kind of address a chosen image may have. */
+  url: string;
+  alt: string;
+  published: boolean;
 }
 
 /**
@@ -123,6 +138,8 @@ export function usePageTextEditor(route: string) {
   const [published, setPublished] = useState<PageVersion | null>(null);
   const [versions, setVersions] = useState<PageHistoryItem[]>([]);
   const [created, setCreated] = useState<CreatedPage | null>(null);
+  /** Published media library images for the image picker; null if the library could not be read, undefined until asked for. */
+  const [library, setLibrary] = useState<LibraryImage[] | null | undefined>(undefined);
   const [status, setStatus] = useState<PageEditorStatus>("loading");
   const [message, setMessage] = useState("Loading this page's text…");
   const [errors, setErrors] = useState<PageFieldError[]>([]);
@@ -168,6 +185,26 @@ export function usePageTextEditor(route: string) {
   const updateList = useCallback((key: string, items: PageListItem[]) => {
     setText((current) => (items.length > PAGE_LIST_MAX ? current : { ...current, [key]: items }));
   }, []);
+
+  /** Chooses an image for an image slot; null goes back to what the layout shows on its own. */
+  const updateImage = useCallback((key: string, value: PageImageValue | null) => setText((current) => {
+    if (value) return { ...current, [key]: value };
+    const rest = { ...current };
+    delete rest[key];
+    return rest;
+  }), []);
+
+  // The media library is read only for a page that has images to choose. Drafts there are left out:
+  // an image must be published in Project assets before a page can show it to visitors.
+  const hasImages = !!page?.images?.length;
+  useEffect(() => {
+    if (!hasImages) return;
+    let active = true;
+    void requestJson<{ images: LibraryImage[] }>("/api/media?admin=1", { headers: { Accept: "application/json" }, cache: "no-store" }).then(({ data }) => {
+      if (active) setLibrary(data ? data.images.filter((image) => image.published) : null);
+    });
+    return () => { active = false; };
+  }, [hasImages]);
 
   /** Replaces a card set's arrangement (reorder, hide, show, reset). */
   const updateCards = useCallback((key: string, arrangement: PageCardArrangement) => setText((current) => ({ ...current, [key]: arrangement })), []);
@@ -279,5 +316,5 @@ export function usePageTextEditor(route: string) {
     setErrors([]);
   }, [baseline, page]);
 
-  return { page, text, draft, published, versions, created, unpublish, remove, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, updateCards, save, publish, restore, discard, reload: load };
+  return { page, text, draft, published, versions, created, library, updateImage, unpublish, remove, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, updateCards, save, publish, restore, discard, reload: load };
 }

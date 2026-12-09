@@ -38,7 +38,7 @@ export const PAGE_CONTENT_API = "/api/site-content/pages";
  *   the item's sub-field, or empty for a list of plain strings).
  * - `\uE006N\uE007`: card set N, where its cards go.
  */
-const TOKEN_PATTERN = /\uE000(\d+)\uE001|\uE002(\d+)\uE003|\uE004([^\uE005]*)\uE005|\uE006(\d+)\uE007/g;
+const TOKEN_PATTERN = /\uE000(\d+)\uE001|\uE002(\d+)\uE003|\uE004([^\uE005]*)\uE005|\uE006(\d+)\uE007|\uE008(\d+)\uE009|\uE00A(\d+)\uE00B|\uE00C(\d+)\uE00D/g;
 /** Any placeholder character; refused in page text. */
 const PLACEHOLDER_CHARS = /[\uE000-\uE01F]/;
 
@@ -60,6 +60,24 @@ export function itemSentinel(sub: string): string {
 /** The placeholder for card set `index` in a template. */
 export function cardSetSentinel(index: number): string {
   return `\uE006${index}\uE007`;
+}
+
+/**
+ * The placeholder for image `index` where choosing an image replaces other
+ * markup (a drawing): the whole region is `PageImage.filled` or `.empty`.
+ */
+export function imageSentinel(index: number): string {
+  return `\uE008${index}\uE009`;
+}
+
+/** The placeholder for image `index`'s address, always the whole value of an `<img src>`. */
+export function imageSrcSentinel(index: number): string {
+  return `\uE00A${index}\uE00B`;
+}
+
+/** The placeholder for image `index`'s alt text. */
+export function imageAltSentinel(index: number): string {
+  return `\uE00C${index}\uE00D`;
 }
 
 /**
@@ -152,10 +170,46 @@ export interface EditablePage {
   lists: PageList[];
   /** Arrangeable card sets, in card-set-placeholder order; left out on pages with none. */
   cardSets?: PageCardSet[];
+  /** Replaceable images, in image-placeholder order; only pages created from a layout have any. */
+  images?: PageImage[];
 }
 
 /** The parts of a page that filling and validation need. */
-export type PageShape = Pick<EditablePage, "fields" | "lists" | "cardSets">;
+export type PageShape = Pick<EditablePage, "fields" | "lists" | "cardSets" | "images">;
+
+/** An image as stored for a page: its address and the text read in its place. */
+export interface PageImageValue {
+  /** The layout's own image, or a media library image (`/api/media/<id>`). Never any other address. */
+  src: string;
+  alt: string;
+}
+
+/**
+ * An image on a created page that the owner can replace with one from the
+ * media library (#258). Built by scripts/render-case-studies.mjs from the
+ * layout's `images` in `PAGE_LAYOUTS`.
+ */
+export interface PageImage {
+  /** Key the chosen image is stored under, e.g. `project.image`. */
+  key: string;
+  group: string;
+  label: string;
+  /** What the layout shows until an image is chosen; null where it shows a drawing instead of an image. */
+  default: PageImageValue | null;
+  /**
+   * Set where choosing an image replaces other markup: the region with an
+   * image (holding this image's address and alt placeholders) and without.
+   */
+  filled?: string;
+  empty?: string;
+}
+
+/** Matches a media library image address; the same shape as `MEDIA_IMAGE_PATTERN` in lib/homepage-content.ts. */
+export const PAGE_MEDIA_IMAGE_PATTERN = /^\/api\/media\/[a-f0-9-]{36}$/;
+/** Longest alt text for a page image; the media library's own limit. */
+export const PAGE_IMAGE_ALT_MAX = 500;
+/** Marks an `<img>` the editor can swap in place; added only in the owner's edit preview. */
+export const IMAGE_ATTRIBUTE = "data-page-image";
 
 /**
  * A layout new pages can be made from in Studio (#258): a page template built
@@ -170,6 +224,8 @@ export interface PageLayout {
   template: string;
   fields: PageField[];
   lists: PageList[];
+  /** Images a page of this layout can replace from the media library. */
+  images?: PageImage[];
   /** Set when published pages of this layout get a card on an index page. */
   card?: PageLayoutCard;
   /** A choice made once when a page is created, e.g. a case study's focus. */
@@ -182,8 +238,10 @@ export interface PageLayoutCard {
   index: string;
   /** Field keys the card's text is read from. */
   fields: { meta: string; title: string; text: string; tags: string };
-  /** Image shown on an image card (the Projects page). */
+  /** Image shown on an image card (the Projects page) when the page has not chosen one. */
   image?: string;
+  /** Key of the page image (`PageLayout.images`) the card shows once one is chosen. */
+  imageSlot?: string;
 }
 
 /** A choice the "New page" form asks for; the picked option's value is stored with the page. */
@@ -232,7 +290,7 @@ export function layoutTemplate(layout: PageLayout, route: string): string {
 }
 
 /** Edited values keyed by field, list, or card-set key; anything left out shows its default. */
-export type PageValues = Record<string, string | PageListItem[] | PageCardArrangement>;
+export type PageValues = Record<string, string | PageListItem[] | PageCardArrangement | PageImageValue>;
 
 /** A saved private draft of one page's text. */
 export interface PageDraft {
@@ -310,6 +368,23 @@ export const listItems = (list: PageList, values: PageValues): PageListItem[] =>
   const value = values[list.key];
   return Array.isArray(value) ? value : list.default;
 };
+
+/** True for a value shaped like a page image (where its address points is not checked). */
+export function isImageValue(value: unknown): value is PageImageValue {
+  const candidate = value as PageImageValue | null;
+  return typeof candidate === "object" && candidate !== null && !Array.isArray(candidate) && typeof candidate.src === "string" && typeof candidate.alt === "string";
+}
+
+/** The image shown for an image slot: the chosen one, otherwise the layout's own (null where that is a drawing). */
+export function imageValue(image: PageImage, values: PageValues): PageImageValue | null {
+  const value = values[image.key];
+  return isImageValue(value) && value.src ? value : image.default;
+}
+
+/** True when two image choices show the same image with the same alt text. */
+export function sameImage(a: PageImageValue | null, b: PageImageValue | null): boolean {
+  return a?.src === b?.src && a?.alt === b?.alt;
+}
 
 /** True for a value shaped like a card arrangement (its ids are not checked). */
 function isArrangement(value: unknown): value is PageCardArrangement {
@@ -389,6 +464,19 @@ function fillPart(template: string, context: FillContext, scope: FillScope): str
       // Cards are finished markup from the build, placed as they are and not scanned for placeholders.
       const cards = cardsHtml(set, shownCardIds(set, scope.values));
       out += markupAllowed ? `<!--${listStartComment(set.key)}-->${cards}<!--${listEndComment(set.key)}-->` : cards;
+    } else if (match[5] !== undefined) {
+      const image = scope.page.images?.[Number(match[5])];
+      if (!image) continue;
+      // The region holds an image or the layout's drawing; either part is filled like the rest of the page.
+      const region = fillPart((imageValue(image, scope.values) ? image.filled : image.empty) ?? "", context, { ...scope, item: undefined });
+      out += markupAllowed ? `<!--${listStartComment(image.key)}-->${region}<!--${listEndComment(image.key)}-->` : region;
+    } else if (match[6] !== undefined || match[7] !== undefined) {
+      const image = scope.page.images?.[Number(match[6] ?? match[7])];
+      if (!image) continue;
+      const value = imageValue(image, scope.values);
+      if (match[7] !== undefined) out += escapeHtml(value?.alt ?? "");
+      // The address is the whole of a quoted `src`, so in the edit preview a marker attribute can follow it.
+      else out += escapeHtml(value?.src ?? "") + (scope.editing && context.insideTag ? `" ${IMAGE_ATTRIBUTE}="${escapeHtml(image.key)}` : "");
     } else if (scope.item) {
       const { list, index, value } = scope.item;
       const sub = match[3];
@@ -451,6 +539,15 @@ export function fillListForEditing(list: PageList, items: readonly PageListItem[
   return fillList(list, items, { insideTag: false, insideRawText: false }, { page, values, editing: true });
 }
 
+/**
+ * The edit-mode markup for an image that replaces other markup, as
+ * `fillTemplateForEditing` puts between its comments. The editor uses it to
+ * redraw the region when an image is chosen or removed.
+ */
+export function fillImageForEditing(image: PageImage, page: PageShape, values: PageValues): string {
+  return fillPart((imageValue(image, values) ? image.filled : image.empty) ?? "", { insideTag: false, insideRawText: false }, { page, values, editing: true });
+}
+
 /** Control characters, including line breaks: page text is single-line. */
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
@@ -509,6 +606,21 @@ function checkList(list: PageList, raw: unknown): { items: PageListItem[] } | { 
   return errors.length ? { errors } : { items };
 }
 
+/**
+ * Checks one chosen image. Its address must be the layout's own image or a
+ * media library image, never any other URL; whether that library image exists
+ * and is published is checked by the server, which can read the library.
+ */
+function checkImage(image: PageImage, raw: unknown): { value: PageImageValue } | { error: string } {
+  const name = `${image.group}: ${image.label}`;
+  if (!isImageValue(raw)) return { error: `${name} must be an image from the media library.` };
+  if (raw.src !== image.default?.src && !PAGE_MEDIA_IMAGE_PATTERN.test(raw.src)) return { error: `${name}: choose an image from the media library.` };
+  if (!raw.alt.trim()) return { error: `${name}: describe the image for people who cannot see it.` };
+  if (CONTROL.test(raw.alt) || PLACEHOLDER_CHARS.test(raw.alt)) return { error: `${name}: the description must be one line without special characters.` };
+  if (raw.alt.length > PAGE_IMAGE_ALT_MAX) return { error: `${name}: the description must be ${PAGE_IMAGE_ALT_MAX} characters or fewer.` };
+  return { value: { src: raw.src, alt: raw.alt } };
+}
+
 /** True when two arrangements show the same cards in the same order with the same ones hidden. */
 export function sameArrangement(a: PageCardArrangement, b: PageCardArrangement): boolean {
   return JSON.stringify([a.order, [...a.hidden].sort()]) === JSON.stringify([b.order, [...b.hidden].sort()]);
@@ -564,13 +676,19 @@ export function validatePageValues(
   const fields = new Map(page.fields.map((field) => [field.key, field]));
   const lists = new Map(page.lists.map((list) => [list.key, list]));
   const cardSets = new Map((page.cardSets ?? []).map((set) => [set.key, set]));
+  const images = new Map((page.images ?? []).map((image) => [image.key, image]));
   const values: PageValues = {};
   const errors: PageFieldError[] = [];
   for (const [key, raw] of Object.entries(input)) {
     const field = fields.get(key);
     const list = lists.get(key);
     const cardSet = cardSets.get(key);
-    if (field) {
+    const image = images.get(key);
+    if (image) {
+      const result = checkImage(image, raw);
+      if ("error" in result) errors.push({ field: key, message: result.error });
+      else if (!sameImage(result.value, image.default)) values[key] = result.value;
+    } else if (field) {
       const problem = textProblem(raw, `${field.group}: ${field.label}`);
       if (problem) errors.push({ field: key, message: problem });
       else if (raw !== field.default) values[key] = raw as string;
@@ -618,6 +736,7 @@ export function samePageValues(a: PageValues, b: PageValues): boolean {
   const normal = (values: PageValues) => JSON.stringify(Object.keys(values).sort().map((key) => {
     const value = values[key];
     if (Array.isArray(value)) return [key, value.map(normalItem)];
+    if (isImageValue(value)) return [key, [value.src, value.alt]];
     return [key, typeof value === "string" ? value : [value.order, [...value.hidden].sort()]];
   }));
   return normal(a) === normal(b);

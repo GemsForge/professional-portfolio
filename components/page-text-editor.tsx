@@ -17,7 +17,11 @@ import {
   cardArrangement,
   cardsHtml,
   fieldText,
+  IMAGE_ATTRIBUTE,
+  PAGE_IMAGE_ALT_MAX,
+  fillImageForEditing,
   fillListForEditing,
+  imageValue,
   itemErrorKey,
   itemFieldLabel,
   itemText,
@@ -25,6 +29,7 @@ import {
   listItems,
   listStartComment,
   sameArrangement,
+  sameImage,
   sameListItems,
   shownCardIds,
   type EditablePage,
@@ -32,9 +37,13 @@ import {
   type PageCardSet,
   type PageField,
   type PageFieldError,
+  type PageImage,
+  type PageImageValue,
   type PageList,
   type PageListItem,
 } from "@/lib/page-content";
+import type { LibraryImage } from "@/hooks/use-page-text-editor";
+import { ASSETS_MANAGER_PATH } from "@/lib/studio-routes";
 import { requestJson } from "@/lib/homepage-content";
 
 /** A page as the picker lists it. */
@@ -168,6 +177,61 @@ function targetOf(span: Element): Target {
   const key = span.getAttribute(EDITABLE_ATTRIBUTE) ?? "";
   const index = span.getAttribute(ITEM_ATTRIBUTE);
   return index === null ? { key } : { key, index: Number(index), sub: span.getAttribute(SUB_ATTRIBUTE) ?? "" };
+}
+
+/**
+ * Picker for one replaceable image on a created page (#258): the layout's own
+ * picture or drawing, or any published image from the media library, as a
+ * radio group with thumbnails. Choosing a library image copies its description
+ * as the alt text, which can then be edited for this page. No address can be
+ * typed, so a page can never point at an image outside the library.
+ *
+ * @param library Published library images; null if the library could not be read, undefined while loading.
+ * @param onChange Receives the chosen image, or null for the layout's own.
+ */
+function ImageSlotEditor({ image, value, library, error, onChange }: {
+  image: PageImage;
+  value: PageImageValue | null;
+  library: LibraryImage[] | null | undefined;
+  error?: string;
+  onChange: (value: PageImageValue | null) => void;
+}) {
+  const id = inputId(image.key);
+  const usesLayout = sameImage(value, image.default) || !value;
+  // An image chosen earlier stays listed even if it has since left the published library, so the owner can see what is set.
+  const options = [...(library ?? [])];
+  if (value && !usesLayout && !options.some((option) => option.url === value.src)) options.unshift({ id: value.src, url: value.src, alt: value.alt, published: false });
+  return (
+    <fieldset className="home-group" id={id} tabIndex={-1} aria-describedby={error ? `${id}-error` : undefined}>
+      <legend>{image.label}</legend>
+      {error ? <p className="home-error" id={`${id}-error`}>{error}</p> : null}
+      <div className="home-images page-text-images">
+        <label className="home-image-option">
+          <input type="radio" name={id} checked={usesLayout} onChange={() => onChange(null)} />
+          {/* eslint-disable-next-line @next/next/no-img-element -- a built-in site image, shown as a small thumbnail */}
+          {image.default ? <img src={image.default.src} alt="" width={64} height={64} loading="lazy" /> : null}
+          <span>{image.default ? "The layout's picture" : "The layout's illustration"}</span>
+        </label>
+        {options.map((option) => (
+          <label key={option.url} className="home-image-option">
+            <input type="radio" name={id} checked={!usesLayout && value?.src === option.url} onChange={() => onChange({ src: option.url, alt: option.alt })} />
+            {/* eslint-disable-next-line @next/next/no-img-element -- owner thumbnails come from the media API */}
+            <img src={option.url} alt="" width={64} height={64} loading="lazy" />
+            <span>{option.alt}{option.published ? "" : " (not published)"}</span>
+          </label>
+        ))}
+      </div>
+      {library === undefined ? <p className="home-hint">Loading your media library…</p> : null}
+      {library === null ? <p className="home-error">The media library could not be loaded. Reload to choose a picture.</p> : null}
+      {library && !library.length ? <p className="home-hint">No published pictures yet. Upload and publish one in Project assets, then reload.</p> : null}
+      {value && !usesLayout ? (
+        <div className="home-field">
+          <label htmlFor={`${id}-alt`}>Description for people who cannot see it</label>
+          <input id={`${id}-alt`} type="text" value={value.alt} maxLength={PAGE_IMAGE_ALT_MAX} onChange={(event) => onChange({ src: value.src, alt: event.target.value })} />
+        </div>
+      ) : null}
+    </fieldset>
+  );
 }
 
 /**
@@ -323,7 +387,7 @@ function moved<T>(items: readonly T[], from: number, to: number): T[] {
 /** One page: the click-to-edit preview, the panel for text not on the page, actions, and history. */
 function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (name: string) => void }) {
   const editor = usePageTextEditor(route);
-  const { page, text, draft, published, versions, created, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, updateCards } = editor;
+  const { page, text, draft, published, versions, created, library, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, updateCards, updateImage } = editor;
   const frameRef = useRef<HTMLIFrameElement>(null);
   const historyRef = useRef<HTMLDialogElement>(null);
   const actionsSlot = useStudioActionsSlot();
@@ -461,6 +525,22 @@ function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (na
         drawnRef.current.set(region.start, ids.join(","));
       }
     }
+    // Images: one that replaces other markup is drawn again in place; one the layout always shows is swapped on its <img>.
+    for (const image of page.images ?? []) {
+      const value = imageValue(image, text);
+      const signature = `${value?.src ?? ""}\n${value?.alt ?? ""}`;
+      for (const region of regionsRef.current.get(image.key) ?? []) {
+        if (drawnRef.current.get(region.start) === signature) continue;
+        drawList(region, fillImageForEditing(image, page, text));
+        drawnRef.current.set(region.start, signature);
+      }
+      if (image.filled === undefined && value) {
+        doc.querySelectorAll<HTMLImageElement>(`img[${IMAGE_ATTRIBUTE}="${CSS.escape(image.key)}"]`).forEach((element) => {
+          if (element.getAttribute("src") !== value.src) element.setAttribute("src", value.src);
+          if (element.alt !== value.alt) element.alt = value.alt;
+        });
+      }
+    }
     const byMarker = spansIn(doc);
     const mirror = (marker: string, value: string, changed: boolean) => {
       const invalid = errors.some((error) => error.field === marker);
@@ -516,6 +596,8 @@ function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (na
   const changedFields = page.fields.filter((field) => fieldText(field, text) !== field.default).length;
   const changedLists = page.lists.filter((list) => !sameListItems(listItems(list, text), list.default)).length;
   const cardSets = page.cardSets ?? [];
+  /** Images replaced with a media library picture (or given their own alt text). */
+  const changedImages = (page.images ?? []).filter((image) => !sameImage(imageValue(image, text), image.default)).length;
   const changedCards = cardSets.some((set) => !sameArrangement(cardArrangement(set, text), cardArrangement(set, {})));
 
   /** Changes the selected item's list from the bar above the page, then puts the cursor on `focusIndex` there. */
@@ -552,7 +634,7 @@ function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (na
       <div className="ws-status-row">
         <dl className="home-state">
           <div><dt>Visitors see</dt><dd>{published ? `Version published ${when(published.publishedAt)}` : created ? "Nothing yet: this page is not online until you publish it" : "The built-in text (nothing published yet)"}</dd></div>
-          <div><dt>Changed from built-in</dt><dd>{changedFields === 1 ? "1 piece of text" : `${changedFields} pieces of text`}{changedLists ? `, ${changedLists === 1 ? "1 list" : `${changedLists} lists`}` : ""}{changedCards ? ", card order or visibility" : ""}</dd></div>
+          <div><dt>Changed from built-in</dt><dd>{changedFields === 1 ? "1 piece of text" : `${changedFields} pieces of text`}{changedLists ? `, ${changedLists === 1 ? "1 list" : `${changedLists} lists`}` : ""}{changedImages ? `, ${changedImages === 1 ? "1 image" : `${changedImages} images`}` : ""}{changedCards ? ", card order or visibility" : ""}</dd></div>
         </dl>
         <p className="home-status" role="status" aria-live="polite">{message}</p>
       </div>
@@ -628,6 +710,15 @@ function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (na
               ))}
             </fieldset>
           ))}
+          {page.images?.length ? (
+            <>
+              <h2 id="page-text-images-heading">Images</h2>
+              <p className="home-hint">Choose a picture from your media library. Only pictures published in <a href={ASSETS_MANAGER_PATH} target="_blank" rel="noopener">Project assets (opens in a new tab)</a> are listed, because visitors can see only those.</p>
+              {page.images.map((image) => (
+                <ImageSlotEditor key={image.key} image={image} value={imageValue(image, text)} library={library} error={errors.find((error) => error.field === image.key)?.message} onChange={(value) => updateImage(image.key, value)} />
+              ))}
+            </>
+          ) : null}
           {cardSets.length ? (
             <>
               <h2 id="page-text-cards-heading">Cards</h2>

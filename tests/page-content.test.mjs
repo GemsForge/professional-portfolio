@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { PAGE_LIST_MAX, layoutPrefix, layoutTemplate, cardArrangement, cardSetSentinel, cardsHtml, escapeHtml, fieldLabel, fillListForEditing, fillTemplate, fillTemplateForEditing, itemSentinel, listSentinel, pageStorageId, sameListItems, samePageValues, sentinel, usablePageValues, validatePageValues } from '../lib/page-content.ts';
+import { IMAGE_ATTRIBUTE, PAGE_LIST_MAX, fillImageForEditing, layoutPrefix, layoutTemplate, cardArrangement, cardSetSentinel, cardsHtml, escapeHtml, fieldLabel, fillListForEditing, fillTemplate, fillTemplateForEditing, itemSentinel, listSentinel, pageStorageId, sameListItems, samePageValues, sentinel, usablePageValues, validatePageValues } from '../lib/page-content.ts';
 import { PUBLISHED_PAGE_CACHE_MS, isStoredPageRoute, pageContentRequest, createdProjectCard, publishedCreatedPages, publishedPageText, storedPageResponse, workIndexWithCreatedPages } from '../lib/page-content-server.ts';
 import { SITE_CONFIG } from '../lib/site-config.mjs';
 import { PROJECT_FOCUS_LABELS, renderProjectCard } from '../scripts/project-catalog.mts';
@@ -830,4 +830,126 @@ test('a published case study joins the Projects page cards and can be arranged, 
   assert.equal((await (await call(env, pageApi(projectsRoute))).json()).published.values.cardOrder, undefined);
   // A new save that still names the removed card is refused.
   assert.equal((await save(env, { cardOrder: { order: first, hidden: [] } }, projectsRoute)).status, 400);
+});
+
+const mediaId = (n) => `00000000-0000-4000-8000-00000000000${n}`;
+const mediaSrc = (n) => `/api/media/${mediaId(n)}`;
+/** Puts a media library record in the bucket, as lib/media-server.ts stores them. */
+const addMedia = (env, n, record) => env.BUCKET.put(`portfolio/records/${mediaId(n)}.json`, JSON.stringify({ id: mediaId(n), kind: 'image', contentType: 'image/png', alt: 'Library alt', published: true, ...record }));
+
+test('layout images are placeholders that reproduce the component with any library image', () => {
+  const [project] = caseStudy.images;
+  assert.deepEqual(project, { key: 'project.image', group: 'Images', label: 'Project image', default: { src: '/assets/collaboration.png', alt: 'Illustration of people working together on a project.' } });
+  // Its alt text belongs to the image, not to the text fields.
+  assert.ok(!caseStudy.fields.some((field) => /image/i.test(field.key)));
+  const chosen = { src: mediaSrc(1), alt: 'A <terminal> & "prompt"' };
+  const study = fillTemplate(caseStudy.template, caseStudy, { 'project.image': chosen });
+  assert.ok(study.includes(`<img src="${mediaSrc(1)}" alt="A &lt;terminal&gt; &amp; &quot;prompt&quot;" width="330" height="330"/>`));
+  assert.ok(!study.includes('/assets/collaboration.png'));
+  assert.equal(fillTemplate(caseStudy.template, caseStudy).split('/assets/collaboration.png').length, 2);
+
+  // On a career page a chosen picture takes the illustration's place; without one the drawing stays.
+  const career = templates.layouts.career;
+  const [visual] = career.images;
+  assert.deepEqual([visual.key, visual.default], ['visual.image', null]);
+  assert.match(visual.empty, /^<svg[^]*<\/svg>$/);
+  const plain = fillTemplate(career.template, career);
+  assert.ok(plain.includes(`<div class="project-visual">${visual.empty}<span class="visual-label">`));
+  const withPicture = fillTemplate(career.template, career, { 'visual.image': chosen });
+  assert.ok(withPicture.includes(`<div class="project-visual"><img src="${mediaSrc(1)}" alt="A &lt;terminal&gt; &amp; &quot;prompt&quot;" loading="lazy"/><span class="visual-label">`));
+  assert.equal(withPicture.replace(/<img src="\/api[^>]*>/, visual.empty), plain);
+  for (const html of [study, plain, withPicture]) assert.doesNotMatch(html, /[-]/);
+
+  // The edit preview marks each image so the editor can swap it in place; visitors never get the marker.
+  const editing = fillTemplateForEditing(caseStudy.template, caseStudy, { 'project.image': chosen });
+  assert.ok(editing.includes(`<img src="${mediaSrc(1)}" ${IMAGE_ATTRIBUTE}="project.image" alt=`));
+  assert.ok(!study.includes(IMAGE_ATTRIBUTE));
+  const editingCareer = fillTemplateForEditing(career.template, career, { 'visual.image': chosen });
+  assert.ok(editingCareer.includes(`<!--page-list:visual.image-->${fillImageForEditing(visual, career, { 'visual.image': chosen })}<!--/page-list:visual.image-->`));
+  assert.equal(fillImageForEditing(visual, career, {}), visual.empty);
+  assert.match(fillImageForEditing(visual, career, { 'visual.image': chosen }), new RegExp(`^<img src="${mediaSrc(1)}" ${IMAGE_ATTRIBUTE}="visual\\.image" alt=`));
+});
+
+test('an image can only be the layout\'s own or one from the media library', () => {
+  const check = (value, page = caseStudy) => validatePageValues({ [page.images[0].key]: value }, page);
+  const alt = 'A picture';
+  assert.deepEqual(check({ src: mediaSrc(1), alt }), { ok: true, values: { 'project.image': { src: mediaSrc(1), alt } } });
+  // Choosing the layout's own image stores nothing; its alt text can still be changed.
+  assert.deepEqual(check(caseStudy.images[0].default), { ok: true, values: {} });
+  assert.deepEqual(check({ src: '/assets/collaboration.png', alt }).values, { 'project.image': { src: '/assets/collaboration.png', alt } });
+  for (const src of ['https://evil.example/x.png', '//evil.example/x.png', '/assets/systems.png', '/api/media/../secret', `${mediaSrc(1)}?x=1`, `${mediaSrc(1)}" onerror="alert(1)`, 'javascript:alert(1)', 'data:image/png;base64,AAAA', '']) {
+    assert.equal(check({ src, alt }).ok, false, src);
+  }
+  for (const bad of ['text', null, [], { src: mediaSrc(1) }, { src: mediaSrc(1), alt: '' }, { src: mediaSrc(1), alt: '   ' }, { src: mediaSrc(1), alt: 'a\nb' }, { src: mediaSrc(1), alt: 'x'.repeat(501) }]) {
+    assert.equal(check(bad).ok, false, JSON.stringify(bad));
+  }
+  // An optional image has no layout image to fall back on, so only a library image is accepted.
+  const career = templates.layouts.career;
+  assert.equal(check({ src: mediaSrc(1), alt }, career).ok, true);
+  assert.equal(check({ src: '/assets/collaboration.png', alt }, career).ok, false);
+  // Code-defined pages have no image slots, and a stored value that stopped being valid is dropped on its own.
+  assert.equal(validatePageValues({ 'project.image': { src: mediaSrc(1), alt } }, about).ok, false);
+  assert.deepEqual(usablePageValues({ 'project.image': { src: 'https://evil.example/x.png', alt }, 'project.name': 'Kept' }, caseStudy).values, { 'project.name': 'Kept' });
+  assert.ok(samePageValues({ a: { src: mediaSrc(1), alt } }, { a: { alt, src: mediaSrc(1) } }));
+  assert.ok(!samePageValues({ a: { src: mediaSrc(1), alt } }, { a: { src: mediaSrc(1), alt: 'Other' } }));
+});
+
+test('a chosen image must be a published library image, and shows on the page and its card', async () => {
+  const env = { BUCKET: new Bucket() };
+  const route = '/portfolio/projects/acme-cli/';
+  await create(env, { layout: 'case-study', slug: 'acme-cli', name: 'Acme CLI', choice: 'automation' });
+  const image = (n, alt = 'The CLI running') => ({ 'project.name': 'Acme CLI', 'project.image': { src: mediaSrc(n), alt } });
+  const imageError = async (response) => { const body = await response.json(); return [response.status, body.errors?.[0]?.field, body.errors?.[0]?.message]; };
+  await addMedia(env, 2, { published: false });
+  await addMedia(env, 3, { kind: 'document', contentType: 'application/pdf' });
+  // Missing, draft, and non-image records are all refused when saving.
+  for (const [n, reason] of [[9, /no longer in the media library/], [2, /not published in Project assets/], [3, /no longer in the media library/]]) {
+    const [status, field, message] = await imageError(await save(env, image(n), route));
+    assert.deepEqual([status, field], [400, 'project.image'], String(n));
+    assert.match(message, reason);
+  }
+  await addMedia(env, 1, {});
+  const { draft } = await (await save(env, image(1), route)).json();
+  assert.deepEqual(draft.values['project.image'], { src: mediaSrc(1), alt: 'The CLI running' });
+  // Unpublished in Project assets after the save: publishing is refused, and nothing goes online.
+  await addMedia(env, 1, { published: false });
+  const [status, field] = await imageError(await call(env, pageApi(route, 'publish'), { method: 'POST', body: { savedAt: draft.savedAt } }));
+  assert.deepEqual([status, field], [400, 'project.image']);
+  assert.equal(await storedPageResponse(env, route), null);
+
+  await addMedia(env, 1, {});
+  assert.equal((await call(env, pageApi(route, 'publish'), { method: 'POST', body: { savedAt: draft.savedAt } })).status, 200);
+  let now = Date.now();
+  const html = await (await storedPageResponse(env, route, (now += 60_000))).text();
+  assert.ok(html.includes(`<img src="${mediaSrc(1)}" alt="The CLI running" width="330" height="330"/>`));
+  assert.ok(!html.includes(IMAGE_ATTRIBUTE));
+  // Its Projects card shows the same picture.
+  const [stored] = await publishedCreatedPages(env, (now += 60_000));
+  assert.equal(stored.published.card.image, mediaSrc(1));
+  assert.ok(createdProjectCard(stored).includes(`<img src="${mediaSrc(1)}" alt="" loading="lazy">`));
+  assert.ok((await publishedPageText(env, '/portfolio/projects/', (now += 60_000))).includes(`<img src="${mediaSrc(1)}" alt="" loading="lazy">`));
+  // A hand-edited list cannot put any other address on a card.
+  assert.ok(createdProjectCard({ ...stored, published: { at: '', card: { ...stored.published.card, image: 'https://evil.example/x.png' } } }).includes(`<img src="${caseStudy.card.image}" alt=""`));
+
+  // The edit preview carries the marker and the chosen picture.
+  const preview = await (await call(env, `${pageApi(route, 'preview')}&source=draft&mode=edit`)).text();
+  assert.ok(preview.includes(`<img src="${mediaSrc(1)}" ${IMAGE_ATTRIBUTE}="project.image" alt="The CLI running"`));
+
+  // Going back to the layout's picture clears the stored choice and the card image.
+  const back = await (await save(env, { 'project.name': 'Acme CLI' }, route)).json();
+  await call(env, pageApi(route, 'publish'), { method: 'POST', body: { savedAt: back.draft.savedAt } });
+  const [reset] = await publishedCreatedPages(env, (now += 60_000));
+  assert.equal(reset.published.card.image, undefined);
+  assert.ok((await (await storedPageResponse(env, route, (now += 60_000))).text()).includes('<img src="/assets/collaboration.png"'));
+
+  // A career page's picture replaces the drawing on the page and on its Work card.
+  const careerRoute = '/work/acme/';
+  await create(env, { layout: 'career', slug: 'acme', name: 'Acme' });
+  const saved = await (await save(env, { heading: 'Acme', 'visual.image': { src: mediaSrc(1), alt: 'Dashboard' } }, careerRoute)).json();
+  await call(env, pageApi(careerRoute, 'publish'), { method: 'POST', body: { savedAt: saved.draft.savedAt } });
+  const careerHtml = await (await storedPageResponse(env, careerRoute, (now += 60_000))).text();
+  assert.ok(careerHtml.includes(`<div class="project-visual"><img src="${mediaSrc(1)}" alt="Dashboard" loading="lazy"/>`));
+  assert.doesNotMatch(careerHtml.split('<main')[1], /<svg/);
+  const work = await workIndexWithCreatedPages(env, pages['/work/'], (now += 60_000));
+  assert.ok(work.includes(`<a href="/work/acme/" class="project-visual" tabindex="-1" aria-hidden="true"><img src="${mediaSrc(1)}" alt="" loading="lazy"></a>`));
 });

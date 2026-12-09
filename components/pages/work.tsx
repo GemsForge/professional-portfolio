@@ -75,7 +75,8 @@ export function WorkDetailPage({ content }: { content: WorkDetailContent }) {
         <div className="project-page">
           <div>
             <div className="project-visual" style={background}>
-              <Illustration />
+              {/* A picture chosen in Studio (#258) takes the illustration's place. */}
+              {content.visual.image ? <img src={content.visual.image.src} alt={content.visual.image.alt} loading="lazy" /> : <Illustration />}
               <span className="visual-label">{content.visual.label}</span>
             </div>
             <aside className="evidence-note"><strong>{content.evidence.title}</strong>{content.evidence.text}</aside>

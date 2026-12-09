@@ -38,7 +38,11 @@ export interface WorkDetailContent {
   tags: string;
   /** Headline wins shown before the role detail. */
   impact?: { label: string; cards: ImpactCard[] };
-  visual: { illustration: WorkIllustration; label: string; background?: string };
+  /**
+   * `image` shows a picture in place of the illustration. Code-defined pages
+   * leave it out; a page created in Studio (#258) sets it from the media library.
+   */
+  visual: { illustration: WorkIllustration; label: string; background?: string; image?: { src: string; alt: string } };
   evidence: { title: string; text: string };
   sections: TitledText[];
   /** Closing note on what proof of work is still to come. */

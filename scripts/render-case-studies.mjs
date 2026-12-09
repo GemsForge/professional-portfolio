@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { DEFAULT_HOMEPAGE_CONTENT, applyHomepageContent } from "../lib/homepage-content.ts";
-import { escapeHtml, fieldLabel, fillTemplate, itemSentinel, listSentinel, sentinel } from "../lib/page-content.ts";
+import { escapeHtml, fieldLabel, fillTemplate, imageAltSentinel, imageSentinel, imageSrcSentinel, itemSentinel, listSentinel, sentinel } from "../lib/page-content.ts";
 
 /**
  * Folders compiled for the case studies: the components with their `index.ts`
@@ -212,6 +212,38 @@ function withStrings(content, paths, replace) {
   return copy;
 }
 
+/** A deep copy of `content` with `value` at the dot-separated `path`, creating objects on the way (for an optional image). */
+function withValue(content, path, value) {
+  const copy = structuredClone(content);
+  const keys = path.split(".");
+  let node = copy;
+  for (const key of keys.slice(0, -1)) node = node[key] ??= {};
+  node[keys.at(-1)] = value;
+  return copy;
+}
+
+/** `content` with image `index`'s address and alt text replaced by their placeholders. */
+const withImagePlaceholders = (content, image, index) => withValue(withValue(content, image.src, imageSrcSentinel(index)), image.alt, imageAltSentinel(index));
+
+/** A media library address used only to check that an image template reproduces a render. */
+const PROBE_IMAGE = { src: "/api/media/00000000-0000-4000-8000-000000000000", alt: "Probe image & \"alt\"" };
+
+/**
+ * The region of a page that differs between a render without an optional
+ * image (`without`) and one with it (`withImage`), widened to whole tags:
+ * what the page shows instead of the image, and the image's own markup.
+ */
+function findImageRegion(without, withImage) {
+  let start = 0;
+  while (start < without.length && without[start] === withImage[start]) start += 1;
+  let endFromEnd = 0;
+  while (endFromEnd < without.length - start && endFromEnd < withImage.length - start && without.at(-1 - endFromEnd) === withImage.at(-1 - endFromEnd)) endFromEnd += 1;
+  // Both edges move outward until they sit between tags in both renders.
+  while (start > 0 && !(inPageText(without, start) && inPageText(withImage, start))) start -= 1;
+  while (endFromEnd > 0 && !(inPageText(without, without.length - endFromEnd) && inPageText(withImage, withImage.length - endFromEnd))) endFromEnd -= 1;
+  return { start, endFromEnd, empty: without.slice(start, without.length - endFromEnd), filled: withImage.slice(start, withImage.length - endFromEnd) };
+}
+
 /** Probe text for item `index`'s `sub` field while finding a list's pattern; never valid page text. */
 const probeText = (index, sub) => `${index}.${sub}`;
 const PROBE_PATTERN = /(\d+)\.([^]*)/g;
@@ -327,7 +359,7 @@ export async function renderSitePages(projects) {
     const { SITE_PAGES, PAGE_LAYOUTS } = await import(pathToFileURL(path.join(outDir, "components/pages/index.js")).href);
     const pages = new Map();
     // Layouts for Studio-created pages (#258) are rendered like pages, at their stand-in route, and marked.
-    const layouts = Object.entries(PAGE_LAYOUTS).map(([id, layout]) => [layout.route, { ...layout.entry, layout: { id, name: layout.name, card: layout.card, choice: layout.choice } }]);
+    const layouts = Object.entries(PAGE_LAYOUTS).map(([id, layout]) => [layout.route, { ...layout.entry, images: layout.images, layout: { id, name: layout.name, card: layout.card, choice: layout.choice } }]);
     for (const [route, entry] of [...Object.entries(SITE_PAGES), ...layouts]) {
       const render = (content) => {
         let html = restoreHtmlComments(stripImagePreloads(renderToStaticMarkup(entry.render(content, projects))));
@@ -342,7 +374,9 @@ export async function renderSitePages(projects) {
       const listCandidates = listPaths(entry.content).filter((path) => findListPattern(render, entry.content, path, listItemKeys(valueAt(entry.content, path))));
       const listKeys = new Set(listCandidates.map((path) => path.join(".")));
 
-      const editable = textPaths(entry.content, [], listKeys).filter((path) => {
+      // Images the owner can replace (#258), declared by a layout. An image's alt text belongs to it, not to the text fields.
+      const declaredImages = entry.images ?? [];
+      const editable = textPaths(entry.content, [], new Set([...listKeys, ...declaredImages.map((image) => image.alt)])).filter((path) => {
         const marker = sentinel(0);
         try {
           const probe = render(withStrings(entry.content, [path], () => marker));
@@ -357,26 +391,47 @@ export async function renderSitePages(projects) {
       });
       // With every text field as a placeholder, find each list's pattern again (so its parts carry those
       // placeholders too), then cut each list's region out of the page in favour of one list placeholder.
-      const base = withStrings(entry.content, editable, (path) => sentinel(editable.indexOf(path)));
+      let base = withStrings(entry.content, editable, (path) => sentinel(editable.indexOf(path)));
+      // An image the layout always shows is a placeholder in its `<img>`; an optional one is a region, cut out below.
+      declaredImages.forEach((image, index) => { if (!image.optional) base = withImagePlaceholders(base, image, index); });
       let template = render(base);
       const lists = [];
       const regions = [];
+      const images = declaredImages.map((image, index) => {
+        const slot = { key: image.key, group: "Images", label: image.label };
+        if (!image.optional) {
+          const src = imageSrcSentinel(index);
+          const uses = template.split(src).length - 1;
+          if (!uses || uses !== template.split(`src="${src}"`).length - 1) throw new Error(`The ${image.key} image on ${route} must be used only as an <img src>.`);
+          return { ...slot, default: { src: valueAt(entry.content, image.src.split(".")), alt: valueAt(entry.content, image.alt.split(".")) } };
+        }
+        const region = findImageRegion(template, render(withImagePlaceholders(base, image, index)));
+        if (!region.filled.includes(`src="${imageSrcSentinel(index)}"`)) throw new Error(`The optional ${image.key} image on ${route} does not render as an <img src>.`);
+        regions.push({ start: region.start, end: template.length - region.endFromEnd, token: imageSentinel(index) });
+        return { ...slot, default: null, filled: region.filled, empty: region.empty };
+      });
       for (const path of listCandidates) {
         const key = path.join(".");
         const itemKeys = listItemKeys(valueAt(entry.content, path));
         const pattern = findListPattern(render, base, path, itemKeys);
         if (!pattern) throw new Error(`The ${key} list on ${route} stopped repeating cleanly once its text fields became placeholders.`);
-        regions.push({ start: pattern.start, end: template.length - pattern.endFromEnd, index: lists.length });
+        regions.push({ start: pattern.start, end: template.length - pattern.endFromEnd, token: listSentinel(lists.length) });
         lists.push({ key, ...fieldLabel(key), itemKeys, default: valueAt(entry.content, path), empty: pattern.empty, head: pattern.head, each: pattern.each, tail: pattern.tail });
       }
       regions.sort((a, b) => b.start - a.start);
       regions.forEach((region, i) => {
         const next = regions[i - 1];
-        if (next && region.end > next.start) throw new Error(`Two editable lists overlap on ${route}.`);
-        template = template.slice(0, region.start) + listSentinel(region.index) + template.slice(region.end);
+        if (next && region.end > next.start) throw new Error(`Two editable regions overlap on ${route}.`);
+        template = template.slice(0, region.start) + region.token + template.slice(region.end);
       });
-      if (fillTemplate(template, { fields, lists }) !== html) throw new Error(`The editable template for ${route} does not reproduce the page.`);
-      pages.set(route, { html, template, fields, lists, ...(entry.layout ? { layout: entry.layout } : {}) });
+      const shape = { fields, lists, images };
+      if (fillTemplate(template, shape) !== html) throw new Error(`The editable template for ${route} does not reproduce the page.`);
+      // With an image chosen, the template must give exactly what the component renders for that image.
+      declaredImages.forEach((image) => {
+        const expected = render(withValue(withValue(entry.content, image.src, PROBE_IMAGE.src), image.alt, PROBE_IMAGE.alt));
+        if (fillTemplate(template, shape, { [image.key]: PROBE_IMAGE }) !== expected) throw new Error(`The ${image.key} image template for ${route} does not reproduce the page.`);
+      });
+      pages.set(route, { html, template, fields, lists, ...(images.length ? { images } : {}), ...(entry.layout ? { layout: entry.layout } : {}) });
     }
     return pages;
   });

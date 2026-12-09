@@ -801,6 +801,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .page-text-list summary:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .page-text-list ol{display:grid;gap:12px;margin:8px 0;padding:0;list-style:none}
 .page-text-list li{display:grid;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.page-text-images img{border-radius:8px;object-fit:contain;background:var(--surface-3)}
 .page-text-new{max-width:520px;margin:0 0 12px}
 .page-text-new form{margin-top:8px}
 .page-text-created{display:grid;gap:4px;margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}

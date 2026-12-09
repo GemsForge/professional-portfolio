@@ -42,6 +42,9 @@ import {
   PAGE_SLUG_PATTERN,
   escapeHtml,
   fieldText,
+  PAGE_MEDIA_IMAGE_PATTERN,
+  imageValue,
+  isImageValue,
   fillTemplate,
   fillTemplateForEditing,
   layoutPrefix,
@@ -92,6 +95,8 @@ export interface CreatedPageCard {
   title: string;
   text: string;
   tags: string;
+  /** The media library image the page chose for the layout's card image; left out while it uses the layout's own. */
+  image?: string;
 }
 
 /** The list of pages created in Studio. Rewritten as a whole, guarded by its etag. */
@@ -124,7 +129,7 @@ interface ResolvedPage {
 /** The editable definition of a created page: its layout's fields and lists at its own route. */
 function storedDefinition(stored: StoredPage): ResolvedPage {
   const layout = TEMPLATES.layouts[stored.layout];
-  return { page: { route: stored.route, name: stored.name, fields: layout.fields, lists: layout.lists }, template: layoutTemplate(layout, stored.route), stored };
+  return { page: { route: stored.route, name: stored.name, fields: layout.fields, lists: layout.lists, ...(layout.images ? { images: layout.images } : {}) }, template: layoutTemplate(layout, stored.route), stored };
 }
 
 /** True when `route` could belong to a created page: a layout's prefix plus one slug. Cheap, with no storage read. */
@@ -293,7 +298,30 @@ function cardFor({ page, stored }: ResolvedPage, values: PageValues): CreatedPag
     const field = page.fields.find((item) => item.key === key);
     return field ? fieldText(field, values).replace(/\s+/g, " ").trim() : "";
   };
-  return { meta: text(from.meta), title: text(from.title), text: text(from.text), tags: text(from.tags) };
+  // The card shows the image the page chose, when its layout names one for the card.
+  const slot = page.images?.find((image) => image.key === TEMPLATES.layouts[stored.layout].card?.imageSlot);
+  const chosen = slot && imageValue(slot, values);
+  const image = chosen && PAGE_MEDIA_IMAGE_PATTERN.test(chosen.src) ? chosen.src : undefined;
+  return { meta: text(from.meta), title: text(from.title), text: text(from.text), tags: text(from.tags), ...(image ? { image } : {}) };
+}
+
+/**
+ * Problems with the media library images a page's values use: each must still
+ * exist, be an image, and be published there, because a draft or deleted
+ * image would show visitors a broken picture. The layout's own images need no
+ * check. Read from the library's records (`portfolio/records/`, lib/media-server.ts).
+ */
+async function imageProblems(bucket: R2Bucket, page: EditablePage, values: PageValues): Promise<PageFieldError[]> {
+  const errors: PageFieldError[] = [];
+  for (const image of page.images ?? []) {
+    const value = values[image.key];
+    if (!isImageValue(value) || !PAGE_MEDIA_IMAGE_PATTERN.test(value.src)) continue;
+    const record = await readJson<{ kind?: string; contentType?: string; published?: boolean }>(bucket, `portfolio/records/${value.src.slice("/api/media/".length)}.json`);
+    const isImage = record && (record.kind ? record.kind === "image" : (record.contentType ?? "").startsWith("image/"));
+    if (!isImage) errors.push({ field: image.key, message: `${image.group}: ${image.label}: that image is no longer in the media library. Choose another.` });
+    else if (!record.published) errors.push({ field: image.key, message: `${image.group}: ${image.label}: that image is not published in Project assets, so visitors could not see it. Publish it there or choose another.` });
+  }
+  return errors;
 }
 
 /**
@@ -371,8 +399,9 @@ function layoutVisual(id: string): string {
 export async function workIndexWithCreatedPages(env: Cloudflare.Env, html: string, now = Date.now()): Promise<string> {
   if (!html.includes(CREATED_PAGES_SLOT)) return html;
   const cards = listedOn(await publishedCreatedPages(env, now), WORK_INDEX).map(({ route, layout, published }) => {
-    const { meta, title, text, tags } = published!.card!;
-    const visual = layoutVisual(layout);
+    const { meta, title, text, tags, image } = published!.card!;
+    // A picture the page chose replaces the layout's drawing on its card too.
+    const visual = image && PAGE_MEDIA_IMAGE_PATTERN.test(image) ? `<img src="${image}" alt="" loading="lazy">` : layoutVisual(layout);
     return `<article class="project">${visual ? `<a href="${route}" class="project-visual" tabindex="-1" aria-hidden="true">${visual}</a>` : ""}`
       + `<div class="project-meta">${escapeHtml(meta)}</div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(text)}</p><div class="tags">${escapeHtml(tags)}</div>`
       + `<a class="worklink" href="${route}">Read about this role<span class="sr-only">: ${escapeHtml(title)}</span></a></article>`;
@@ -388,10 +417,11 @@ export async function workIndexWithCreatedPages(env: Cloudflare.Env, html: strin
  */
 export function createdProjectCard(stored: StoredPage): string {
   const layout = TEMPLATES.layouts[stored.layout];
-  const { meta, title, text, tags } = stored.published!.card!;
+  const { meta, title, text, tags, image } = stored.published!.card!;
+  const cover = image && PAGE_MEDIA_IMAGE_PATTERN.test(image) ? image : layout.card?.image ?? "";
   const focus = stored.choice && layout.choice?.options[stored.choice] ? stored.choice : "";
   const chips = tags.split("·").map((tag) => tag.trim()).filter(Boolean).map((tag) => `<span class="tech-chip"><span>${escapeHtml(tag)}</span></span>`).join("");
-  return `<article class="project rd-post" data-filter="${focus}"><a href="${stored.route}" class="project-visual" tabindex="-1" aria-hidden="true"><img src="${escapeHtml(layout.card?.image ?? "")}" alt="" loading="lazy">`
+  return `<article class="project rd-post" data-filter="${focus}"><a href="${stored.route}" class="project-visual" tabindex="-1" aria-hidden="true"><img src="${escapeHtml(cover)}" alt="" loading="lazy">`
     + `<span class="rd-kind">${focus ? escapeHtml(layout.choice!.options[focus]) : ""}</span></a><div class="rd-post-body"><div class="project-meta">${escapeHtml(meta)}</div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(text)}</p>`
     + `<div class="tags" aria-label="Technologies and project themes">${chips}</div><a class="worklink" href="${stored.route}">Explore ${escapeHtml(title)}</a></div></article>`;
 }
@@ -568,6 +598,8 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
     const body = await request.json().catch(() => null) as { values?: unknown; baseSavedAt?: unknown } | null;
     const result = validatePageValues(body?.values, page);
     if (!result.ok) return invalid(result.errors);
+    const imageErrors = await imageProblems(bucket, page, result.values);
+    if (imageErrors.length) return invalid(imageErrors);
     // The editor sends the savedAt of the draft it started from (null for none),
     // so a save made in another tab or window is not silently overwritten.
     const current = await bucket.get(draftKey);
@@ -587,6 +619,9 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
     if (typeof body?.savedAt !== "string" || body.savedAt !== draft.savedAt) return json({ error: DRAFT_CHANGED }, 409);
     const result = validatePageValues(draft.values, page, { stored: true });
     if (!result.ok) return invalid(result.errors);
+    // Checked again here: an image may have been unpublished or deleted in Project assets since the draft was saved.
+    const imageErrors = await imageProblems(bucket, page, result.values);
+    if (imageErrors.length) return invalid(imageErrors);
     const live = await readJson<PageVersion>(bucket, publishedKey);
     // Publishing what is already live would only add an identical version to the history. A created
     // page with nothing live is always published, since publishing is what puts it online.
@@ -613,6 +648,9 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
     if (!earlier) return json({ error: "That version no longer exists." }, 404);
     const result = validatePageValues(earlier.values, page, { stored: true });
     if (!result.ok) return invalid(result.errors);
+    // An earlier version may use an image that has since left the media library.
+    const imageErrors = await imageProblems(bucket, page, result.values);
+    if (imageErrors.length) return invalid(imageErrors);
     const published = await publish(bucket, route, result.values, versionId);
     if (resolved.stored) await recordPublished(bucket, resolved, result.values, published.publishedAt);
     // The draft follows the restore so the editor shows what is now live, unless another tab saved meanwhile.

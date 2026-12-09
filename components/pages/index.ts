@@ -45,10 +45,18 @@ export interface PageLayoutEntry {
   /**
    * Set when published pages of this layout get a card on an index page:
    * which page (`/work/` or `/portfolio/projects/`), the field keys the card's
-   * text comes from, and for an image card the image it shows. Layouts
-   * without it are listed in the sitemap only.
+   * text comes from, for an image card the image it shows, and the page image
+   * (`images`) that replaces it once the owner has chosen one. Layouts without
+   * a card are listed in the sitemap only.
    */
-  card?: { index: string; fields: { meta: string; title: string; text: string; tags: string }; image?: string };
+  card?: { index: string; fields: { meta: string; title: string; text: string; tags: string }; image?: string; imageSlot?: string };
+  /**
+   * Images the owner can replace with one from the media library, by the
+   * content paths of the image's address and alt text. `optional` marks an
+   * image the layout does not show until one is chosen (its component renders
+   * something else instead, such as an illustration).
+   */
+  images?: { key: string; label: string; src: string; alt: string; optional?: boolean }[];
   /**
    * A choice made once in the "New page" form. `focus` is the Projects page
    * filter a case study belongs to; the build supplies its options from the
@@ -68,7 +76,8 @@ export const PAGE_LAYOUTS: Record<string, PageLayoutEntry> = {
     name: "Career page",
     route: "/work/layout-page-slug/",
     entry: sitePage(workDetailBlueprint, WorkDetailPage),
-    card: { index: "/work/", fields: { meta: "eyebrow", title: "heading", text: "lead", tags: "tags" } },
+    card: { index: "/work/", fields: { meta: "eyebrow", title: "heading", text: "lead", tags: "tags" }, imageSlot: "visual.image" },
+    images: [{ key: "visual.image", label: "Picture in place of the illustration", src: "visual.image.src", alt: "visual.image.alt", optional: true }],
   },
   "case-study": {
     name: "Case study",
@@ -78,7 +87,9 @@ export const PAGE_LAYOUTS: Record<string, PageLayoutEntry> = {
       index: "/portfolio/projects/",
       fields: { meta: "project.preTitle", title: "project.name", text: "project.description", tags: "project.primaryTools" },
       image: caseStudyBlueprint.project.image,
+      imageSlot: "project.image",
     },
+    images: [{ key: "project.image", label: "Project image", src: "project.image", alt: "project.imageAlt" }],
     choice: "focus",
   },
   // A text page lives at the top level, so its address is also checked against reserved names.
