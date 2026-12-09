@@ -7,21 +7,29 @@
  *   (`MESSENGER_CRON`) calls {@link syncMessengerGmail}, which reads new
  *   labelled messages and stores each as an `email` message. Mail stays in
  *   Gmail untouched: the sync never changes labels, marks read, or deletes.
- * - **Drafting:** {@link createGmailDraft} saves a reply as a draft in the
- *   owner's Gmail, joined to the sender's Gmail thread when known. The owner
- *   reviews and sends it in Gmail. Nothing here sends mail (#167 decision).
+ * - **Sending:** {@link sendGmailMessage} sends a plain-text reply typed in
+ *   the Messenger from the owner's Gmail, in the sender's Gmail thread when
+ *   known, so it also appears in Gmail's Sent mail. Only the owner's Send
+ *   button calls it; nothing is sent automatically (#251, replacing the #167
+ *   drafts-only rule at the owner's request).
+ * - **Drafting:** {@link createGmailDraft} saves the "What I need from you"
+ *   template as a draft to review and send in Gmail.
+ * - **Your replies from Gmail:** each sync also looks in Sent mail for replies
+ *   to open conversations, stores them in the thread, and marks those
+ *   conversations Replied (`lib/messenger-status.ts`).
  *
  * Access is the Messenger's own Google grant (`MESSENGER_GOOGLE_REFRESH_TOKEN`,
  * from `node scripts/google-consent.mjs <client.json> --messenger`) on the same
  * OAuth client as the dashboard, so the dashboard grant stays read-only and
- * each grant can be revoked on its own. `gmail.compose` technically allows
- * sending too; this code only calls `drafts.create`.
+ * each grant can be revoked on its own. `gmail.compose` covers sending and
+ * drafts, so no new consent is needed for the Send button.
  */
 import PostalMime from "postal-mime";
 import { exchangeRefreshToken, GRANT_EXPIRED } from "./owner-dashboard-google.ts";
 import { Budget, type Fetcher } from "./owner-dashboard-sources.ts";
 import { REPLY_FROM } from "./inquiry-content.ts";
 import type { InquiryEnv } from "./inquiry-server.ts";
+import { INBOUND_STATUS_SQL, OPEN_STATUSES, REPLY_LIMIT, recordReply } from "./messenger-status.ts";
 import {
   DEFAULT_GMAIL_LABEL, EMAIL_CONSENT, EMAIL_RATE_LIMIT, GMAIL_QUERY, GMAIL_RAW_LIMIT, GMAIL_SYNC_BATCH, SUBJECT_LIMIT,
   inboundEmailRecord, type ParsedEmail,
@@ -111,8 +119,8 @@ export async function storeInboundEmail(
   const id = crypto.randomUUID();
   const inserted = await db.prepare(`INSERT OR IGNORE INTO inquiries
       (id, created_at, updated_at, channel, name, email, topic, message, consent_at, consent_version, status, next_action, status_changed_at, source_ref, source_thread)
-      VALUES (?, ?, ?, 'email', ?, ?, ?, ?, ?, ?, 'new', '', ?, ?, ?) RETURNING id`)
-    .bind(id, at, at, name, email, topic.slice(0, SUBJECT_LIMIT), message, at, EMAIL_CONSENT, at, source.ref, source.thread ?? null).first<{ id: string }>();
+      VALUES (?, ?, ?, 'email', ?, ?, ?, ?, ?, ?, ${INBOUND_STATUS_SQL}, '', ?, ?, ?) RETURNING id`)
+    .bind(id, at, at, name, email, topic.slice(0, SUBJECT_LIMIT), message, at, EMAIL_CONSENT, email, at, source.ref, source.thread ?? null).first<{ id: string }>();
   if (!inserted) {
     await db.prepare("DELETE FROM inquiry_rate WHERE rowid = ?").bind(slot.slot).run();
     return { stored: false, reason: "duplicate" };
@@ -121,8 +129,53 @@ export async function storeInboundEmail(
   return { stored: true };
 }
 
-/** Result of one sync run, logged by the cron. */
-export interface SyncResult { stored: number; skipped: Record<string, number>; note?: string }
+/** Result of one sync run, logged by the cron. `replies` counts your sent replies found in Gmail. */
+export interface SyncResult { stored: number; skipped: Record<string, number>; replies?: number; note?: string }
+
+/** Open conversations checked for a reply in Gmail's Sent mail per sync run (one search each). */
+export const REPLY_CHECK_BATCH = 10;
+
+/**
+ * Drops the quoted earlier mail a reply usually carries ("On … wrote:" and
+ * `>` lines), so the thread shows only what you wrote. Exported for tests.
+ */
+export function replyText(text: string): string {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const cut = lines.findIndex((line, index) => /^On .+wrote:\s*$/.test(line.trim()) || (/^On .+/.test(line.trim()) && /wrote:\s*$/.test(lines[index + 1] ?? "")) || /^-{2,}\s*Original Message/i.test(line.trim()));
+  const kept = (cut === -1 ? lines : lines.slice(0, cut)).filter((line) => !line.startsWith(">"));
+  return kept.join("\n").trim().slice(0, REPLY_LIMIT);
+}
+
+/**
+ * Finds replies you sent from Gmail to open (New or Needs reply)
+ * conversations: one Sent-mail search per conversation for mail to that
+ * address after their latest message, then one fetch per reply not stored
+ * yet. Each found reply is stored and marks the conversation Replied. Stops
+ * early when the run's request budget is nearly used. Never changes Gmail.
+ */
+async function syncSentReplies(db: D1Database, fetcher: Fetcher, budget: Budget, token: string, now: Date, parse: (raw: Uint8Array) => Promise<ParsedEmail>): Promise<number> {
+  const open = OPEN_STATUSES.map((status) => `'${status}'`).join(",");
+  const { results } = await db.prepare(`SELECT email, MAX(created_at) AS last_in FROM inquiries
+      GROUP BY email HAVING SUM(status IN (${open})) > 0 ORDER BY last_in DESC LIMIT ?`).bind(REPLY_CHECK_BATCH).all<{ email: string; last_in: string }>();
+  let found = 0;
+  for (const conversation of results) {
+    if (budget.used + 2 > budget.max) break;
+    const after = Math.floor(Date.parse(conversation.last_in) / 1000);
+    const params = new URLSearchParams({ q: `in:sent to:${conversation.email} after:${after}`, maxResults: "3" });
+    const sent = ((await gmail(fetcher, budget, token, `/messages?${params}`)).messages as { id: string }[] | undefined) ?? [];
+    for (const item of [...sent].reverse()) {
+      const ref = `gmail:${item.id}`;
+      if (await db.prepare("SELECT 1 FROM messenger_replies WHERE source_ref = ?").bind(ref).first()) continue;
+      if (budget.used + 1 > budget.max) break;
+      const full = await gmail(fetcher, budget, token, `/messages/${item.id}?format=raw`);
+      const parsed = await parse(base64UrlBytes(String(full.raw ?? "")));
+      const at = Number(full.internalDate) ? new Date(Number(full.internalDate)).toISOString() : now.toISOString();
+      const stored = await recordReply(db, conversation.email, { subject: parsed.subject ?? "", body: replyText(parsed.text ?? ""), at, sourceRef: ref }, "your reply in Gmail", now);
+      if (stored) found += 1;
+    }
+  }
+  return found;
+}
 
 /**
  * Reads new mail with the Messenger label and stores it. Steps: one token
@@ -148,10 +201,8 @@ export async function syncMessengerGmail(env: MessengerGmailEnv, now = new Date(
   const small = await search(`smaller:${GMAIL_RAW_LIMIT}`);
   const large = await search(`larger:${GMAIL_RAW_LIMIT}`);
   const all = [...small.map((m) => ({ ...m, large: false })), ...large.map((m) => ({ ...m, large: true }))];
-  if (!all.length) return { stored: 0, skipped: {} };
-
   const refs = all.map((m) => `gmail:${m.id}`);
-  const known = new Set((await db.prepare(`SELECT source_ref FROM inquiries WHERE source_ref IN (${refs.map(() => "?").join(",")})`).bind(...refs).all<{ source_ref: string }>()).results.map((row) => row.source_ref));
+  const known = new Set(refs.length ? (await db.prepare(`SELECT source_ref FROM inquiries WHERE source_ref IN (${refs.map(() => "?").join(",")})`).bind(...refs).all<{ source_ref: string }>()).results.map((row) => row.source_ref) : []);
   const result: SyncResult = { stored: 0, skipped: {} };
   const skip = (reason: string) => { result.skipped[reason] = (result.skipped[reason] ?? 0) + 1; };
   // Oldest first, so conversations keep their order when several arrive at once.
@@ -175,6 +226,9 @@ export async function syncMessengerGmail(env: MessengerGmailEnv, now = new Date(
     const outcome = await storeInboundEmail(db, env, parsed, { ref: `gmail:${item.id}`, thread: item.threadId }, now);
     if (outcome.stored) result.stored += 1; else skip(outcome.reason);
   }
+  // After new mail, so a reply you sent is compared with their latest message.
+  const replies = await syncSentReplies(db, fetcher, budget, token, now, parse);
+  if (replies) result.replies = replies;
   return result;
 }
 
@@ -220,6 +274,38 @@ export function draftMime({ to, subject, text, html }: { to: string; subject: st
 }
 
 /**
+ * A plain-text reply as MIME: UTF-8, base64 body. No From header, so Gmail
+ * sends from the account's default address. Exported for tests.
+ */
+export function replyMime({ to, subject, text }: { to: string; subject: string; text: string }): string {
+  return [
+    `To: ${headerValue(to)}`,
+    `Subject: ${headerValue(subject)}`,
+    "MIME-Version: 1.0",
+    "Content-Type: text/plain; charset=UTF-8",
+    "Content-Transfer-Encoding: base64",
+    "",
+    base64Body(text),
+    "",
+  ].join("\r\n");
+}
+
+/** Gmail's base64url `raw` encoding of a MIME message (UTF-8 safe). */
+const rawMessage = (mime: string) => btoa(mime).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+/**
+ * Sends a plain-text reply from the owner's Gmail (one token request plus one
+ * send request), in the sender's Gmail thread when `threadId` is known. Only
+ * the Messenger's Send button calls this. Returns Gmail's message id.
+ */
+export async function sendGmailMessage(env: MessengerGmailEnv, reply: { to: string; subject: string; text: string; threadId?: string | null }, fetcher: Fetcher = (...args) => fetch(...args)): Promise<{ id: string; threadId: string }> {
+  const budget = new Budget(5);
+  const token = await accessToken(fetcher, budget, env);
+  const result = await gmail(fetcher, budget, token, "/messages/send", { method: "POST", body: { raw: rawMessage(replyMime(reply)), ...(reply.threadId ? { threadId: reply.threadId } : {}) } });
+  return { id: String(result.id ?? ""), threadId: String(result.threadId ?? "") };
+}
+
+/**
  * Saves a draft in the owner's Gmail (one token request plus one draft
  * request) and returns a link that opens it. `threadId` joins the sender's
  * Gmail thread when the conversation came from Gmail.
@@ -227,7 +313,7 @@ export function draftMime({ to, subject, text, html }: { to: string; subject: st
 export async function createGmailDraft(env: MessengerGmailEnv, draft: { to: string; subject: string; text: string; html: string; threadId?: string | null }, fetcher: Fetcher = (...args) => fetch(...args)): Promise<{ draftId: string; openUrl: string }> {
   const budget = new Budget(5);
   const token = await accessToken(fetcher, budget, env);
-  const raw = btoa(draftMime(draft)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const raw = rawMessage(draftMime(draft));
   const result = await gmail(fetcher, budget, token, "/drafts", { method: "POST", body: { message: { raw, ...(draft.threadId ? { threadId: draft.threadId } : {}) } } });
   const messageId = String((result.message as { id?: string } | undefined)?.id ?? "");
   return { draftId: String(result.id ?? ""), openUrl: `https://mail.google.com/mail/?authuser=${encodeURIComponent(REPLY_FROM)}#drafts${messageId ? `?compose=${encodeURIComponent(messageId)}` : ""}` };

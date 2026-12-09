@@ -90,22 +90,44 @@ export interface TimelineEvent {
   detail: string;
 }
 
+/** A reply you sent (Messenger Send button or Gmail Sent mail, #251). */
+export interface TimelineReply {
+  id: number;
+  inquiryId: string;
+  at: string;
+  subject: string;
+  body: string;
+}
+
 export type TimelineItem =
   | { type: "message"; at: string; key: string; message: TimelineMessage }
+  | { type: "reply"; at: string; key: string; reply: TimelineReply }
   | { type: "event"; at: string; key: string; event: TimelineEvent };
 
 /**
- * Merges messages and their audit events into one timeline, oldest first.
- * `received` events are left out because the message itself shows that. Ties
- * keep messages before the events recorded at the same moment.
+ * Merges messages, your sent replies, and audit events into one timeline,
+ * oldest first. `received` events are left out because the message itself
+ * shows that. Ties keep messages, then replies, before the events recorded at
+ * the same moment.
  */
-export function buildTimeline(messages: TimelineMessage[], events: TimelineEvent[]): TimelineItem[] {
+export function buildTimeline(messages: TimelineMessage[], events: TimelineEvent[], replies: TimelineReply[] = []): TimelineItem[] {
+  const rank = { message: 0, reply: 1, event: 2 } as const;
   const items: TimelineItem[] = [
     ...messages.map((message) => ({ type: "message" as const, at: message.createdAt, key: `m:${message.id}`, message })),
+    ...replies.map((reply) => ({ type: "reply" as const, at: reply.at, key: `r:${reply.id}`, reply })),
     ...events.filter((event) => event.kind !== "received").map((event) => ({ type: "event" as const, at: event.at, key: `e:${event.id}`, event })),
   ];
-  return items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.type === b.type ? 0 : a.type === "message" ? -1 : 1));
+  return items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : rank[a.type] - rank[b.type]));
 }
+
+/** What each status means, for the view buttons' tooltips and the docs (#251). */
+export const STATUS_HINTS: Record<InquiryStatus, string> = {
+  new: "They wrote and you haven’t opened it yet",
+  triaged: "You opened it; they wrote last",
+  replied: "You wrote last",
+  closed: "Done. A new message from them reopens it",
+  spam: "Hidden, and their later messages stay here",
+};
 
 /** Conversation status rule from the reference inbox: any new message keeps it new. */
 export function conversationStatus(statuses: InquiryStatus[]): InquiryStatus {

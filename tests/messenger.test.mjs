@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { inquiryPublicRequest, purgeExpiredInquiries } from '../lib/inquiry-server.ts';
 import { messengerOwnerRequest } from '../lib/messenger-server.ts';
-import { MESSENGER_GOOGLE_SCOPES, draftMime, storeInboundEmail, syncMessengerGmail } from '../lib/messenger-gmail.ts';
+import { MESSENGER_GOOGLE_SCOPES, draftMime, replyText, storeInboundEmail, syncMessengerGmail } from '../lib/messenger-gmail.ts';
 import { DEFAULT_EMAIL_FIELDS } from '../lib/email-templates.ts';
 import { MESSENGER_CRON } from '../lib/messenger-content.ts';
 import { MESSENGER_CRON as DEPLOY_MESSENGER_CRON, cronsFor } from '../scripts/deploy-target.mjs';
@@ -74,7 +74,7 @@ async function receive(env, parsed = email(), now = new Date('2026-12-02T09:00:0
 const grant = { GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret', MESSENGER_GOOGLE_REFRESH_TOKEN: 'refresh' };
 const b64url = (text) => Buffer.from(text).toString('base64url');
 /** A fake Google: token exchange, labels, searches, messages, and drafts. Records every request. */
-function fakeGmail({ small = [], large = [], raw = {}, meta = {}, labelName = 'Messenger', tokenError } = {}) {
+function fakeGmail({ small = [], large = [], sent = {}, raw = {}, meta = {}, labelName = 'Messenger', tokenError, sendError } = {}) {
   const calls = [];
   const fetcher = async (url, init = {}) => {
     calls.push({ url, init });
@@ -83,11 +83,14 @@ function fakeGmail({ small = [], large = [], raw = {}, meta = {}, labelName = 'M
     if (path === '/labels') return Response.json({ labels: [{ id: 'INBOX', name: 'INBOX' }, { id: 'Label_9', name: labelName }] });
     if (path.startsWith('/messages?')) {
       const q = new URL(url).searchParams.get('q');
+      const to = /^in:sent to:(\S+)/.exec(q)?.[1];
+      if (to) return Response.json({ messages: sent[to] ?? [] });
       return Response.json({ messages: (q.includes('larger:') ? large : small) });
     }
     const id = /^\/messages\/([^?]+)/.exec(path)?.[1];
-    if (id && path.includes('format=raw')) return Response.json({ id, raw: b64url(raw[id]) });
+    if (id && path.includes('format=raw')) return Response.json({ id, raw: b64url(raw[id]), internalDate: String(Date.parse('2026-12-02T12:00:00Z')) });
     if (id && path.includes('format=metadata')) return Response.json({ id, payload: { headers: meta[id] } });
+    if (path === '/messages/send' && init.method === 'POST') return sendError ? new Response('quota', { status: 429 }) : Response.json({ id: 'sent-1', threadId: 't1' });
     if (path === '/drafts' && init.method === 'POST') return Response.json({ id: 'r-1', message: { id: 'msg-77' } });
     return new Response('not found', { status: 404 });
   };
@@ -158,7 +161,7 @@ test('filters by channel, status, and search; spam stays hidden by default', asy
   assert.deepEqual(await emails('?q=100%25'), [], 'LIKE wildcards match literally');
 });
 
-test('a whole-conversation status change updates and audits every message', async () => {
+test('a whole-conversation status change updates every message and records one history line', async () => {
   const env = configured();
   await formMessage(env);
   await receive(env);
@@ -169,7 +172,8 @@ test('a whole-conversation status change updates and audits every message', asyn
   assert.equal((await response.json()).updated, 2);
   const body = await (await call(env, thread('ada@example.com'))).json();
   assert.ok(body.messages.every((m) => m.status === 'replied'));
-  assert.equal(body.events.filter((e) => e.kind === 'status').length, 2);
+  assert.deepEqual(body.events.filter((e) => e.kind === 'status').map((e) => e.detail), ['New → Replied (set by you)']);
+  assert.equal((await call(env, thread('ada@example.com'), { method: 'PATCH', body: { status: 'waiting' } })).status, 422, 'Waiting on them is retired');
   assert.equal(conversationStatus(body.messages.map((m) => m.status)), 'replied');
 });
 
@@ -255,6 +259,87 @@ test('a template reply is saved as a Gmail draft in the sender thread and never 
   assert.equal((await call(env, '/draft', { method: 'POST', body: { to: 'ada@example.com', fields }, headers: other, fetcher: gmail.fetcher })).status, 403);
   assert.equal((await call(env, '/draft', { method: 'POST', body: { to: 'ada@example.com', fields }, headers: { ...owner, Origin: 'https://evil.example' }, fetcher: gmail.fetcher })).status, 403);
   assert.match(draftMime({ to: 'a@example.com', subject: 'Café plans', text: 'é', html: '<p>é</p>' }, 'b'), /Subject: =\?UTF-8\?B\?/);
+});
+
+test('statuses run themselves: opening makes Needs reply, a new message makes New, spam stays spam (#251)', async () => {
+  const env = configured();
+  await formMessage(env);
+  const list = async () => (await (await call(env, '')).json()).conversations[0];
+  assert.equal((await list()).status, 'new');
+  const opened = thread('ada@example.com').replace('/thread', '/thread/opened');
+  assert.equal((await call(env, opened, { method: 'POST', body: {}, headers: { ...owner, Origin: 'https://evil.example' } })).status, 403);
+  assert.equal((await (await call(env, opened, { method: 'POST', body: {}, now: new Date('2026-12-01T11:00:00Z') })).json()).updated, 1);
+  assert.equal((await list()).status, 'triaged');
+  assert.equal((await list()).waitingSince, '2026-12-01T10:00:00.000Z', 'Needs reply still counts how long they have waited');
+  assert.equal((await (await call(env, opened, { method: 'POST', body: {} })).json()).updated, 0, 'opening again changes nothing');
+  const events = (await (await call(env, thread('ada@example.com'))).json()).events.filter((e) => e.kind === 'status');
+  assert.deepEqual(events.map((e) => e.detail), ['New → Needs reply (opened)']);
+
+  await call(env, thread('ada@example.com'), { method: 'PATCH', body: { status: 'closed' } });
+  await receive(env);
+  assert.equal((await list()).status, 'new', 'a message after Closed reopens the conversation as New');
+
+  await call(env, thread('ada@example.com'), { method: 'PATCH', body: { status: 'spam' } });
+  await formMessage(env, { now: new Date('2026-12-03T10:00:00Z'), ip: '203.0.113.10' });
+  const spam = (await (await call(env, '?status=spam')).json()).conversations;
+  assert.deepEqual(spam.map((c) => [c.email, c.status, c.messageCount]), [['ada@example.com', 'spam', 3]], 'later messages from a spam sender stay spam');
+});
+
+test('Send replies from your Gmail in their thread, stores the reply, and marks Replied (#251)', async () => {
+  const db = fakeD1();
+  const env = configured(db, grant);
+  await receive(env);
+  const gmail = fakeGmail();
+  const reply = { to: 'Ada@example.com', subject: 'Re: Website quote', text: 'Hi Ada,\n\nThanks, got the photos.\n' };
+  for (const [headers, status] of [[other, 403], [{ ...owner, Origin: 'https://evil.example' }, 403]]) {
+    assert.equal((await call(env, '/send', { method: 'POST', body: reply, headers, fetcher: gmail.fetcher })).status, status);
+  }
+  assert.equal((await call(env, '/send', { method: 'POST', body: { ...reply, text: '  ' }, fetcher: gmail.fetcher })).status, 422);
+  assert.equal((await call(env, '/send', { method: 'POST', body: { ...reply, to: 'stranger@example.com' }, fetcher: gmail.fetcher })).status, 404, 'only existing conversations');
+  assert.equal((await call(configured(), '/send', { method: 'POST', body: reply })).status, 503, 'no grant, no sending');
+  assert.ok(!gmail.calls.some((c) => c.url.endsWith('/messages/send')), 'refused requests send nothing');
+
+  const response = await call(env, '/send', { method: 'POST', body: reply, fetcher: gmail.fetcher, now: new Date('2026-12-02T10:00:00Z') });
+  assert.equal(response.status, 200);
+  const sent = JSON.parse(gmail.calls.find((c) => c.url.endsWith('/messages/send')).init.body);
+  assert.equal(sent.threadId, 'thread-1', 'joins their Gmail thread');
+  const mime = Buffer.from(sent.raw, 'base64url').toString();
+  assert.match(mime, /^To: ada@example\.com\r\nSubject: Re: Website quote\r\n/);
+  assert.match(mime, /text\/plain; charset=UTF-8/);
+  assert.match(Buffer.from(mime.split('\r\n\r\n')[1], 'base64').toString(), /Thanks, got the photos\./);
+  const body = await (await call(env, thread('ada@example.com'))).json();
+  assert.equal(body.conversation.status, 'replied');
+  assert.deepEqual(body.replies.map((r) => [r.subject, r.body]), [['Re: Website quote', 'Hi Ada,\n\nThanks, got the photos.']]);
+  assert.deepEqual(buildTimeline(body.messages, body.events, body.replies).map((i) => i.type), ['message', 'reply', 'event']);
+  assert.equal(db.sqlite.prepare('SELECT source_ref FROM messenger_replies').get().source_ref, 'gmail:sent-1', 'the sync will not add it twice');
+
+  const failed = await call(env, '/send', { method: 'POST', body: reply, fetcher: fakeGmail({ sendError: true }).fetcher });
+  assert.equal(failed.status, 502);
+  assert.match((await failed.json()).error, /Nothing was sent/);
+  assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS n FROM messenger_replies').get().n, 1, 'a failed send stores nothing');
+});
+
+test('the Gmail sync finds replies you sent from Gmail and marks those conversations Replied (#251)', async () => {
+  const db = fakeD1();
+  const env = configured(db, grant);
+  await receive(env, email(), new Date('2026-12-02T09:00:00Z'));
+  await formMessage(env, { email: 'lin@example.com' });
+  await call(env, thread('lin@example.com'), { method: 'PATCH', body: { status: 'closed' } });
+  const gmail = fakeGmail({
+    sent: { 'ada@example.com': [{ id: 's1', threadId: 'thread-1' }] },
+    raw: { s1: rawEmail('Diamond <owner@example.com>', 'Re: Website quote', 'Lovely, thank you!\r\n\r\nOn Tue, Ada Client wrote:\r\n> Here are the photos', 's1') },
+  });
+  const result = await syncMessengerGmail(env, new Date('2026-12-02T13:00:00Z'), gmail.fetcher);
+  assert.equal(result.replies, 1);
+  const search = gmail.calls.find((c) => c.url.includes('in%3Asent'));
+  assert.equal(new URL(search.url).searchParams.get('q'), `in:sent to:ada@example.com after:${Date.parse('2026-12-02T09:00:00Z') / 1000}`, 'only mail after their latest message');
+  assert.ok(!gmail.calls.some((c) => c.url.includes('to%3Alin')), 'closed conversations are not checked');
+  const body = await (await call(env, thread('ada@example.com'))).json();
+  assert.equal(body.conversation.status, 'replied');
+  assert.deepEqual(body.replies.map((r) => [r.body, r.at]), [['Lovely, thank you!', '2026-12-02T12:00:00.000Z']], 'quoted mail is dropped; Gmail time is kept');
+  assert.ok(gmail.calls.every((c) => !c.init.method || c.init.method === 'GET' || c.url.includes('oauth2')), 'the sync only reads Gmail');
+  assert.equal((await syncMessengerGmail(env, new Date(), gmail.fetcher)).replies, undefined, 'a reply is stored once');
+  assert.equal(replyText('Yes!\n\nOn Mon, Dec 1, 2026 at 9:00 AM Ada\n<ada@example.com> wrote:\n> hi'), 'Yes!');
 });
 
 test('the Gmail grant is separate from the read-only dashboard grant, and the sync cron runs everywhere', () => {

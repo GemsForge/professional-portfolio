@@ -3,13 +3,24 @@
 **Messenger (#251)** is this inbox grown into one place for every message people send you. It lives at the same `/admin/inbox` route:
 
 - **One conversation per person.** Messages from the same address are grouped into one card, latest activity first. Each card shows an initial avatar, the name, the message count, a status badge, the topic and a preview, and how long ago they wrote. The card's left edge and avatar take the status color; a new card also says how long it has waited and shows your next action.
-- **Views and search.** Status pills along the top (All, New with its count, Triaged, Waiting on them, Replied, Closed, Spam), a search box that looks through every message, and a channel filter.
+- **Views and search.** Status pills along the top (All, New with its count, Needs reply, Replied, Closed, Spam), a search box that looks through every message, and a channel filter.
+- **Statuses set themselves** (`lib/messenger-status.ts`), so you can scan the list:
+
+  | Status | When |
+  | --- | --- |
+  | New | They wrote and you haven't opened it yet. |
+  | Needs reply | You opened it, and they wrote last. |
+  | Replied | You wrote last: sent with **Send**, or found in your Gmail Sent mail by the next sync (up to 10 minutes). |
+  | Closed | You close it. A new message from them makes it New again. |
+  | Spam | You mark it. Their later messages arrive as spam and stay hidden. |
+
+  The status menu in an open card is for Closed, Spam, or correcting a status by hand. A Gmail draft never changes the status, because it may not be sent; the sent reply does. "Waiting on them" and "Triaged" were retired: migration `0003` moved Waiting on them to Replied, and Triaged is now Needs reply.
 - **Two channels.** The Contact form (`site-contact`) and Gmail messages you label for the Messenger (`email`, see "Email channel: Gmail" below).
-- **Cards open in place.** Click a card to open its chat thread; one card is open at a time. The bar at the top shows the address, the channels and the conversation status, which you can change. In the thread, their messages sit on the left (each with a delete button), your Gmail replies and drafts on the right, private notes in the middle with a dashed outline, and status changes as small lines.
-- **Composer tabs.** **Reply** lets you type a reply here, then **Open in Gmail** opens it as a Gmail draft from forgekeeper@. **Template** opens Templates with the contact's first name, project and address filled in, where **Save as Gmail draft** puts the formatted email in your Gmail drafts. **Private note** and **Next action** save to the latest message. Replies and drafts are recorded in the thread. Nothing is sent from the studio, and no paid email service is used.
+- **Cards open in place.** Click a card to open its chat thread; one card is open at a time. The bar at the top shows the address, the channels and the conversation status, which you can change. In the thread, their messages sit on the left (each with a delete button), your sent replies and draft handoffs on the right, private notes in the middle with a dashed outline, and status changes as small lines.
+- **Composer tabs.** **Reply** lets you type a reply here and **Send** it from forgekeeper@ through your Gmail, in their Gmail thread when they emailed you, so it is also in your Sent mail. **Open in Gmail** is still there when you want Gmail's editor. **Template** opens Templates with the contact's first name, project and address filled in, where **Save as Gmail draft** puts the formatted email in your Gmail drafts. **Private note** and **Next action** save to the latest message. Sent replies appear in the thread. Mail is only sent when you press **Send**; nothing is sent automatically, and no paid email service is used.
 - **Light and dark.** Colors follow the studio's theme switch. Status colors always sit beside status text.
 
-Model: the Capital Tax Pros Tax Client Platform inbox (`worker/inbox.js` and its Messages screen in `public/admin`), adapted to this repository's owner gate, D1 schema and the #167 rule that nothing is sent automatically.
+Model: the Capital Tax Pros Tax Client Platform inbox (`worker/inbox.js` and its Messages screen in `public/admin`), adapted to this repository's owner gate and D1 schema. Capital Tax Pros sends with Resend; this Messenger sends through your own Gmail instead, so there is no per-email cost.
 
 ## Local development (#251)
 
@@ -27,7 +38,8 @@ gemsforge.com mail is delivered by Google Workspace, so the Messenger reads emai
 
 - **What it reads:** messages in Gmail that carry the `Messenger` label (or the label named in `MESSENGER_GMAIL_LABEL`), from the last 30 days, that you did not send. A Worker cron (`*/10 * * * *`, every target) reads new ones and stores each as an `email` message. Messages already stored (`source_ref` `gmail:<id>`) are not fetched again.
 - **What it stores:** the sender's name and address, the subject, and plain text only (capped at 4,000 characters, with a note when trimmed). Attachments are never stored; the message says how many there were. Emails over 1 MB keep only the sender and subject, with a pointer to Gmail. Auto-replies, bounces, list mail and senders over 20 emails a day are skipped.
-- **What it never does:** change labels, mark mail read, delete, or send. Gmail stays the full record.
+- **Your replies:** each run also searches Sent mail for replies to New or Needs reply conversations (up to 10 per run, mail to that address after their latest message), stores your text without the quoted part, and marks them Replied.
+- **What the sync never does:** change labels, mark mail read, delete, or send. Gmail stays the full record. Sending happens only from the **Send** button.
 - **Template drafts:** in Templates, **Save as Gmail draft** renders the "What I need from you" email on the server and saves it as a draft in your Gmail, in the sender's thread when their email came from Gmail. **Open the draft** opens it; you check it and send it from Gmail. Without the Gmail grant, Templates still offers Copy and a blank Gmail compose link.
 - Email messages use `consent_version` `email` and follow the same retention as form messages.
 
@@ -38,7 +50,7 @@ The Messenger uses a **separate** refresh token from the owner dashboard, on the
 | Scope | Why |
 | --- | --- |
 | `gmail.readonly` | Read labelled messages |
-| `gmail.compose` | Save reply drafts. Google's scope also allows sending; the Worker only calls `drafts.create`. |
+| `gmail.compose` | Send replies when you press **Send** (`messages.send`) and save template drafts (`drafts.create`). |
 
 For a Workspace account on an **Internal** OAuth consent screen, these restricted scopes need no Google verification.
 
@@ -78,7 +90,7 @@ Messages sent from the Contact page land in a private inbox at `/admin/inbox`. T
 | --- | --- |
 | Storage | Cloudflare D1, per decision D1 in [studio-architecture.md](studio-architecture.md) |
 | Retention | Spam is deleted 30 days after it is marked spam. Closed inquiries are deleted 24 calendar months after closing. The owner can delete any inquiry sooner. |
-| Reply address | `forgekeeper@gemsforge.com`, through a Gmail compose link. The owner reviews and sends each reply. |
+| Reply address | `forgekeeper@gemsforge.com`, through a Gmail compose link. The owner reviews and sends each reply. Updated by #251 (2026-12-09): the Messenger's **Send** button sends the reply the owner typed through their Gmail. |
 | Contact page | The form sits beside the Email Diamond link, which stays as the fallback |
 | Spam protection | Cloudflare Turnstile, a hidden honeypot field, and at most 5 messages per sender in 24 hours |
 
@@ -91,7 +103,7 @@ flowchart LR
   W -->|any check fails| X[Error or quiet success; nothing stored]
   O[Owner at /admin/inbox] -->|Access + isOwner| A[/api/owner/inquiries/]
   A --> D
-  O -->|Reply button| G[Gmail draft from forgekeeper@]
+  O -->|Send| G[Sent from forgekeeper@ via Gmail]
   C[Daily cron 03:17 UTC] -->|retention| D
 ```
 
@@ -104,6 +116,7 @@ flowchart LR
   - the consent time and the consent wording version (`CONSENT_VERSION` in `lib/inquiry-content.ts`)
   - the status, next action, and timestamps
 - `inquiry_events` is the owner audit trail: when a message is received, status and next-action changes, private notes, and when a reply draft is opened.
+- `messenger_replies` (#251, migration `0003`) holds replies you sent, from **Send** or found in Gmail Sent mail, each attached to the sender's latest message at the time. Deleting that message or its retention removes the reply too.
 - **No IP address is stored.** The rate limit keeps a SHA-256 hash of the salted sender address for 24 hours only.
 - The public API never returns stored rows. It answers only with `{ ok, message }` or an error.
 - A filled honeypot gets the same success reply as a real message, but nothing is stored.
@@ -170,7 +183,7 @@ Do this for staging first, then for production.
 
 ## Tests
 
-`tests/messenger.test.mjs` covers conversations, the timeline, conversation status, reply handoffs, the Gmail sync and drafts (with a fake Gmail), the Templates prefill and owner access. `npm run test:admin` covers:
+`tests/messenger.test.mjs` covers conversations, the timeline, automatic statuses, sending, reply handoffs, the Gmail sync (labelled mail and your sent replies) and drafts (with a fake Gmail), the Templates prefill and owner access. `npm run test:admin` covers:
 
 - authorization (`tests/owner-inbox.test.mjs`)
 - validation

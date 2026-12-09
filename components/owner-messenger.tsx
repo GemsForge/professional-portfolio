@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { INQUIRY_STATUSES, LIMITS, OWNER_INQUIRY_API, REPLY_FROM, STATUS_LABELS, gmailComposeUrl, type InquiryStatus } from "@/lib/inquiry-content";
 import {
-  CHANNEL_LABELS, CHANNELS, OWNER_MESSENGER_API, buildTimeline, describeEvent, templateReplyUrl,
-  type Conversation, type ReplyKind, type TimelineEvent, type TimelineMessage,
+  CHANNEL_LABELS, CHANNELS, OWNER_MESSENGER_API, STATUS_HINTS, buildTimeline, describeEvent, templateReplyUrl,
+  type Conversation, type ReplyKind, type TimelineEvent, type TimelineMessage, type TimelineReply,
 } from "@/lib/messenger-content";
 import { requestJson } from "@/lib/homepage-content";
 
@@ -21,6 +21,7 @@ interface Thread {
   conversation: { email: string; name: string; status: InquiryStatus; topic: string; latestId: string; messageCount: number };
   messages: ThreadMessage[];
   events: TimelineEvent[];
+  replies: TimelineReply[];
 }
 
 /** Stroke icons on a 20px grid, shared with the Capital Tax Pros inbox. */
@@ -72,12 +73,15 @@ function waited(since: string, now = Date.now()): string {
  *   preview, age. A colored left edge shows the status. One card opens at a
  *   time, in place, and loads its thread.
  * - Open card: a contact bar (address, channels, conversation status), the
- *   thread as chat bubbles (their messages left, your replies and drafts
- *   right, private notes centered and dashed, status changes as small lines),
- *   then a composer with tabs: Reply (opens a Gmail draft from `REPLY_FROM`
- *   with the text typed here), Template (prefilled "What I need from you" in
- *   Templates, which can save a Gmail draft), Private note, and Next action.
- *   Nothing is sent from here (#167 owner decision).
+ *   thread as chat bubbles (their messages left, your sent replies and draft
+ *   handoffs right, private notes centered and dashed, status changes as small
+ *   lines), then a composer with tabs: Reply (Send sends it from your Gmail;
+ *   Open in Gmail is the fallback), Template (prefilled "What I need from
+ *   you" in Templates, which can save a Gmail draft), Private note, and Next
+ *   action.
+ * - Statuses are automatic (`lib/messenger-status.ts`): opening a New
+ *   conversation makes it Needs reply, and sending a reply makes it Replied.
+ *   The status menu is for Closed, Spam, or a manual correction.
  * - Colors come from the studio theme tokens, so light and dark mode both
  *   follow the site's theme switch.
  */
@@ -146,16 +150,35 @@ export function OwnerMessenger() {
     }
   };
 
-  /** Opens a card in place, closing any other; a second click closes it. */
-  const toggle = (email: string) => {
+  /**
+   * Opens a card in place, closing any other; a second click closes it.
+   * Opening a New conversation marks it Needs reply first.
+   */
+  const toggle = (item: Conversation) => {
+    const email = item.email;
     if (openEmail === email) { setOpenEmail(""); setThread(null); return; }
     setOpenEmail(email);
     setThread(null);
-    void fetchThread(email, "", true);
+    if (item.status === "new") {
+      void requestJson(`${OWNER_MESSENGER_API}/thread/opened?${new URLSearchParams({ email })}`, { method: "POST", headers: JSON_HEADERS, body: "{}" })
+        .then(() => Promise.all([fetchThread(email, "", true), reload()]));
+    } else void fetchThread(email, "", true);
+  };
+
+  /** Sends the typed reply from your Gmail; the conversation becomes Replied. */
+  const send = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!thread || !body.trim()) return;
+    setBusy(true);
+    const email = thread.conversation.email;
+    const { data, error } = await requestJson(`${OWNER_MESSENGER_API}/send`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ to: email, subject, text: body }) });
+    if (data) { await fetchThread(email, `Sent to ${thread.conversation.name}.`, true); }
+    else setMessage(error ?? "Could not send. Nothing was sent.");
+    await reload();
   };
 
   const latest = thread?.messages[thread.messages.length - 1] ?? null;
-  const timeline = useMemo(() => (thread ? buildTimeline(thread.messages, thread.events) : []), [thread]);
+  const timeline = useMemo(() => (thread ? buildTimeline(thread.messages, thread.events, thread.replies ?? []) : []), [thread]);
 
   /** One change to the latest message through the #167 API, then a refresh. */
   const changeLatest = async (change: Record<string, string>, done: string) => {
@@ -258,6 +281,14 @@ export function OwnerMessenger() {
                 </li>
               );
             }
+            if (entry.type === "reply") {
+              return (
+                <li key={entry.key} className="msgr-bubble msgr-out msgr-sent">
+                  <header><b><Icon name="send" /> You replied</b><span>{entry.reply.subject}</span><time dateTime={entry.reply.at}>{when(entry.reply.at)}</time></header>
+                  {entry.reply.body ? <div className="msgr-text">{entry.reply.body}</div> : null}
+                </li>
+              );
+            }
             const event = entry.event;
             if (event.kind === "note") {
               return (
@@ -290,17 +321,20 @@ export function OwnerMessenger() {
           </div>
 
           {mode === "reply" ? (
-            <div className="msgr-pane">
+            <form className="msgr-pane" onSubmit={(event) => void send(event)}>
               <p className="msgr-to"><span>To</span> <b>{thread.conversation.name}</b> &lt;{thread.conversation.email}&gt;</p>
               <label className="msgr-subj"><span>Subject</span><input value={subject} maxLength={200} onChange={(event) => setSubject(event.currentTarget.value)} /></label>
               <textarea rows={5} aria-label={`Your reply to ${thread.conversation.name}`} value={body} placeholder={`Write your reply to ${who}…`} onChange={(event) => setBody(event.currentTarget.value)} />
               <div className="msgr-actions">
-                <span className="home-hint">Opens a Gmail draft from {REPLY_FROM}. You check it and send it there.</span>
-                <a className="studio-button" href={gmailComposeUrl({ to: thread.conversation.email, subject: subject || replySubject(latest.topic), body })} target="_blank" rel="noopener noreferrer" onClick={() => replyOpened("plain")}>
-                  <Icon name="send" /> Open in Gmail<span className="visually-hidden"> (opens a new tab)</span>
+                <span className="home-hint">Sends from {REPLY_FROM} in your Gmail, so it’s in Sent mail too.</span>
+                <a className="studio-button studio-button-secondary" href={gmailComposeUrl({ to: thread.conversation.email, subject: subject || replySubject(latest.topic), body })} target="_blank" rel="noopener noreferrer" onClick={() => replyOpened("plain")}>
+                  <Icon name="mail" /> Open in Gmail<span className="visually-hidden"> (opens a new tab)</span>
                 </a>
+                <button type="submit" className="studio-button" disabled={busy || !body.trim() || body.trim() === `Hi ${who},`}>
+                  <Icon name="send" /> Send
+                </button>
               </div>
-            </div>
+            </form>
           ) : null}
 
           {mode === "template" ? (
@@ -345,7 +379,7 @@ export function OwnerMessenger() {
       <div className="msgr-bar">
         <div className="msgr-views" role="group" aria-label="Show">
           {views.map(({ value, label }) => (
-            <button key={value} type="button" data-view={value} aria-pressed={view === value} onClick={() => pickView(value)}>
+            <button key={value} type="button" data-view={value} aria-pressed={view === value} aria-describedby={value === "open" ? undefined : `msgr-hint-${value}`} onClick={() => pickView(value)}>
               {label}{value === "new" && counts.new ? <span className="msgr-vcount"> {counts.new}</span> : null}
             </button>
           ))}
@@ -362,6 +396,8 @@ export function OwnerMessenger() {
         </form>
       </div>
 
+      {/* What each status means, read with its view button (STATUS_HINTS). */}
+      <div hidden>{INQUIRY_STATUSES.map((status) => <span key={status} id={`msgr-hint-${status}`}>{STATUS_HINTS[status]}</span>)}</div>
       <p className="home-status" role="status" aria-live="polite">{message}</p>
 
       {items.length ? (
@@ -373,7 +409,7 @@ export function OwnerMessenger() {
               <li key={item.email} className={`msgr-conv msgr-st-${item.status}${open ? " is-open" : ""}`}>
                 <button type="button" className="msgr-head" aria-expanded={open} aria-controls={bodyId}
                   ref={(node) => { if (node) heads.current.set(item.email, node); else heads.current.delete(item.email); }}
-                  onClick={() => toggle(item.email)}>
+                  onClick={() => toggle(item)}>
                   <span className="msgr-avatar" aria-hidden="true">{initials(item.name)}</span>
                   <span className="msgr-main">
                     <span className="msgr-top">
