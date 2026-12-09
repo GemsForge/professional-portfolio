@@ -228,7 +228,7 @@ test('the inbox is an owner studio tool with a private route', () => {
   const tool = STUDIO_TOOLS.find((t) => t.id === 'inbox');
   assert.equal(tool?.href, '/admin/inbox');
   assert.equal(tool?.status, 'available');
-  assert.equal(tool?.issue, 167);
+  assert.equal(tool?.issue, 251, 'the inbox grew into the Messenger (#251)');
   assert.ok(isStudioAppRoute('/admin/inbox'));
 });
 
@@ -290,12 +290,16 @@ test('the owner list pages through every inquiry, 50 at a time (#208 review)', a
   assert.equal((await (await ownerCall(env, '?before=junk')).json()).inquiries.length, 50, 'a malformed cursor reads the first page');
 });
 
-test('the inbox shows list, message and follow-up side by side (#235)', async () => {
-  const component = await readFile(new URL('../components/owner-inbox.tsx', import.meta.url), 'utf8');
+test('the Messenger is one column of cards that open in place, like the Capital Tax Pros inbox (#251)', async () => {
+  const component = await readFile(new URL('../components/owner-messenger.tsx', import.meta.url), 'utf8');
   const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
-  assert.match(component, /className="ws-grid ws-grid-inbox"/);
-  assert.match(component, /className="inbox-list-pane"/);
-  assert.match(component, /className="ws-inspector inbox-inspector"/);
-  // Breakpoint overrides must come after the base rule, or the three columns never stack on phones.
-  assert.ok(css.lastIndexOf('.ws-grid-inbox{grid-template-columns:minmax(0,1fr)') > css.indexOf('.ws-grid-inbox{grid-template-columns:minmax(260px'));
+  assert.match(component, /className="msgr-list"/);
+  assert.match(component, /className="msgr-head" aria-expanded=\{open\} aria-controls=\{bodyId\}/, 'each card head says whether it is open');
+  assert.match(component, /className="msgr-tabs" role="group"/);
+  assert.match(component, /aria-pressed=\{mode === value\}/, 'composer tabs report which one is chosen');
+  assert.doesNotMatch(component, /ws-grid-inbox|ws-inspector/, 'no three-column layout');
+  assert.doesNotMatch(css, /ws-grid-inbox|\.inbox-item/, 'old inbox styles are gone');
+  // Dark colors are set for both the system preference and the theme switch.
+  assert.match(css, /prefers-color-scheme:dark\)\{:root:not\(\[data-theme="light"\]\) \.messenger\{/);
+  assert.match(css, /:root\[data-theme="dark"\] \.messenger\{/);
 });

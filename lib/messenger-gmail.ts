@@ -1,0 +1,234 @@
+/**
+ * Messenger Gmail channel (#251). The owner's Google Workspace mailbox is the
+ * email channel; no extra mail service, MX change, or per-email cost.
+ *
+ * - **Reading:** a Gmail filter puts the `Messenger` label (or
+ *   `MESSENGER_GMAIL_LABEL`) on mail the Messenger should show. A Worker cron
+ *   (`MESSENGER_CRON`) calls {@link syncMessengerGmail}, which reads new
+ *   labelled messages and stores each as an `email` message. Mail stays in
+ *   Gmail untouched: the sync never changes labels, marks read, or deletes.
+ * - **Drafting:** {@link createGmailDraft} saves a reply as a draft in the
+ *   owner's Gmail, joined to the sender's Gmail thread when known. The owner
+ *   reviews and sends it in Gmail. Nothing here sends mail (#167 decision).
+ *
+ * Access is the Messenger's own Google grant (`MESSENGER_GOOGLE_REFRESH_TOKEN`,
+ * from `node scripts/google-consent.mjs <client.json> --messenger`) on the same
+ * OAuth client as the dashboard, so the dashboard grant stays read-only and
+ * each grant can be revoked on its own. `gmail.compose` technically allows
+ * sending too; this code only calls `drafts.create`.
+ */
+import PostalMime from "postal-mime";
+import { exchangeRefreshToken, GRANT_EXPIRED } from "./owner-dashboard-google.ts";
+import { Budget, type Fetcher } from "./owner-dashboard-sources.ts";
+import { REPLY_FROM } from "./inquiry-content.ts";
+import type { InquiryEnv } from "./inquiry-server.ts";
+import {
+  DEFAULT_GMAIL_LABEL, EMAIL_CONSENT, EMAIL_RATE_LIMIT, GMAIL_QUERY, GMAIL_RAW_LIMIT, GMAIL_SYNC_BATCH, SUBJECT_LIMIT,
+  inboundEmailRecord, type ParsedEmail,
+} from "./messenger-content.ts";
+
+/** Scopes of the Messenger grant: read labelled mail and save drafts. Must match the consent helper's `MESSENGER_SCOPES`. */
+export const MESSENGER_GOOGLE_SCOPES = [
+  "https://www.googleapis.com/auth/gmail.readonly",
+  "https://www.googleapis.com/auth/gmail.compose",
+] as const;
+
+/** Settings for the Gmail channel; all optional so the Worker runs without them. */
+export interface MessengerGmailEnv extends InquiryEnv {
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  /** Refresh token of the Messenger grant (Worker secret, never in Git). */
+  MESSENGER_GOOGLE_REFRESH_TOKEN?: string;
+  /** Gmail label to read; defaults to `Messenger`. */
+  MESSENGER_GMAIL_LABEL?: string;
+}
+
+/** Shown when the Messenger grant is missing. */
+export const GMAIL_NOT_SET = "Gmail is not connected to the Messenger yet. See docs/owner-inbox.md.";
+
+const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
+
+/** True when the Messenger grant is set, so the Worker may read Gmail and save drafts. */
+export function messengerGmailConfigured(env: MessengerGmailEnv): boolean {
+  return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.MESSENGER_GOOGLE_REFRESH_TOKEN);
+}
+
+/** Access token for the Messenger grant (one request). */
+async function accessToken(fetcher: Fetcher, budget: Budget, env: MessengerGmailEnv): Promise<string> {
+  if (!messengerGmailConfigured(env)) throw new Error(GMAIL_NOT_SET);
+  return exchangeRefreshToken(fetcher, budget, { clientId: env.GOOGLE_CLIENT_ID!, clientSecret: env.GOOGLE_CLIENT_SECRET!, refreshToken: env.MESSENGER_GOOGLE_REFRESH_TOKEN! });
+}
+
+/** Authenticated Gmail request; 401 means the grant was revoked or expired. */
+async function gmail(fetcher: Fetcher, budget: Budget, token: string, path: string, init: { method?: string; body?: unknown } = {}): Promise<Record<string, unknown>> {
+  budget.take();
+  const response = await fetcher(`${GMAIL}${path}`, {
+    method: init.method ?? "GET",
+    headers: { Authorization: `Bearer ${token}`, ...(init.body === undefined ? {} : { "Content-Type": "application/json" }) },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+  });
+  if (response.status === 401) throw new Error(GRANT_EXPIRED);
+  if (!response.ok) throw new Error(`Gmail returned HTTP ${response.status}`);
+  return await response.json() as Record<string, unknown>;
+}
+
+/** Decodes Gmail's base64url `raw` field to bytes for the MIME parser. */
+export function base64UrlBytes(value: string): Uint8Array {
+  const base64 = value.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(value.length / 4) * 4, "=");
+  const binary = atob(base64);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
+/** SHA-256 of the salted sender address; the rate limit never keeps the address itself. */
+async function senderHash(salt: string, sender: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt}:email:${sender}`));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** What happened to one email. */
+export type StoreOutcome = { stored: true } | { stored: false; reason: "automated" | "no-sender" | "rate-limited" | "duplicate" };
+
+/**
+ * Stores one parsed email as an `email` message. Skips automated and list
+ * mail and mail without a valid sender, applies the per-sender rate limit
+ * (`EMAIL_RATE_LIMIT`, reserved in one statement), and ignores a repeated
+ * `sourceRef`. Exported for tests.
+ */
+export async function storeInboundEmail(
+  db: D1Database, env: InquiryEnv, parsed: ParsedEmail,
+  source: { envelopeFrom?: string; ref: string; thread?: string | null }, now: Date,
+): Promise<StoreOutcome> {
+  const inbound = inboundEmailRecord(parsed, source.envelopeFrom ?? "");
+  if (!inbound.ok) return { stored: false, reason: inbound.reason };
+  const { name, email, topic, message } = inbound.record;
+  const at = now.toISOString();
+  const key = await senderHash(env.INQUIRY_HASH_SALT ?? "", email);
+  const since = new Date(now.getTime() - EMAIL_RATE_LIMIT.windowHours * 3_600_000).toISOString();
+  const slot = await db.prepare(`INSERT INTO inquiry_rate (key_hash, at)
+      SELECT ?, ? WHERE (SELECT COUNT(*) FROM inquiry_rate WHERE key_hash = ? AND at > ?) < ?
+      RETURNING rowid AS slot`).bind(key, at, key, since, EMAIL_RATE_LIMIT.max).first<{ slot: number }>();
+  if (!slot) return { stored: false, reason: "rate-limited" };
+  const id = crypto.randomUUID();
+  const inserted = await db.prepare(`INSERT OR IGNORE INTO inquiries
+      (id, created_at, updated_at, channel, name, email, topic, message, consent_at, consent_version, status, next_action, status_changed_at, source_ref, source_thread)
+      VALUES (?, ?, ?, 'email', ?, ?, ?, ?, ?, ?, 'new', '', ?, ?, ?) RETURNING id`)
+    .bind(id, at, at, name, email, topic.slice(0, SUBJECT_LIMIT), message, at, EMAIL_CONSENT, at, source.ref, source.thread ?? null).first<{ id: string }>();
+  if (!inserted) {
+    await db.prepare("DELETE FROM inquiry_rate WHERE rowid = ?").bind(slot.slot).run();
+    return { stored: false, reason: "duplicate" };
+  }
+  await db.prepare("INSERT INTO inquiry_events (inquiry_id, at, kind, detail) VALUES (?, ?, 'received', 'Email (Gmail)')").bind(id, at).run();
+  return { stored: true };
+}
+
+/** Result of one sync run, logged by the cron. */
+export interface SyncResult { stored: number; skipped: Record<string, number>; note?: string }
+
+/**
+ * Reads new mail with the Messenger label and stores it. Steps: one token
+ * request, one label lookup, two searches (under and over `GMAIL_RAW_LIMIT`),
+ * then one request per message not stored yet. Messages already stored are
+ * found by `source_ref` (`gmail:<id>`), so each run only fetches new mail and
+ * a failed run is simply retried next time. Never changes the mailbox.
+ */
+export async function syncMessengerGmail(env: MessengerGmailEnv, now = new Date(), fetcher: Fetcher = (...args) => fetch(...args), parse: (raw: Uint8Array) => Promise<ParsedEmail> = (raw) => PostalMime.parse(raw) as Promise<ParsedEmail>): Promise<SyncResult> {
+  const db = env.INQUIRIES_DB;
+  if (!db || !messengerGmailConfigured(env)) return { stored: 0, skipped: {}, note: "not configured" };
+  const budget = new Budget();
+  const token = await accessToken(fetcher, budget, env);
+  const labelName = (env.MESSENGER_GMAIL_LABEL ?? DEFAULT_GMAIL_LABEL).trim();
+  const labels = (await gmail(fetcher, budget, token, "/labels")).labels as { id: string; name: string }[] | undefined;
+  const label = labels?.find((item) => item.name.toLowerCase() === labelName.toLowerCase());
+  if (!label) throw new Error(`Create the Gmail label "${labelName}" and a filter that applies it.`);
+
+  const search = async (size: string) => {
+    const params = new URLSearchParams({ labelIds: label.id, q: `${GMAIL_QUERY} ${size}`, maxResults: String(GMAIL_SYNC_BATCH) });
+    return ((await gmail(fetcher, budget, token, `/messages?${params}`)).messages as { id: string; threadId: string }[] | undefined) ?? [];
+  };
+  const small = await search(`smaller:${GMAIL_RAW_LIMIT}`);
+  const large = await search(`larger:${GMAIL_RAW_LIMIT}`);
+  const all = [...small.map((m) => ({ ...m, large: false })), ...large.map((m) => ({ ...m, large: true }))];
+  if (!all.length) return { stored: 0, skipped: {} };
+
+  const refs = all.map((m) => `gmail:${m.id}`);
+  const known = new Set((await db.prepare(`SELECT source_ref FROM inquiries WHERE source_ref IN (${refs.map(() => "?").join(",")})`).bind(...refs).all<{ source_ref: string }>()).results.map((row) => row.source_ref));
+  const result: SyncResult = { stored: 0, skipped: {} };
+  const skip = (reason: string) => { result.skipped[reason] = (result.skipped[reason] ?? 0) + 1; };
+  // Oldest first, so conversations keep their order when several arrive at once.
+  for (const item of all.filter((m) => !known.has(`gmail:${m.id}`)).reverse()) {
+    if (budget.used >= budget.max) { result.note = "more mail waits for the next run"; break; }
+    let parsed: ParsedEmail;
+    if (item.large) {
+      const meta = await gmail(fetcher, budget, token, `/messages/${item.id}?format=metadata`);
+      const headers = ((meta.payload as { headers?: { name: string; value: string }[] } | undefined)?.headers ?? []).map((h) => ({ key: h.name.toLowerCase(), value: h.value }));
+      const from = headers.find((h) => h.key === "from")?.value ?? "";
+      const address = /<([^>]+)>/.exec(from)?.[1] ?? from;
+      parsed = {
+        headers, subject: headers.find((h) => h.key === "subject")?.value ?? "",
+        from: { address: address.trim(), name: from.replace(/<[^>]+>/, "").replace(/"/g, "").trim() },
+        text: "This email is over 1 MB, so only its sender and subject are here. Open it in Gmail.",
+      };
+    } else {
+      const full = await gmail(fetcher, budget, token, `/messages/${item.id}?format=raw`);
+      parsed = await parse(base64UrlBytes(String(full.raw ?? "")));
+    }
+    const outcome = await storeInboundEmail(db, env, parsed, { ref: `gmail:${item.id}`, thread: item.threadId }, now);
+    if (outcome.stored) result.stored += 1; else skip(outcome.reason);
+  }
+  return result;
+}
+
+/** Encodes a header value as RFC 2047 UTF-8 when it is not plain ASCII. */
+function headerValue(value: string): string {
+  const clean = value.replace(/[\r\n]+/g, " ").trim();
+  return /^[\x20-\x7e]*$/.test(clean) ? clean : `=?UTF-8?B?${btoa(String.fromCharCode(...new TextEncoder().encode(clean)))}?=`;
+}
+
+/** Base64 of UTF-8 text, wrapped at 76 characters as MIME requires. */
+function base64Body(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary).replace(/.{76}/g, "$&\r\n");
+}
+
+/**
+ * The draft as a MIME message: plain text and HTML alternatives, UTF-8,
+ * base64 bodies. No From header, so Gmail uses the account's default
+ * address and signature settings. Exported for tests.
+ */
+export function draftMime({ to, subject, text, html }: { to: string; subject: string; text: string; html: string }, boundary = `messenger-${crypto.randomUUID()}`): string {
+  return [
+    `To: ${headerValue(to)}`,
+    `Subject: ${headerValue(subject)}`,
+    "MIME-Version: 1.0",
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    "",
+    `--${boundary}`,
+    "Content-Type: text/plain; charset=UTF-8",
+    "Content-Transfer-Encoding: base64",
+    "",
+    base64Body(text),
+    `--${boundary}`,
+    "Content-Type: text/html; charset=UTF-8",
+    "Content-Transfer-Encoding: base64",
+    "",
+    base64Body(html),
+    `--${boundary}--`,
+    "",
+  ].join("\r\n");
+}
+
+/**
+ * Saves a draft in the owner's Gmail (one token request plus one draft
+ * request) and returns a link that opens it. `threadId` joins the sender's
+ * Gmail thread when the conversation came from Gmail.
+ */
+export async function createGmailDraft(env: MessengerGmailEnv, draft: { to: string; subject: string; text: string; html: string; threadId?: string | null }, fetcher: Fetcher = (...args) => fetch(...args)): Promise<{ draftId: string; openUrl: string }> {
+  const budget = new Budget(5);
+  const token = await accessToken(fetcher, budget, env);
+  const raw = btoa(draftMime(draft)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const result = await gmail(fetcher, budget, token, "/drafts", { method: "POST", body: { message: { raw, ...(draft.threadId ? { threadId: draft.threadId } : {}) } } });
+  const messageId = String((result.message as { id?: string } | undefined)?.id ?? "");
+  return { draftId: String(result.id ?? ""), openUrl: `https://mail.google.com/mail/?authuser=${encodeURIComponent(REPLY_FROM)}#drafts${messageId ? `?compose=${encodeURIComponent(messageId)}` : ""}` };
+}

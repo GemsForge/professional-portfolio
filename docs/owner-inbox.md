@@ -1,4 +1,72 @@
-# Owner inbox (#167)
+# Owner inbox and Messenger (#167, #251)
+
+**Messenger (#251)** is this inbox grown into one place for every message people send you. It lives at the same `/admin/inbox` route:
+
+- **One conversation per person.** Messages from the same address are grouped into one card, latest activity first. Each card shows an initial avatar, the name, the message count, a status badge, the topic and a preview, and how long ago they wrote. The card's left edge and avatar take the status color; a new card also says how long it has waited and shows your next action.
+- **Views and search.** Status pills along the top (All, New with its count, Triaged, Waiting on them, Replied, Closed, Spam), a search box that looks through every message, and a channel filter.
+- **Two channels.** The Contact form (`site-contact`) and Gmail messages you label for the Messenger (`email`, see "Email channel: Gmail" below).
+- **Cards open in place.** Click a card to open its chat thread; one card is open at a time. The bar at the top shows the address, the channels and the conversation status, which you can change. In the thread, their messages sit on the left (each with a delete button), your Gmail replies and drafts on the right, private notes in the middle with a dashed outline, and status changes as small lines.
+- **Composer tabs.** **Reply** lets you type a reply here, then **Open in Gmail** opens it as a Gmail draft from forgekeeper@. **Template** opens Templates with the contact's first name, project and address filled in, where **Save as Gmail draft** puts the formatted email in your Gmail drafts. **Private note** and **Next action** save to the latest message. Replies and drafts are recorded in the thread. Nothing is sent from the studio, and no paid email service is used.
+- **Light and dark.** Colors follow the studio's theme switch. Status colors always sit beside status text.
+
+Model: the Capital Tax Pros Tax Client Platform inbox (`worker/inbox.js` and its Messages screen in `public/admin`), adapted to this repository's owner gate, D1 schema and the #167 rule that nothing is sent automatically.
+
+## Local development (#251)
+
+`npm run dev` binds a local-only message database when `INQUIRIES_DB_ID` is not set, so the Messenger works on your machine without touching real messages. It lives in `.wrangler/state` (git-ignored) under a placeholder ID that matches no Cloudflare database.
+
+```bash
+npm run dev:seed
+```
+
+This applies `migrations/` to that local database and loads six sample conversations (both channels, every status, notes and reply history) dated relative to now. Reload `/admin/inbox` to see them. Running it again resets the samples and keeps any messages you added yourself. Notes, statuses and next actions save locally; Gmail is never read or written from dev.
+
+## Email channel: Gmail (#251)
+
+gemsforge.com mail is delivered by Google Workspace, so the Messenger reads email from Gmail instead of changing mail delivery. Nothing extra is paid: no Cloudflare Email Routing, Resend, or MX change.
+
+- **What it reads:** messages in Gmail that carry the `Messenger` label (or the label named in `MESSENGER_GMAIL_LABEL`), from the last 30 days, that you did not send. A Worker cron (`*/10 * * * *`, every target) reads new ones and stores each as an `email` message. Messages already stored (`source_ref` `gmail:<id>`) are not fetched again.
+- **What it stores:** the sender's name and address, the subject, and plain text only (capped at 4,000 characters, with a note when trimmed). Attachments are never stored; the message says how many there were. Emails over 1 MB keep only the sender and subject, with a pointer to Gmail. Auto-replies, bounces, list mail and senders over 20 emails a day are skipped.
+- **What it never does:** change labels, mark mail read, delete, or send. Gmail stays the full record.
+- **Template drafts:** in Templates, **Save as Gmail draft** renders the "What I need from you" email on the server and saves it as a draft in your Gmail, in the sender's thread when their email came from Gmail. **Open the draft** opens it; you check it and send it from Gmail. Without the Gmail grant, Templates still offers Copy and a blank Gmail compose link.
+- Email messages use `consent_version` `email` and follow the same retention as form messages.
+
+### Its own Google grant
+
+The Messenger uses a **separate** refresh token from the owner dashboard, on the same OAuth client (project owner-dashboard-517023). The dashboard grant stays read-only, and either can be revoked on its own at myaccount.google.com/permissions.
+
+| Scope | Why |
+| --- | --- |
+| `gmail.readonly` | Read labelled messages |
+| `gmail.compose` | Save reply drafts. Google's scope also allows sending; the Worker only calls `drafts.create`. |
+
+For a Workspace account on an **Internal** OAuth consent screen, these restricted scopes need no Google verification.
+
+### Turning it on (needs owner approval)
+
+1. In Gmail (signed in as the reply address), create the label **Messenger**.
+2. Create a filter that applies it. For example:
+   - add the alias `messages@gemsforge.com` in the Workspace admin console (no extra seat), then filter `to:messages@gemsforge.com`; or
+   - filter replies to your template: `subject:"What I need from you"`; or both, with `OR`.
+3. In the Google Cloud console for the dashboard's OAuth client, enable the **Gmail API** if it is not on.
+4. Run the consent helper in Messenger mode and sign in as the reply address:
+
+   ```bash
+   node scripts/google-consent.mjs ~/Secrets/owner-dashboard-oauth.json --messenger
+   ```
+
+5. Store the token it copies (the client ID and secret are the dashboard's, already set):
+
+   ```bash
+   npx wrangler secret put MESSENGER_GOOGLE_REFRESH_TOKEN --name <worker name>
+   ```
+
+6. Optional: set the Worker variable `MESSENGER_GMAIL_LABEL` for a label other than `Messenger`.
+7. Wait 10 minutes, then check that labelled mail appears in Messenger. Workers Logs show `Messenger: Gmail sync` results and any error, such as a missing label or a revoked grant.
+
+To turn the email channel off, delete the `MESSENGER_GOOGLE_REFRESH_TOKEN` secret or revoke the grant. Stored messages stay.
+
+## Contact form inbox (#167)
 
 Messages sent from the Contact page land in a private inbox at `/admin/inbox`. The owner can triage them there, record the next action, and reply from `forgekeeper@gemsforge.com`. Nothing is sent automatically.
 
@@ -102,7 +170,7 @@ Do this for staging first, then for production.
 
 ## Tests
 
-`npm run test:admin` covers:
+`tests/messenger.test.mjs` covers conversations, the timeline, conversation status, reply handoffs, the Gmail sync and drafts (with a fake Gmail), the Templates prefill and owner access. `npm run test:admin` covers:
 
 - authorization (`tests/owner-inbox.test.mjs`)
 - validation

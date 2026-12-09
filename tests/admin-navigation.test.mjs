@@ -302,6 +302,12 @@ test('studio pages drop the public site section spacing without overriding panel
   assert.match(script, /\.studio-crumbs \[aria-current\]/, 'switching Project assets panels renames the breadcrumb');
 });
 
+test('stacked studio pages start right under the menu, even when short (#251)', async () => {
+  const shell = await readFile(new URL('../components/studio-shell.css', import.meta.url), 'utf8');
+  // Without align-content:start the stacked grid shares spare height between the menu row and the page, so a short page's heading drops mid-screen.
+  assert.match(shell, /@media \(max-width:900px\)\{[^}]*\.studio-body\{grid-template-columns:1fr;align-content:start\}/);
+});
+
 test('the Dev Wiki library uses the GemsForge Studio frame and panel layout (#235)', async () => {
   const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
   const [directory, index, moduleRoute, handbooks, studioCss, publicPage] = await Promise.all([

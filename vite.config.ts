@@ -3,7 +3,7 @@ import { defineConfig } from "vite";
 import hostingConfig from "./.openai/hosting.json";
 import { readExecutionProfile } from "./scripts/execution-profile.mjs";
 import { readLocalPort } from "./scripts/local-runtime-config.mjs";
-import { cronsFor, dashboardRefreshVarsFor, inquiryConfigFor, resolveDeployTarget, workerConfigFor } from "./scripts/deploy-target.mjs";
+import { cronsFor, dashboardRefreshVarsFor, devInquiryDatabases, inquiryConfigFor, resolveDeployTarget, workerConfigFor } from "./scripts/deploy-target.mjs";
 import { sites } from "./build/sites-vite-plugin";
 import { connectorPreview } from "./build/connector-preview-plugin.mjs";
 
@@ -90,6 +90,12 @@ export default defineConfig(async ({ command }) => {
           ...localBindingConfig,
           ...(command === "serve"
             ? {
+                // Dev only (#251): without INQUIRIES_DB_ID, bind a local-only inbox
+                // database so the Messenger loads; `npm run dev:seed` fills it.
+                d1_databases: [
+                  ...localBindingConfig.d1_databases.filter((database) => database.binding !== "INQUIRIES_DB"),
+                  ...devInquiryDatabases(process.env),
+                ],
                 services: [
                   {
                     binding: "CONNECTORS",
