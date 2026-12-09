@@ -447,7 +447,7 @@ export function OwnerMessenger() {
       {autoAck !== null ? (
         <label className="msgr-auto">
           <input type="checkbox" checked={autoAck} onChange={(event) => void toggleAutoAck(event.currentTarget.checked)} />
-          <span>Automatic replies (off until you turn them on): confirm Contact-form messages right away, and send “Got it, I’ll reply soon” to emails left unopened for 10 minutes</span>
+          <span>Automatic replies: confirm Contact-form messages right away, and send “Got it, I’ll reply soon” to emails left unopened for 10 minutes</span>
         </label>
       ) : null}
       <p className="home-status" role="status" aria-live="polite">{message}</p>

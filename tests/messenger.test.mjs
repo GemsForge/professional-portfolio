@@ -428,10 +428,6 @@ test('new email conversations nobody opened get one automatic acknowledgment aft
   await call(env, thread('spam@example.com'), { method: 'PATCH', body: { status: 'spam' } });
   await receive(env, mail('old@example.com', 'd'), new Date(t0.getTime() - 5 * 3_600_000));
   await formMessage(env, { email: 'typed@example.com', now: t0, ip: '203.0.113.22' });
-  const offByDefault = fakeGmail();
-  assert.equal((await syncMessengerGmail(env, minutes(11), offByDefault.fetcher)).acknowledged, undefined, 'off until you turn it on');
-  assert.ok(!offByDefault.calls.some((c) => c.url.endsWith('/messages/send')));
-  await call(env, '/settings', { method: 'PUT', body: { autoAck: true } });
 
   const early = fakeGmail();
   assert.equal((await syncMessengerGmail(env, minutes(5), early.fetcher)).acknowledged, undefined, 'not before 10 minutes');
@@ -454,7 +450,7 @@ test('new email conversations nobody opened get one automatic acknowledgment aft
 
   const switched = configured(fakeD1(), grant);
   await receive(switched, mail('ada@example.com', 'a'), t0);
-  assert.equal((await (await call(switched, '')).json()).settings.autoAck, false, 'off until you turn it on');
+  assert.equal((await (await call(switched, '')).json()).settings.autoAck, true, 'on until you turn it off');
   assert.deepEqual((await (await call(switched, '/settings', { method: 'PUT', body: { autoAck: true } })).json()).settings, { autoAck: true });
   assert.equal((await call(switched, '/settings', { method: 'PUT', body: { autoAck: false }, headers: { ...owner, Origin: 'https://evil.example' } })).status, 403);
   assert.equal((await call(switched, '/settings', { method: 'PUT', body: { autoAck: 'no' } })).status, 422);
@@ -474,8 +470,7 @@ test('new email conversations nobody opened get one automatic acknowledgment aft
 test('Contact-form senders get a confirmation for their topic right away, like Capital Tax Pros (#251)', async () => {
   const db = fakeD1();
   const env = configured(db, grant);
-  assert.equal(await confirmContactForm(env, { email: 'x@example.com', name: 'X', topic: 'Something else' }, new Date('2026-12-02T08:00:00Z'), fakeGmail().fetcher), false, 'off until you turn it on');
-  await call(env, '/settings', { method: 'PUT', body: { autoAck: true } });
+  assert.equal(await confirmContactForm(env, { email: 'x@example.com', name: 'X', topic: 'Something else' }, new Date('2026-12-02T08:00:00Z'), fakeGmail().fetcher), false, 'only for a stored Contact-form message');
   const handed = [];
   const body = { name: 'Ada Client', email: 'ada@example.com', topic: 'A client project', message: 'Rebuild my bakery site.', consent: true, website: '', turnstileToken: 'token' };
   const post = (extra = {}, ip = '203.0.113.9') => inquiryPublicRequest(new Request(`${site}/api/inquiries`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip, Origin: site }, body: JSON.stringify({ ...body, ...extra }) }), env, new Date('2026-12-02T09:00:00Z'), async () => Response.json({ success: true }), (submission) => handed.push(submission));
