@@ -67,11 +67,11 @@ test("applying the shell is idempotent and leaves profile routes alone", () => {
 test("projects index renders the featured band, filters, and filterable cards", () => {
   const html = pages["/portfolio/projects/"];
   assert.match(html, /class="rd-featured"[\s\S]*?href="\/portfolio\/projects\/auralogbook\/"/);
-  assert.match(html, /data-project-filters hidden/);
+  assert.match(html, /data-project-filters(?:="")? hidden/);
   for (const value of ["all", "fullstack", "integration", "automation", "systems"]) {
     assert.match(html, new RegExp(`aria-pressed="(?:true|false)" data-filter-value="${value}"`));
   }
-  assert.match(html, /data-filter-status aria-live="polite"/);
+  assert.match(html, /data-filter-status(?:="")? aria-live="polite"/);
   const filters = [...html.matchAll(/<article class="project rd-post" data-filter="([a-z]+)">/g)].map(([, value]) => value);
   assert.equal(filters.length, 7);
   assert.deepEqual([...new Set(filters)].sort(), ["automation", "fullstack", "integration", "systems"]);

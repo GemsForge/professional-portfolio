@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
+import { DEFAULT_HOMEPAGE_CONTENT, applyHomepageContent } from "../lib/homepage-content.ts";
 
 /**
  * Folders compiled for the case studies: the components with their `index.ts`
@@ -52,10 +53,13 @@ function formatDiagnostics(diagnostics) {
   });
 }
 
-/** Lists the `.ts`/`.tsx` files in the case study folders as absolute paths. */
-async function caseStudySourceFiles() {
+/**
+ * Lists the `.ts`/`.tsx` files in the given folders as absolute paths.
+ * @param {string[]} [dirs] Repo-relative folders; defaults to the case study folders.
+ */
+async function caseStudySourceFiles(dirs = SOURCE_DIRS) {
   const files = [];
-  for (const dir of SOURCE_DIRS) {
+  for (const dir of dirs) {
     for (const name of await readdir(dir)) if (/\.tsx?$/.test(name)) files.push(path.resolve(dir, name));
   }
   return files;
@@ -132,6 +136,50 @@ export async function renderCaseStudyPages(projects) {
       // React 19 hoists a preload for every eager <img>; static pages keep their original loading behavior.
       const html = stripImagePreloads(renderToStaticMarkup(createElement(Component, { project, projects })));
       pages.set(`/portfolio/projects/${slug}/`, `<!doctype html>${html}`);
+    }
+    return pages;
+  });
+}
+
+/**
+ * Folders compiled for the site pages (#255). The case study folders are
+ * included because site pages reuse their `RichText` renderer and content types.
+ */
+const SITE_PAGE_DIRS = [...SOURCE_DIRS, "components/pages", "content/pages"];
+
+/**
+ * Turns the `<template data-comment="…">` placeholders that `HtmlComment`
+ * renders (React cannot emit comments) into real `<!--…-->` markers for the
+ * Worker and homepage editor. Exported for tests.
+ *
+ * @param {string} html Rendered markup.
+ * @returns {string} Markup with every placeholder replaced by its comment.
+ */
+export function restoreHtmlComments(html) {
+  return html.replace(/<template data-comment="([^"<>]*)"><\/template>/g, (_match, text) => `<!--${text}-->`);
+}
+
+/**
+ * Renders every registered site page (components/pages/index.ts) to a
+ * complete HTML document, after type-checking and compiling the components and
+ * content. Compiles into its own temporary folder (see `withRenderDir`), so it
+ * is safe to run alongside other renders.
+ *
+ * @param {Record<string, import("./project-catalog.mts").ProjectDefinition>} projects Catalog projects keyed by slug.
+ * @returns {Promise<Map<string, string>>} Document HTML keyed by route, before the shared page transforms.
+ */
+export async function renderSitePages(projects) {
+  const sourceFiles = await caseStudySourceFiles(SITE_PAGE_DIRS);
+  return withRenderDir("site-pages", async (outDir) => {
+    compileCaseStudies(sourceFiles, outDir);
+    const { SITE_PAGES } = await import(pathToFileURL(path.join(outDir, "components/pages/index.js")).href);
+    const pages = new Map();
+    for (const [route, Component] of Object.entries(SITE_PAGES)) {
+      let html = restoreHtmlComments(stripImagePreloads(renderToStaticMarkup(createElement(Component, { projects }))));
+      // The homepage header slots render empty; their built-in defaults come from the Site content schema (#158),
+      // the same values the editor starts from, so the page and the editor cannot disagree.
+      if (route === "/") html = applyHomepageContent(html, DEFAULT_HOMEPAGE_CONTENT);
+      pages.set(route, `<!doctype html>${html}`);
     }
     return pages;
   });

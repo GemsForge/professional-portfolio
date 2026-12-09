@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { HOME_PROJECT_SLUGS, PROJECTS, renderProjectCard, renderProjectCards } from "../scripts/project-catalog.mts";
 import { renderProductMarkup } from "../scripts/render-case-studies.mjs";
+import { siteSource } from "./site-page-source.mjs";
 
 /**
  * Shipped & Selling (#153): products come from content/products/, render as a
@@ -71,13 +72,13 @@ test("two products that badge the same project stop the build instead of droppin
 test("badges follow project cards: the Projects page is marked and the homepage, which has no cards, is not", async () => {
   const featured = HOME_PROJECT_SLUGS[0];
   const { badges } = await renderProductMarkup(slugs, [{ ...sample, projectSlug: featured }]);
-  const projectsSource = await readFile("static-source/portfolio/projects/index.html", "utf8");
+  const projectsSource = await siteSource("/portfolio/projects/");
   const projectsPage = renderProjectCards(projectsSource, Object.values(PROJECTS), badges);
   assert.match(projectsPage, new RegExp(`data-filter="[^"]+"><a href="/portfolio/projects/${featured}/"[^]*?<div class="rd-post-body"><span class="rd-for-sale"`));
   assert.equal(projectsPage.match(/rd-for-sale/g).length, 1, "only the linked project is marked");
   // prepare-pages.mjs runs the same helper for / and /portfolio/ with HOME_PROJECT_SLUGS; the homepage shows the
   // creator post grid and has no project-card placeholders, so the badge does not appear there.
-  const homeSource = await readFile("static-source/index.html", "utf8");
+  const homeSource = await siteSource("/");
   assert.equal(renderProjectCards(homeSource, HOME_PROJECT_SLUGS.map((slug) => PROJECTS[slug]), badges), homeSource);
   for (const route of ["/", "/portfolio/"]) assert.doesNotMatch(pages[route], /rd-for-sale|<article class="project/, `${route} has no project cards`);
 });

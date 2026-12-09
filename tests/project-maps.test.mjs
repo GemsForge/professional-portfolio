@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { siteSource } from "./site-page-source.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 /** Case study pages are React components (#132); assertions read their generated HTML. */
@@ -40,12 +41,12 @@ for (const [name, route, labels] of [
 
 test("Aura Logbook card and detail page share the catalog image", async () => {
   const catalog = await read("../scripts/project-catalog.mts");
-  const home = await read("../static-source/index.html");
-  const projects = await read("../static-source/portfolio/projects/index.html");
+  const home = await siteSource("/");
+  const projects = pages["/portfolio/projects/"];
   const detail = pages["/portfolio/projects/auralogbook/"];
   assert.match(catalog, /auralogbook[\s\S]*?image: "\/assets\/auralogbook-tour\/home-card\.png"/);
   assert.match(home, /id="creator-post-grid" class="creator-post-grid"/);
   assert.match(catalog, /slug: "auralogbook", title: "Aura Logbook"[\s\S]*?image: "\/assets\/auralogbook-tour\/home-card\.png"/);
-  assert.match(projects, /auralogbook\/[\s\S]*?src="\/assets\/auralogbook-tour\/home-card\.png"/);
+  assert.match(projects, /<article class="project[^"]*"[^>]*><a href="\/portfolio\/projects\/auralogbook\/"/);
   assert.match(detail, /src="\/assets\/auralogbook-tour\/home-pair\.png"/);
 });

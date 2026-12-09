@@ -6,6 +6,7 @@ import { isStudioPath, resolveStudioRoute } from '../lib/studio-routes.ts';
 import { knowledgeRequest, publicKnowledgeRequest } from '../lib/knowledge-server.ts';
 // Owner requests use the active site's first owner, so they pass for any site (#165).
 import { SITE_CONFIG } from '../lib/site-config.mjs';
+import { siteSource } from "./site-page-source.mjs";
 
 class Bucket {
   data = new Map();
@@ -279,7 +280,7 @@ test('knowledge page gate redirects anonymous users and denies non-owners', asyn
   assert.equal(ownerPageGate(request('/admin/knowledge/uploader'), '/admin/knowledge/uploader'), null);
   const [pages, home, worker, route, component, reader] = await Promise.all([
     readFile(new URL('../lib/static-pages.json', import.meta.url), 'utf8'),
-    readFile(new URL('../static-source/index.html', import.meta.url), 'utf8'),
+    siteSource('/'),
     readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8'),
     readFile(new URL('../app/admin/knowledge/page.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../components/knowledge-directory.tsx', import.meta.url), 'utf8'),

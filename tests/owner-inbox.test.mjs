@@ -12,6 +12,7 @@ import { inquiryConfigFor } from '../scripts/deploy-target.mjs';
 import { contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from '../lib/inquiry-server.ts';
 import { STUDIO_TOOLS } from '../lib/studio-tools.ts';
 import { isStudioAppRoute } from '../lib/studio-routes.ts';
+import { siteSource } from "./site-page-source.mjs";
 
 const site = 'https://www.gemsforge.com';
 const migration = await readFile(new URL('../migrations/0001_inquiries.sql', import.meta.url), 'utf8');
@@ -211,7 +212,7 @@ test('the reply handoff writes from the GemsForge address and sends nothing', ()
 });
 
 test('the form is accessible, escaped, and sits after the Email Diamond link', async () => {
-  const contact = await readFile(new URL('../static-source/contact/index.html', import.meta.url), 'utf8');
+  const contact = await siteSource('/contact/');
   assert.ok(contact.indexOf('<!--inquiry-->') > contact.indexOf('Email Diamond'), 'email stays the first, fallback option');
   const html = applyInquiryForm(contact, 'key"><script>');
   for (const id of ['inquiry-name', 'inquiry-email', 'inquiry-topic', 'inquiry-message', 'inquiry-consent']) {
