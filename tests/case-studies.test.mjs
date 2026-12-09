@@ -108,3 +108,73 @@ test("the build's case study compile step rejects mistyped content with its loca
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+/**
+ * Regression for #246: renders used fixed folders under node_modules/.cache/ and started by deleting them, so
+ * the parallel `node --test` processes could delete modules another render was importing (staging CI, ENOENT on
+ * product-showcase.js). Every render now compiles into a folder of its own and removes only that folder.
+ */
+test("concurrent renders keep their own compiled modules and clean them up", async () => {
+  const { access, writeFile } = await import("node:fs/promises");
+  const path = await import("node:path");
+  const { withRenderDir } = await import("../scripts/render-case-studies.mjs");
+  const exists = (file) => access(file).then(() => true, () => false);
+  // Render A writes a module, then waits until render B has finished and cleaned up before reading it back.
+  let finishB;
+  const bDone = new Promise((resolve) => { finishB = resolve; });
+  const dirs = [];
+  const renderA = withRenderDir("case-studies", async (dir) => {
+    dirs.push(dir);
+    await writeFile(path.join(dir, "module.js"), "export default 'a';\n");
+    await bDone;
+    assert.ok(await exists(path.join(dir, "module.js")), "render B removed render A's module");
+    return "a";
+  });
+  const renderB = withRenderDir("case-studies", async (dir) => {
+    dirs.push(dir);
+    return "b";
+  }).finally(finishB);
+  assert.deepEqual(await Promise.all([renderA, renderB]), ["a", "b"]);
+  assert.notEqual(dirs[0], dirs[1], "each render gets its own folder");
+  for (const dir of dirs) {
+    assert.equal(path.dirname(dir), path.resolve("node_modules/.cache"), "folders stay where react resolves");
+    assert.equal(await exists(dir), false, `${dir} was not removed`);
+  }
+  // A failing render still removes its folder.
+  let failedDir;
+  await assert.rejects(withRenderDir("products", async (dir) => { failedDir = dir; throw new Error("boom"); }), /boom/);
+  assert.equal(await exists(failedDir), false, "a failed render left its folder behind");
+});
+
+test("case study and product renders running at the same time delete only their own folders and match each other", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { syncBuiltinESMExports } = await import("node:module");
+  const { renderCaseStudyPages, renderProductMarkup } = await import("../scripts/render-case-studies.mjs");
+  // Record what the renderers create and delete; syncBuiltinESMExports makes their `node:fs/promises` imports see it.
+  const { mkdtemp, rm } = fs.promises;
+  const created = [];
+  const removed = [];
+  fs.promises.mkdtemp = async (...args) => { const dir = await mkdtemp(...args); created.push(dir); return dir; };
+  fs.promises.rm = async (target, ...args) => { removed.push(path.resolve(target)); return rm(target, ...args); };
+  syncBuiltinESMExports();
+  let results;
+  try {
+    const slugs = Object.keys(PROJECTS);
+    // Two of each render interleave at every await, as the parallel test processes did in CI.
+    results = await Promise.all([
+      renderCaseStudyPages(PROJECTS), renderCaseStudyPages(PROJECTS), renderProductMarkup(slugs), renderProductMarkup(slugs),
+    ]);
+  } finally {
+    Object.assign(fs.promises, { mkdtemp, rm });
+    syncBuiltinESMExports();
+  }
+  // Before #246 every render deleted the shared node_modules/.cache/case-studies or products folder.
+  assert.equal(created.length, 4, "each render compiles into a folder of its own");
+  assert.equal(new Set(created).size, 4);
+  assert.deepEqual([...removed].sort(), [...created].sort(), "renders delete exactly the folders they created");
+  const [pagesA, pagesB, productsA, productsB] = results;
+  assert.deepEqual(pagesA, pagesB);
+  assert.deepEqual(productsA, productsB);
+  assert.deepEqual([...pagesA.keys()].sort(), Object.keys(PROJECTS).map((slug) => `/portfolio/projects/${slug}/`).sort());
+});
