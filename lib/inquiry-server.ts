@@ -263,6 +263,11 @@ export async function inquiryOwnerRequest(request: Request, env: InquiryEnv, now
   if (request.method === "DELETE" && !action) {
     await db.batch([
       db.prepare("DELETE FROM inquiry_events WHERE inquiry_id = ?").bind(id),
+      // Your sent replies move to the sender's latest other message, so the
+      // thread keeps them; they go only with the conversation's last message.
+      db.prepare(`UPDATE messenger_replies SET inquiry_id = (SELECT o.id FROM inquiries o WHERE o.email = (SELECT email FROM inquiries WHERE id = ?) AND o.id <> ?
+          ORDER BY o.created_at DESC, o.id DESC LIMIT 1)
+        WHERE inquiry_id = ? AND EXISTS (SELECT 1 FROM inquiries o WHERE o.email = (SELECT email FROM inquiries WHERE id = ?) AND o.id <> ?)`).bind(id, id, id, id, id),
       db.prepare("DELETE FROM messenger_replies WHERE inquiry_id = ?").bind(id),
       db.prepare("DELETE FROM inquiries WHERE id = ?").bind(id),
     ]);

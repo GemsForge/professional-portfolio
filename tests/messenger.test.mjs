@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { inquiryPublicRequest, purgeExpiredInquiries } from '../lib/inquiry-server.ts';
+import { inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from '../lib/inquiry-server.ts';
 import { messengerOwnerRequest } from '../lib/messenger-server.ts';
 import { MESSENGER_GOOGLE_SCOPES, draftMime, replyText, storeInboundEmail, syncMessengerGmail } from '../lib/messenger-gmail.ts';
 import { REPLY_TEMPLATE_SUBJECT, fillReplyTemplate, textToHtml } from '../lib/messenger-reply-template.ts';
@@ -373,12 +373,14 @@ test('the Gmail sync finds replies you sent from Gmail and marks those conversat
   assert.ok(gmail.calls.every((c) => !c.init.method || c.init.method === 'GET' || c.url.includes('oauth2')), 'the sync only reads Gmail');
   assert.equal((await syncMessengerGmail(env, new Date(), gmail.fetcher)).replies, undefined, 'a reply is stored once');
   assert.equal(replyText('Yes!\n\nOn Mon, Dec 1, 2026 at 9:00 AM Ada\n<ada@example.com> wrote:\n> hi'), 'Yes!');
+  assert.equal(replyText('On the call you said what I wrote:\n- logo\n- photos'), 'On the call you said what I wrote:\n- logo\n- photos', 'your own words are kept unless quoted mail follows');
 });
 
 test('replies use the Reply design from Gmail drafts: text in the gap, logo kept inline (#251)', async () => {
   const html = '<h1>REPLY</h1></td></tr><tr><td style="x">\r\n<br><br><table class="sig"></table>';
   assert.equal(fillReplyTemplate({ html, inline: [] }, 'Hi Ada,\n\nThanks <b>!</b>\nTalk soon'), '<h1>REPLY</h1></td></tr><tr><td style="x">\r\n<br><br><p style="margin:0 0 16px">Hi Ada,</p><p style="margin:0 0 16px">Thanks &lt;b&gt;!&lt;/b&gt;<br>Talk soon</p><br><table class="sig"></table>');
   assert.equal(fillReplyTemplate({ html: '<div>[MESSAGE]</div><h1>x</h1>', inline: [] }, 'Hi'), '<div><p style="margin:0 0 16px">Hi</p></div><h1>x</h1>', '[MESSAGE] wins when present');
+  assert.equal(fillReplyTemplate({ html: '<div>[MESSAGE]</div>', inline: [] }, 'Fee $$50, see $& and $`'), '<div><p style="margin:0 0 16px">Fee $$50, see $&amp; and $`</p></div>', 'dollar patterns stay literal');
   assert.equal(fillReplyTemplate({ html: '<p>no banner</p>', inline: [] }, 'Hi'), null, 'no place for the text means plain text');
   assert.match(textToHtml('<script>'), /&lt;script&gt;/);
 
@@ -413,38 +415,41 @@ test('a quick reply is sent and shown but the conversation still needs a reply (
   assert.deepEqual(body.replies.map((r) => [r.kind, r.body]), [['ack', 'Hi Ada,\n\nThanks for reaching out! I got your message and will reply soon.']]);
 });
 
-test('new conversations nobody opened get one automatic acknowledgment after 10 minutes (#251)', async () => {
+test('new email conversations nobody opened get one automatic acknowledgment after 10 minutes (#251)', async () => {
   const db = fakeD1();
   const env = configured(db, grant);
   const t0 = new Date('2026-12-02T09:00:00Z');
   const minutes = (n) => new Date(t0.getTime() + n * 60_000);
-  await formMessage(env, { now: t0 });
-  await formMessage(env, { email: 'opened@example.com', now: t0, ip: '203.0.113.20' });
+  const mail = (address, id) => email({ from: { address, name: 'Ada Client' }, messageId: `<${id}@x>` });
+  await receive(env, mail('ada@example.com', 'a'), t0);
+  await receive(env, mail('opened@example.com', 'o'), t0);
   await call(env, thread('opened@example.com').replace('/thread', '/thread/opened'), { method: 'POST', body: {} });
-  await formMessage(env, { email: 'spam@example.com', now: t0, ip: '203.0.113.21' });
+  await receive(env, mail('spam@example.com', 's'), t0);
   await call(env, thread('spam@example.com'), { method: 'PATCH', body: { status: 'spam' } });
-  await formMessage(env, { email: 'old@example.com', now: new Date(t0.getTime() - 5 * 3_600_000), ip: '203.0.113.22' });
+  await receive(env, mail('old@example.com', 'd'), new Date(t0.getTime() - 5 * 3_600_000));
+  await formMessage(env, { email: 'typed@example.com', now: t0, ip: '203.0.113.22' });
 
   const early = fakeGmail();
   assert.equal((await syncMessengerGmail(env, minutes(5), early.fetcher)).acknowledged, undefined, 'not before 10 minutes');
   const due = fakeGmail({ template: templateDraft() });
-  assert.equal((await syncMessengerGmail(env, minutes(11), due.fetcher)).acknowledged, 1, 'only the unopened, recent, non-spam one');
+  assert.equal((await syncMessengerGmail(env, minutes(11), due.fetcher)).acknowledged, 1, 'only the unopened, recent, non-spam email sender');
   const sends = due.calls.filter((c) => c.url.endsWith('/messages/send'));
   assert.equal(sends.length, 1);
+  assert.equal(JSON.parse(sends[0].init.body).threadId, 'thread-1', 'in their Gmail thread');
   const mime = sentMime(due);
-  assert.match(mime, /^To: ada@example\.com\r\nSubject: Re: A client project\r\n/);
+  assert.match(mime, /^To: ada@example\.com\r\nSubject: Re: Website quote\r\n/);
   assert.match(mimePart(mime, 'text/plain'), /^Hi Ada,\n\nThanks for reaching out! I got your message and will reply soon\.$/);
+  assert.ok(!mime.includes('typed@example.com'), 'a Contact-form address is unverified, so it is never mailed automatically');
   const ada = await (await call(env, thread('ada@example.com'))).json();
   assert.equal(ada.conversation.status, 'new', 'still New: you have not read it');
   assert.deepEqual(ada.replies.map((r) => r.kind), ['auto-ack']);
-  assert.equal(db.sqlite.prepare("SELECT source_thread FROM inquiries WHERE email = 'ada@example.com'").get().source_thread, 't1', 'later replies join the thread it started');
 
   const again = fakeGmail();
   assert.equal((await syncMessengerGmail(env, minutes(21), again.fetcher)).acknowledged, undefined, 'once per person');
   assert.ok(!again.calls.some((c) => c.url.endsWith('/messages/send')));
 
   const switched = configured(fakeD1(), grant);
-  await formMessage(switched, { now: t0 });
+  await receive(switched, mail('ada@example.com', 'a'), t0);
   assert.equal((await (await call(switched, '')).json()).settings.autoAck, true, 'on until you turn it off');
   assert.equal((await call(switched, '/settings', { method: 'PUT', body: { autoAck: false }, headers: { ...owner, Origin: 'https://evil.example' } })).status, 403);
   assert.equal((await call(switched, '/settings', { method: 'PUT', body: { autoAck: 'no' } })).status, 422);
@@ -454,10 +459,38 @@ test('new conversations nobody opened get one automatic acknowledgment after 10 
   assert.ok(!manual.calls.some((c) => c.url.endsWith('/messages/send')));
 
   const off = configured(fakeD1(), { ...grant, MESSENGER_AUTO_ACK: 'off' });
-  await formMessage(off, { now: t0 });
+  await receive(off, mail('ada@example.com', 'a'), t0);
   const quiet = fakeGmail();
   assert.equal((await syncMessengerGmail(off, minutes(11), quiet.fetcher)).acknowledged, undefined, 'MESSENGER_AUTO_ACK=off turns it off');
   assert.ok(!quiet.calls.some((c) => c.url.endsWith('/messages/send')));
+});
+
+test('old mail labelled now keeps its Gmail date, so it is never acknowledged and earlier replies are found (#251)', async () => {
+  const db = fakeD1();
+  const env = configured(db, grant);
+  const now = new Date('2026-12-20T09:00:00Z');
+  // The fake Gmail dates every message 2026-12-02 12:00, weeks before this sync.
+  const gmail = fakeGmail({ small: [{ id: 'g1', threadId: 't1' }], raw: { g1: rawEmail('Ada Client <ada@example.com>', 'Quote', 'Old question', 'one') } });
+  assert.equal((await syncMessengerGmail(env, now, gmail.fetcher)).stored, 1);
+  assert.equal(db.sqlite.prepare('SELECT created_at FROM inquiries').get().created_at, '2026-12-02T12:00:00.000Z', 'received time, not sync time');
+  const search = gmail.calls.find((c) => c.url.includes('in%3Asent'));
+  assert.equal(new URL(search.url).searchParams.get('q'), `in:sent to:ada@example.com after:${Date.parse('2026-12-02T12:00:00Z') / 1000}`, 'a reply sent before the sync still counts');
+  const later = fakeGmail();
+  assert.equal((await syncMessengerGmail(env, new Date(now.getTime() + 15 * 60_000), later.fetcher)).acknowledged, undefined, 'a backlog is never acknowledged');
+});
+
+test('deleting one of their messages keeps your replies in the thread (#251)', async () => {
+  const db = fakeD1();
+  const env = configured(db, grant);
+  await formMessage(env);
+  await receive(env);
+  await call(env, '/send', { method: 'POST', body: { to: 'ada@example.com', subject: 'Re: x', text: 'Thanks!' }, fetcher: fakeGmail().fetcher });
+  const latest = db.sqlite.prepare("SELECT id FROM inquiries ORDER BY created_at DESC LIMIT 1").get().id;
+  const del = new Request(`${site}/api/owner/inquiries/${latest}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json', ...owner }, body: '{}' });
+  assert.equal((await inquiryOwnerRequest(del, env)).status, 200);
+  const body = await (await call(env, thread('ada@example.com'))).json();
+  assert.deepEqual(body.replies.map((r) => r.body), ['Thanks!'], 'moved to the remaining message');
+  assert.equal(body.replies[0].inquiryId, body.messages[0].id);
 });
 
 test('the Gmail grant is separate from the read-only dashboard grant, and the sync cron runs everywhere', () => {

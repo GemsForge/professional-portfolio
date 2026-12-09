@@ -36,7 +36,7 @@ export function textToHtml(text: string): string {
  */
 export function fillReplyTemplate(template: ReplyTemplate, text: string): string | null {
   const body = textToHtml(text);
-  if (template.html.includes(MESSAGE_MARKER)) return template.html.replace(MESSAGE_MARKER, body);
+  if (template.html.includes(MESSAGE_MARKER)) return template.html.replace(MESSAGE_MARKER, () => body); // a function, so "$&" in text stays literal
   // First cell after the banner heading; its leading blank lines are the gap left for the message.
   const slot = /<\/h1>[\s\S]*?<td\b[^>]*>(?:\s|<br\s*\/?>)*/i.exec(template.html);
   if (!slot) return null;

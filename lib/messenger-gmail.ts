@@ -115,12 +115,15 @@ export type StoreOutcome = { stored: true } | { stored: false; reason: "automate
  */
 export async function storeInboundEmail(
   db: D1Database, env: InquiryEnv, parsed: ParsedEmail,
-  source: { envelopeFrom?: string; ref: string; thread?: string | null }, now: Date,
+  source: { envelopeFrom?: string; ref: string; thread?: string | null; receivedAt?: Date | null }, now: Date,
 ): Promise<StoreOutcome> {
   const inbound = inboundEmailRecord(parsed, source.envelopeFrom ?? "");
   if (!inbound.ok) return { stored: false, reason: inbound.reason };
   const { name, email, topic, message } = inbound.record;
   const at = now.toISOString();
+  // When Gmail received it, so ordering, the Sent-mail check, and the
+  // auto-acknowledgment window see the real time, not the sync time.
+  const received = source.receivedAt && source.receivedAt.getTime() <= now.getTime() ? source.receivedAt.toISOString() : at;
   const key = await senderHash(env.INQUIRY_HASH_SALT ?? "", email);
   const since = new Date(now.getTime() - EMAIL_RATE_LIMIT.windowHours * 3_600_000).toISOString();
   const slot = await db.prepare(`INSERT INTO inquiry_rate (key_hash, at)
@@ -131,7 +134,7 @@ export async function storeInboundEmail(
   const inserted = await db.prepare(`INSERT OR IGNORE INTO inquiries
       (id, created_at, updated_at, channel, name, email, topic, message, consent_at, consent_version, status, next_action, status_changed_at, source_ref, source_thread)
       VALUES (?, ?, ?, 'email', ?, ?, ?, ?, ?, ?, ${INBOUND_STATUS_SQL}, '', ?, ?, ?) RETURNING id`)
-    .bind(id, at, at, name, email, topic.slice(0, SUBJECT_LIMIT), message, at, EMAIL_CONSENT, email, at, source.ref, source.thread ?? null).first<{ id: string }>();
+    .bind(id, received, at, name, email, topic.slice(0, SUBJECT_LIMIT), message, at, EMAIL_CONSENT, email, at, source.ref, source.thread ?? null).first<{ id: string }>();
   if (!inserted) {
     await db.prepare("DELETE FROM inquiry_rate WHERE rowid = ?").bind(slot.slot).run();
     return { stored: false, reason: "duplicate" };
@@ -150,7 +153,9 @@ export interface SyncResult { stored: number; skipped: Record<string, number>; r
  * Sends the automatic acknowledgment ({@link AUTO_ACK}, in the reply design)
  * to new conversations nobody has opened: every message still New, the
  * latest between `ACK_TIMING.afterMinutes` and `maxAgeHours` old, and no
- * reply or acknowledgment ever sent to that address. At most
+ * reply or acknowledgment ever sent to that address, and at least one message
+ * by email: a Contact-form address is unverified, so it is never mailed
+ * without a click (anyone could type someone else's address). At most
  * `ACK_TIMING.perRun` per run. Spam and opened conversations are never
  * acknowledged. The switch on the Messenger page (or `MESSENGER_AUTO_ACK=off`)
  * turns this off. Only Messenger conversations are considered, never the rest
@@ -161,11 +166,18 @@ async function autoAcknowledge(db: D1Database, env: MessengerGmailEnv, fetcher: 
   const latestBy = new Date(now.getTime() - ACK_TIMING.afterMinutes * 60_000).toISOString();
   const notBefore = new Date(now.getTime() - ACK_TIMING.maxAgeHours * 3_600_000).toISOString();
   const { results } = await db.prepare(`SELECT email FROM inquiries GROUP BY email
-      HAVING SUM(status <> 'new') = 0 AND MAX(created_at) <= ? AND MAX(created_at) >= ?
+      HAVING SUM(status <> 'new') = 0 AND SUM(channel = 'email') > 0 AND MAX(created_at) <= ? AND MAX(created_at) >= ?
         AND email NOT IN (SELECT i.email FROM messenger_replies r JOIN inquiries i ON i.id = r.inquiry_id)
       ORDER BY MAX(created_at) LIMIT ?`).bind(latestBy, notBefore, ACK_TIMING.perRun).all<{ email: string }>();
   if (!results.length || budget.used + 3 > budget.max) return 0;
-  const template = await loadReplyTemplate(fetcher, budget, token, env, parse).catch(() => null);
+  // A missing draft means plain text; a failure to read it means wait for the next run.
+  let template: ReplyTemplate | null;
+  try {
+    template = await loadReplyTemplate(fetcher, budget, token, env, parse);
+  } catch (error) {
+    console.warn("Messenger: the Reply design could not be read; acknowledgments wait for the next run.", error);
+    return 0;
+  }
   let sent = 0;
   for (const { email } of results) {
     if (budget.used + 1 > budget.max) break;
@@ -190,7 +202,11 @@ export const REPLY_CHECK_BATCH = 10;
  */
 export function replyText(text: string): string {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const cut = lines.findIndex((line, index) => /^On .+wrote:\s*$/.test(line.trim()) || (/^On .+/.test(line.trim()) && /wrote:\s*$/.test(lines[index + 1] ?? "")) || /^-{2,}\s*Original Message/i.test(line.trim()));
+  // An "On … wrote:" line (one line or wrapped onto two) counts only when quoted (`>`) lines follow it.
+  const quotedAfter = (index: number) => lines.slice(index).find((line) => line.trim())?.startsWith(">") ?? false;
+  const cut = lines.findIndex((line, index) => (/^On .+wrote:\s*$/.test(line.trim()) && quotedAfter(index + 1))
+    || (/^On .+/.test(line.trim()) && /wrote:\s*$/.test(lines[index + 1] ?? "") && quotedAfter(index + 2))
+    || /^-{2,}\s*Original Message/i.test(line.trim()));
   const kept = (cut === -1 ? lines : lines.slice(0, cut)).filter((line) => !line.startsWith(">"));
   return kept.join("\n").trim().slice(0, REPLY_LIMIT);
 }
@@ -258,8 +274,10 @@ export async function syncMessengerGmail(env: MessengerGmailEnv, now = new Date(
   for (const item of all.filter((m) => !known.has(`gmail:${m.id}`)).reverse()) {
     if (budget.used >= budget.max) { result.note = "more mail waits for the next run"; break; }
     let parsed: ParsedEmail;
+    let internalDate: unknown;
     if (item.large) {
       const meta = await gmail(fetcher, budget, token, `/messages/${item.id}?format=metadata`);
+      internalDate = meta.internalDate;
       const headers = ((meta.payload as { headers?: { name: string; value: string }[] } | undefined)?.headers ?? []).map((h) => ({ key: h.name.toLowerCase(), value: h.value }));
       const from = headers.find((h) => h.key === "from")?.value ?? "";
       const address = /<([^>]+)>/.exec(from)?.[1] ?? from;
@@ -270,9 +288,11 @@ export async function syncMessengerGmail(env: MessengerGmailEnv, now = new Date(
       };
     } else {
       const full = await gmail(fetcher, budget, token, `/messages/${item.id}?format=raw`);
+      internalDate = full.internalDate;
       parsed = await parse(base64UrlBytes(String(full.raw ?? "")));
     }
-    const outcome = await storeInboundEmail(db, env, parsed, { ref: `gmail:${item.id}`, thread: item.threadId }, now);
+    const receivedAt = Number(internalDate) ? new Date(Number(internalDate)) : null;
+    const outcome = await storeInboundEmail(db, env, parsed, { ref: `gmail:${item.id}`, thread: item.threadId, receivedAt }, now);
     if (outcome.stored) result.stored += 1; else skip(outcome.reason);
   }
   // After new mail, so a reply you sent is compared with their latest message.
@@ -392,7 +412,13 @@ async function sendWithToken(fetcher: Fetcher, budget: Budget, token: string, re
 export async function sendGmailMessage(env: MessengerGmailEnv, reply: OutgoingReply, fetcher: Fetcher = (...args) => fetch(...args), parse: Parse = postalParse): Promise<{ id: string; threadId: string; branded: boolean }> {
   const budget = new Budget(8);
   const token = await accessToken(fetcher, budget, env);
-  const template = await loadReplyTemplate(fetcher, budget, token, env, parse).catch(() => null);
+  let template: ReplyTemplate | null = null;
+  try {
+    template = await loadReplyTemplate(fetcher, budget, token, env, parse);
+  } catch (error) {
+    // Still send what you typed, as plain text; the response says it went unbranded.
+    console.warn("Messenger: the Reply design could not be read; sending plain text.", error);
+  }
   return sendWithToken(fetcher, budget, token, reply, template);
 }
 
