@@ -156,13 +156,41 @@ export function inquiryConfigFor(env = {}) {
   };
 }
 
+/**
+ * Local-only inbox database for `npm run dev` (#251). Miniflare keeps it in
+ * `.wrangler/state` on this machine; it never reaches Cloudflare. The ID is a
+ * fixed placeholder so the dev server and `scripts/seed-local-messenger.mjs`
+ * open the same local file.
+ */
+export const LOCAL_INQUIRIES_DB = Object.freeze({
+  binding: "INQUIRIES_DB",
+  database_name: "gemsforge-inquiries-local",
+  database_id: "00000000-0000-4000-8000-000000000251",
+});
+
+/**
+ * Inbox database binding for the dev server: the configured one when
+ * `INQUIRIES_DB_ID` is set, otherwise `LOCAL_INQUIRIES_DB`, so the Messenger
+ * works locally without real data. Builds and deploys never call this.
+ *
+ * @param {Record<string, string | undefined>} env - Dev environment, usually `process.env`.
+ * @returns {{ binding: string, database_name: string, database_id: string }[]}
+ */
+export function devInquiryDatabases(env = {}) {
+  const configured = inquiryConfigFor(env).d1_databases;
+  return configured.length ? configured : [{ ...LOCAL_INQUIRIES_DB }];
+}
+
 /** Daily owner-inbox retention run (#167), on every target. */
 export const INBOX_CRON = "17 3 * * *";
 /** Owner dashboard source refresh (#211): one group per tick, each group every 15 minutes. */
 export const DASHBOARD_REFRESH_CRON = "*/5 * * * *";
+/** Messenger Gmail sync (#251) on every target; a no-op until that environment has the Messenger grant. */
+export const MESSENGER_CRON = "*/10 * * * *";
 
 /**
- * Cron triggers for a target. The dashboard refresh cron runs on production
+ * Cron triggers for a target. The Messenger Gmail sync runs everywhere, each
+ * environment with its own grant. The dashboard refresh cron runs on production
  * only; staging refreshes on demand (`POST /api/owner-dashboard/refresh`) with
  * its own tokens, so it never spends production's API quota.
  *
@@ -170,7 +198,7 @@ export const DASHBOARD_REFRESH_CRON = "*/5 * * * *";
  * @returns {string[]} Cron expressions for `triggers.crons`.
  */
 export function cronsFor(target) {
-  return target === "production" ? [INBOX_CRON, DASHBOARD_REFRESH_CRON] : [INBOX_CRON];
+  return target === "production" ? [INBOX_CRON, DASHBOARD_REFRESH_CRON, MESSENGER_CRON] : [INBOX_CRON, MESSENGER_CRON];
 }
 
 /**

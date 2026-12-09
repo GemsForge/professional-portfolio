@@ -56,15 +56,25 @@ export function googleConfigured(env: GoogleEnv): boolean {
  */
 export async function googleAccessToken(fetcher: Fetcher, budget: Budget, env: GoogleEnv): Promise<string> {
   if (!googleConfigured(env)) throw new Error("Google access is not set up.");
+  return exchangeRefreshToken(fetcher, budget, { clientId: env.GOOGLE_CLIENT_ID!, clientSecret: env.GOOGLE_CLIENT_SECRET!, refreshToken: env.GOOGLE_REFRESH_TOKEN! });
+}
+
+/**
+ * Swaps any refresh token issued to the owner's OAuth client for an access
+ * token (one request). Shared by the dashboard grant and the separate
+ * Messenger Gmail grant (#251), so each grant can be revoked on its own.
+ * Throws {@link GRANT_EXPIRED} on `invalid_grant`.
+ */
+export async function exchangeRefreshToken(fetcher: Fetcher, budget: Budget, grant: { clientId: string; clientSecret: string; refreshToken: string }): Promise<string> {
   budget.take();
   const response = await fetcher("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       grant_type: "refresh_token",
-      client_id: env.GOOGLE_CLIENT_ID!,
-      client_secret: env.GOOGLE_CLIENT_SECRET!,
-      refresh_token: env.GOOGLE_REFRESH_TOKEN!,
+      client_id: grant.clientId,
+      client_secret: grant.clientSecret,
+      refresh_token: grant.refreshToken,
     }).toString(),
   });
   const result = await response.json().catch(() => ({})) as { access_token?: unknown; error?: unknown };

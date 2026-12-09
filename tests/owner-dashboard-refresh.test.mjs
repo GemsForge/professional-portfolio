@@ -116,8 +116,8 @@ test('cron ticks rotate Notion, GitHub, Cloudflare so each refreshes every 15 mi
 });
 
 test('the refresh cron is production-only and the switch is off unless production says on', () => {
-  assert.deepEqual(cronsFor('production'), ['17 3 * * *', '*/5 * * * *']);
-  assert.deepEqual(cronsFor('staging'), ['17 3 * * *']);
+  assert.deepEqual(cronsFor('production'), ['17 3 * * *', '*/5 * * * *', '*/10 * * * *']);
+  assert.deepEqual(cronsFor('staging'), ['17 3 * * *', '*/10 * * * *'], 'staging adds only the Messenger Gmail sync (#251)');
   assert.deepEqual(dashboardRefreshVarsFor('production', { DASHBOARD_WORKER_REFRESH: 'on' }), { DASHBOARD_WORKER_REFRESH: 'on' });
   assert.deepEqual(dashboardRefreshVarsFor('production', {}), {});
   assert.deepEqual(dashboardRefreshVarsFor('staging', { DASHBOARD_WORKER_REFRESH: 'on' }), {});

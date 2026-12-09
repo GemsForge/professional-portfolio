@@ -23,6 +23,9 @@ import { ownerDashboardRequest } from "../lib/owner-dashboard-server";
 import { REFRESH_CRON, groupForTime, refreshGroup, workerRefreshOn } from "../lib/owner-dashboard-refresh";
 import { googleConfigured } from "../lib/owner-dashboard-google";
 import { INQUIRY_API, OWNER_INQUIRY_API, contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from "../lib/inquiry-server";
+import { OWNER_MESSENGER_API, messengerOwnerRequest } from "../lib/messenger-server";
+import { syncMessengerGmail } from "../lib/messenger-gmail";
+import { MESSENGER_CRON } from "../lib/messenger-content";
 import {PROJECT_OPTIONS_HTML} from "../lib/project-registry.ts";
 import walkthroughSteps from "../lib/walkthrough-steps.json";
 import handler from "vinext/server/fetch-handler";
@@ -141,6 +144,10 @@ const site = {
     if(url.pathname === OWNER_INQUIRY_API || url.pathname.startsWith(OWNER_INQUIRY_API + '/')) {
       return inquiryOwnerRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
     }
+    // Messenger API (#251): conversations per sender; every request is owner-checked inside.
+    if(url.pathname === OWNER_MESSENGER_API || url.pathname.startsWith(OWNER_MESSENGER_API + '/')) {
+      return messengerOwnerRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
     if(url.pathname === '/api/media' || url.pathname.startsWith('/api/media/')) {
       return mediaRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'no-store'}}));
     }
@@ -220,6 +227,8 @@ export default {
   },
   /**
    * Crons (`cronsFor` in scripts/deploy-target.mjs):
+   * - Every 10 minutes, every target: the Messenger Gmail sync (#251). Does
+   *   nothing until the Messenger Google grant and `INQUIRIES_DB` exist.
    * - Daily: applies the #167 inbox retention rules. Does nothing until the
    *   `INQUIRIES_DB` database exists.
    * - Every 5 minutes, production only: refreshes one owner dashboard source
@@ -234,6 +243,13 @@ export default {
       const group = groupForTime(controller.scheduledTime);
       if (group === "cloudflare" && !googleConfigured(env)) console.error("Owner dashboard: Google access is not set up, so calendar, mail, work folders and the Sheet mappings are not refreshing. See docs/owner-dashboard-refresh.md.");
       ctx.waitUntil(refreshGroup(group, env).then(() => undefined));
+      return;
+    }
+    if (controller.cron === MESSENGER_CRON) {
+      // Messenger Gmail channel (#251): reads newly labelled mail. Does nothing until the Messenger grant and INQUIRIES_DB exist.
+      ctx.waitUntil(syncMessengerGmail(env)
+        .then((result) => { if (result.stored || Object.keys(result.skipped).length || result.note) console.log("Messenger: Gmail sync", result); })
+        .catch((error) => console.error("Messenger: Gmail sync failed", error instanceof Error ? error.message : error)));
       return;
     }
     if (env.INQUIRIES_DB) ctx.waitUntil(purgeExpiredInquiries(env.INQUIRIES_DB).then(() => undefined));

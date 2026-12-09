@@ -64,7 +64,8 @@ html:has(.studio-app){scroll-padding-top:72px}
   .studio-site-links a{min-height:36px}
 }
 @media (max-width:900px){
-  .studio-body{grid-template-columns:1fr}
+  /* Stacked: menu row, then the page. Without align-content:start the grid splits a short page's spare height between both rows and the heading drops mid-screen. */
+  .studio-body{grid-template-columns:1fr;align-content:start}
   .studio-app .studio-nav{position:static;height:auto;overflow:visible}
 }
 @media (max-width:600px){
