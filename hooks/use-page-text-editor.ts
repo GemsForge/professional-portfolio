@@ -5,13 +5,16 @@ import { requestJson } from "@/lib/homepage-content";
 import {
   PAGE_CONTENT_API,
   PAGE_LIST_MAX,
+  cardArrangement,
   fieldText,
   itemText,
   listItems,
+  sameArrangement,
   sameListItems,
   samePageValues,
   validatePageValues,
   type EditablePage,
+  type PageCardArrangement,
   type PageDraft,
   type PageFieldError,
   type PageList,
@@ -67,19 +70,21 @@ function shapedItems(list: PageList, items: readonly unknown[]): PageListItem[] 
   });
 }
 
-/** Every field's text and every list's items: the stored edit where there is one, otherwise the built-in default. */
+/** Every field's text, list's items, and card set's arrangement: the stored edit where there is one, otherwise the built-in default. */
 function textFor(page: EditablePage, values: PageValues): PageValues {
   return Object.fromEntries([
     ...page.fields.map((field) => [field.key, fieldText(field, values)]),
     ...page.lists.map((list) => [list.key, shapedItems(list, listItems(list, values))]),
+    ...(page.cardSets ?? []).map((set) => [set.key, cardArrangement(set, values)]),
   ]);
 }
 
-/** Only the text and lists that differ from the built-in defaults, as the server stores them. */
+/** Only the text, lists, and card arrangements that differ from the built-in defaults, as the server stores them. */
 function editsIn(page: EditablePage, text: PageValues): PageValues {
   return Object.fromEntries([
     ...page.fields.filter((field) => fieldText(field, text) !== field.default).map((field) => [field.key, fieldText(field, text)]),
     ...page.lists.filter((list) => !sameListItems(listItems(list, text), list.default)).map((list) => [list.key, listItems(list, text)]),
+    ...(page.cardSets ?? []).filter((set) => !sameArrangement(cardArrangement(set, text), cardArrangement(set, {}))).map((set) => [set.key, cardArrangement(set, text)]),
   ]);
 }
 
@@ -87,7 +92,8 @@ function editsIn(page: EditablePage, text: PageValues): PageValues {
  * State and actions for one page's text editor (#257, #258).
  *
  * `text` is the single source of truth for the working text and list items
- * (a string per field key, an item array per list key); the
+ * (a string per field key, an item array per list key, an arrangement per
+ * card-set key); the
  * click-to-edit preview writes into it and mirrors it back, so the preview
  * never needs reloading after a save, publish, restore, or discard.
  *
@@ -150,6 +156,9 @@ export function usePageTextEditor(route: string) {
   const updateList = useCallback((key: string, items: PageListItem[]) => {
     setText((current) => (items.length > PAGE_LIST_MAX ? current : { ...current, [key]: items }));
   }, []);
+
+  /** Replaces a card set's arrangement (reorder, hide, show, reset). */
+  const updateCards = useCallback((key: string, arrangement: PageCardArrangement) => setText((current) => ({ ...current, [key]: arrangement })), []);
 
   /** Sets one item's text; `sub` is the card field, or "" in a list of plain strings. */
   const updateItem = useCallback((key: string, index: number, sub: string, value: string) => {
@@ -234,5 +243,5 @@ export function usePageTextEditor(route: string) {
     setErrors([]);
   }, [baseline, page]);
 
-  return { page, text, draft, published, versions, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, save, publish, restore, discard, reload: load };
+  return { page, text, draft, published, versions, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, updateCards, save, publish, restore, discard, reload: load };
 }

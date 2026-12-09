@@ -4,7 +4,7 @@ import { siApple, siDotnet, siMui, siMoq, siOpenjdk, siPostgresql, siSpotify, si
 // transpiler or JSX dependency is needed for this build-time-only module.
 import { renderDependencyGroup } from "./auralogbook-dependencies.mts";
 import { LEGACY_REDIRECTS, SITE_ORIGIN, applySocialMetadata, renderRobots, renderSitemap } from "./site-metadata.mjs";
-import { fillTemplate } from "../lib/page-content.ts";
+import { cardSetSentinel, fillTemplate } from "../lib/page-content.ts";
 import { HOME_PROJECT_SLUGS, PORTFOLIO_POSTS, PROJECTS, renderProjectCards } from "./project-catalog.mts";
 import { renderCaseStudyPages, renderProductMarkup, renderSitePages } from "./render-case-studies.mjs";
 import { applySiteRedesign } from "./site-redesign.mjs";
@@ -284,9 +284,43 @@ function finalizePage(route, html) {
 //
 // Each page's editable-text template (#257) goes through the same transforms, so the
 // Worker can fill it with published text; see lib/page-content.ts.
+/**
+ * Cuts the project cards out of the Projects page's editable template (#258),
+ * so the owner can reorder and hide them: the run of cards becomes one
+ * card-set placeholder, and each card's finished markup is kept with its slug
+ * and heading. Cards are found by their built shape (`renderProjectCards`); the
+ * caller's byte-for-byte check catches any card this misses.
+ *
+ * @param {string} template The built Projects page template.
+ * @returns {{ template: string, cardSets: import("../lib/page-content.ts").PageCardSet[] }}
+ * @throws When the cards are not one unbroken run of known projects.
+ */
+function extractProjectCards(template) {
+  const cards = [...template.matchAll(/<article class="project[^"]*"[^>]*>.*?<\/article>/gs)];
+  const start = cards[0]?.index ?? -1;
+  const run = cards.map((match) => match[0]).join("");
+  if (!cards.length || template.slice(start, start + run.length) !== run) throw new Error("The Projects page cards are not one unbroken run.");
+  const set = {
+    key: "cardOrder",
+    group: "Projects",
+    label: "Project cards",
+    cards: cards.map(([html]) => {
+      const id = /href="\/portfolio\/projects\/([a-z0-9-]+)\/"/.exec(html)?.[1];
+      if (!id || !PROJECTS[id]) throw new Error("A Projects page card does not link to a catalog project.");
+      // The card's own heading names it in the editor, so the owner sees the same title as on the page.
+      const name = /<h3>([^<]*)<\/h3>/.exec(html)?.[1].replace(/&amp;/g, "&").replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"');
+      if (!name) throw new Error(`The ${id} project card has no heading to name it by.`);
+      return { id, name, html };
+    }),
+  };
+  return { template: template.slice(0, start) + cardSetSentinel(0) + template.slice(start + run.length), cardSets: [set] };
+}
+
 const sitePages = await renderSitePages(PROJECTS);
 /** @type {import("../lib/page-content.ts").PageTemplates} */
 const pageTemplates = { pages: [], routes: {} };
+/** Card sets cut out of a page's template, by the page's base route. */
+const pageCardSets = new Map();
 for (const [baseRoute, { html, template, fields, lists }] of sitePages) {
   // The alias points search engines at the homepage, so the two URLs are not indexed as duplicates.
   const routes = baseRoute === "/" ? { "/": "", "/portfolio/": `<link rel="canonical" href="${SITE_ORIGIN}/">` } : { [baseRoute]: "" };
@@ -295,13 +329,17 @@ for (const [baseRoute, { html, template, fields, lists }] of sitePages) {
     pages[route] = buildSitePage(route, withHead(html));
     // Retired routes redirect before any page is served, so their text is not offered for editing.
     if ((!fields.length && !lists.length) || LEGACY_REDIRECTS[baseRoute]) continue;
-    const built = buildSitePage(route, withHead(template));
-    if (fillTemplate(built, { fields, lists }) !== pages[route]) throw new Error(`The editable template for ${route} changed during the build transforms.`);
+    // The Projects page's cards are placed by the owner's arrangement rather than fixed in the template.
+    const { template: built, cardSets } = baseRoute === "/portfolio/projects/"
+      ? extractProjectCards(buildSitePage(route, withHead(template)))
+      : { template: buildSitePage(route, withHead(template)), cardSets: undefined };
+    if (fillTemplate(built, { fields, lists, cardSets }) !== pages[route]) throw new Error(`The editable template for ${route} changed during the build transforms.`);
     pageTemplates.routes[route] = { page: baseRoute, template: built };
+    if (cardSets) pageCardSets.set(baseRoute, cardSets);
   }
   if ((fields.length || lists.length) && !LEGACY_REDIRECTS[baseRoute]) {
     const title = /<title>([^<]*)<\/title>/.exec(html)?.[1] ?? baseRoute;
-    pageTemplates.pages.push({ route: baseRoute, name: baseRoute === "/" ? "Homepage" : title.replace(/ · Diamond Brown$/, "").replace(/&amp;/g, "&"), fields, lists });
+    pageTemplates.pages.push({ route: baseRoute, name: baseRoute === "/" ? "Homepage" : title.replace(/ · Diamond Brown$/, "").replace(/&amp;/g, "&"), fields, lists, ...(pageCardSets.has(baseRoute) ? { cardSets: pageCardSets.get(baseRoute) } : {}) });
   }
 }
 // Case studies are React components (components/case-studies/, #132), rendered to static HTML here.

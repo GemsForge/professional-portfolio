@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { PAGE_LIST_MAX, escapeHtml, fieldLabel, fillListForEditing, fillTemplate, fillTemplateForEditing, itemSentinel, listSentinel, pageStorageId, sameListItems, samePageValues, sentinel, usablePageValues, validatePageValues } from '../lib/page-content.ts';
+import { PAGE_LIST_MAX, cardArrangement, cardSetSentinel, cardsHtml, escapeHtml, fieldLabel, fillListForEditing, fillTemplate, fillTemplateForEditing, itemSentinel, listSentinel, pageStorageId, sameListItems, samePageValues, sentinel, usablePageValues, validatePageValues } from '../lib/page-content.ts';
 import { PUBLISHED_PAGE_CACHE_MS, pageContentRequest, publishedPageText } from '../lib/page-content-server.ts';
 import { SITE_CONFIG } from '../lib/site-config.mjs';
 
 /**
- * Page text editing (#257) and editable lists (#258): generated templates,
+ * Page text editing (#257), editable lists, and project card order (#258): generated templates,
  * validation, owner-only API, draft and public separation, publish, restore,
  * and public rendering.
  */
@@ -371,4 +371,106 @@ test('the editor gets an invalid stored list to flag, and visitors get the built
   try {
     assert.equal(await publishedPageText(env, '/about/'), fillTemplate(templates.routes['/about/'].template, about, { 'hero.eyebrow': 'Kept' }));
   } finally { console.warn = warn; }
+});
+
+/** Project card slugs in the order they appear in a page. */
+const cardSlugs = (html) => [...html.matchAll(/<article class="project[^"]*"[^>]*><a href="\/portfolio\/projects\/([a-z0-9-]+)\//g)].map(([, slug]) => slug);
+const projectsPage = templates.pages.find((page) => page.route === '/portfolio/projects/');
+const projectCards = projectsPage.cardSets[0];
+const allCards = projectCards.cards.map((card) => card.id);
+
+test('the Projects page cards are one arrangeable set in built order', () => {
+  assert.deepEqual(templates.pages.filter((page) => page.cardSets).map((page) => page.route), ['/portfolio/projects/']);
+  assert.equal(projectCards.key, 'cardOrder');
+  assert.deepEqual(allCards, cardSlugs(pages['/portfolio/projects/']));
+  assert.ok(allCards.length >= 7);
+  for (const card of projectCards.cards) {
+    assert.ok(card.name, card.id);
+    assert.deepEqual(cardSlugs(card.html), [card.id]);
+    assert.ok(card.html.endsWith('</article>'), card.id);
+  }
+  // The template holds the placeholder, not the cards.
+  const { template } = templates.routes['/portfolio/projects/'];
+  assert.ok(template.includes(cardSetSentinel(0)));
+  assert.deepEqual(cardSlugs(template), []);
+});
+
+test('cards fill in the arranged order without the hidden ones', () => {
+  const { template } = templates.routes['/portfolio/projects/'];
+  const [first, second, ...rest] = allCards;
+  const arranged = { cardOrder: { order: [second, first, ...rest], hidden: [rest[0]] } };
+  const html = fillTemplate(template, projectsPage, arranged);
+  assert.deepEqual(cardSlugs(html), [second, first, ...rest.slice(1)]);
+  // Nothing else on the page changes: putting the cards back gives the built page.
+  const grid = (text) => text.slice(text.indexOf('<div class="projects rd-grid">'), text.indexOf('</section>', text.indexOf('<div class="projects rd-grid">')));
+  assert.equal(html.replace(grid(html), ''), pages['/portfolio/projects/'].replace(grid(pages['/portfolio/projects/']), ''));
+
+  // Stored arrangements are fitted to today's cards: unknown ids are dropped, and a card added since is shown last.
+  const fitted = cardArrangement(projectCards, { cardOrder: { order: ['gone', second, first], hidden: ['gone', first] } });
+  assert.deepEqual(fitted, { order: [second, first, ...rest], hidden: [first] });
+  assert.deepEqual(cardArrangement(projectCards, { cardOrder: 'nope' }), { order: allCards, hidden: [] });
+  assert.equal(cardsHtml(projectCards, [second]), projectCards.cards[1].html);
+
+  // The edit-mode preview wraps the cards so the editor can redraw them, and never marks text inside a card.
+  const edit = fillTemplateForEditing(template, projectsPage, arranged);
+  const region = edit.split('<!--page-list:cardOrder-->')[1].split('<!--/page-list:cardOrder-->')[0];
+  assert.equal(region, cardsHtml(projectCards, [second, first, ...rest.slice(1)]));
+  assert.doesNotMatch(region, /data-page-field/);
+});
+
+test('card arrangements must list every card once and keep one shown', () => {
+  const check = (value, options) => validatePageValues({ cardOrder: value }, projectsPage, options);
+  const reversed = [...allCards].reverse();
+  assert.deepEqual(check({ order: allCards, hidden: [] }), { ok: true, values: {} });
+  assert.deepEqual(check({ order: reversed, hidden: [] }), { ok: true, values: { cardOrder: { order: reversed, hidden: [] } } });
+  assert.deepEqual(check({ order: allCards, hidden: [allCards[1]] }).values.cardOrder.hidden, [allCards[1]]);
+  for (const bad of [
+    allCards,
+    { order: allCards },
+    { order: allCards.slice(1), hidden: [] },
+    { order: [...allCards.slice(1), allCards[1]], hidden: [] },
+    { order: [...allCards.slice(1), 'nope'], hidden: [] },
+    { order: allCards, hidden: ['nope'] },
+    { order: allCards, hidden: allCards },
+  ]) {
+    const result = check(bad);
+    assert.equal(result.ok, false, JSON.stringify(bad));
+    assert.deepEqual(result.errors.map((error) => error.field), ['cardOrder']);
+  }
+  // Stored arrangements survive catalog changes, but still cannot hide everything.
+  assert.deepEqual(check({ order: ['gone', ...reversed.slice(1)], hidden: ['gone'] }, { stored: true }).values.cardOrder, { order: [...reversed.slice(1), reversed[0]], hidden: [] });
+  assert.equal(check({ order: allCards, hidden: allCards }, { stored: true }).ok, false);
+  assert.ok(samePageValues({ cardOrder: { order: allCards, hidden: ['b', 'a'] } }, { cardOrder: { hidden: ['a', 'b'], order: allCards } }));
+  assert.ok(!samePageValues({ cardOrder: { order: allCards, hidden: [] } }, { cardOrder: { order: reversed, hidden: [] } }));
+});
+
+test('a card arrangement is saved, published, and restored; hidden projects stay online', async () => {
+  const env = { BUCKET: new Bucket() };
+  const route = '/portfolio/projects/';
+  const hiddenSlug = allCards[2];
+  const cardOrder = { order: [allCards[1], allCards[0], ...allCards.slice(2)], hidden: [hiddenSlug] };
+  assert.equal((await save(env, { cardOrder: { order: allCards, hidden: allCards } }, route)).status, 400);
+
+  const { draft } = await (await save(env, { cardOrder }, route)).json();
+  assert.deepEqual(draft.values, { cardOrder });
+  assert.equal(await publishedPageText(env, route), null, 'drafts are never public');
+  const preview = await (await call(env, `${API}/preview?route=${encodeURIComponent(route)}&source=draft&mode=edit`)).text();
+  assert.match(preview, /<!--page-list:cardOrder--><article class="project/);
+
+  const { published } = await (await call(env, `${API}/publish?route=${encodeURIComponent(route)}`, { method: 'POST', body: { savedAt: draft.savedAt } })).json();
+  const shown = cardOrder.order.filter((slug) => slug !== hiddenSlug);
+  assert.deepEqual(cardSlugs(await publishedPageText(env, route)), shown);
+  // The hidden project's own page is untouched, and so is the homepage.
+  assert.ok(pages[`/portfolio/projects/${hiddenSlug}/`]);
+  assert.equal(await publishedPageText(env, `/portfolio/projects/${hiddenSlug}/`), null);
+  assert.equal(await publishedPageText(env, '/'), null);
+
+  // Back to the built-in arrangement, then restore the rearranged version.
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const reset = await (await save(env, { cardOrder: { order: allCards, hidden: [] } }, route)).json();
+  assert.deepEqual(reset.draft.values, {});
+  await call(env, `${API}/publish?route=${encodeURIComponent(route)}`, { method: 'POST', body: { savedAt: reset.draft.savedAt } });
+  assert.equal(await publishedPageText(env, route), null);
+  await call(env, `${API}/restore?route=${encodeURIComponent(route)}`, { method: 'POST', body: { versionId: published.versionId, baseSavedAt: reset.draft.savedAt } });
+  assert.deepEqual(cardSlugs(await publishedPageText(env, route)), shown);
 });
