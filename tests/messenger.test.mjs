@@ -12,8 +12,8 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from '../lib/inquiry-server.ts';
 import { messengerOwnerRequest } from '../lib/messenger-server.ts';
-import { MESSENGER_GOOGLE_SCOPES, confirmContactForm, draftMime, replyText, storeInboundEmail, syncMessengerGmail } from '../lib/messenger-gmail.ts';
-import { REPLY_TEMPLATE_SUBJECT, fillReplyTemplate, textToHtml } from '../lib/messenger-reply-template.ts';
+import { MESSENGER_GOOGLE_SCOPES, ackKind, confirmContactForm, draftMime, replyText, storeInboundEmail, syncMessengerGmail } from '../lib/messenger-gmail.ts';
+import { REPLY_TEMPLATE_SUBJECT, fillReplyTemplate, templateReplyMime, textToHtml } from '../lib/messenger-reply-template.ts';
 import { DEFAULT_EMAIL_FIELDS } from '../lib/email-templates.ts';
 import { MESSENGER_CRON } from '../lib/messenger-content.ts';
 import { MESSENGER_CRON as DEPLOY_MESSENGER_CRON, cronsFor } from '../scripts/deploy-target.mjs';
@@ -428,6 +428,10 @@ test('new email conversations nobody opened get one automatic acknowledgment aft
   await call(env, thread('spam@example.com'), { method: 'PATCH', body: { status: 'spam' } });
   await receive(env, mail('old@example.com', 'd'), new Date(t0.getTime() - 5 * 3_600_000));
   await formMessage(env, { email: 'typed@example.com', now: t0, ip: '203.0.113.22' });
+  const offByDefault = fakeGmail();
+  assert.equal((await syncMessengerGmail(env, minutes(11), offByDefault.fetcher)).acknowledged, undefined, 'off until you turn it on');
+  assert.ok(!offByDefault.calls.some((c) => c.url.endsWith('/messages/send')));
+  await call(env, '/settings', { method: 'PUT', body: { autoAck: true } });
 
   const early = fakeGmail();
   assert.equal((await syncMessengerGmail(env, minutes(5), early.fetcher)).acknowledged, undefined, 'not before 10 minutes');
@@ -450,7 +454,8 @@ test('new email conversations nobody opened get one automatic acknowledgment aft
 
   const switched = configured(fakeD1(), grant);
   await receive(switched, mail('ada@example.com', 'a'), t0);
-  assert.equal((await (await call(switched, '')).json()).settings.autoAck, true, 'on until you turn it off');
+  assert.equal((await (await call(switched, '')).json()).settings.autoAck, false, 'off until you turn it on');
+  assert.deepEqual((await (await call(switched, '/settings', { method: 'PUT', body: { autoAck: true } })).json()).settings, { autoAck: true });
   assert.equal((await call(switched, '/settings', { method: 'PUT', body: { autoAck: false }, headers: { ...owner, Origin: 'https://evil.example' } })).status, 403);
   assert.equal((await call(switched, '/settings', { method: 'PUT', body: { autoAck: 'no' } })).status, 422);
   assert.deepEqual((await (await call(switched, '/settings', { method: 'PUT', body: { autoAck: false } })).json()).settings, { autoAck: false });
@@ -460,6 +465,7 @@ test('new email conversations nobody opened get one automatic acknowledgment aft
 
   const off = configured(fakeD1(), { ...grant, MESSENGER_AUTO_ACK: 'off' });
   await receive(off, mail('ada@example.com', 'a'), t0);
+  await call(off, '/settings', { method: 'PUT', body: { autoAck: true } });
   const quiet = fakeGmail();
   assert.equal((await syncMessengerGmail(off, minutes(11), quiet.fetcher)).acknowledged, undefined, 'MESSENGER_AUTO_ACK=off turns it off');
   assert.ok(!quiet.calls.some((c) => c.url.endsWith('/messages/send')));
@@ -468,6 +474,8 @@ test('new email conversations nobody opened get one automatic acknowledgment aft
 test('Contact-form senders get a confirmation for their topic right away, like Capital Tax Pros (#251)', async () => {
   const db = fakeD1();
   const env = configured(db, grant);
+  assert.equal(await confirmContactForm(env, { email: 'x@example.com', name: 'X', topic: 'Something else' }, new Date('2026-12-02T08:00:00Z'), fakeGmail().fetcher), false, 'off until you turn it on');
+  await call(env, '/settings', { method: 'PUT', body: { autoAck: true } });
   const handed = [];
   const body = { name: 'Ada Client', email: 'ada@example.com', topic: 'A client project', message: 'Rebuild my bakery site.', consent: true, website: '', turnstileToken: 'token' };
   const post = (extra = {}, ip = '203.0.113.9') => inquiryPublicRequest(new Request(`${site}/api/inquiries`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip, Origin: site }, body: JSON.stringify({ ...body, ...extra }) }), env, new Date('2026-12-02T09:00:00Z'), async () => Response.json({ success: true }), (submission) => handed.push(submission));
@@ -505,6 +513,7 @@ test('Contact-form senders get a confirmation for their topic right away, like C
   assert.equal(await confirmContactForm(configured(), handed[0]), false, 'no Gmail, no confirmation');
 
   const spammy = configured(fakeD1(), grant);
+  await call(spammy, '/settings', { method: 'PUT', body: { autoAck: true } });
   await formMessage(spammy, { email: 'spam@example.com' });
   await call(spammy, `/thread?${new URLSearchParams({ email: 'spam@example.com' })}`, { method: 'PATCH', body: { status: 'spam' } });
   await formMessage(spammy, { email: 'spam@example.com', ip: '203.0.113.40' });
@@ -513,6 +522,7 @@ test('Contact-form senders get a confirmation for their topic right away, like C
   assert.equal(quiet.calls.length, 0);
 
   const known = configured(fakeD1(), grant);
+  await call(known, '/settings', { method: 'PUT', body: { autoAck: true } });
   await receive(known, email({ from: { address: 'kim@example.com', name: 'Kim Lee' }, messageId: '<k@x>' }), new Date('2026-11-20T09:00:00Z'));
   await formMessage(known, { email: 'kim@example.com', ip: '203.0.113.41' });
   const joined = fakeGmail({ template: templateDraft() });
@@ -522,6 +532,7 @@ test('Contact-form senders get a confirmation for their topic right away, like C
   assert.match(FORM_CONFIRMATIONS['A client project'], /https:\/\/calendar\.app\.google\//, 'the booking link works without the signature button');
 
   const capped = configured(fakeD1(), grant);
+  await call(capped, '/settings', { method: 'PUT', body: { autoAck: true } });
   await formMessage(capped, { email: 'new@example.com' });
   const insert = capped.INQUIRIES_DB.sqlite.prepare("INSERT INTO messenger_replies (inquiry_id, at, kind) VALUES ((SELECT id FROM inquiries), ?, 'auto-ack')");
   for (let i = 0; i < FORM_CONFIRMATION_LIMITS.perDay; i += 1) insert.run('2026-12-02T08:00:00.000Z');
@@ -534,6 +545,7 @@ test('old mail labelled now keeps its Gmail date, so it is never acknowledged an
   const db = fakeD1();
   const env = configured(db, grant);
   const now = new Date('2026-12-20T09:00:00Z');
+  await call(env, '/settings', { method: 'PUT', body: { autoAck: true } });
   // The fake Gmail dates every message 2026-12-02 12:00, weeks before this sync.
   const gmail = fakeGmail({ small: [{ id: 'g1', threadId: 't1' }], raw: { g1: rawEmail('Ada Client <ada@example.com>', 'Quote', 'Old question', 'one') } });
   assert.equal((await syncMessengerGmail(env, now, gmail.fetcher)).stored, 1);
@@ -620,4 +632,23 @@ test('the studio lists the Messenger, and the Worker routes its API and Gmail sy
   assert.match(worker, /OWNER_MESSENGER_API/);
   assert.match(worker, /controller\.cron === MESSENGER_CRON/);
   assert.doesNotMatch(worker, /async email\(/, 'no Email Routing handler: Gmail is the email channel');
+});
+
+test('review fixes: a refused acknowledgment does not stop the sync, found acks keep their kind, odd image names are safe (#251)', async () => {
+  const db = fakeD1();
+  const env = configured(db, grant);
+  const t0 = new Date('2026-12-02T09:00:00Z');
+  await receive(env, email({ from: { address: 'ada@example.com', name: 'Ada Client' }, messageId: '<r1@x>' }), t0);
+  await call(env, '/settings', { method: 'PUT', body: { autoAck: true } });
+  const refused = fakeGmail({ sendError: true });
+  const result = await syncMessengerGmail(env, new Date(t0.getTime() + 11 * 60_000), refused.fetcher);
+  assert.equal(result.acknowledged, undefined, 'Gmail refused, so nothing is counted as sent');
+  assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS n FROM messenger_replies').get().n, 0, 'and nothing is stored, so the next run tries again');
+
+  assert.equal(ackKind('Hi Ada,\n\nThanks for reaching out! I got your message and will reply soon.'), 'auto-ack');
+  assert.equal(ackKind('Hi Ada,\n\nThanks, got it. I’ll get back to you by the end of the day.'), 'ack');
+  assert.equal(ackKind('Hi Ada,\n\nHere is the quote you asked for. Thanks for reaching out! I got your message and will reply soon.'), 'reply', 'a real reply that quotes an ack line is still a reply');
+
+  const mime = templateReplyMime({ to: 'ada@example.com', subject: 'Re: Quote', text: 'Hi', html: '<p>Hi</p>', inline: [{ contentId: '<logo1>', mimeType: 'image/png', filename: 'logo-é✨.png', content: new Uint8Array([1, 2, 3]) }] }, 'fixed');
+  assert.match(mime, /filename="logo-__\.png"/, 'non-ASCII names are replaced, so the message still builds');
 });

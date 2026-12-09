@@ -179,8 +179,9 @@ export function OwnerMessenger() {
     setThread(null);
     if (item.status === "new") {
       void requestJson(`${OWNER_MESSENGER_API}/thread/opened?${new URLSearchParams({ email })}`, { method: "POST", headers: JSON_HEADERS, body: "{}" })
-        .then(() => {
-          setItems((current) => current.map((entry) => (entry.email === email && entry.status === "new" ? { ...entry, status: "triaged", newCount: 0 } : entry)));
+        .then(({ data }) => {
+          // Only show Needs reply once the server has recorded it; otherwise the list keeps the true status.
+          if (data) setItems((current) => current.map((entry) => (entry.email === email && entry.status === "new" ? { ...entry, status: "triaged", newCount: 0 } : entry)));
           return Promise.all([fetchThread(email, "", true), reload()]);
         });
     } else void fetchThread(email, "", true);
@@ -367,7 +368,8 @@ export function OwnerMessenger() {
                   </button>
                 ))}
               </div>
-              <label className="msgr-subj"><span>Subject</span><input value={subject} maxLength={200} onChange={(event) => setSubject(event.currentTarget.value)} /></label>
+              <label className="msgr-subj"><span>Subject</span><input value={subject} maxLength={200} onChange={(event) => setSubject(event.currentTarget.value)}
+                onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); /* Enter here must never send the email; only the Send button does. */ }} /></label>
               <textarea rows={5} aria-label={`Your reply to ${thread.conversation.name}`} value={body} placeholder={`Write your reply to ${who}…`} onChange={(event) => setBody(event.currentTarget.value)} />
               <div className="msgr-actions">
                 <span className="home-hint">Sends from {REPLY_FROM} in your Gmail Reply design, so it’s in Sent mail too.</span>
@@ -445,7 +447,7 @@ export function OwnerMessenger() {
       {autoAck !== null ? (
         <label className="msgr-auto">
           <input type="checkbox" checked={autoAck} onChange={(event) => void toggleAutoAck(event.currentTarget.checked)} />
-          <span>Automatic replies: confirm Contact-form messages right away, and send “Got it, I’ll reply soon” to emails left unopened for 10 minutes</span>
+          <span>Automatic replies (off until you turn them on): confirm Contact-form messages right away, and send “Got it, I’ll reply soon” to emails left unopened for 10 minutes</span>
         </label>
       ) : null}
       <p className="home-status" role="status" aria-live="polite">{message}</p>

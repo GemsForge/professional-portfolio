@@ -90,13 +90,15 @@ export async function recordReply(db: D1Database, email: string, reply: SentRepl
 /**
  * Whether automatic replies go out (Contact-form confirmations and the
  * 10-minute email acknowledgment): the owner's switch on
- * the Messenger page (`messenger_settings` key `auto-ack`), on until turned
- * off. The Worker variable `MESSENGER_AUTO_ACK=off` overrides it.
+ * the Messenger page (`messenger_settings` key `auto-ack`), off until the
+ * owner turns it on (owner decision, 9 Dec 2026: nothing is sent without a
+ * click unless she chooses to). The Worker variable `MESSENGER_AUTO_ACK=off`
+ * forces it off.
  */
 export async function autoAckEnabled(db: D1Database, envSetting?: string): Promise<boolean> {
   if ((envSetting ?? "").trim().toLowerCase() === "off") return false;
   const row = await db.prepare("SELECT value FROM messenger_settings WHERE key = 'auto-ack'").first<{ value: string }>();
-  return row?.value !== "off";
+  return row?.value === "on";
 }
 
 /** Turns the automatic acknowledgment on or off from the Messenger page. */
