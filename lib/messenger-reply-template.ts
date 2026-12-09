@@ -37,11 +37,13 @@ export function textToHtml(text: string): string {
 export function fillReplyTemplate(template: ReplyTemplate, text: string): string | null {
   const body = textToHtml(text);
   if (template.html.includes(MESSAGE_MARKER)) return template.html.replace(MESSAGE_MARKER, () => body); // a function, so "$&" in text stays literal
-  // First cell after the banner heading; its leading blank lines are the gap left for the message.
-  const slot = /<\/h1>[\s\S]*?<td\b[^>]*>(?:\s|<br\s*\/?>)*/i.exec(template.html);
+  // First cell after the banner heading; its leading blank lines are the gap
+  // left for the message, so the message replaces them rather than sitting below them.
+  const slot = /(<\/h1>[\s\S]*?<td\b[^>]*>)(?:\s|<br\s*\/?>)*/i.exec(template.html);
   if (!slot) return null;
+  const start = slot.index + slot[1].length;
   const end = slot.index + slot[0].length;
-  return `${template.html.slice(0, end)}${body}<br>${template.html.slice(end)}`;
+  return `${template.html.slice(0, start)}${body}<br>${template.html.slice(end)}`;
 }
 
 /** Base64 of bytes, wrapped at 76 characters as MIME requires. */

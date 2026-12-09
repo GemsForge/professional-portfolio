@@ -19,7 +19,7 @@ import { MESSENGER_CRON } from '../lib/messenger-content.ts';
 import { MESSENGER_CRON as DEPLOY_MESSENGER_CRON, cronsFor } from '../scripts/deploy-target.mjs';
 import { MESSENGER_SCOPES } from '../scripts/google-consent.mjs';
 import {
-  EMAIL_RATE_LIMIT, FORM_CONFIRMATIONS, FORM_CONFIRMATION_LIMITS, QUICK_REPLIES, ackText, buildTimeline, conversationStatus, inboundEmailRecord, isAutomatedEmail, templatePrefill, templateReplyUrl,
+  EMAIL_RATE_LIMIT, FORM_CONFIRMATIONS, FORM_CONFIRMATION_LIMITS, QUICK_REPLIES, formConfirmationSubject, ackText, buildTimeline, conversationStatus, inboundEmailRecord, isAutomatedEmail, templatePrefill, templateReplyUrl,
 } from '../lib/messenger-content.ts';
 import { LIMITS, REPLY_FROM } from '../lib/inquiry-content.ts';
 import { STUDIO_TOOLS } from '../lib/studio-tools.ts';
@@ -378,7 +378,7 @@ test('the Gmail sync finds replies you sent from Gmail and marks those conversat
 
 test('replies use the Reply design from Gmail drafts: text in the gap, logo kept inline (#251)', async () => {
   const html = '<h1>REPLY</h1></td></tr><tr><td style="x">\r\n<br><br><table class="sig"></table>';
-  assert.equal(fillReplyTemplate({ html, inline: [] }, 'Hi Ada,\n\nThanks <b>!</b>\nTalk soon'), '<h1>REPLY</h1></td></tr><tr><td style="x">\r\n<br><br><p style="margin:0 0 16px">Hi Ada,</p><p style="margin:0 0 16px">Thanks &lt;b&gt;!&lt;/b&gt;<br>Talk soon</p><br><table class="sig"></table>');
+  assert.equal(fillReplyTemplate({ html, inline: [] }, 'Hi Ada,\n\nThanks <b>!</b>\nTalk soon'), '<h1>REPLY</h1></td></tr><tr><td style="x"><p style="margin:0 0 16px">Hi Ada,</p><p style="margin:0 0 16px">Thanks &lt;b&gt;!&lt;/b&gt;<br>Talk soon</p><br><table class="sig"></table>');
   assert.equal(fillReplyTemplate({ html: '<div>[MESSAGE]</div><h1>x</h1>', inline: [] }, 'Hi'), '<div><p style="margin:0 0 16px">Hi</p></div><h1>x</h1>', '[MESSAGE] wins when present');
   assert.equal(fillReplyTemplate({ html: '<div>[MESSAGE]</div>', inline: [] }, 'Fee $$50, see $& and $`'), '<div><p style="margin:0 0 16px">Fee $$50, see $&amp; and $`</p></div>', 'dollar patterns stay literal');
   assert.equal(fillReplyTemplate({ html: '<p>no banner</p>', inline: [] }, 'Hi'), null, 'no place for the text means plain text');
@@ -480,7 +480,9 @@ test('Contact-form senders get a confirmation for their topic right away, like C
   const send = JSON.parse(gmail.calls.find((c) => c.url.endsWith('/messages/send')).init.body);
   assert.equal(send.threadId, undefined, 'it starts the thread');
   const mime = sentMime(gmail);
-  assert.match(mime, /^To: ada@example\.com\r\nSubject: Re: A client project\r\n/);
+  assert.match(mime, /^To: ada@example\.com\r\nSubject: =\?UTF-8\?B\?[A-Za-z0-9+\/=]+\?=\r\n/, 'the em dash is encoded');
+  assert.match(mime, new RegExp(`Subject: =\\?UTF-8\\?B\\?${btoa(String.fromCharCode(...new TextEncoder().encode('Thanks for reaching out, Ada — GemsForge'))).replace(/[+/=]/g, '\\$&')}\\?=`), 'not "Re:": it is the first email');
+  assert.equal(formConfirmationSubject('  '), 'Thanks for reaching out — GemsForge');
   assert.equal(mimePart(mime, 'text/plain'), `Hi Ada,\n\n${FORM_CONFIRMATIONS['A client project']}`);
   assert.ok(!mime.includes('bakery'), 'their message is not repeated back');
   assert.match(mimePart(mime, 'text/html'), /REPLY[\s\S]*Thanks for telling me about your project[\s\S]*class="sig"/, 'in the Reply design');

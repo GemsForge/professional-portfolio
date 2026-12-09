@@ -163,6 +163,16 @@ export const FORM_CONFIRMATION_LIMITS = { perAddressHours: 24, perDay: 50 } as c
 /** The full acknowledgment text for a person. */
 export const ackText = (name: string, line: string) => `Hi ${firstNameOf(name)},\n\n${line}`;
 
+/**
+ * Subject of the Contact-form confirmation. It is the first email they get,
+ * so not "Re:"; modelled on the Capital Tax Pros confirmation subject
+ * ("Thanks for reaching out, {first name} — {business}").
+ */
+export function formConfirmationSubject(name: string): string {
+  const first = name.trim().split(/\s+/)[0];
+  return first ? `Thanks for reaching out, ${first} — GemsForge` : "Thanks for reaching out — GemsForge";
+}
+
 /** What each status means, for the view buttons' tooltips and the docs (#251). */
 export const STATUS_HINTS: Record<InquiryStatus, string> = {
   new: "They wrote and you haven’t opened it yet",

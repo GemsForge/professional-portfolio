@@ -38,7 +38,7 @@ import type { InquiryEnv } from "./inquiry-server.ts";
 import { INBOUND_STATUS_SQL, OPEN_STATUSES, REPLY_LIMIT, adoptThread, autoAckEnabled, recordReply } from "./messenger-status.ts";
 import { REPLY_TEMPLATE_SUBJECT, fillReplyTemplate, templateReplyMime, type InlinePart, type ReplyTemplate } from "./messenger-reply-template.ts";
 import {
-  ACK_TIMING, AUTO_ACK, DEFAULT_GMAIL_LABEL, FORM_CONFIRMATIONS, FORM_CONFIRMATION_LIMITS, EMAIL_CONSENT, ackText, replySubjectFor, EMAIL_RATE_LIMIT, GMAIL_QUERY, GMAIL_RAW_LIMIT, GMAIL_SYNC_BATCH, SUBJECT_LIMIT,
+  ACK_TIMING, AUTO_ACK, DEFAULT_GMAIL_LABEL, FORM_CONFIRMATIONS, FORM_CONFIRMATION_LIMITS, formConfirmationSubject, EMAIL_CONSENT, ackText, replySubjectFor, EMAIL_RATE_LIMIT, GMAIL_QUERY, GMAIL_RAW_LIMIT, GMAIL_SYNC_BATCH, SUBJECT_LIMIT,
   inboundEmailRecord, type ParsedEmail,
 } from "./messenger-content.ts";
 
@@ -332,7 +332,7 @@ export async function confirmContactForm(env: MessengerGmailEnv, submission: { e
   } catch (error) {
     console.warn("Messenger: the Reply design could not be read; confirming in plain text.", error);
   }
-  const reply = { to: submission.email, subject: replySubjectFor(submission.topic), text: ackText(submission.name, line), threadId: null };
+  const reply = { to: submission.email, subject: formConfirmationSubject(submission.name), text: ackText(submission.name, line), threadId: null };
   const sent = await sendWithToken(fetcher, budget, token, reply, template);
   await recordReply(db, submission.email, { subject: reply.subject, body: reply.text, at: now.toISOString(), sourceRef: sent.id ? `gmail:${sent.id}` : null, kind: "auto-ack" }, "Contact form confirmation", now);
   await adoptThread(db, submission.email, sent.threadId);
