@@ -11,6 +11,16 @@
 
 Model: the Capital Tax Pros Tax Client Platform inbox (`worker/inbox.js` and its Messages screen in `public/admin`), adapted to this repository's owner gate, D1 schema and the #167 rule that nothing is sent automatically.
 
+## Local development (#251)
+
+`npm run dev` binds a local-only message database when `INQUIRIES_DB_ID` is not set, so the Messenger works on your machine without touching real messages. It lives in `.wrangler/state` (git-ignored) under a placeholder ID that matches no Cloudflare database.
+
+```bash
+npm run dev:seed
+```
+
+This applies `migrations/` to that local database and loads six sample conversations (both channels, every status, notes and reply history) dated relative to now. Reload `/admin/inbox` to see them. Running it again resets the samples and keeps any messages you added yourself. Notes, statuses and next actions save locally; Gmail is never read or written from dev.
+
 ## Email channel: Gmail (#251)
 
 gemsforge.com mail is delivered by Google Workspace, so the Messenger reads email from Gmail instead of changing mail delivery. Nothing extra is paid: no Cloudflare Email Routing, Resend, or MX change.
