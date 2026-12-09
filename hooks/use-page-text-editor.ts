@@ -114,7 +114,9 @@ export function usePageTextEditor(route: string) {
   /** Saves the working text as the private draft; returns the saved draft, or null after showing why not. */
   const save = useCallback(async (): Promise<PageDraft | null> => {
     if (!page) return null;
-    const checked = validatePageValues(text, page.fields);
+    // Only edited text is checked and sent: built-in text is valid by definition, and a
+    // long or unusual default must never block saving a different field.
+    const checked = validatePageValues(editsIn(page, text), page.fields);
     if (!checked.ok) {
       setErrors(checked.errors);
       setMessage("Fix the highlighted fields and try again.");

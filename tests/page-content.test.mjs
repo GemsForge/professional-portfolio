@@ -69,6 +69,9 @@ test('the edit-mode preview marks page text but never markup inside tags or the 
   const fields = [{ key: 'a', group: 'G', label: 'A', default: 'Hi & bye' }];
   const html = fillTemplateForEditing(`<head><title>${sentinel(0)}</title><meta content="${sentinel(0)}"></head><h1>${sentinel(0)}</h1><img alt="${sentinel(0)}">`, fields);
   assert.equal(html, '<head><title>Hi &amp; bye</title><meta content="Hi &amp; bye"></head><h1><span data-page-field="a">Hi &amp; bye</span></h1><img alt="Hi &amp; bye">');
+  // Raw-text elements never get markup, and the state resets once they close.
+  const raw = fillTemplateForEditing(`<script type="application/ld+json">{"n":"${sentinel(0)}"}</script><style>/* ${sentinel(0)} */</style><textarea>${sentinel(0)}</textarea><p>${sentinel(0)}</p>`, fields);
+  assert.equal(raw, '<script type="application/ld+json">{"n":"Hi &amp; bye"}</script><style>/* Hi &amp; bye */</style><textarea>Hi &amp; bye</textarea><p><span data-page-field="a">Hi &amp; bye</span></p>');
   // On every real page, removing the markers gives back the filled page exactly.
   for (const page of templates.pages) {
     const { template } = templates.routes[page.route];

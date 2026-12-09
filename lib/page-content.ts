@@ -116,24 +116,52 @@ export function fillTemplate(template: string, fields: readonly PageField[], val
 /** Attribute that marks an editable text run in the edit-mode preview. */
 export const EDITABLE_ATTRIBUTE = "data-page-field";
 
+/** Elements whose content is raw text: markup placed inside them would show as text or break them. */
+const RAW_TEXT_OPEN = /<(title|script|style|textarea)\b/gi;
+const RAW_TEXT_CLOSE = /<\/(title|script|style|textarea)\s*>/gi;
+
+/** Index just past the last match of `pattern` in `text`, or -1. */
+function lastMatchEnd(text: string, pattern: RegExp): number {
+  let end = -1;
+  for (const match of text.matchAll(pattern)) end = match.index + match[0].length;
+  return end;
+}
+
 /**
  * Like `fillTemplate`, but wraps each field that renders as page text in
  * `<span data-page-field="KEY">…</span>` so the Site content editor can make
  * it editable in place (#257). Fields inside a tag (attributes such as `alt`,
- * `content`, `aria-label`) or inside `<title>` are filled as plain text,
- * because markup cannot go there; the editor lists those beside the page.
- * Only the owner's preview uses this; visitors always get `fillTemplate`.
+ * `content`, `aria-label`) or inside a raw-text element (`<title>`,
+ * `<script>`, `<style>`, `<textarea>`) are filled as plain text, because
+ * markup cannot go there; the editor lists those beside the page. Only the
+ * owner's preview uses this; visitors always get `fillTemplate`.
+ *
+ * Scans the template once: the tag and raw-text state is carried from one
+ * placeholder to the next by looking only at the text between them.
  */
 export function fillTemplateForEditing(template: string, fields: readonly PageField[], values: PageValues = {}): string {
-  return template.replace(SENTINEL_PATTERN, (_match, index: string, offset: number) => {
-    const field = fields[Number(index)];
-    if (!field) return "";
+  let insideTag = false;
+  let insideRawText = false;
+  let last = 0;
+  let out = "";
+  for (const match of template.matchAll(SENTINEL_PATTERN)) {
+    const chunk = template.slice(last, match.index);
+    // The last `<` or `>` in the chunk decides whether a tag is still open.
+    const lt = chunk.lastIndexOf("<");
+    const gt = chunk.lastIndexOf(">");
+    if (lt !== gt) insideTag = lt > gt;
+    // Likewise the last raw-text element opened or closed in the chunk.
+    const opened = lastMatchEnd(chunk, RAW_TEXT_OPEN);
+    const closed = lastMatchEnd(chunk, RAW_TEXT_CLOSE);
+    if (opened !== closed) insideRawText = opened > closed;
+    out += chunk;
+    last = match.index + match[0].length;
+    const field = fields[Number(match[1])];
+    if (!field) continue;
     const text = escapeHtml(Object.hasOwn(values, field.key) ? values[field.key] : field.default);
-    const before = template.slice(0, offset);
-    const insideTag = before.lastIndexOf("<") > before.lastIndexOf(">");
-    const insideTitle = before.lastIndexOf("<title>") > before.lastIndexOf("</title>");
-    return insideTag || insideTitle ? text : `<span ${EDITABLE_ATTRIBUTE}="${escapeHtml(field.key)}">${text}</span>`;
-  });
+    out += insideTag || insideRawText ? text : `<span ${EDITABLE_ATTRIBUTE}="${escapeHtml(field.key)}">${text}</span>`;
+  }
+  return out + template.slice(last);
 }
 
 /** Control characters, including line breaks: page text is single-line. */

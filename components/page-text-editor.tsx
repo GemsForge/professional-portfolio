@@ -27,6 +27,7 @@ function when(iso: string) {
  * Styles injected into the edit-mode preview so editable text is easy to find.
  * Text is outlined on hover and focus; changed text keeps a solid marker, and
  * text with an error is marked in red as well as described in the summary.
+ * Cleared text keeps a visible, clickable "Type here" box so it can be refilled.
  */
 const FRAME_STYLE = `
 [${EDITABLE_ATTRIBUTE}]{cursor:text;border-radius:3px;outline:1px dashed transparent;outline-offset:2px;transition:outline-color .15s}
@@ -35,6 +36,8 @@ body:hover [${EDITABLE_ATTRIBUTE}]{outline-color:rgba(127,127,127,.45)}
 [${EDITABLE_ATTRIBUTE}]:focus{outline:3px solid #c9a227;background:rgba(201,162,39,.12)}
 [${EDITABLE_ATTRIBUTE}][data-changed]{box-shadow:inset 0 -2px 0 #c9a227}
 [${EDITABLE_ATTRIBUTE}][aria-invalid=true]{outline:3px solid #b3261e}
+[${EDITABLE_ATTRIBUTE}]:empty{display:inline-block;min-width:6ch;min-height:1em;outline:2px dashed #b3261e}
+[${EDITABLE_ATTRIBUTE}]:empty::before{content:"Type here";opacity:.55;font-style:italic}
 `;
 
 /**
@@ -143,6 +146,8 @@ function PageTextWorkspace({ route }: { route: string }) {
         });
         span.addEventListener("input", () => {
           const value = (span.textContent ?? "").replace(/\s*\n\s*/g, " ");
+          // Browsers can leave a stray <br> or empty text node behind; clear them so :empty shows the "Type here" box.
+          if (!value) span.textContent = "";
           // A field can appear more than once (e.g. a label repeated in a menu); keep every copy in step.
           for (const copy of byKey.get(key) ?? []) if (copy !== span) copy.textContent = value;
           update(key, value);
@@ -171,7 +176,9 @@ function PageTextWorkspace({ route }: { route: string }) {
 
   /** Focuses a field wherever it is edited: in the page if shown there, otherwise in the side panel. */
   const focusField = (key: string) => {
-    const span = onPage?.has(key) ? spansIn(frameRef.current?.contentDocument).get(key)?.find((item) => item.getClientRects().length) : undefined;
+    // Prefer a copy that is on screen; any copy will do, since cleared text still renders as a "Type here" box.
+    const spans = onPage?.has(key) ? spansIn(frameRef.current?.contentDocument).get(key) ?? [] : [];
+    const span = spans.find((item) => item.getClientRects().length) ?? spans[0];
     if (span) {
       span.scrollIntoView({ block: "center", behavior: "smooth" });
       span.focus();
