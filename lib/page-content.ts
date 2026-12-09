@@ -210,6 +210,30 @@ export function validatePageValues(
   return errors.length ? { ok: false, errors } : { ok: true, values };
 }
 
+/**
+ * Stored text that can still be shown, one field at a time: valid edits are
+ * kept and only the values that now fail validation (for example after a
+ * limit changes) are dropped, along with fields the page no longer has. Used
+ * for what visitors and previews see, so one bad value never hides the other
+ * edits. Publishing and restoring stay strict (`validatePageValues`) so the
+ * owner is told about a bad value instead of it vanishing.
+ *
+ * @returns The usable values and, for logging, why each dropped value was refused.
+ */
+export function usablePageValues(input: unknown, fields: readonly PageField[]): { values: PageValues; dropped: PageFieldError[] } {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    return { values: {}, dropped: [{ field: "values", message: "Stored page text is not a set of named fields." }] };
+  }
+  const values: PageValues = {};
+  const dropped: PageFieldError[] = [];
+  for (const [key, raw] of Object.entries(input)) {
+    const result = validatePageValues({ [key]: raw }, fields, { stored: true });
+    if (result.ok) Object.assign(values, result.values);
+    else dropped.push(...result.errors);
+  }
+  return { values, dropped };
+}
+
 /** True when two sets of values publish the same page. */
 export function samePageValues(a: PageValues, b: PageValues): boolean {
   const normal = (values: PageValues) => JSON.stringify(Object.keys(values).sort().map((key) => [key, values[key]]));

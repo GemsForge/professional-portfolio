@@ -30,6 +30,7 @@ import {
   fillTemplateForEditing,
   pageStorageId,
   samePageValues,
+  usablePageValues,
   validatePageValues,
   type EditablePage,
   type PageDraft,
@@ -162,8 +163,10 @@ export async function publishedPageText(env: Cloudflare.Env, route: string, now 
     if (!cached || now - cached.at >= PUBLISHED_PAGE_CACHE_MS) {
       const generation = publishGeneration;
       const published = await readJson<PageVersion>(bucket, keys(entry.page).published);
-      const result = published ? validatePageValues(published.values, page.fields, { stored: true }) : null;
-      cached = { at: now, values: result?.ok && Object.keys(result.values).length ? result.values : null };
+      const usable = published ? usablePageValues(published.values, page.fields) : null;
+      // Keep every valid edit; a value that no longer passes is skipped and logged, not allowed to hide the rest.
+      if (usable?.dropped.length) console.warn(`Page text for ${entry.page} skipped invalid stored values`, usable.dropped);
+      cached = { at: now, values: usable && Object.keys(usable.values).length ? usable.values : null };
       if (generation === publishGeneration) byPage.set(entry.page, cached);
     }
     return cached.values ? fillTemplate(entry.template, page.fields, cached.values) : null;
@@ -206,8 +209,8 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
     const stored = source === "draft"
       ? (await readJson<PageDraft>(bucket, draftKey))?.values
       : (await readJson<PageVersion>(bucket, publishedKey))?.values;
-    const clean = stored ? validatePageValues(stored, page.fields, { stored: true }) : null;
-    let html = renderPage(route, clean?.ok ? clean.values : {}, url.searchParams.get("mode") === "edit") ?? "";
+    // Previews match what visitors would get: valid edits shown, any invalid stored value skipped.
+    let html = renderPage(route, stored ? usablePageValues(stored, page.fields).values : {}, url.searchParams.get("mode") === "edit") ?? "";
     // The homepage preview also carries the published header (#158), as visitors would see it.
     if (route === "/") html = await publishedHomepage(env, html);
     // Previews may only be framed by the studio editor on this site.

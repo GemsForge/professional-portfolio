@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { escapeHtml, fieldLabel, fillTemplate, fillTemplateForEditing, pageStorageId, sentinel, validatePageValues } from '../lib/page-content.ts';
+import { escapeHtml, fieldLabel, fillTemplate, fillTemplateForEditing, pageStorageId, sentinel, usablePageValues, validatePageValues } from '../lib/page-content.ts';
 import { PUBLISHED_PAGE_CACHE_MS, pageContentRequest, publishedPageText } from '../lib/page-content-server.ts';
 import { SITE_CONFIG } from '../lib/site-config.mjs';
 
@@ -92,6 +92,13 @@ test('validation stores only changed text and rejects bad input', () => {
   assert.equal(validatePageValues({ 'hero.eyebrow': '   ' }, about.fields).ok, false);
   assert.deepEqual(validatePageValues({ gone: 'x' }, about.fields, { stored: true }), { ok: true, values: {} });
   assert.equal(validatePageValues([], about.fields).ok, false);
+});
+
+test('usable stored values keep valid edits and report the rest', () => {
+  const { values, dropped } = usablePageValues({ 'hero.eyebrow': 'Kept', 'hero.heading.0': '', gone: 'x' }, about.fields);
+  assert.deepEqual(values, { 'hero.eyebrow': 'Kept' });
+  assert.deepEqual(dropped.map((error) => error.field), ['hero.heading.0']);
+  assert.equal(usablePageValues(null, about.fields).dropped.length, 1);
 });
 
 test('field labels read as sections and positions', () => {
@@ -196,4 +203,14 @@ test('published text is cached briefly and storage failures serve the built page
   const bad = new Bucket();
   await bad.put('site-content/pages/about/published.json', JSON.stringify({ values: { 'hero.eyebrow': 5 } }));
   assert.equal(await publishedPageText({ BUCKET: bad }, '/about/'), null);
+  // One invalid value is skipped; the other published edits still show.
+  const mixed = new Bucket();
+  await mixed.put('site-content/pages/about/published.json', JSON.stringify({ values: { 'hero.eyebrow': 'Still shown', 'person.paragraphs.0': 'x'.repeat(700), gone: 'old field' } }));
+  const warn = console.warn; const warned = []; console.warn = (...args) => warned.push(args);
+  try {
+    const html = await publishedPageText({ BUCKET: mixed }, '/about/');
+    assert.match(html, />Still shown</);
+    assert.doesNotMatch(html, /x{700}/);
+    assert.equal(warned.length, 1);
+  } finally { console.warn = warn; }
 });
