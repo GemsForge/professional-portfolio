@@ -416,7 +416,7 @@ test('a quick reply is sent and shown but the conversation still needs a reply (
   assert.equal((await call(env, '/send', { method: 'POST', body: { to: 'ada@example.com', subject: 'Re: Website quote', text: ackText('Ada Client', QUICK_REPLIES[0].text), ack: true }, fetcher: gmail.fetcher })).status, 200);
   const body = await (await call(env, thread('ada@example.com'))).json();
   assert.equal(body.conversation.status, 'triaged', 'Needs reply stays');
-  assert.deepEqual(body.replies.map((r) => [r.kind, r.body]), [['ack', 'Hi Ada,\n\nThanks for reaching out! I got your message and will reply soon.']]);
+  assert.deepEqual(body.replies.map((r) => [r.kind, r.body]), [['ack', 'Hi Ada,\n\nThank you for your message. I’ve received it and will respond within one business day.']]);
 });
 
 test('new email conversations nobody opened get one automatic acknowledgment after 10 minutes (#251)', async () => {
@@ -442,7 +442,7 @@ test('new email conversations nobody opened get one automatic acknowledgment aft
   assert.equal(JSON.parse(sends[0].init.body).threadId, 'thread-1', 'in their Gmail thread');
   const mime = sentMime(due);
   assert.match(mime, /^To: ada@example\.com\r\nSubject: Re: Website quote\r\n/);
-  assert.match(mimePart(mime, 'text/plain'), /^Hi Ada,\n\nThanks for reaching out! I got your message and will reply soon\.$/);
+  assert.match(mimePart(mime, 'text/plain'), /^Hi Ada,\n\nThank you for your message\. I’ve received it and will respond within one business day\.$/);
   assert.ok(!mime.includes('typed@example.com'), 'a Contact-form address is unverified, so it is never mailed automatically');
   const ada = await (await call(env, thread('ada@example.com'))).json();
   assert.equal(ada.conversation.status, 'new', 'still New: you have not read it');
@@ -668,9 +668,9 @@ test('review fixes: a refused acknowledgment does not stop the sync, found acks 
   const oneRefused = fakeGmail({ sendError: (mime) => (mime.includes('To: bad@example.com') ? 400 : 0) });
   assert.equal((await syncMessengerGmail(bad, new Date(t0.getTime() + 12 * 60_000), oneRefused.fetcher)).acknowledged, 1, 'an address Gmail refuses is skipped; the others still get theirs');
 
-  assert.equal(ackKind('Hi Ada,\n\nThanks for reaching out! I got your message and will reply soon.'), 'auto-ack');
-  assert.equal(ackKind('Hi Ada,\n\nThanks, got it. I’ll get back to you by the end of the day.'), 'ack');
-  assert.equal(ackKind('Hi Ada,\n\nHere is the quote you asked for. Thanks for reaching out! I got your message and will reply soon.'), 'reply', 'a real reply that quotes an ack line is still a reply');
+  assert.equal(ackKind('Hi Ada,\n\nThank you for your message. I’ve received it and will respond within one business day.'), 'auto-ack');
+  assert.equal(ackKind('Hi Ada,\n\nThank you for your message. I’ll respond by the end of the day.'), 'ack');
+  assert.equal(ackKind('Hi Ada,\n\nHere is the quote you asked for. Thank you for your message. I’ve received it and will respond within one business day.'), 'reply', 'a real reply that quotes an ack line is still a reply');
 
   const mime = templateReplyMime({ to: 'ada@example.com', subject: 'Re: Quote', text: 'Hi', html: '<p>Hi</p>', inline: [{ contentId: '<logo1>', mimeType: 'image/png', filename: 'logo-é✨.png', content: new Uint8Array([1, 2, 3]) }] }, 'fixed');
   assert.match(mime, /filename="logo-__\.png"/, 'non-ASCII names are replaced, so the message still builds');

@@ -77,7 +77,7 @@ const SAMPLES = [
     name: "Marcus Reed", email: "marcus@example.org",
     messages: [[30, "email", "Portfolio site quote", "Hi! I run a small photography studio and want a portfolio site with booking. What would that cost, and how long would it take?", "new", ""]],
     events: [],
-    replies: [[0, 29.8, "Re: Portfolio site quote", "Hi Marcus,\n\nThanks for reaching out! I got your message and will reply soon.", "auto-ack"]],
+    replies: [[0, 29.8, "Re: Portfolio site quote", "Hi Marcus,\n\nThank you for your message. I’ve received it and will respond within one business day.", "auto-ack"]],
   },
   {
     name: "Priya Shah", email: "priya@example.net",

@@ -145,9 +145,9 @@ export const replySubjectFor = (topic: string) => (/^re:/i.test(topic) ? topic :
  * real reply. Each is sent as "Hi <first name>,\n\n<text>" in the reply design.
  */
 export const QUICK_REPLIES = [
-  { label: "Got it, will reply soon", text: "Thanks for reaching out! I got your message and will reply soon." },
-  { label: "Reply by end of day", text: "Thanks, got it. I’ll get back to you by the end of the day." },
-  { label: "Reviewing, follow up soon", text: "Thanks for sending this! I’m reviewing it now and will follow up shortly." },
+  { label: "Message received", text: "Thank you for your message. I’ve received it and will respond within one business day." },
+  { label: "Reply today", text: "Thank you for your message. I’ll respond by the end of the day." },
+  { label: "Reviewing now", text: "Thank you for sending this. I’m reviewing it now and will follow up with next steps shortly." },
 ] as const;
 /** The automatic acknowledgment's text. */
 export const AUTO_ACK = QUICK_REPLIES[0].text;
