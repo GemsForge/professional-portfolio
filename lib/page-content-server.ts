@@ -306,7 +306,8 @@ async function recordPublished(bucket: R2Bucket, resolved: ResolvedPage, values:
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const saved = await writeStoredPages(bucket, (pages) => pages.map((stored) => {
       if (stored.route !== route) return stored;
-      const { published: _was, ...rest } = stored;
+      const rest: StoredPage = { ...stored };
+      delete rest.published;
       const card = values && cardFor(resolved, values);
       return values ? { ...rest, published: { at, ...(card ? { card } : {}) } } : rest;
     }));

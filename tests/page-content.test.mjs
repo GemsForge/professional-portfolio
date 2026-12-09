@@ -624,7 +624,7 @@ test('a published created page gets a Work index card and a sitemap entry, and l
   assert.equal(await workIndexWithCreatedPages(env, work), work);
   assert.deepEqual(await publishedCreatedPages(env), []);
 
-  const publishPage = async (slug, values, now) => {
+  const publishPage = async (slug, values) => {
     const route = `/work/${slug}/`;
     await create(env, { layout: 'career', slug, name: slug });
     const { draft } = await (await save(env, values, route)).json();

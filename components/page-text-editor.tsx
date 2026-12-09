@@ -230,7 +230,7 @@ function NewPageForm({ layouts, onCreated }: { layouts: LayoutSummary[]; onCreat
             <select id="page-new-choice" value={choiceValue} aria-describedby="page-new-choice-hint" onChange={(event) => setChoice(event.target.value)}>
               {Object.entries(picked.choice.options).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
-            <p className="home-hint" id="page-new-choice-hint">The Projects page filter this page's card appears under. It cannot be changed later.</p>
+            <p className="home-hint" id="page-new-choice-hint">The Projects page filter that the card for this page appears under. It cannot be changed later.</p>
             {errorFor("choice") ? <p className="home-error">{errorFor("choice")}</p> : null}
           </div>
         ) : null}
