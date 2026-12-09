@@ -544,7 +544,7 @@ function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (na
           <div className="page-text-item-actions">
             {published ? (
               <button type="button" className="home-remove" disabled={busy} onClick={() => {
-                if (window.confirm(`Take ${created.route} offline? Visitors will get “page not found” there. Your draft and history are kept, and you can publish it again.`)) void editor.unpublish();
+                if (window.confirm(`Take ${created.route} offline? Visitors will no longer see the page there. Your draft and history are kept, and you can publish it again.`)) void editor.unpublish();
               }}>Unpublish</button>
             ) : null}
             <button type="button" className="home-remove" disabled={busy} onClick={() => {
