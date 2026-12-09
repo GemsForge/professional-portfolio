@@ -319,6 +319,20 @@ test('Send replies from your Gmail in their thread, stores the reply, and marks 
   assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS n FROM messenger_replies').get().n, 1, 'a failed send stores nothing');
 });
 
+test('a Contact-form conversation keeps the Gmail thread its first reply starts (#251)', async () => {
+  const db = fakeD1();
+  const env = configured(db, grant);
+  await formMessage(env);
+  const reply = { to: 'ada@example.com', subject: 'Re: A client project', text: 'Hi Ada, happy to help.' };
+  const first = fakeGmail();
+  assert.equal((await call(env, '/send', { method: 'POST', body: reply, fetcher: first.fetcher })).status, 200);
+  assert.equal(JSON.parse(first.calls.find((c) => c.url.endsWith('/messages/send')).init.body).threadId, undefined, 'the first reply starts a thread');
+  await formMessage(env, { message: 'One more question about hosting.', now: new Date('2026-12-02T10:00:00Z'), ip: '203.0.113.10' });
+  const second = fakeGmail();
+  assert.equal((await call(env, '/send', { method: 'POST', body: { ...reply, text: 'Hosting is included.' }, fetcher: second.fetcher })).status, 200);
+  assert.equal(JSON.parse(second.calls.find((c) => c.url.endsWith('/messages/send')).init.body).threadId, 't1', 'later replies join it, even after another form message');
+});
+
 test('the Gmail sync finds replies you sent from Gmail and marks those conversations Replied (#251)', async () => {
   const db = fakeD1();
   const env = configured(db, grant);

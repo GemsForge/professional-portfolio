@@ -255,7 +255,8 @@ async function saveDraft(request: Request, env: MessengerEnv, db: D1Database, ur
  * Only to an address that already has a conversation, so the owner session
  * cannot be used to mail strangers. Joins the sender's latest Gmail thread
  * when known, stores the reply in the thread, and marks the conversation
- * Replied.
+ * Replied. A Contact-form conversation adopts the Gmail thread its first
+ * reply starts, so it stays one thread from then on.
  */
 async function sendReply(request: Request, env: MessengerEnv, db: D1Database, url: URL, now: Date, fetcher: Fetcher): Promise<Response> {
   if (request.method !== "POST") return ownerJson({ error: "Method not allowed." }, 405);
@@ -269,13 +270,20 @@ async function sendReply(request: Request, env: MessengerEnv, db: D1Database, ur
   if (subject.length > 200 || text.length > REPLY_LIMIT) return ownerJson({ error: "That reply is too long." }, 422);
   const thread = await db.prepare("SELECT source_thread FROM inquiries WHERE email = ? AND source_thread IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT 1").bind(to).first<{ source_thread: string }>();
   if (!(await db.prepare("SELECT 1 FROM inquiries WHERE email = ? LIMIT 1").bind(to).first())) return ownerJson({ error: "That conversation no longer exists." }, 404);
-  let sent: { id: string };
+  let sent: { id: string; threadId: string };
   try {
     sent = await sendGmailMessage(env, { to, subject, text, threadId: thread?.source_thread ?? null }, fetcher);
   } catch (error) {
     return ownerJson({ error: `Gmail did not send it: ${error instanceof Error ? error.message : "unknown error"}. Nothing was sent.` }, 502);
   }
   await recordReply(db, to, { subject, body: text, at: now.toISOString(), sourceRef: sent.id ? `gmail:${sent.id}` : null }, "sent from the Messenger", now);
+  // A Contact-form conversation has no Gmail thread until your first reply
+  // starts one. Saving it on their latest message means every later reply,
+  // and their answers by email, stay in that one Gmail thread.
+  if (!thread && sent.threadId) {
+    await db.prepare(`UPDATE inquiries SET source_thread = ? WHERE id = (SELECT id FROM inquiries WHERE email = ? ORDER BY created_at DESC, id DESC LIMIT 1)`)
+      .bind(sent.threadId, to).run();
+  }
   return ownerJson({ sent: true });
 }
 
