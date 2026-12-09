@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { INQUIRY_STATUSES, LIMITS, OWNER_INQUIRY_API, REPLY_FROM, STATUS_LABELS, gmailComposeUrl, type InquiryStatus } from "@/lib/inquiry-content";
 import {
-  CHANNEL_LABELS, CHANNELS, OWNER_MESSENGER_API, STATUS_HINTS, buildTimeline, describeEvent, templateReplyUrl,
+  CHANNEL_LABELS, CHANNELS, OWNER_MESSENGER_API, QUICK_REPLIES, STATUS_HINTS, ackText, buildTimeline, describeEvent, templateReplyUrl,
   type Conversation, type ReplyKind, type TimelineEvent, type TimelineMessage, type TimelineReply,
 } from "@/lib/messenger-content";
 import { requestJson } from "@/lib/homepage-content";
@@ -75,8 +75,9 @@ function waited(since: string, now = Date.now()): string {
  * - Open card: a contact bar (address, channels, conversation status), the
  *   thread as chat bubbles (their messages left, your sent replies and draft
  *   handoffs right, private notes centered and dashed, status changes as small
- *   lines), then a composer with tabs: Reply (Send sends it from your Gmail;
- *   Open in Gmail is the fallback), Template (prefilled "What I need from
+ *   lines), then a composer with tabs: Reply (quick-reply buttons that send a
+ *   short acknowledgment without changing the status; Send sends the typed
+ *   reply from your Gmail in your Reply design; Open in Gmail is the fallback), Template (prefilled "What I need from
  *   you" in Templates, which can save a Gmail draft), Private note, and Next
  *   action.
  * - Statuses are automatic (`lib/messenger-status.ts`): opening a New
@@ -102,6 +103,8 @@ export function OwnerMessenger() {
   const [message, setMessage] = useState("");
   const [setup, setSetup] = useState(false);
   const [busy, setBusy] = useState(true);
+  /** The automatic acknowledgment switch; null until the list has loaded. */
+  const [autoAck, setAutoAckState] = useState<boolean | null>(null);
   /** Card heads by sender, so focus can return to a card after changes. */
   const heads = useRef(new Map<string, HTMLButtonElement>());
 
@@ -113,12 +116,13 @@ export function OwnerMessenger() {
     if (q.trim()) params.set("q", q.trim());
     if (before) params.set("before", before);
     const response = await fetch(`${OWNER_MESSENGER_API}?${params}`, { headers: { Accept: "application/json" }, cache: "no-store" }).catch(() => null);
-    const data = response ? await response.json().catch(() => ({})) as { conversations?: Conversation[]; nextCursor?: string | null; counts?: Record<string, number>; error?: string; setup?: boolean } : {};
+    const data = response ? await response.json().catch(() => ({})) as { conversations?: Conversation[]; nextCursor?: string | null; counts?: Record<string, number>; settings?: { autoAck?: boolean }; error?: string; setup?: boolean } : {};
     if (response?.ok && data.conversations) {
       const page = data.conversations;
       setItems((current) => (before ? [...current, ...page.filter((item) => !current.some((seen) => seen.email === item.email))] : page));
       setNextCursor(data.nextCursor ?? null);
       setCounts(data.counts ?? {});
+      if (typeof data.settings?.autoAck === "boolean") setAutoAckState(data.settings.autoAck);
     } else {
       setSetup(Boolean(data.setup));
       setMessage(data.error ?? "Could not load the Messenger.");
@@ -165,17 +169,23 @@ export function OwnerMessenger() {
     } else void fetchThread(email, "", true);
   };
 
-  /** Sends the typed reply from your Gmail; the conversation becomes Replied. */
-  const send = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!thread || !body.trim()) return;
+  /**
+   * Sends from your Gmail in your reply design. A typed reply makes the
+   * conversation Replied; a quick reply (`ack`) only acknowledges, so it
+   * keeps needing a real reply.
+   */
+  const deliver = async (text: string, ack: boolean) => {
+    if (!thread || !text.trim()) return;
     setBusy(true);
     const email = thread.conversation.email;
-    const { data, error } = await requestJson(`${OWNER_MESSENGER_API}/send`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ to: email, subject, text: body }) });
-    if (data) { await fetchThread(email, `Sent to ${thread.conversation.name}.`, true); }
-    else setMessage(error ?? "Could not send. Nothing was sent.");
+    const { data, error } = await requestJson<{ branded?: boolean }>(`${OWNER_MESSENGER_API}/send`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ to: email, subject, text, ack }) });
+    if (data) {
+      const look = data.branded === false ? " (plain text: the Reply design draft wasn’t found in Gmail)" : "";
+      await fetchThread(email, `${ack ? "Quick reply" : "Reply"} sent to ${thread.conversation.name}${look}.`, !ack);
+    } else setMessage(error ?? "Could not send. Nothing was sent.");
     await reload();
   };
+  const send = (event: FormEvent) => { event.preventDefault(); void deliver(body, false); };
 
   const latest = thread?.messages[thread.messages.length - 1] ?? null;
   const timeline = useMemo(() => (thread ? buildTimeline(thread.messages, thread.events, thread.replies ?? []) : []), [thread]);
@@ -222,6 +232,14 @@ export function OwnerMessenger() {
     const email = thread.conversation.email;
     void requestJson(`${OWNER_MESSENGER_API}/thread/reply-opened?${new URLSearchParams({ email })}`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ kind }), keepalive: true })
       .then(() => (kind === "plain" ? fetchThread(email, "Reply opened in Gmail. Check it and send it there.") : undefined));
+  };
+
+  /** Turns the automatic acknowledgment on or off. */
+  const toggleAutoAck = async (on: boolean) => {
+    setAutoAckState(on);
+    const { data, error } = await requestJson<{ settings: { autoAck: boolean } }>(`${OWNER_MESSENGER_API}/settings`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ autoAck: on }) });
+    if (data) { setAutoAckState(data.settings.autoAck); setMessage(data.settings.autoAck ? "Automatic acknowledgments are on." : "Automatic acknowledgments are off. Use the quick replies instead."); }
+    else { setAutoAckState(!on); setMessage(error ?? "Could not change that setting."); }
   };
 
   const pickView = (next: View) => { setView(next); setBusy(true); void load(next, channel, query); };
@@ -282,9 +300,10 @@ export function OwnerMessenger() {
               );
             }
             if (entry.type === "reply") {
+              const label = entry.reply.kind === "auto-ack" ? "Automatic acknowledgment" : entry.reply.kind === "ack" ? "Quick reply" : "You replied";
               return (
-                <li key={entry.key} className="msgr-bubble msgr-out msgr-sent">
-                  <header><b><Icon name="send" /> You replied</b><span>{entry.reply.subject}</span><time dateTime={entry.reply.at}>{when(entry.reply.at)}</time></header>
+                <li key={entry.key} className={`msgr-bubble msgr-out msgr-sent${entry.reply.kind === "reply" ? "" : " msgr-ack"}`}>
+                  <header><b><Icon name="send" /> {label}</b><span>{entry.reply.subject}</span><time dateTime={entry.reply.at}>{when(entry.reply.at)}</time></header>
                   {entry.reply.body ? <div className="msgr-text">{entry.reply.body}</div> : null}
                 </li>
               );
@@ -323,10 +342,18 @@ export function OwnerMessenger() {
           {mode === "reply" ? (
             <form className="msgr-pane" onSubmit={(event) => void send(event)}>
               <p className="msgr-to"><span>To</span> <b>{thread.conversation.name}</b> &lt;{thread.conversation.email}&gt;</p>
+              <div className="msgr-quick" role="group" aria-label="Quick replies: send now, status stays the same">
+                {QUICK_REPLIES.map((quick) => (
+                  <button key={quick.label} type="button" className="msgr-chip" disabled={busy} title={ackText(thread.conversation.name, quick.text)}
+                    onClick={() => { if (window.confirm(`Send this to ${thread.conversation.name} now?\n\n${ackText(thread.conversation.name, quick.text)}`)) void deliver(ackText(thread.conversation.name, quick.text), true); }}>
+                    <Icon name="send" /> {quick.label}
+                  </button>
+                ))}
+              </div>
               <label className="msgr-subj"><span>Subject</span><input value={subject} maxLength={200} onChange={(event) => setSubject(event.currentTarget.value)} /></label>
               <textarea rows={5} aria-label={`Your reply to ${thread.conversation.name}`} value={body} placeholder={`Write your reply to ${who}…`} onChange={(event) => setBody(event.currentTarget.value)} />
               <div className="msgr-actions">
-                <span className="home-hint">Sends from {REPLY_FROM} in your Gmail, so it’s in Sent mail too.</span>
+                <span className="home-hint">Sends from {REPLY_FROM} in your Gmail Reply design, so it’s in Sent mail too.</span>
                 <a className="studio-button studio-button-secondary" href={gmailComposeUrl({ to: thread.conversation.email, subject: subject || replySubject(latest.topic), body })} target="_blank" rel="noopener noreferrer" onClick={() => replyOpened("plain")}>
                   <Icon name="mail" /> Open in Gmail<span className="visually-hidden"> (opens a new tab)</span>
                 </a>
@@ -398,6 +425,12 @@ export function OwnerMessenger() {
 
       {/* What each status means, read with its view button (STATUS_HINTS). */}
       <div hidden>{INQUIRY_STATUSES.map((status) => <span key={status} id={`msgr-hint-${status}`}>{STATUS_HINTS[status]}</span>)}</div>
+      {autoAck !== null ? (
+        <label className="msgr-auto">
+          <input type="checkbox" checked={autoAck} onChange={(event) => void toggleAutoAck(event.currentTarget.checked)} />
+          <span>Automatically send “Got it, I’ll reply soon” when a new conversation sits unopened for 10 minutes</span>
+        </label>
+      ) : null}
       <p className="home-status" role="status" aria-live="polite">{message}</p>
 
       {items.length ? (

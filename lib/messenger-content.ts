@@ -97,6 +97,8 @@ export interface TimelineReply {
   at: string;
   subject: string;
   body: string;
+  /** `reply`, `ack` (quick reply), or `auto-ack` (sent by the sync). */
+  kind: string;
 }
 
 export type TimelineItem =
@@ -119,6 +121,33 @@ export function buildTimeline(messages: TimelineMessage[], events: TimelineEvent
   ];
   return items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : rank[a.type] - rank[b.type]));
 }
+
+/** First name for greetings; "there" when unknown. */
+export const firstNameOf = (name: string) => name.trim().split(/\s+/)[0] || "there";
+/** Reply subject for a conversation topic: "Re: <topic>". */
+export const replySubjectFor = (topic: string) => (/^re:/i.test(topic) ? topic : `Re: ${topic || "your message"}`);
+
+/**
+ * Short acknowledgments (#251). Quick replies send one in a click; the sync
+ * sends {@link AUTO_ACK} to a new conversation left unopened for
+ * `ACK_TIMING.afterMinutes`. Neither changes the status: you still owe a
+ * real reply. Each is sent as "Hi <first name>,\n\n<text>" in the reply design.
+ */
+export const QUICK_REPLIES = [
+  { label: "Got it, will reply soon", text: "Thanks for reaching out! I got your message and will reply soon." },
+  { label: "Reply by end of day", text: "Thanks, got it. I’ll get back to you by the end of the day." },
+  { label: "Reviewing, follow up soon", text: "Thanks for sending this! I’m reviewing it now and will follow up shortly." },
+] as const;
+/** The automatic acknowledgment's text. */
+export const AUTO_ACK = QUICK_REPLIES[0].text;
+/**
+ * When the sync acknowledges a new conversation: its latest message is at
+ * least `afterMinutes` old and unopened, but not older than `maxAgeHours`
+ * (so turning it on never mails an old backlog), and you have never replied.
+ */
+export const ACK_TIMING = { afterMinutes: 10, maxAgeHours: 2, perRun: 5 } as const;
+/** The full acknowledgment text for a person. */
+export const ackText = (name: string, line: string) => `Hi ${firstNameOf(name)},\n\n${line}`;
 
 /** What each status means, for the view buttons' tooltips and the docs (#251). */
 export const STATUS_HINTS: Record<InquiryStatus, string> = {

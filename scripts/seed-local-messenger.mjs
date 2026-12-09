@@ -51,7 +51,7 @@ const q = (value) => (value === null ? "NULL" : `'${String(value).replaceAll("'"
  * follow the automatic rules in lib/messenger-status.ts.
  * Each message is `[hoursAgo, channel, topic, text, status, nextAction]`;
  * each event is `[messageIndex, hoursAgo, kind, detail]`; each sent reply is
- * `[messageIndex, hoursAgo, subject, body]`.
+ * `[messageIndex, hoursAgo, subject, body, kind?]` (kind defaults to `reply`).
  */
 const SAMPLES = [
   {
@@ -77,6 +77,7 @@ const SAMPLES = [
     name: "Marcus Reed", email: "marcus@example.org",
     messages: [[30, "email", "Portfolio site quote", "Hi! I run a small photography studio and want a portfolio site with booking. What would that cost, and how long would it take?", "new", ""]],
     events: [],
+    replies: [[0, 29.8, "Re: Portfolio site quote", "Hi Marcus,\n\nThanks for reaching out! I got your message and will reply soon.", "auto-ack"]],
   },
   {
     name: "Priya Shah", email: "priya@example.net",
@@ -137,8 +138,8 @@ export function sampleMessengerSql(now = new Date()) {
     for (const [m, hoursAgo, kind, detail] of person.events) {
       lines.push(`INSERT INTO inquiry_events (inquiry_id, at, kind, detail) VALUES (${[sampleId(p, m), at(hoursAgo), kind, detail].map(q).join(", ")});`);
     }
-    for (const [m, hoursAgo, subject, body] of person.replies ?? []) {
-      lines.push(`INSERT INTO messenger_replies (inquiry_id, at, subject, body, source_ref) VALUES (${[sampleId(p, m), at(hoursAgo), subject, body, null].map(q).join(", ")});`);
+    for (const [m, hoursAgo, subject, body, kind = "reply"] of person.replies ?? []) {
+      lines.push(`INSERT INTO messenger_replies (inquiry_id, at, subject, body, source_ref, kind) VALUES (${[sampleId(p, m), at(hoursAgo), subject, body, null, kind].map(q).join(", ")});`);
     }
   });
   return `${lines.join("\n")}\n`;

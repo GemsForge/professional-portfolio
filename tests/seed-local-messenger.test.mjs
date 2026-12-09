@@ -43,6 +43,6 @@ test("the sample data fits the schema, covers the Messenger, and reseeds in plac
   assert.ok(rows.every((row) => row.created_at < now.toISOString()), "dated before now");
   const kinds = db.prepare(`SELECT DISTINCT kind FROM inquiry_events WHERE inquiry_id LIKE '${SAMPLE_PREFIX}%'`).all().map((row) => row.kind).sort();
   assert.deepEqual(kinds, ["next-action", "note", "received", "reply-opened", "status"]);
-  assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM messenger_replies WHERE inquiry_id LIKE '${SAMPLE_PREFIX}%'`).get().n, 4, "sent replies are reseeded in place too");
+  assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM messenger_replies WHERE inquiry_id LIKE '${SAMPLE_PREFIX}%'`).get().n, 5, "sent replies are reseeded in place too");
   assert.match(sampleMessengerSql(now), /Valentine’s Day/, "text with quotes and apostrophes is escaped");
 });

@@ -7,16 +7,22 @@
  *   (`MESSENGER_CRON`) calls {@link syncMessengerGmail}, which reads new
  *   labelled messages and stores each as an `email` message. Mail stays in
  *   Gmail untouched: the sync never changes labels, marks read, or deletes.
- * - **Sending:** {@link sendGmailMessage} sends a plain-text reply typed in
- *   the Messenger from the owner's Gmail, in the sender's Gmail thread when
- *   known, so it also appears in Gmail's Sent mail. Only the owner's Send
- *   button calls it; nothing is sent automatically (#251, replacing the #167
- *   drafts-only rule at the owner's request).
+ * - **Sending:** {@link sendGmailMessage} sends a reply typed in the
+ *   Messenger (or a quick reply) from the owner's Gmail, in the sender's
+ *   Gmail thread when known, so it also appears in Gmail's Sent mail. Only
+ *   the owner's Send and quick-reply buttons call it (#251, replacing the
+ *   #167 drafts-only rule at the owner's request).
  * - **Drafting:** {@link createGmailDraft} saves the "What I need from you"
  *   template as a draft to review and send in Gmail.
  * - **Your replies from Gmail:** each sync also looks in Sent mail for replies
  *   to open conversations, stores them in the thread, and marks those
  *   conversations Replied (`lib/messenger-status.ts`).
+ * - **Automatic acknowledgment:** each sync also sends one short "got your
+ *   message" note to new conversations left unopened for 10 minutes
+ *   ({@link autoAcknowledge}). It is the only mail sent without a click, once
+ *   per address; the Messenger page has an on/off switch.
+ * - **Design:** sent mail uses the owner's reply design from Gmail drafts
+ *   (`lib/messenger-reply-template.ts`), or plain text without it.
  *
  * Access is the Messenger's own Google grant (`MESSENGER_GOOGLE_REFRESH_TOKEN`,
  * from `node scripts/google-consent.mjs <client.json> --messenger`) on the same
@@ -29,9 +35,10 @@ import { exchangeRefreshToken, GRANT_EXPIRED } from "./owner-dashboard-google.ts
 import { Budget, type Fetcher } from "./owner-dashboard-sources.ts";
 import { REPLY_FROM } from "./inquiry-content.ts";
 import type { InquiryEnv } from "./inquiry-server.ts";
-import { INBOUND_STATUS_SQL, OPEN_STATUSES, REPLY_LIMIT, recordReply } from "./messenger-status.ts";
+import { INBOUND_STATUS_SQL, OPEN_STATUSES, REPLY_LIMIT, adoptThread, autoAckEnabled, recordReply } from "./messenger-status.ts";
+import { REPLY_TEMPLATE_SUBJECT, fillReplyTemplate, templateReplyMime, type InlinePart, type ReplyTemplate } from "./messenger-reply-template.ts";
 import {
-  DEFAULT_GMAIL_LABEL, EMAIL_CONSENT, EMAIL_RATE_LIMIT, GMAIL_QUERY, GMAIL_RAW_LIMIT, GMAIL_SYNC_BATCH, SUBJECT_LIMIT,
+  ACK_TIMING, AUTO_ACK, DEFAULT_GMAIL_LABEL, EMAIL_CONSENT, ackText, replySubjectFor, EMAIL_RATE_LIMIT, GMAIL_QUERY, GMAIL_RAW_LIMIT, GMAIL_SYNC_BATCH, SUBJECT_LIMIT,
   inboundEmailRecord, type ParsedEmail,
 } from "./messenger-content.ts";
 
@@ -49,6 +56,10 @@ export interface MessengerGmailEnv extends InquiryEnv {
   MESSENGER_GOOGLE_REFRESH_TOKEN?: string;
   /** Gmail label to read; defaults to `Messenger`. */
   MESSENGER_GMAIL_LABEL?: string;
+  /** Subject of the Gmail draft used as the reply design; defaults to `REPLY_TEMPLATE_SUBJECT`. */
+  MESSENGER_REPLY_TEMPLATE?: string;
+  /** `off` stops the automatic acknowledgment of unopened new conversations. */
+  MESSENGER_AUTO_ACK?: string;
 }
 
 /** Shown when the Messenger grant is missing. */
@@ -129,8 +140,46 @@ export async function storeInboundEmail(
   return { stored: true };
 }
 
-/** Result of one sync run, logged by the cron. `replies` counts your sent replies found in Gmail. */
-export interface SyncResult { stored: number; skipped: Record<string, number>; replies?: number; note?: string }
+/**
+ * Result of one sync run, logged by the cron. `replies` counts your sent
+ * replies found in Gmail; `acknowledged` counts automatic acknowledgments sent.
+ */
+export interface SyncResult { stored: number; skipped: Record<string, number>; replies?: number; acknowledged?: number; note?: string }
+
+/**
+ * Sends the automatic acknowledgment ({@link AUTO_ACK}, in the reply design)
+ * to new conversations nobody has opened: every message still New, the
+ * latest between `ACK_TIMING.afterMinutes` and `maxAgeHours` old, and no
+ * reply or acknowledgment ever sent to that address. At most
+ * `ACK_TIMING.perRun` per run. Spam and opened conversations are never
+ * acknowledged. The switch on the Messenger page (or `MESSENGER_AUTO_ACK=off`)
+ * turns this off. Only Messenger conversations are considered, never the rest
+ * of the mailbox. The status stays New.
+ */
+async function autoAcknowledge(db: D1Database, env: MessengerGmailEnv, fetcher: Fetcher, budget: Budget, token: string, now: Date, parse: Parse): Promise<number> {
+  if (!(await autoAckEnabled(db, env.MESSENGER_AUTO_ACK))) return 0;
+  const latestBy = new Date(now.getTime() - ACK_TIMING.afterMinutes * 60_000).toISOString();
+  const notBefore = new Date(now.getTime() - ACK_TIMING.maxAgeHours * 3_600_000).toISOString();
+  const { results } = await db.prepare(`SELECT email FROM inquiries GROUP BY email
+      HAVING SUM(status <> 'new') = 0 AND MAX(created_at) <= ? AND MAX(created_at) >= ?
+        AND email NOT IN (SELECT i.email FROM messenger_replies r JOIN inquiries i ON i.id = r.inquiry_id)
+      ORDER BY MAX(created_at) LIMIT ?`).bind(latestBy, notBefore, ACK_TIMING.perRun).all<{ email: string }>();
+  if (!results.length || budget.used + 3 > budget.max) return 0;
+  const template = await loadReplyTemplate(fetcher, budget, token, env, parse).catch(() => null);
+  let sent = 0;
+  for (const { email } of results) {
+    if (budget.used + 1 > budget.max) break;
+    const latest = await db.prepare("SELECT name, topic FROM inquiries WHERE email = ? ORDER BY created_at DESC, id DESC LIMIT 1").bind(email).first<{ name: string; topic: string }>();
+    const thread = await db.prepare("SELECT source_thread FROM inquiries WHERE email = ? AND source_thread IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT 1").bind(email).first<{ source_thread: string }>();
+    if (!latest) continue;
+    const reply = { to: email, subject: replySubjectFor(latest.topic), text: ackText(latest.name, AUTO_ACK), threadId: thread?.source_thread ?? null };
+    const result = await sendWithToken(fetcher, budget, token, reply, template);
+    await recordReply(db, email, { subject: reply.subject, body: reply.text, at: now.toISOString(), sourceRef: result.id ? `gmail:${result.id}` : null, kind: "auto-ack" }, "automatic acknowledgment", now);
+    if (!thread) await adoptThread(db, email, result.threadId);
+    sent += 1;
+  }
+  return sent;
+}
 
 /** Open conversations checked for a reply in Gmail's Sent mail per sync run (one search each). */
 export const REPLY_CHECK_BATCH = 10;
@@ -184,7 +233,7 @@ async function syncSentReplies(db: D1Database, fetcher: Fetcher, budget: Budget,
  * found by `source_ref` (`gmail:<id>`), so each run only fetches new mail and
  * a failed run is simply retried next time. Never changes the mailbox.
  */
-export async function syncMessengerGmail(env: MessengerGmailEnv, now = new Date(), fetcher: Fetcher = (...args) => fetch(...args), parse: (raw: Uint8Array) => Promise<ParsedEmail> = (raw) => PostalMime.parse(raw) as Promise<ParsedEmail>): Promise<SyncResult> {
+export async function syncMessengerGmail(env: MessengerGmailEnv, now = new Date(), fetcher: Fetcher = (...args) => fetch(...args), parse: Parse = postalParse): Promise<SyncResult> {
   const db = env.INQUIRIES_DB;
   if (!db || !messengerGmailConfigured(env)) return { stored: 0, skipped: {}, note: "not configured" };
   const budget = new Budget();
@@ -229,6 +278,9 @@ export async function syncMessengerGmail(env: MessengerGmailEnv, now = new Date(
   // After new mail, so a reply you sent is compared with their latest message.
   const replies = await syncSentReplies(db, fetcher, budget, token, now, parse);
   if (replies) result.replies = replies;
+  // Last, so a reply you already sent from Gmail means no acknowledgment.
+  const acknowledged = await autoAcknowledge(db, env, fetcher, budget, token, now, parse);
+  if (acknowledged) result.acknowledged = acknowledged;
   return result;
 }
 
@@ -293,16 +345,55 @@ export function replyMime({ to, subject, text }: { to: string; subject: string; 
 /** Gmail's base64url `raw` encoding of a MIME message (UTF-8 safe). */
 const rawMessage = (mime: string) => btoa(mime).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
+/** A reply to send: the typed text, and the sender's Gmail thread when known. */
+export interface OutgoingReply { to: string; subject: string; text: string; threadId?: string | null }
+type Parse = (raw: Uint8Array) => Promise<ParsedEmail>;
+const postalParse: Parse = (raw) => PostalMime.parse(raw) as Promise<ParsedEmail>;
+
 /**
- * Sends a plain-text reply from the owner's Gmail (one token request plus one
- * send request), in the sender's Gmail thread when `threadId` is known. Only
- * the Messenger's Send button calls this. Returns Gmail's message id.
+ * Reads the reply design: the Gmail draft whose subject is
+ * `MESSENGER_REPLY_TEMPLATE` (default {@link REPLY_TEMPLATE_SUBJECT}). Two
+ * requests. Null when there is no such draft or it has no HTML.
  */
-export async function sendGmailMessage(env: MessengerGmailEnv, reply: { to: string; subject: string; text: string; threadId?: string | null }, fetcher: Fetcher = (...args) => fetch(...args)): Promise<{ id: string; threadId: string }> {
-  const budget = new Budget(5);
+async function loadReplyTemplate(fetcher: Fetcher, budget: Budget, token: string, env: MessengerGmailEnv, parse: Parse): Promise<ReplyTemplate | null> {
+  const subject = (env.MESSENGER_REPLY_TEMPLATE ?? REPLY_TEMPLATE_SUBJECT).trim().replace(/"/g, "");
+  const list = await gmail(fetcher, budget, token, `/drafts?${new URLSearchParams({ q: `subject:"${subject}"`, maxResults: "5" })}`);
+  const drafts = (list.drafts as { id: string }[] | undefined) ?? [];
+  for (const draft of drafts) {
+    const full = await gmail(fetcher, budget, token, `/drafts/${draft.id}?format=raw`);
+    const raw = String((full.message as { raw?: string } | undefined)?.raw ?? "");
+    if (!raw) continue;
+    const parsed = await parse(base64UrlBytes(raw));
+    if ((parsed.subject ?? "").trim() !== subject || !parsed.html) continue;
+    const inline: InlinePart[] = [];
+    for (const item of (parsed.attachments ?? []) as { contentId?: string; mimeType?: string; filename?: string | null; content?: ArrayBuffer | Uint8Array | string }[]) {
+      if (!item.contentId || !item.content || typeof item.content === "string") continue;
+      inline.push({ contentId: item.contentId, mimeType: item.mimeType ?? "application/octet-stream", filename: item.filename ?? "image", content: item.content instanceof Uint8Array ? item.content : new Uint8Array(item.content) });
+    }
+    return { html: parsed.html, inline };
+  }
+  return null;
+}
+
+/** Sends one reply with an existing token, in the branded design when `template` fits, else as plain text. */
+async function sendWithToken(fetcher: Fetcher, budget: Budget, token: string, reply: OutgoingReply, template: ReplyTemplate | null): Promise<{ id: string; threadId: string; branded: boolean }> {
+  const html = template ? fillReplyTemplate(template, reply.text) : null;
+  const mime = html && template ? templateReplyMime({ ...reply, html, inline: template.inline }) : replyMime(reply);
+  const result = await gmail(fetcher, budget, token, "/messages/send", { method: "POST", body: { raw: rawMessage(mime), ...(reply.threadId ? { threadId: reply.threadId } : {}) } });
+  return { id: String(result.id ?? ""), threadId: String(result.threadId ?? ""), branded: Boolean(html) };
+}
+
+/**
+ * Sends a reply from the owner's Gmail, in the branded reply design read
+ * from Gmail drafts (plain text when that draft is missing), in the sender's
+ * Gmail thread when `threadId` is known. Four requests at most. Called only
+ * by the owner's Send and quick-reply buttons. Returns Gmail's ids.
+ */
+export async function sendGmailMessage(env: MessengerGmailEnv, reply: OutgoingReply, fetcher: Fetcher = (...args) => fetch(...args), parse: Parse = postalParse): Promise<{ id: string; threadId: string; branded: boolean }> {
+  const budget = new Budget(8);
   const token = await accessToken(fetcher, budget, env);
-  const result = await gmail(fetcher, budget, token, "/messages/send", { method: "POST", body: { raw: rawMessage(replyMime(reply)), ...(reply.threadId ? { threadId: reply.threadId } : {}) } });
-  return { id: String(result.id ?? ""), threadId: String(result.threadId ?? "") };
+  const template = await loadReplyTemplate(fetcher, budget, token, env, parse).catch(() => null);
+  return sendWithToken(fetcher, budget, token, reply, template);
 }
 
 /**

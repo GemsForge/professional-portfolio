@@ -13,12 +13,13 @@ import test from 'node:test';
 import { inquiryPublicRequest, purgeExpiredInquiries } from '../lib/inquiry-server.ts';
 import { messengerOwnerRequest } from '../lib/messenger-server.ts';
 import { MESSENGER_GOOGLE_SCOPES, draftMime, replyText, storeInboundEmail, syncMessengerGmail } from '../lib/messenger-gmail.ts';
+import { REPLY_TEMPLATE_SUBJECT, fillReplyTemplate, textToHtml } from '../lib/messenger-reply-template.ts';
 import { DEFAULT_EMAIL_FIELDS } from '../lib/email-templates.ts';
 import { MESSENGER_CRON } from '../lib/messenger-content.ts';
 import { MESSENGER_CRON as DEPLOY_MESSENGER_CRON, cronsFor } from '../scripts/deploy-target.mjs';
 import { MESSENGER_SCOPES } from '../scripts/google-consent.mjs';
 import {
-  EMAIL_RATE_LIMIT, buildTimeline, conversationStatus, inboundEmailRecord, isAutomatedEmail, templatePrefill, templateReplyUrl,
+  EMAIL_RATE_LIMIT, QUICK_REPLIES, ackText, buildTimeline, conversationStatus, inboundEmailRecord, isAutomatedEmail, templatePrefill, templateReplyUrl,
 } from '../lib/messenger-content.ts';
 import { LIMITS, REPLY_FROM } from '../lib/inquiry-content.ts';
 import { STUDIO_TOOLS } from '../lib/studio-tools.ts';
@@ -74,7 +75,7 @@ async function receive(env, parsed = email(), now = new Date('2026-12-02T09:00:0
 const grant = { GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret', MESSENGER_GOOGLE_REFRESH_TOKEN: 'refresh' };
 const b64url = (text) => Buffer.from(text).toString('base64url');
 /** A fake Google: token exchange, labels, searches, messages, and drafts. Records every request. */
-function fakeGmail({ small = [], large = [], sent = {}, raw = {}, meta = {}, labelName = 'Messenger', tokenError, sendError } = {}) {
+function fakeGmail({ small = [], large = [], sent = {}, raw = {}, meta = {}, labelName = 'Messenger', tokenError, sendError, template } = {}) {
   const calls = [];
   const fetcher = async (url, init = {}) => {
     calls.push({ url, init });
@@ -90,12 +91,30 @@ function fakeGmail({ small = [], large = [], sent = {}, raw = {}, meta = {}, lab
     const id = /^\/messages\/([^?]+)/.exec(path)?.[1];
     if (id && path.includes('format=raw')) return Response.json({ id, raw: b64url(raw[id]), internalDate: String(Date.parse('2026-12-02T12:00:00Z')) });
     if (id && path.includes('format=metadata')) return Response.json({ id, payload: { headers: meta[id] } });
+    if (path.startsWith('/drafts?')) return Response.json(template ? { drafts: [{ id: 'tpl' }] } : {});
+    if (path === '/drafts/tpl?format=raw') return Response.json({ id: 'tpl', message: { raw: b64url(template) } });
     if (path === '/messages/send' && init.method === 'POST') return sendError ? new Response('quota', { status: 429 }) : Response.json({ id: 'sent-1', threadId: 't1' });
     if (path === '/drafts' && init.method === 'POST') return Response.json({ id: 'r-1', message: { id: 'msg-77' } });
     return new Response('not found', { status: 404 });
   };
   return { calls, fetcher };
 }
+/** A Gmail draft like the owner's Reply design: banner, blank gap, signature with an inline logo. */
+const LOGO = Buffer.from('fake-png-bytes');
+const templateDraft = (subject = REPLY_TEMPLATE_SUBJECT) => [
+  `Subject: ${subject}`, 'MIME-Version: 1.0', 'Content-Type: multipart/related; boundary="r"', '',
+  '--r', 'Content-Type: text/html; charset=UTF-8', '',
+  '<table><tr><td><p>GemsForge · Client correspondence</p><h1>REPLY</h1></td></tr><tr><td style="padding:28px">\r\n<br><br><br><table class="sig"><tr><td><img src="cid:logo1">Diamond Brown</td></tr></table></td></tr></table>',
+  '--r', 'Content-Type: image/png; name="logo.png"', 'Content-Transfer-Encoding: base64', 'Content-ID: <logo1>', 'Content-Disposition: inline; filename="logo.png"', '',
+  LOGO.toString('base64'), '--r--', '',
+].join('\r\n');
+const sentMime = (gmail) => Buffer.from(JSON.parse(gmail.calls.find((c) => c.url.endsWith('/messages/send')).init.body).raw, 'base64url').toString();
+/** The decoded body of the MIME part with this content type. */
+const mimePart = (mime, type) => {
+  const part = mime.split(/\r\n--[^\r\n]+\r\n/).find((chunk) => chunk.startsWith(`Content-Type: ${type}`));
+  return part ? Buffer.from(part.split('\r\n\r\n')[1], 'base64').toString() : null;
+};
+
 const rawEmail = (from, subject, body, id) => `From: ${from}\r\nSubject: ${subject}\r\nMessage-ID: <${id}@mail.example>\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${body}`;
 
 function call(env, path = '', { method = 'GET', body, headers = owner, now, fetcher } = {}) {
@@ -354,6 +373,91 @@ test('the Gmail sync finds replies you sent from Gmail and marks those conversat
   assert.ok(gmail.calls.every((c) => !c.init.method || c.init.method === 'GET' || c.url.includes('oauth2')), 'the sync only reads Gmail');
   assert.equal((await syncMessengerGmail(env, new Date(), gmail.fetcher)).replies, undefined, 'a reply is stored once');
   assert.equal(replyText('Yes!\n\nOn Mon, Dec 1, 2026 at 9:00 AM Ada\n<ada@example.com> wrote:\n> hi'), 'Yes!');
+});
+
+test('replies use the Reply design from Gmail drafts: text in the gap, logo kept inline (#251)', async () => {
+  const html = '<h1>REPLY</h1></td></tr><tr><td style="x">\r\n<br><br><table class="sig"></table>';
+  assert.equal(fillReplyTemplate({ html, inline: [] }, 'Hi Ada,\n\nThanks <b>!</b>\nTalk soon'), '<h1>REPLY</h1></td></tr><tr><td style="x">\r\n<br><br><p style="margin:0 0 16px">Hi Ada,</p><p style="margin:0 0 16px">Thanks &lt;b&gt;!&lt;/b&gt;<br>Talk soon</p><br><table class="sig"></table>');
+  assert.equal(fillReplyTemplate({ html: '<div>[MESSAGE]</div><h1>x</h1>', inline: [] }, 'Hi'), '<div><p style="margin:0 0 16px">Hi</p></div><h1>x</h1>', '[MESSAGE] wins when present');
+  assert.equal(fillReplyTemplate({ html: '<p>no banner</p>', inline: [] }, 'Hi'), null, 'no place for the text means plain text');
+  assert.match(textToHtml('<script>'), /&lt;script&gt;/);
+
+  const env = configured(fakeD1(), grant);
+  await receive(env);
+  const gmail = fakeGmail({ template: templateDraft() });
+  const response = await call(env, '/send', { method: 'POST', body: { to: 'ada@example.com', subject: 'Re: Website quote', text: 'Hi Ada,\n\nThanks, got the photos.' }, fetcher: gmail.fetcher });
+  assert.equal((await response.json()).branded, true);
+  const list = gmail.calls.find((c) => c.url.includes('/drafts?'));
+  assert.equal(new URL(list.url).searchParams.get('q'), `subject:"${REPLY_TEMPLATE_SUBJECT}"`);
+  const mime = sentMime(gmail);
+  assert.match(mime, /multipart\/related/);
+  assert.match(mime, /Content-ID: <logo1>\r\nContent-Disposition: inline/);
+  assert.ok(mime.includes(LOGO.toString('base64')), 'the logo travels with the reply');
+  const sentHtml = mimePart(mime, 'text/html');
+  assert.ok(sentHtml.indexOf('Thanks, got the photos.') > sentHtml.indexOf('REPLY') && sentHtml.indexOf('Thanks, got the photos.') < sentHtml.indexOf('class="sig"'), 'text sits between banner and signature');
+  assert.match(mimePart(mime, 'text/plain'), /Thanks, got the photos\./);
+
+  const other = fakeGmail({ template: templateDraft('Something else') });
+  await call(env, '/send', { method: 'POST', body: { to: 'ada@example.com', subject: 'Re: x', text: 'Plain please' }, fetcher: other.fetcher });
+  assert.match(sentMime(other), /^To: ada@example\.com\r\nSubject: Re: x\r\nMIME-Version: 1\.0\r\nContent-Type: text\/plain/, 'only the exact draft subject is used');
+});
+
+test('a quick reply is sent and shown but the conversation still needs a reply (#251)', async () => {
+  const env = configured(fakeD1(), grant);
+  await receive(env);
+  await call(env, thread('ada@example.com').replace('/thread', '/thread/opened'), { method: 'POST', body: {} });
+  const gmail = fakeGmail();
+  assert.equal((await call(env, '/send', { method: 'POST', body: { to: 'ada@example.com', subject: 'Re: Website quote', text: ackText('Ada Client', QUICK_REPLIES[0].text), ack: true }, fetcher: gmail.fetcher })).status, 200);
+  const body = await (await call(env, thread('ada@example.com'))).json();
+  assert.equal(body.conversation.status, 'triaged', 'Needs reply stays');
+  assert.deepEqual(body.replies.map((r) => [r.kind, r.body]), [['ack', 'Hi Ada,\n\nThanks for reaching out! I got your message and will reply soon.']]);
+});
+
+test('new conversations nobody opened get one automatic acknowledgment after 10 minutes (#251)', async () => {
+  const db = fakeD1();
+  const env = configured(db, grant);
+  const t0 = new Date('2026-12-02T09:00:00Z');
+  const minutes = (n) => new Date(t0.getTime() + n * 60_000);
+  await formMessage(env, { now: t0 });
+  await formMessage(env, { email: 'opened@example.com', now: t0, ip: '203.0.113.20' });
+  await call(env, thread('opened@example.com').replace('/thread', '/thread/opened'), { method: 'POST', body: {} });
+  await formMessage(env, { email: 'spam@example.com', now: t0, ip: '203.0.113.21' });
+  await call(env, thread('spam@example.com'), { method: 'PATCH', body: { status: 'spam' } });
+  await formMessage(env, { email: 'old@example.com', now: new Date(t0.getTime() - 5 * 3_600_000), ip: '203.0.113.22' });
+
+  const early = fakeGmail();
+  assert.equal((await syncMessengerGmail(env, minutes(5), early.fetcher)).acknowledged, undefined, 'not before 10 minutes');
+  const due = fakeGmail({ template: templateDraft() });
+  assert.equal((await syncMessengerGmail(env, minutes(11), due.fetcher)).acknowledged, 1, 'only the unopened, recent, non-spam one');
+  const sends = due.calls.filter((c) => c.url.endsWith('/messages/send'));
+  assert.equal(sends.length, 1);
+  const mime = sentMime(due);
+  assert.match(mime, /^To: ada@example\.com\r\nSubject: Re: A client project\r\n/);
+  assert.match(mimePart(mime, 'text/plain'), /^Hi Ada,\n\nThanks for reaching out! I got your message and will reply soon\.$/);
+  const ada = await (await call(env, thread('ada@example.com'))).json();
+  assert.equal(ada.conversation.status, 'new', 'still New: you have not read it');
+  assert.deepEqual(ada.replies.map((r) => r.kind), ['auto-ack']);
+  assert.equal(db.sqlite.prepare("SELECT source_thread FROM inquiries WHERE email = 'ada@example.com'").get().source_thread, 't1', 'later replies join the thread it started');
+
+  const again = fakeGmail();
+  assert.equal((await syncMessengerGmail(env, minutes(21), again.fetcher)).acknowledged, undefined, 'once per person');
+  assert.ok(!again.calls.some((c) => c.url.endsWith('/messages/send')));
+
+  const switched = configured(fakeD1(), grant);
+  await formMessage(switched, { now: t0 });
+  assert.equal((await (await call(switched, '')).json()).settings.autoAck, true, 'on until you turn it off');
+  assert.equal((await call(switched, '/settings', { method: 'PUT', body: { autoAck: false }, headers: { ...owner, Origin: 'https://evil.example' } })).status, 403);
+  assert.equal((await call(switched, '/settings', { method: 'PUT', body: { autoAck: 'no' } })).status, 422);
+  assert.deepEqual((await (await call(switched, '/settings', { method: 'PUT', body: { autoAck: false } })).json()).settings, { autoAck: false });
+  const manual = fakeGmail();
+  assert.equal((await syncMessengerGmail(switched, minutes(11), manual.fetcher)).acknowledged, undefined, 'the Messenger switch turns it off');
+  assert.ok(!manual.calls.some((c) => c.url.endsWith('/messages/send')));
+
+  const off = configured(fakeD1(), { ...grant, MESSENGER_AUTO_ACK: 'off' });
+  await formMessage(off, { now: t0 });
+  const quiet = fakeGmail();
+  assert.equal((await syncMessengerGmail(off, minutes(11), quiet.fetcher)).acknowledged, undefined, 'MESSENGER_AUTO_ACK=off turns it off');
+  assert.ok(!quiet.calls.some((c) => c.url.endsWith('/messages/send')));
 });
 
 test('the Gmail grant is separate from the read-only dashboard grant, and the sync cron runs everywhere', () => {

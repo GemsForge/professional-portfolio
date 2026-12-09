@@ -63,20 +63,53 @@ export function markOpened(db: D1Database, email: string, now: Date): Promise<nu
   return moveConversation(db, email, ["new"], "triaged", "opened", now);
 }
 
-/** A reply you sent, as stored and shown in the thread. */
-export interface SentReply { subject: string; body: string; at: string; sourceRef: string | null }
+/**
+ * A reply you sent, as stored and shown in the thread. `kind` `ack` (quick
+ * reply) and `auto-ack` (sent by the sync) only acknowledge, so they leave
+ * the status alone; `reply` (the default) marks the conversation Replied.
+ */
+export interface SentReply { subject: string; body: string; at: string; sourceRef: string | null; kind?: "reply" | "ack" | "auto-ack" }
 
 /**
- * Stores a reply you sent on the sender's latest message and marks the
- * conversation Replied when it is New or Needs reply. A reply already stored
- * (same `sourceRef`) changes nothing. Returns whether it was new.
+ * Stores a reply you sent on the sender's latest message and, for a real
+ * reply, marks the conversation Replied when it is New or Needs reply. A
+ * reply already stored (same `sourceRef`) changes nothing. Returns whether it
+ * was new.
  */
 export async function recordReply(db: D1Database, email: string, reply: SentReply, why: string, now: Date): Promise<boolean> {
   const latest = await db.prepare("SELECT id FROM inquiries WHERE email = ? ORDER BY created_at DESC, id DESC LIMIT 1").bind(email).first<{ id: string }>();
   if (!latest) return false;
-  const stored = await db.prepare(`INSERT OR IGNORE INTO messenger_replies (inquiry_id, at, subject, body, source_ref)
-      VALUES (?, ?, ?, ?, ?) RETURNING id`).bind(latest.id, reply.at, reply.subject.slice(0, 200), reply.body.slice(0, REPLY_LIMIT), reply.sourceRef).first<{ id: number }>();
+  const kind = reply.kind ?? "reply";
+  const stored = await db.prepare(`INSERT OR IGNORE INTO messenger_replies (inquiry_id, at, subject, body, source_ref, kind)
+      VALUES (?, ?, ?, ?, ?, ?) RETURNING id`).bind(latest.id, reply.at, reply.subject.slice(0, 200), reply.body.slice(0, REPLY_LIMIT), reply.sourceRef, kind).first<{ id: number }>();
   if (!stored) return false;
-  await moveConversation(db, email, OPEN_STATUSES, "replied", why, now);
+  if (kind === "reply") await moveConversation(db, email, OPEN_STATUSES, "replied", why, now);
   return true;
+}
+
+/**
+ * Whether the sync sends automatic acknowledgments: the owner's switch on
+ * the Messenger page (`messenger_settings` key `auto-ack`), on until turned
+ * off. The Worker variable `MESSENGER_AUTO_ACK=off` overrides it.
+ */
+export async function autoAckEnabled(db: D1Database, envSetting?: string): Promise<boolean> {
+  if ((envSetting ?? "").trim().toLowerCase() === "off") return false;
+  const row = await db.prepare("SELECT value FROM messenger_settings WHERE key = 'auto-ack'").first<{ value: string }>();
+  return row?.value !== "off";
+}
+
+/** Turns the automatic acknowledgment on or off from the Messenger page. */
+export async function setAutoAck(db: D1Database, on: boolean, now: Date): Promise<void> {
+  await db.prepare(`INSERT INTO messenger_settings (key, value, updated_at) VALUES ('auto-ack', ?, ?)
+      ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`).bind(on ? "on" : "off", now.toISOString()).run();
+}
+
+/**
+ * Gives a conversation without a Gmail thread (Contact form) the thread its
+ * first sent mail started, so later replies and their answers stay in it.
+ */
+export async function adoptThread(db: D1Database, email: string, threadId: string): Promise<void> {
+  if (!threadId) return;
+  await db.prepare(`UPDATE inquiries SET source_thread = ? WHERE id = (SELECT id FROM inquiries WHERE email = ? ORDER BY created_at DESC, id DESC LIMIT 1)
+      AND NOT EXISTS (SELECT 1 FROM inquiries WHERE email = ? AND source_thread IS NOT NULL)`).bind(threadId, email, email).run();
 }

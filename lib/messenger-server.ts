@@ -13,8 +13,11 @@
  * - `PATCH /api/owner/messenger/thread?email=`               `{ status }` for the whole conversation (your override)
  * - `POST  /api/owner/messenger/thread/opened?email=`        you opened it: New becomes Needs reply
  * - `POST  /api/owner/messenger/thread/reply-opened?email=`  `{ kind: "plain" | "template" }` records a Gmail handoff
- * - `POST  /api/owner/messenger/send`                        `{ to, subject, text }` sends a plain-text reply from
- *   your Gmail to an existing conversation and marks it Replied; 503 until Gmail is connected
+ * - `POST  /api/owner/messenger/send`                        `{ to, subject, text, ack? }` sends a reply from your
+ *   Gmail, in the reply design (lib/messenger-reply-template.ts), to an existing conversation. A reply marks it
+ *   Replied; `ack: true` (quick reply) only acknowledges. 503 until Gmail is connected
+ * - `PUT   /api/owner/messenger/settings`                    `{ autoAck: boolean }` the automatic acknowledgment switch;
+ *   the list response carries `settings.autoAck`
  * - `POST  /api/owner/messenger/draft`                       `{ to, fields }` renders the "What I need from you"
  *   template on the server and saves it as a Gmail draft (never sends); 503 until Gmail is connected
  *
@@ -32,7 +35,7 @@ import {
 } from "./messenger-content.ts";
 import { DEFAULT_EMAIL_FIELDS, renderEmailHtml, renderEmailText, validateEmailFields, type EmailFields } from "./email-templates.ts";
 import { GMAIL_NOT_SET, createGmailDraft, messengerGmailConfigured, sendGmailMessage, type MessengerGmailEnv } from "./messenger-gmail.ts";
-import { REPLY_LIMIT, markOpened, moveConversation, recordReply } from "./messenger-status.ts";
+import { REPLY_LIMIT, adoptThread, autoAckEnabled, markOpened, moveConversation, recordReply, setAutoAck } from "./messenger-status.ts";
 import type { Fetcher } from "./owner-dashboard-sources.ts";
 import { isOwner } from "./media-server.ts";
 
@@ -102,7 +105,15 @@ export async function messengerOwnerRequest(request: Request, env: MessengerEnv,
 
   if (path === "" || path === "/") {
     if (request.method !== "GET") return ownerJson({ error: "Method not allowed." }, 405);
-    return listConversations(db, url.searchParams);
+    return listConversations(db, url.searchParams, env);
+  }
+  if (path === "/settings") {
+    if (request.method !== "PUT") return ownerJson({ error: "Method not allowed." }, 405);
+    if (request.headers.get("Origin") !== url.origin) return ownerJson({ error: "Please make changes from this website." }, 403);
+    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+    if (typeof body?.autoAck !== "boolean") return ownerJson({ error: "Send autoAck as true or false." }, 422);
+    await setAutoAck(db, body.autoAck, now);
+    return ownerJson({ settings: { autoAck: await autoAckEnabled(db, env.MESSENGER_AUTO_ACK) } });
   }
   if (path === "/draft") return saveDraft(request, env, db, url, now, fetcher);
   if (path === "/send") return sendReply(request, env, db, url, now, fetcher);
@@ -115,7 +126,7 @@ export async function messengerOwnerRequest(request: Request, env: MessengerEnv,
   if (request.method === "GET" && path === "/thread") {
     const events = (await db.prepare(`SELECT e.id, e.inquiry_id, e.at, e.kind, e.detail FROM inquiry_events e
       JOIN inquiries i ON i.id = e.inquiry_id WHERE i.email = ? ORDER BY e.at, e.id`).bind(email).all<Row>()).results;
-    const replies = (await db.prepare(`SELECT r.id, r.inquiry_id, r.at, r.subject, r.body FROM messenger_replies r
+    const replies = (await db.prepare(`SELECT r.id, r.inquiry_id, r.at, r.subject, r.body, r.kind FROM messenger_replies r
       JOIN inquiries i ON i.id = r.inquiry_id WHERE i.email = ? ORDER BY r.at, r.id`).bind(email).all<Row>()).results;
     return ownerJson(threadBody(email, messages, events, replies));
   }
@@ -147,7 +158,7 @@ export async function messengerOwnerRequest(request: Request, env: MessengerEnv,
 }
 
 /** The conversation list, filtered and paged. */
-async function listConversations(db: D1Database, params: URLSearchParams): Promise<Response> {
+async function listConversations(db: D1Database, params: URLSearchParams, env: MessengerEnv): Promise<Response> {
   const status = params.get("status") ?? "";
   const channel = params.get("channel") ?? "";
   const q = (params.get("q") ?? "").trim().slice(0, LIMITS.search);
@@ -183,6 +194,7 @@ async function listConversations(db: D1Database, params: URLSearchParams): Promi
     conversations: page,
     nextCursor: results.length > CONVERSATION_PAGE_SIZE && last ? `${last.lastAt}|${last.latestId}` : null,
     counts: Object.fromEntries(counts.results.map((row) => [row.status, Number(row.n)])),
+    settings: { autoAck: await autoAckEnabled(db, env.MESSENGER_AUTO_ACK) },
   });
 }
 
@@ -205,7 +217,7 @@ function threadBody(email: string, messages: Row[], events: Row[], replies: Row[
       consentAt: String(row.consent_at), consentVersion: String(row.consent_version),
     })),
     events: events.map((row): TimelineEvent => ({ id: Number(row.id), inquiryId: String(row.inquiry_id), at: String(row.at), kind: String(row.kind), detail: String(row.detail) })),
-    replies: replies.map((row): TimelineReply => ({ id: Number(row.id), inquiryId: String(row.inquiry_id), at: String(row.at), subject: String(row.subject), body: String(row.body) })),
+    replies: replies.map((row): TimelineReply => ({ id: Number(row.id), inquiryId: String(row.inquiry_id), at: String(row.at), subject: String(row.subject), body: String(row.body), kind: String(row.kind) })),
   };
 }
 
@@ -270,21 +282,18 @@ async function sendReply(request: Request, env: MessengerEnv, db: D1Database, ur
   if (subject.length > 200 || text.length > REPLY_LIMIT) return ownerJson({ error: "That reply is too long." }, 422);
   const thread = await db.prepare("SELECT source_thread FROM inquiries WHERE email = ? AND source_thread IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT 1").bind(to).first<{ source_thread: string }>();
   if (!(await db.prepare("SELECT 1 FROM inquiries WHERE email = ? LIMIT 1").bind(to).first())) return ownerJson({ error: "That conversation no longer exists." }, 404);
-  let sent: { id: string; threadId: string };
+  const ack = body?.ack === true;
+  let sent: { id: string; threadId: string; branded: boolean };
   try {
     sent = await sendGmailMessage(env, { to, subject, text, threadId: thread?.source_thread ?? null }, fetcher);
   } catch (error) {
     return ownerJson({ error: `Gmail did not send it: ${error instanceof Error ? error.message : "unknown error"}. Nothing was sent.` }, 502);
   }
-  await recordReply(db, to, { subject, body: text, at: now.toISOString(), sourceRef: sent.id ? `gmail:${sent.id}` : null }, "sent from the Messenger", now);
+  await recordReply(db, to, { subject, body: text, at: now.toISOString(), sourceRef: sent.id ? `gmail:${sent.id}` : null, kind: ack ? "ack" : "reply" }, "sent from the Messenger", now);
   // A Contact-form conversation has no Gmail thread until your first reply
-  // starts one. Saving it on their latest message means every later reply,
-  // and their answers by email, stay in that one Gmail thread.
-  if (!thread && sent.threadId) {
-    await db.prepare(`UPDATE inquiries SET source_thread = ? WHERE id = (SELECT id FROM inquiries WHERE email = ? ORDER BY created_at DESC, id DESC LIMIT 1)`)
-      .bind(sent.threadId, to).run();
-  }
-  return ownerJson({ sent: true });
+  // starts one; keeping it means every later reply, and their answers, stay in that thread.
+  if (!thread) await adoptThread(db, to, sent.threadId);
+  return ownerJson({ sent: true, branded: sent.branded });
 }
 
 export { OWNER_MESSENGER_API };

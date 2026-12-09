@@ -766,3 +766,13 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .brand-font-platforms legend{padding:0;margin-bottom:4px;font-size:14px;font-weight:600}
 .brand-font-platform{display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:14px}
 .brand-font-platforms .home-error{flex-basis:100%;margin:0}
+/* Quick replies (#251): one-click acknowledgments above the reply form; acknowledgments read lighter in the thread. */
+.msgr-quick{display:flex;flex-wrap:wrap;gap:6px}
+.msgr-chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 12px;border:1px solid var(--line-strong);border-radius:999px;background:var(--surface);color:var(--ink);font:inherit;font-size:.85rem;cursor:pointer}
+.msgr-chip:hover{background:var(--surface-2)}
+.msgr-chip:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.msgr-chip:disabled{opacity:.6;cursor:default}
+.msgr-ack{opacity:.85;border-style:dashed}
+/* Automatic acknowledgment switch under the Messenger toolbar (#251). */
+.msgr-auto{display:flex;align-items:flex-start;gap:8px;font-size:.9rem;color:var(--muted);cursor:pointer}
+.msgr-auto input{margin-top:3px;accent-color:var(--accent-text)}
