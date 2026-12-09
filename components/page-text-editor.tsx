@@ -540,7 +540,7 @@ function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (na
 
       {created ? (
         <div className="page-text-created">
-          <p className="home-hint">Created in Studio at <strong>{created.route}</strong>. {published ? <a href={created.route} target="_blank" rel="noopener">Open the live page in a new tab</a> : "Replace the prompt text, then publish to put it online."}</p>
+          <p className="home-hint">Created in Studio at <strong>{created.route}</strong>. {published ? <>It is online, with a card on the Work page and an entry in the sitemap. <a href={created.route} target="_blank" rel="noopener">Open the live page in a new tab</a></> : "Replace the prompt text, then publish to put it online."}</p>
           <div className="page-text-item-actions">
             {published ? (
               <button type="button" className="home-remove" disabled={busy} onClick={() => {

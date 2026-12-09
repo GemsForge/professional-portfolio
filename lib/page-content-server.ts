@@ -28,6 +28,8 @@
  * folder, editor, and routes above. Unlike a code-defined page it has no built
  * page behind it: visitors get it only while a published version exists.
  * - `POST /api/site-content/pages/create`                   `{ layout, slug, name }` adds a page (409 if the address is taken)
+ *   While published, a created page has a card on the Work index (`workIndexWithCreatedPages`)
+ *   and an entry in the sitemap (`publishedCreatedPages`).
  * - `POST /api/site-content/pages/unpublish?route=`         takes a created page offline; its draft and history stay
  * - `POST /api/site-content/pages/delete?route=`            removes a created page with its draft and history
  */
@@ -38,6 +40,8 @@ import {
   PAGE_NAME_MAX,
   PAGE_SLUG_MAX,
   PAGE_SLUG_PATTERN,
+  escapeHtml,
+  fieldText,
   fillTemplate,
   fillTemplateForEditing,
   layoutPrefix,
@@ -71,6 +75,21 @@ export interface StoredPage {
   /** Name shown in Studio's page picker. */
   name: string;
   createdAt: string;
+  /**
+   * Set while a version is published: when, and the text for the page's card
+   * on the Work index. Kept here so the Work index and the sitemap need only
+   * this list, not one read per page. The page itself is still served from its
+   * own published copy.
+   */
+  published?: { at: string; card: CreatedPageCard };
+}
+
+/** Text of a created page's card on the Work index, taken from its published values. */
+export interface CreatedPageCard {
+  meta: string;
+  title: string;
+  text: string;
+  tags: string;
 }
 
 /** The list of pages created in Studio. Rewritten as a whole, guarded by its etag. */
@@ -258,6 +277,91 @@ export async function storedPageResponse(env: Cloudflare.Env, route: string, now
   }
 }
 
+/** Layout fields a created page's Work index card is made from. */
+const CARD_FIELDS: Record<keyof CreatedPageCard, string> = { meta: "eyebrow", title: "heading", text: "lead", tags: "tags" };
+
+/** The card text for a created page with these published values; unset fields use the layout's text. */
+function cardFor({ page }: ResolvedPage, values: PageValues): CreatedPageCard {
+  const text = (key: string) => {
+    const field = page.fields.find((item) => item.key === key);
+    return field ? fieldText(field, values).replace(/\s+/g, " ").trim() : "";
+  };
+  return { meta: text(CARD_FIELDS.meta), title: text(CARD_FIELDS.title), text: text(CARD_FIELDS.text), tags: text(CARD_FIELDS.tags) };
+}
+
+/**
+ * Records in the list of created pages that `route` is published (with its
+ * card text) or, with `values` null, that it no longer is. Retried when the
+ * list changed meanwhile; returns false if it still could not be written.
+ */
+async function recordPublished(bucket: R2Bucket, resolved: ResolvedPage, values: PageValues | null, at = new Date().toISOString()): Promise<boolean> {
+  const route = resolved.page.route;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const saved = await writeStoredPages(bucket, (pages) => pages.map((stored) => {
+      if (stored.route !== route) return stored;
+      const { published: _was, ...rest } = stored;
+      return values ? { ...rest, published: { at, card: cardFor(resolved, values) } } : rest;
+    }));
+    if (saved) return true;
+  }
+  return false;
+}
+
+const NOT_LISTED = "The page is online, but the Work page and the sitemap could not be updated. Publish again to retry.";
+
+/**
+ * Created pages that are published, oldest first: the ones visitors can open.
+ * Read from the cached list of created pages; empty if storage is unavailable.
+ *
+ * @param now Current time in milliseconds; injected by tests.
+ */
+export async function publishedCreatedPages(env: Cloudflare.Env, now = Date.now()): Promise<StoredPage[]> {
+  try {
+    if (!env.BUCKET) return [];
+    return (await storedPages(env.BUCKET, { now }))
+      .filter((page) => page.published && isStoredPageRoute(page.route) && !TEMPLATES.builtRoutes.includes(page.route))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  } catch {
+    return [];
+  }
+}
+
+/** The slot in the Work index (`components/pages/work.tsx`) that created-page cards fill. */
+const CREATED_PAGES_SLOT = "<!--created-pages--><!--/created-pages-->";
+const layoutVisuals = new Map<string, string>();
+
+/** A layout's illustration, as decoration for a card: the same drawing its pages show. */
+function layoutVisual(id: string): string {
+  let visual = layoutVisuals.get(id);
+  if (visual === undefined) {
+    const layout = TEMPLATES.layouts[id];
+    const svg = layout ? fillTemplate(layout.template, layout).match(/<div class="project-visual">(<svg[\s\S]*?<\/svg>)/)?.[1] ?? "" : "";
+    // The card link already names the page, so the drawing is hidden from assistive technology.
+    visual = svg.replace(/^<svg([^>]*?)\s+role="img"\s+aria-label="[^"]*"/, '<svg$1 aria-hidden="true" focusable="false"');
+    layoutVisuals.set(id, visual);
+  }
+  return visual;
+}
+
+/**
+ * Adds a card for each published created page (#258) to the Work index, after
+ * the code-defined cards and in the same markup. All card text is escaped.
+ * Without any, or if storage is unavailable, the page is returned unchanged.
+ *
+ * @param html The `/work/` page, built or with the owner's published text.
+ */
+export async function workIndexWithCreatedPages(env: Cloudflare.Env, html: string, now = Date.now()): Promise<string> {
+  if (!html.includes(CREATED_PAGES_SLOT)) return html;
+  const cards = (await publishedCreatedPages(env, now)).map(({ route, layout, published }) => {
+    const { meta, title, text, tags } = published!.card;
+    const visual = layoutVisual(layout);
+    return `<article class="project">${visual ? `<a href="${route}" class="project-visual" tabindex="-1" aria-hidden="true">${visual}</a>` : ""}`
+      + `<div class="project-meta">${escapeHtml(meta)}</div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(text)}</p><div class="tags">${escapeHtml(tags)}</div>`
+      + `<a class="worklink" href="${route}">Read about this role<span class="sr-only">: ${escapeHtml(title)}</span></a></article>`;
+  });
+  return cards.length ? html.replace(CREATED_PAGES_SLOT, () => `<!--created-pages-->${cards.join("")}<!--/created-pages-->`) : html;
+}
+
 /** Checks a "New page" request; returns the page to add or the problems found. */
 function checkNewPage(body: { layout?: unknown; slug?: unknown; name?: unknown } | null, existing: StoredPage[]): { stored: StoredPage } | { errors: PageFieldError[]; status: number } {
   const errors: PageFieldError[] = [];
@@ -430,8 +534,15 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
     const live = await readJson<PageVersion>(bucket, publishedKey);
     // Publishing what is already live would only add an identical version to the history. A created
     // page with nothing live is always published, since publishing is what puts it online.
-    if ((live || !resolved.stored) && samePageValues(result.values, live?.values ?? {})) return json({ published: live, unchanged: true });
-    return json({ published: await publish(bucket, route, result.values) });
+    if ((live || !resolved.stored) && samePageValues(result.values, live?.values ?? {})) {
+      // A created page that is live but missing from the Work index (an earlier update failed) is listed now.
+      if (resolved.stored && !resolved.stored.published) await recordPublished(bucket, resolved, result.values, live?.publishedAt);
+      return json({ published: live, unchanged: true });
+    }
+    const published = await publish(bucket, route, result.values);
+    // Online first, then listed: a created page is never linked from the Work index before it can be opened.
+    if (resolved.stored && !await recordPublished(bucket, resolved, result.values, published.publishedAt)) return json({ published, warning: NOT_LISTED });
+    return json({ published });
   }
 
   if (request.method === "POST" && action === "restore") {
@@ -447,6 +558,7 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
     const result = validatePageValues(earlier.values, page, { stored: true });
     if (!result.ok) return invalid(result.errors);
     const published = await publish(bucket, route, result.values, versionId);
+    if (resolved.stored) await recordPublished(bucket, resolved, result.values, published.publishedAt);
     // The draft follows the restore so the editor shows what is now live, unless another tab saved meanwhile.
     const draft: PageDraft = { values: result.values, savedAt: nextSavedAt(currentSavedAt, Date.parse(published.publishedAt)) };
     const saved = await bucket.put(draftKey, JSON.stringify(draft), { onlyIf: draftUnchanged(current) });
@@ -457,6 +569,8 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
   if (request.method === "POST" && (action === "unpublish" || action === "delete")) {
     if (!resolved.stored) return json({ error: "Only pages created in Studio can be unpublished or deleted. This page is part of the site's code." }, 400);
     if (action === "unpublish") {
+      // Off the Work index and sitemap first, so nothing links to the page once it is offline.
+      if (!await recordPublished(bucket, resolved, null)) return json({ error: PAGE_LIST_CHANGED }, 409);
       await bucket.delete(publishedKey);
       publishGeneration += 1;
       publishedCache.get(bucket)?.delete(route);

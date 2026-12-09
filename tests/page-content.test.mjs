@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { PAGE_LIST_MAX, layoutPrefix, layoutTemplate, cardArrangement, cardSetSentinel, cardsHtml, escapeHtml, fieldLabel, fillListForEditing, fillTemplate, fillTemplateForEditing, itemSentinel, listSentinel, pageStorageId, sameListItems, samePageValues, sentinel, usablePageValues, validatePageValues } from '../lib/page-content.ts';
-import { PUBLISHED_PAGE_CACHE_MS, isStoredPageRoute, pageContentRequest, publishedPageText, storedPageResponse } from '../lib/page-content-server.ts';
+import { PUBLISHED_PAGE_CACHE_MS, isStoredPageRoute, pageContentRequest, publishedCreatedPages, publishedPageText, storedPageResponse, workIndexWithCreatedPages } from '../lib/page-content-server.ts';
 import { SITE_CONFIG } from '../lib/site-config.mjs';
 
 /**
@@ -608,4 +608,69 @@ test('a storage outage gives created-page addresses a plain 503 and leaves the r
   assert.equal(await storedPageResponse(broken, '/about/'), null);
   assert.equal(await storedPageResponse(broken, '/work/enterprise-applications/'), null);
   assert.equal(await storedPageResponse({}, '/work/acme/'), null);
+});
+
+test('a published created page gets a Work index card and a sitemap entry, and loses both when unpublished', async () => {
+  const env = { BUCKET: new Bucket() };
+  const work = pages['/work/'];
+  const slot = '<!--created-pages--><!--/created-pages-->';
+  // The slot sits at the end of the card grid, and an untouched Work index is served as built.
+  assert.ok(work.includes(`</article>${slot}</div></div></section>`));
+  assert.equal(await workIndexWithCreatedPages(env, work), work);
+  assert.deepEqual(await publishedCreatedPages(env), []);
+
+  const publishPage = async (slug, values, now) => {
+    const route = `/work/${slug}/`;
+    await create(env, { layout: 'career', slug, name: slug });
+    const { draft } = await (await save(env, values, route)).json();
+    return call(env, pageApi(route, 'publish'), { method: 'POST', body: { savedAt: draft.savedAt } });
+  };
+  await create(env, { layout: 'career', slug: 'draft-only', name: 'Draft only' });
+  await publishPage('acme', { eyebrow: 'Acme / 2024', heading: 'Platform <work> at Acme', lead: 'Led "the" rebuild & launch.', tags: 'Go · Postgres' });
+  // The lists are cached per isolate; a later time reads them again, as another isolate would.
+  const later = Date.now() + 60_000;
+  assert.deepEqual((await publishedCreatedPages(env, later)).map((page) => page.route), ['/work/acme/']);
+
+  const html = await workIndexWithCreatedPages(env, work, later);
+  const card = html.slice(html.indexOf('<!--created-pages-->'), html.indexOf('<!--/created-pages-->'));
+  assert.equal((card.match(/<article class="project">/g) ?? []).length, 1);
+  assert.match(card, /<a href="\/work\/acme\/" class="project-visual" tabindex="-1" aria-hidden="true"><svg viewBox="[^"]+" aria-hidden="true" focusable="false">/);
+  assert.match(card, /<div class="project-meta">Acme \/ 2024<\/div><h3>Platform &lt;work&gt; at Acme<\/h3><p>Led &quot;the&quot; rebuild &amp; launch\.<\/p><div class="tags">Go · Postgres<\/div>/);
+  assert.match(card, /<a class="worklink" href="\/work\/acme\/">Read about this role<span class="sr-only">: Platform &lt;work&gt; at Acme<\/span><\/a><\/article>$/);
+  assert.doesNotMatch(card, /draft-only|[-]|role="img"/);
+  // Everything outside the slot is untouched.
+  assert.equal(html.replace(card, '<!--created-pages-->'), work);
+
+  // Republishing new text updates the card; fields left alone use the layout's text.
+  const { draft } = await (await save(env, { heading: 'New headline' }, '/work/acme/')).json();
+  await call(env, pageApi('/work/acme/', 'publish'), { method: 'POST', body: { savedAt: draft.savedAt } });
+  const updated = await workIndexWithCreatedPages(env, work, later + 60_000);
+  assert.match(updated, /<h3>New headline<\/h3>/);
+  assert.ok(updated.includes(`<p>${career.fields.find((field) => field.key === 'lead').default}</p>`));
+
+  // Unpublishing and deleting both remove the card and the sitemap entry.
+  await call(env, pageApi('/work/acme/', 'unpublish'), { method: 'POST' });
+  assert.deepEqual(await publishedCreatedPages(env, later + 120_000), []);
+  assert.equal(await workIndexWithCreatedPages(env, work, later + 120_000), work);
+  await call(env, pageApi('/work/acme/', 'publish'), { method: 'POST', body: { savedAt: draft.savedAt } });
+  assert.equal((await publishedCreatedPages(env, later + 180_000)).length, 1);
+  await call(env, pageApi('/work/acme/', 'delete'), { method: 'POST' });
+  assert.deepEqual(await publishedCreatedPages(env, later + 240_000), []);
+});
+
+test('the Work index and sitemap survive a storage outage and ignore unusable list entries', async () => {
+  const work = pages['/work/'];
+  const broken = { BUCKET: { get: async () => { throw new Error('R2 down'); } } };
+  assert.deepEqual(await publishedCreatedPages(broken), []);
+  assert.equal(await workIndexWithCreatedPages(broken, work), work);
+  assert.equal(await workIndexWithCreatedPages({}, work), work);
+  const env = { BUCKET: new Bucket() };
+  const published = { at: '', card: { meta: '', title: 'x', text: '', tags: '' } };
+  await env.BUCKET.put('site-content/stored-pages.json', JSON.stringify({ pages: [
+    { route: '/work/enterprise-applications/', layout: 'career', name: 'Shadow', createdAt: '', published },
+    { route: '/about/"><script>/', layout: 'career', name: 'Bad', createdAt: '', published },
+    { route: '/work/ghost/', layout: 'gone', name: 'Ghost', createdAt: '', published },
+  ] }));
+  assert.deepEqual(await publishedCreatedPages(env), []);
+  assert.equal(await workIndexWithCreatedPages(env, work), work);
 });

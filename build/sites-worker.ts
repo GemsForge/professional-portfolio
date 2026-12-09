@@ -1,5 +1,5 @@
 import pages from "../lib/static-pages.json";
-import { LEGACY_REDIRECTS } from "../scripts/site-metadata.mjs";
+import { LEGACY_REDIRECTS, renderSitemap } from "../scripts/site-metadata.mjs";
 import manager from "../lib/image-manager.html?raw";
 import studioNavCss from "../components/studio-nav.css?raw";
 import studioShellCss from "../components/studio-shell.css?raw";
@@ -7,7 +7,7 @@ import { renderStudioNav, renderStudioTopbar } from "../lib/studio-nav";
 import {adminPageRequest,mediaRequest,ownerPageGate} from "../lib/media-server";
 import {knowledgeRequest,publicKnowledgeRequest} from "../lib/knowledge-server";
 import { SITE_CONTENT_API, publishedHomepage, siteContentRequest } from "../lib/site-content-server";
-import { PAGE_CONTENT_API, isStoredPageRoute, pageContentRequest, publishedPageText, storedPageResponse } from "../lib/page-content-server";
+import { PAGE_CONTENT_API, isStoredPageRoute, pageContentRequest, publishedCreatedPages, publishedPageText, storedPageResponse, workIndexWithCreatedPages } from "../lib/page-content-server";
 import { PROMOTION_API } from "../lib/content-package";
 import { contentPromotionRequest } from "../lib/content-promotion-server";
 import { BOOKING_API } from "../lib/booking-content";
@@ -170,6 +170,14 @@ const site = {
       }
       return handler.fetch(request, env, ctx);
     }
+    // The sitemap lists every prepared page plus the pages the owner created and published in
+    // Studio (#258); if storage is unavailable it still lists the prepared pages.
+    if(url.pathname === '/sitemap.xml' && (request.method==='GET'||request.method==='HEAD')) {
+      return publishedCreatedPages(env).then((created)=>{
+        const headers={'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, max-age=300'};
+        return new Response(request.method==='HEAD' ? null : renderSitemap([...Object.keys(pages), ...created.map((page)=>page.route)]),{headers});
+      });
+    }
     const route = url.pathname.endsWith('/') ? url.pathname : url.pathname + '/';
     // Retired public routes keep inbound links working via a permanent redirect.
     const legacyTarget = (LEGACY_REDIRECTS as Record<string,string>)[route];
@@ -186,6 +194,8 @@ const site = {
         // The Contact page carries the owner's published booking button, if any (#168), and the
         // message form once the inbox is fully set up (#167); each fills its own comment slot.
         if(route==='/contact/') return new Response(contactPageWithInquiryForm(env,await publishedContactPage(env,page)),{headers});
+        // The Work index also lists the pages the owner created and published in Studio (#258).
+        if(route==='/work/') return new Response(await workIndexWithCreatedPages(env,page),{headers});
         return new Response(page,{headers});
       });
     }

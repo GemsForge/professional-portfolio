@@ -215,7 +215,7 @@ export function usePageTextEditor(route: string) {
     const saved = dirty || !draft ? await save() : draft;
     if (!saved) return;
     setStatus("publishing");
-    const result = await requestJson<{ published: PageVersion; unchanged?: boolean }>(pageApi(route, "publish"), {
+    const result = await requestJson<{ published: PageVersion; unchanged?: boolean; warning?: string }>(pageApi(route, "publish"), {
       method: "POST",
       headers: JSON_HEADERS,
       body: JSON.stringify({ savedAt: saved.savedAt }),
@@ -227,7 +227,8 @@ export function usePageTextEditor(route: string) {
       return;
     }
     await load();
-    setMessage(result.data.unchanged ? "That text is already live. Nothing new was published." : "Published. Visitors now see this text.");
+    // A warning means the page is online but a follow-up step (listing a created page) did not finish.
+    setMessage(result.data.warning ?? (result.data.unchanged ? "That text is already live. Nothing new was published." : "Published. Visitors now see this text."));
   }, [dirty, draft, load, route, save]);
 
   /** Publishes an earlier version again and makes it the draft. */

@@ -90,7 +90,10 @@ export function sitemapRoutes(routes) {
 }
 
 /**
- * @param {string[]} routes Prepared page routes.
+ * Rendered by the Worker on each request (not written as a static file), so it
+ * can include pages created in Studio.
+ *
+ * @param {string[]} routes Prepared page routes, plus published created pages.
  * @returns {string} sitemap.xml contents.
  */
 export function renderSitemap(routes) {

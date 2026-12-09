@@ -3,7 +3,7 @@ import { siApple, siDotnet, siMui, siMoq, siOpenjdk, siPostgresql, siSpotify, si
 // Node 22.13+ strips the catalog's TypeScript types at import time; no runtime
 // transpiler or JSX dependency is needed for this build-time-only module.
 import { renderDependencyGroup } from "./auralogbook-dependencies.mts";
-import { LEGACY_REDIRECTS, SITE_ORIGIN, applySocialMetadata, renderRobots, renderSitemap } from "./site-metadata.mjs";
+import { LEGACY_REDIRECTS, SITE_ORIGIN, applySocialMetadata, renderRobots } from "./site-metadata.mjs";
 import { cardSetSentinel, fillTemplate } from "../lib/page-content.ts";
 import { HOME_PROJECT_SLUGS, PORTFOLIO_POSTS, PROJECTS, renderProjectCards } from "./project-catalog.mts";
 import { renderCaseStudyPages, renderProductMarkup, renderSitePages } from "./render-case-studies.mjs";
@@ -367,5 +367,6 @@ await writeFile("lib/walkthrough-steps.json", `${JSON.stringify(walkthroughSteps
 await cp("static-source/assets", "public/assets", { recursive: true });
 // Static crawler files are served from public/ ahead of the page fallback.
 await writeFile("public/robots.txt", renderRobots());
-await writeFile("public/sitemap.xml", renderSitemap(Object.keys(pages)));
+// sitemap.xml is no longer a static file: the Worker renders it from these routes plus the pages
+// created and published in Studio (#258). A static file would be served before the Worker runs.
 console.log(`Prepared ${Object.keys(pages).length} portfolio pages.`);
