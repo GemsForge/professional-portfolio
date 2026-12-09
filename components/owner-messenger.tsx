@@ -41,8 +41,8 @@ function waited(since: string, now = Date.now()): string {
  *   has waited.
  * - Thread: messages, notes, status changes, and reply handoffs in time
  *   order, then the reply bar: a plain Gmail reply from `REPLY_FROM`, or the
- *   "What I need from you" template prefilled in Templates. Both only open a
- *   draft; nothing is sent from here (#167 owner decision).
+ *   "What I need from you" template prefilled in Templates, which can save it
+ *   as a Gmail draft. Nothing is sent from here (#167 owner decision).
  * - Follow-up: conversation status, then the chosen message's status, next
  *   action, private note, and delete. Single-message changes use the #167 API.
  */
@@ -161,7 +161,7 @@ export function OwnerMessenger() {
     return (
       <div className="home-load-error" role="alert">
         <h2>The Messenger isn’t set up yet</h2>
-        <p>{message} Until it is, the Contact page shows only the email link and no email is stored.</p>
+        <p>{message} Until it is, the Contact page shows only the email link and no Gmail messages are read.</p>
       </div>
     );
   }
@@ -255,7 +255,7 @@ export function OwnerMessenger() {
                   Reply with template
                 </a>
               </div>
-              <p className="home-hint">Both open a draft for you to check and send. Nothing is sent from the Messenger.</p>
+              <p className="home-hint">Plain replies open Gmail; templates can be saved as a Gmail draft from Templates. You check and send them in Gmail. Nothing is sent from the Messenger.</p>
             </>
           ) : (
             <>

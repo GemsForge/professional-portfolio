@@ -3,33 +3,56 @@
 **Messenger (#251)** is this inbox grown into one place for every message people send you. It lives at the same `/admin/inbox` route:
 
 - **One conversation per person.** Messages from the same address are grouped, latest activity first. Each row shows the channels used, the message count, and how long a new message has waited.
-- **Two channels.** The Contact form (`site-contact`) and email routed to the Worker (`email`, see "Email channel" below).
+- **Two channels.** The Contact form (`site-contact`) and Gmail messages you label for the Messenger (`email`, see "Email channel: Gmail" below).
 - **Timeline.** Each conversation shows messages, private notes, status changes and reply handoffs in time order. You can set one status for the whole conversation, or change one message.
-- **Replies stay a handoff, at no cost.** **Reply from forgekeeper@** opens a Gmail draft. **Reply with template** opens Templates with the contact's first name, project and address filled in, plus a Gmail draft link. Both are recorded in the history. Nothing is sent from the studio, and no paid email service is used.
+- **Replies stay a handoff, at no cost.** **Reply from forgekeeper@** opens a Gmail compose window. **Reply with template** opens Templates with the contact's first name, project and address filled in, where **Save as Gmail draft** puts the formatted email in your Gmail drafts. Both are recorded in the history. Nothing is sent from the studio, and no paid email service is used.
 
 Model: the Tax Client Platform inbox (`worker/inbox.js`), adapted to this repository's owner gate, D1 schema and the #167 rule that nothing is sent automatically.
 
-## Email channel (#251)
+## Email channel: Gmail (#251)
 
-Cloudflare Email Routing (no charge) delivers mail for one address you choose, for example `messages@gemsforge.com`, to the Worker's `email()` handler (`receiveMessengerEmail` in `lib/messenger-server.ts`). The handler:
+gemsforge.com mail is delivered by Google Workspace, so the Messenger reads email from Gmail instead of changing mail delivery. Nothing extra is paid: no Cloudflare Email Routing, Resend, or MX change.
 
-1. Forwards the original to `MESSENGER_FORWARD_TO` first, so routing an address here never hides mail from your mailbox. That address must be a verified Email Routing destination.
-2. Skips auto-replies, bounces, list and bulk mail, and mail without a valid sender. Skipped mail was still forwarded.
-3. Stores at most 20 emails per sender in 24 hours (a salted hash, as for the form). Extra mail is forwarded, not stored.
-4. Stores the plain text only (capped at 4,000 characters, with a note when trimmed), the subject, sender name and address. Attachments are never stored; the message says how many there were. A repeated `Message-ID` is stored once.
-5. Never rejects mail, so a storage problem cannot bounce a sender.
+- **What it reads:** messages in Gmail that carry the `Messenger` label (or the label named in `MESSENGER_GMAIL_LABEL`), from the last 30 days, that you did not send. A Worker cron (`*/10 * * * *`, every target) reads new ones and stores each as an `email` message. Messages already stored (`source_ref` `gmail:<id>`) are not fetched again.
+- **What it stores:** the sender's name and address, the subject, and plain text only (capped at 4,000 characters, with a note when trimmed). Attachments are never stored; the message says how many there were. Emails over 1 MB keep only the sender and subject, with a pointer to Gmail. Auto-replies, bounces, list mail and senders over 20 emails a day are skipped.
+- **What it never does:** change labels, mark mail read, delete, or send. Gmail stays the full record.
+- **Template drafts:** in Templates, **Save as Gmail draft** renders the "What I need from you" email on the server and saves it as a draft in your Gmail, in the sender's thread when their email came from Gmail. **Open the draft** opens it; you check it and send it from Gmail. Without the Gmail grant, Templates still offers Copy and a blank Gmail compose link.
+- Email messages use `consent_version` `email` and follow the same retention as form messages.
 
-Email messages use `consent_version` `email` and follow the same retention as form messages.
+### Its own Google grant
 
-**Turning it on (needs owner approval):**
+The Messenger uses a **separate** refresh token from the owner dashboard, on the same OAuth client (project owner-dashboard-517023). The dashboard grant stays read-only, and either can be revoked on its own at myaccount.google.com/permissions.
 
-1. Apply the migrations (the deploy does this once `INQUIRIES_DB_ID` is set; `0002_messenger.sql` adds `source_ref` and an index).
-2. In Cloudflare, **Email → Email Routing → Destination addresses**: verify the mailbox that should keep receiving copies.
-3. Set the Worker variable `MESSENGER_FORWARD_TO` to that address and deploy.
-4. **Routing rules → Create address**: route the chosen address to the portfolio Worker (staging first).
-5. Send a test email and check that it appears in Messenger and in your mailbox.
+| Scope | Why |
+| --- | --- |
+| `gmail.readonly` | Read labelled messages |
+| `gmail.compose` | Save reply drafts. Google's scope also allows sending; the Worker only calls `drafts.create`. |
 
-To turn the email channel off, delete the routing rule or point it back at your mailbox. Stored messages stay.
+For a Workspace account on an **Internal** OAuth consent screen, these restricted scopes need no Google verification.
+
+### Turning it on (needs owner approval)
+
+1. In Gmail (signed in as the reply address), create the label **Messenger**.
+2. Create a filter that applies it. For example:
+   - add the alias `messages@gemsforge.com` in the Workspace admin console (no extra seat), then filter `to:messages@gemsforge.com`; or
+   - filter replies to your template: `subject:"What I need from you"`; or both, with `OR`.
+3. In the Google Cloud console for the dashboard's OAuth client, enable the **Gmail API** if it is not on.
+4. Run the consent helper in Messenger mode and sign in as the reply address:
+
+   ```bash
+   node scripts/google-consent.mjs ~/Secrets/owner-dashboard-oauth.json --messenger
+   ```
+
+5. Store the token it copies (the client ID and secret are the dashboard's, already set):
+
+   ```bash
+   npx wrangler secret put MESSENGER_GOOGLE_REFRESH_TOKEN --name <worker name>
+   ```
+
+6. Optional: set the Worker variable `MESSENGER_GMAIL_LABEL` for a label other than `Messenger`.
+7. Wait 10 minutes, then check that labelled mail appears in Messenger. Workers Logs show `Messenger: Gmail sync` results and any error, such as a missing label or a revoked grant.
+
+To turn the email channel off, delete the `MESSENGER_GOOGLE_REFRESH_TOKEN` secret or revoke the grant. Stored messages stay.
 
 ## Contact form inbox (#167)
 
@@ -135,7 +158,7 @@ Do this for staging first, then for production.
 
 ## Tests
 
-`tests/messenger.test.mjs` covers conversations, the timeline, conversation status, reply handoffs, the email channel, the Templates prefill and owner access. `npm run test:admin` covers:
+`tests/messenger.test.mjs` covers conversations, the timeline, conversation status, reply handoffs, the Gmail sync and drafts (with a fake Gmail), the Templates prefill and owner access. `npm run test:admin` covers:
 
 - authorization (`tests/owner-inbox.test.mjs`)
 - validation

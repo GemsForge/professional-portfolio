@@ -23,7 +23,9 @@ import { ownerDashboardRequest } from "../lib/owner-dashboard-server";
 import { REFRESH_CRON, groupForTime, refreshGroup, workerRefreshOn } from "../lib/owner-dashboard-refresh";
 import { googleConfigured } from "../lib/owner-dashboard-google";
 import { INQUIRY_API, OWNER_INQUIRY_API, contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from "../lib/inquiry-server";
-import { OWNER_MESSENGER_API, messengerOwnerRequest, receiveMessengerEmail, type InboundMessage } from "../lib/messenger-server";
+import { OWNER_MESSENGER_API, messengerOwnerRequest } from "../lib/messenger-server";
+import { syncMessengerGmail } from "../lib/messenger-gmail";
+import { MESSENGER_CRON } from "../lib/messenger-content";
 import {PROJECT_OPTIONS_HTML} from "../lib/project-registry.ts";
 import walkthroughSteps from "../lib/walkthrough-steps.json";
 import handler from "vinext/server/fetch-handler";
@@ -225,6 +227,8 @@ export default {
   },
   /**
    * Crons (`cronsFor` in scripts/deploy-target.mjs):
+   * - Every 10 minutes, every target: the Messenger Gmail sync (#251). Does
+   *   nothing until the Messenger Google grant and `INQUIRIES_DB` exist.
    * - Daily: applies the #167 inbox retention rules. Does nothing until the
    *   `INQUIRIES_DB` database exists.
    * - Every 5 minutes, production only: refreshes one owner dashboard source
@@ -241,23 +245,14 @@ export default {
       ctx.waitUntil(refreshGroup(group, env).then(() => undefined));
       return;
     }
-    if (env.INQUIRIES_DB) ctx.waitUntil(purgeExpiredInquiries(env.INQUIRIES_DB).then(() => undefined));
-  },
-  /**
-   * Messenger email channel (#251). Cloudflare Email Routing sends mail for
-   * the address the owner routes here (docs/owner-inbox.md). The handler
-   * forwards a copy to `MESSENGER_FORWARD_TO`, then stores the message for the
-   * Messenger. It never rejects mail, so a storage problem cannot bounce a
-   * sender; failures are logged for Workers Logs.
-   */
-  async email(message: ForwardableEmailMessage, env: Cloudflare.Env) {
-    // Awaited, not waitUntil: Email Routing expects forward() before the handler returns.
-    try {
-      const outcome = await receiveMessengerEmail(message as unknown as InboundMessage, env);
-      if (!outcome.stored) console.log("Messenger: email not stored", outcome);
-    } catch (error) {
-      console.error("Messenger: email handling failed", error instanceof Error ? error.message : error);
+    if (controller.cron === MESSENGER_CRON) {
+      // Messenger Gmail channel (#251): reads newly labelled mail. Does nothing until the Messenger grant and INQUIRIES_DB exist.
+      ctx.waitUntil(syncMessengerGmail(env)
+        .then((result) => { if (result.stored || Object.keys(result.skipped).length || result.note) console.log("Messenger: Gmail sync", result); })
+        .catch((error) => console.error("Messenger: Gmail sync failed", error instanceof Error ? error.message : error)));
+      return;
     }
+    if (env.INQUIRIES_DB) ctx.waitUntil(purgeExpiredInquiries(env.INQUIRIES_DB).then(() => undefined));
   },
 };
 

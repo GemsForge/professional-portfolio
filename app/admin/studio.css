@@ -310,8 +310,9 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .email-subject{margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
 .email-status-error{color:#b3261e;font-weight:600}
 /* Templates opened from the Messenger (#251): who the reply is for and the Gmail draft link. */
-.email-reply-to{margin:0;padding:10px 12px;border:1px solid var(--accent-text);border-radius:8px;overflow-wrap:anywhere}
-.email-reply-to a{color:var(--accent-text);font-weight:600}
+.email-reply-to{display:grid;gap:10px;margin:0;padding:10px 12px;border:1px solid var(--accent-text);border-radius:8px;overflow-wrap:anywhere}
+.email-reply-to p{margin:0}
+.email-reply-to p a{color:var(--accent-text);font-weight:600}
 .email-reply-to .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* Booking link (#168): the show/hide toggle in the editor form. */

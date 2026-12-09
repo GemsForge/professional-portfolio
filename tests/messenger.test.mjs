@@ -1,8 +1,9 @@
 /**
  * Messenger (#251): conversations per sender, the merged timeline, whole
- * conversation status, reply handoffs, the inbound email channel (parsing,
- * automated-mail skip, de-duplication, rate limit, forwarding), the Templates
- * prefill, and owner-only access. D1 is stood in for by Node's built-in
+ * conversation status, reply handoffs, the Gmail channel (label sync,
+ * parsing, automated-mail skip, de-duplication, rate limit, large mail),
+ * Gmail drafts, the Templates prefill, and owner-only access. Gmail and
+ * Google sign-in are stood in for by a fake fetcher. D1 is stood in for by Node's built-in
  * SQLite running the real migrations in order.
  */
 import assert from 'node:assert/strict';
@@ -10,11 +11,16 @@ import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { inquiryPublicRequest, purgeExpiredInquiries } from '../lib/inquiry-server.ts';
-import { messengerOwnerRequest, receiveMessengerEmail } from '../lib/messenger-server.ts';
+import { messengerOwnerRequest } from '../lib/messenger-server.ts';
+import { MESSENGER_GOOGLE_SCOPES, draftMime, storeInboundEmail, syncMessengerGmail } from '../lib/messenger-gmail.ts';
+import { DEFAULT_EMAIL_FIELDS } from '../lib/email-templates.ts';
+import { MESSENGER_CRON } from '../lib/messenger-content.ts';
+import { MESSENGER_CRON as DEPLOY_MESSENGER_CRON, cronsFor } from '../scripts/deploy-target.mjs';
+import { MESSENGER_SCOPES } from '../scripts/google-consent.mjs';
 import {
   EMAIL_RATE_LIMIT, buildTimeline, conversationStatus, inboundEmailRecord, isAutomatedEmail, templatePrefill, templateReplyUrl,
 } from '../lib/messenger-content.ts';
-import { LIMITS } from '../lib/inquiry-content.ts';
+import { LIMITS, REPLY_FROM } from '../lib/inquiry-content.ts';
 import { STUDIO_TOOLS } from '../lib/studio-tools.ts';
 
 const site = 'https://www.gemsforge.com';
@@ -55,31 +61,43 @@ async function formMessage(env, { email = 'ada@example.com', message = 'I would 
   assert.equal(response.status, 200);
 }
 
-/** A fake Email Routing message; `parsed` is what the injected parser returns. */
-function inbound(parsed, { from = 'ada@example.com', rawSize = 2_000, headers = {}, forward } = {}) {
-  const forwarded = [];
-  return {
-    forwarded,
-    message: {
-      from, rawSize, raw: new ReadableStream(), headers: new Headers(headers),
-      forward: forward ?? (async (to) => { forwarded.push(to); }),
-    },
-    parse: async () => parsed,
-  };
-}
 const email = (overrides = {}) => ({
   headers: [], from: { address: 'Ada@Example.com', name: 'Ada Client' }, subject: 'Re: Website quote',
   messageId: '<abc@mail.example.com>', text: 'Here are the photos you asked for.', attachments: [], ...overrides,
 });
-async function receive(env, parsed = email(), options = {}, now = new Date('2026-12-02T09:00:00Z')) {
-  const mail = inbound(parsed, options);
-  const outcome = await receiveMessengerEmail(mail.message, env, now, mail.parse);
-  return { outcome, forwarded: mail.forwarded };
+/** Stores one parsed email the way the Gmail sync does; the source ref follows the Message-ID. */
+async function receive(env, parsed = email(), _options = {}, now = new Date('2026-12-02T09:00:00Z')) {
+  const outcome = await storeInboundEmail(env.INQUIRIES_DB, env, parsed, { ref: `gmail:${parsed.messageId}`, thread: 'thread-1' }, now);
+  return { outcome };
 }
 
-function call(env, path = '', { method = 'GET', body, headers = owner, now } = {}) {
+const grant = { GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret', MESSENGER_GOOGLE_REFRESH_TOKEN: 'refresh' };
+const b64url = (text) => Buffer.from(text).toString('base64url');
+/** A fake Google: token exchange, labels, searches, messages, and drafts. Records every request. */
+function fakeGmail({ small = [], large = [], raw = {}, meta = {}, labelName = 'Messenger', tokenError } = {}) {
+  const calls = [];
+  const fetcher = async (url, init = {}) => {
+    calls.push({ url, init });
+    if (url === 'https://oauth2.googleapis.com/token') return tokenError ? Response.json({ error: tokenError }, { status: 400 }) : Response.json({ access_token: 'access' });
+    const path = url.replace('https://gmail.googleapis.com/gmail/v1/users/me', '');
+    if (path === '/labels') return Response.json({ labels: [{ id: 'INBOX', name: 'INBOX' }, { id: 'Label_9', name: labelName }] });
+    if (path.startsWith('/messages?')) {
+      const q = new URL(url).searchParams.get('q');
+      return Response.json({ messages: (q.includes('larger:') ? large : small) });
+    }
+    const id = /^\/messages\/([^?]+)/.exec(path)?.[1];
+    if (id && path.includes('format=raw')) return Response.json({ id, raw: b64url(raw[id]) });
+    if (id && path.includes('format=metadata')) return Response.json({ id, payload: { headers: meta[id] } });
+    if (path === '/drafts' && init.method === 'POST') return Response.json({ id: 'r-1', message: { id: 'msg-77' } });
+    return new Response('not found', { status: 404 });
+  };
+  return { calls, fetcher };
+}
+const rawEmail = (from, subject, body, id) => `From: ${from}\r\nSubject: ${subject}\r\nMessage-ID: <${id}@mail.example>\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${body}`;
+
+function call(env, path = '', { method = 'GET', body, headers = owner, now, fetcher } = {}) {
   const request = new Request(`${site}/api/owner/messenger${path}`, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
-  return messengerOwnerRequest(request, env, now);
+  return messengerOwnerRequest(request, env, now, fetcher);
 }
 const thread = (address) => `/thread?${new URLSearchParams({ email: address })}`;
 
@@ -170,27 +188,79 @@ test('reply handoffs are recorded on the latest message and never send mail', as
   assert.ok(replies.every((e) => e.inquiryId === body.messages[1].id));
 });
 
-test('inbound email is stored once, with forwarding first and private fields only', async () => {
+test('the Gmail sync stores new labelled mail once and never changes the mailbox', async () => {
   const db = fakeD1();
-  const env = configured(db, { MESSENGER_FORWARD_TO: 'forgekeeper@gemsforge.com' });
-  const first = await receive(env);
-  assert.deepEqual(first.outcome, { stored: true, forwarded: true });
-  assert.deepEqual(first.forwarded, ['forgekeeper@gemsforge.com']);
-  const repeat = await receive(env);
-  assert.deepEqual(repeat.outcome, { stored: false, forwarded: true, reason: 'duplicate' }, 'a routing retry with the same Message-ID is not stored twice');
-  const rows = db.sqlite.prepare('SELECT * FROM inquiries').all();
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].channel, 'email');
-  assert.equal(rows[0].email, 'ada@example.com');
+  const env = configured(db, grant);
+  const gmail = fakeGmail({
+    small: [{ id: 'g2', threadId: 't2' }, { id: 'g1', threadId: 't1' }],
+    raw: { g1: rawEmail('Ada Client <ada@example.com>', 'Website quote', 'Can you rebuild my bakery site?', 'one'), g2: rawEmail('Ada Client <ada@example.com>', 'Re: Website quote', 'Here are the photos.', 'two') },
+  });
+  assert.deepEqual(await syncMessengerGmail(env, new Date('2026-12-02T09:00:00Z'), gmail.fetcher), { stored: 2, skipped: {} });
+  const rows = db.sqlite.prepare('SELECT * FROM inquiries ORDER BY rowid').all();
+  assert.deepEqual(rows.map((r) => [r.source_ref, r.source_thread, r.channel, r.email]), [['gmail:g1', 't1', 'email', 'ada@example.com'], ['gmail:g2', 't2', 'email', 'ada@example.com']], 'oldest first');
+  assert.equal(rows[0].message, 'Can you rebuild my bakery site?');
   assert.equal(rows[0].consent_version, 'email');
-  assert.equal(rows[0].source_ref, 'email:<abc@mail.example.com>');
-  assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM inquiry_rate").get().n, 1, 'the duplicate gave its rate slot back');
+  const search = gmail.calls.find((c) => c.url.includes('/messages?'));
+  assert.equal(new URL(search.url).searchParams.get('labelIds'), 'Label_9');
+  assert.match(new URL(search.url).searchParams.get('q'), /-from:me newer_than:30d smaller:1M/);
+  assert.ok(gmail.calls.every((c) => !c.init.method || c.init.method === 'GET' || c.url.includes('oauth2')), 'the sync only reads Gmail');
 
-  const noDb = await receive({ MESSENGER_FORWARD_TO: 'forgekeeper@gemsforge.com' });
-  assert.deepEqual(noDb.outcome, { stored: false, forwarded: true, reason: 'no-database' });
-  const failing = inbound(email({ messageId: '<f@x>' }), { forward: async () => { throw new Error('not verified'); } });
-  const outcome = await receiveMessengerEmail(failing.message, env, new Date(), failing.parse);
-  assert.deepEqual(outcome, { stored: true, forwarded: false }, 'a forwarding failure never loses the message');
+  const again = fakeGmail({ small: [{ id: 'g2', threadId: 't2' }, { id: 'g1', threadId: 't1' }] });
+  assert.deepEqual(await syncMessengerGmail(env, new Date(), again.fetcher), { stored: 0, skipped: {} });
+  assert.ok(!again.calls.some((c) => c.url.includes('format=raw')), 'stored messages are not fetched again');
+});
+
+test('the Gmail sync is off without the grant, names a missing label, and reports a revoked grant', async () => {
+  assert.equal((await syncMessengerGmail(configured(), new Date(), async () => { throw new Error('no calls'); })).note, 'not configured');
+  assert.equal((await syncMessengerGmail({ ...grant }, new Date(), async () => { throw new Error('no calls'); })).note, 'not configured');
+  await assert.rejects(syncMessengerGmail(configured(fakeD1(), grant), new Date(), fakeGmail({ labelName: 'Other' }).fetcher), /Create the Gmail label "Messenger"/);
+  await assert.rejects(syncMessengerGmail(configured(fakeD1(), grant), new Date(), fakeGmail({ tokenError: 'invalid_grant' }).fetcher), /expired or was revoked/);
+  const custom = fakeGmail({ labelName: 'Clients' });
+  assert.equal((await syncMessengerGmail(configured(fakeD1(), { ...grant, MESSENGER_GMAIL_LABEL: 'clients' }), new Date(), custom.fetcher)).stored, 0);
+});
+
+test('large Gmail messages keep only sender and subject', async () => {
+  const db = fakeD1();
+  const gmail = fakeGmail({ large: [{ id: 'big', threadId: 'tb' }], meta: { big: [{ name: 'From', value: '"Ada Client" <ada@example.com>' }, { name: 'Subject', value: 'Huge file' }] } });
+  assert.equal((await syncMessengerGmail(configured(db, grant), new Date(), gmail.fetcher, async () => { throw new Error('must not parse'); })).stored, 1);
+  const row = db.sqlite.prepare('SELECT name, email, topic, message FROM inquiries').get();
+  assert.deepEqual([row.name, row.email, row.topic], ['Ada Client', 'ada@example.com', 'Huge file']);
+  assert.match(row.message, /over 1 MB/);
+});
+
+test('a template reply is saved as a Gmail draft in the sender thread and never sent', async () => {
+  const db = fakeD1();
+  const env = configured(db, grant);
+  await syncMessengerGmail(env, new Date('2026-12-02T09:00:00Z'), fakeGmail({ small: [{ id: 'g1', threadId: 't1' }], raw: { g1: rawEmail('Ada <ada@example.com>', 'Quote', 'Hello there, quote please.', 'one') } }).fetcher);
+  const fields = { ...DEFAULT_EMAIL_FIELDS, firstName: 'Ada', project: 'Bakery site', milestone: 'Design review', needed: 'Logo | the SVG file', review: '', includeFolder: false, nextTasks: '', dueDate: 'Friday', requiredItem: 'signed agreement' };
+  const gmail = fakeGmail();
+  const response = await call(env, '/draft', { method: 'POST', body: { to: 'Ada@example.com', fields }, fetcher: gmail.fetcher });
+  const body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.openUrl, `https://mail.google.com/mail/?authuser=${encodeURIComponent(REPLY_FROM)}#drafts?compose=msg-77`);
+  const draft = gmail.calls.find((c) => c.url.endsWith('/drafts'));
+  const sent = JSON.parse(draft.init.body);
+  assert.equal(sent.message.threadId, 't1', 'the draft joins the sender thread');
+  const mime = Buffer.from(sent.message.raw, 'base64url').toString();
+  assert.match(mime, /^To: ada@example\.com\r\nSubject: What I need from you\r\n/);
+  assert.match(mime, /multipart\/alternative/);
+  assert.ok(!gmail.calls.some((c) => /\/send\b/.test(c.url)), 'nothing is sent');
+  const events = db.sqlite.prepare("SELECT detail FROM inquiry_events WHERE kind = 'reply-opened'").all();
+  assert.deepEqual(events.map((e) => e.detail), ['Template saved as a Gmail draft: What I need from you']);
+
+  assert.equal((await call(env, '/draft', { method: 'POST', body: { to: 'ada@example.com', fields: { ...fields, firstName: 1 } }, fetcher: gmail.fetcher })).status, 422, 'fields must match the template');
+  assert.equal((await call(env, '/draft', { method: 'POST', body: { to: 'ada@example.com', fields: DEFAULT_EMAIL_FIELDS }, fetcher: gmail.fetcher })).status, 422, 'example rows block a draft');
+  assert.equal((await call(env, '/draft', { method: 'POST', body: { to: 'x', fields }, fetcher: gmail.fetcher })).status, 422);
+  assert.equal((await call(configured(), '/draft', { method: 'POST', body: { to: 'ada@example.com', fields } })).status, 503, 'no grant, no draft');
+  assert.equal((await call(env, '/draft', { method: 'POST', body: { to: 'ada@example.com', fields }, headers: other, fetcher: gmail.fetcher })).status, 403);
+  assert.equal((await call(env, '/draft', { method: 'POST', body: { to: 'ada@example.com', fields }, headers: { ...owner, Origin: 'https://evil.example' }, fetcher: gmail.fetcher })).status, 403);
+  assert.match(draftMime({ to: 'a@example.com', subject: 'Café plans', text: 'é', html: '<p>é</p>' }, 'b'), /Subject: =\?UTF-8\?B\?/);
+});
+
+test('the Gmail grant is separate from the read-only dashboard grant, and the sync cron runs everywhere', () => {
+  assert.deepEqual(MESSENGER_GOOGLE_SCOPES, MESSENGER_SCOPES);
+  assert.equal(MESSENGER_CRON, DEPLOY_MESSENGER_CRON);
+  for (const target of ['production', 'staging']) assert.ok(cronsFor(target).includes(MESSENGER_CRON), target);
 });
 
 test('auto-replies, bounces, and list mail are skipped; senders are rate limited', async () => {
@@ -209,7 +279,7 @@ test('auto-replies, bounces, and list mail are skipped; senders are rate limited
   assert.equal((await receive(env, email({ messageId: '<next-day@x>' }), {}, later)).outcome.stored, true);
 });
 
-test('email text is plain, capped, and notes attachments; huge emails keep only headers', async () => {
+test('email text is plain, capped, and notes attachments', async () => {
   const long = inboundEmailRecord(email({ text: 'x'.repeat(10_000), attachments: [{}, {}] }), '');
   assert.equal(long.ok, true);
   assert.ok(long.record.message.length <= LIMITS.message);
@@ -221,13 +291,6 @@ test('email text is plain, capped, and notes attachments; huge emails keep only 
   assert.equal(bare.record.topic, '(no subject)');
   assert.equal(bare.record.name, 'x');
   assert.match(bare.record.message, /no text/);
-
-  const db = fakeD1();
-  const env = configured(db);
-  const big = inbound(null, { rawSize: 50_000_000, headers: { from: 'Ada <ada@example.com>', subject: 'Huge file', 'message-id': '<big@x>' } });
-  const outcome = await receiveMessengerEmail(big.message, env, new Date(), async () => { throw new Error('must not parse'); });
-  assert.equal(outcome.stored, true);
-  assert.match(db.sqlite.prepare('SELECT message FROM inquiries').get().message, /too large/);
 });
 
 test('retention from #167 also removes expired email messages', async () => {
@@ -248,11 +311,12 @@ test('templated replies pre-fill Templates with safe values only', () => {
   assert.deepEqual(templatePrefill('?to=javascript:alert(1)&firstName=%07Ada%0A%20Lovelace&project='), { to: null, firstName: 'Ada Lovelace', project: '' });
 });
 
-test('the studio lists the Messenger, and the Worker routes its API and email handler', async () => {
+test('the studio lists the Messenger, and the Worker routes its API and Gmail sync', async () => {
   const tool = STUDIO_TOOLS.find((item) => item.id === 'inbox');
   assert.equal(tool.label, 'Messenger');
   assert.equal(tool.href, '/admin/inbox');
   const worker = await readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8');
   assert.match(worker, /OWNER_MESSENGER_API/);
-  assert.match(worker, /async email\(message: ForwardableEmailMessage/);
+  assert.match(worker, /controller\.cron === MESSENGER_CRON/);
+  assert.doesNotMatch(worker, /async email\(/, 'no Email Routing handler: Gmail is the email channel');
 });

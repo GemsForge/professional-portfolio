@@ -12,31 +12,26 @@
  * - `GET   /api/owner/messenger/thread?email=`               every message and event for one sender
  * - `PATCH /api/owner/messenger/thread?email=`               `{ status }` for the whole conversation
  * - `POST  /api/owner/messenger/thread/reply-opened?email=`  `{ kind: "plain" | "template" }` records the handoff
+ * - `POST  /api/owner/messenger/draft`                       `{ to, fields }` renders the "What I need from you"
+ *   template on the server and saves it as a Gmail draft (never sends); 503 until Gmail is connected
  *
  * Single-message changes (status, next action, notes, delete) keep using the
- * #167 routes under `/api/owner/inquiries/<id>`.
- *
- * Email channel: `receiveMessengerEmail` is the Worker's `email()` handler for
- * Cloudflare Email Routing. It never rejects mail.
+ * #167 routes under `/api/owner/inquiries/<id>`. The Gmail channel that feeds
+ * the Messenger is `lib/messenger-gmail.ts`.
  */
-import PostalMime from "postal-mime";
 import { INQUIRY_STATUSES, LIMITS, STATUS_LABELS, type InquiryStatus } from "./inquiry-content.ts";
 import type { InquiryEnv } from "./inquiry-server.ts";
 import {
-  CHANNELS, CONVERSATION_PAGE_SIZE, EMAIL_CONSENT, EMAIL_RATE_LIMIT, MAX_EMAIL_BYTES, OWNER_MESSENGER_API, REPLY_KINDS, SUBJECT_LIMIT,
-  conversationKey, inboundEmailRecord, type Channel, type Conversation, type ParsedEmail, type ReplyKind, type TimelineEvent,
+  CHANNELS, CONVERSATION_PAGE_SIZE, OWNER_MESSENGER_API, REPLY_KINDS,
+  conversationKey, type Channel, type Conversation, type ReplyKind, type TimelineEvent,
 } from "./messenger-content.ts";
+import { DEFAULT_EMAIL_FIELDS, renderEmailHtml, renderEmailText, validateEmailFields, type EmailFields } from "./email-templates.ts";
+import { GMAIL_NOT_SET, createGmailDraft, messengerGmailConfigured, type MessengerGmailEnv } from "./messenger-gmail.ts";
+import type { Fetcher } from "./owner-dashboard-sources.ts";
 import { isOwner } from "./media-server.ts";
 
-/** Messenger settings: the #167 inbox ones plus the optional forwarding address. */
-export interface MessengerEnv extends InquiryEnv {
-  /**
-   * Verified Email Routing destination that receives a copy of every email
-   * routed to the Worker, so routing an address here never hides mail from
-   * the owner's mailbox.
-   */
-  MESSENGER_FORWARD_TO?: string;
-}
+/** Messenger settings: the #167 inbox ones plus the Messenger's Gmail grant. */
+export type MessengerEnv = InquiryEnv & MessengerGmailEnv;
 
 const PRIVATE_HEADERS = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" };
 const ownerJson = (body: unknown, status = 200) => Response.json(body, { status, headers: PRIVATE_HEADERS });
@@ -90,7 +85,7 @@ const toConversation = (row: Row): Conversation => ({
 });
 
 /** Messenger owner API; see the module comment for routes. */
-export async function messengerOwnerRequest(request: Request, env: MessengerEnv, now = new Date()): Promise<Response> {
+export async function messengerOwnerRequest(request: Request, env: MessengerEnv, now = new Date(), fetcher: Fetcher = (...args) => fetch(...args)): Promise<Response> {
   if (!isOwner(request)) {
     return ownerJson({ error: "Only the portfolio owner can read messages." }, request.headers.get("oai-authenticated-user-id") ? 403 : 401);
   }
@@ -103,6 +98,7 @@ export async function messengerOwnerRequest(request: Request, env: MessengerEnv,
     if (request.method !== "GET") return ownerJson({ error: "Method not allowed." }, 405);
     return listConversations(db, url.searchParams);
   }
+  if (path === "/draft") return saveDraft(request, env, db, url, now, fetcher);
   if (path !== "/thread" && path !== "/thread/reply-opened") return ownerJson({ error: "Not found." }, 404);
   const email = conversationKey(url.searchParams.get("email"));
   if (!email) return ownerJson({ error: "Not found." }, 404);
@@ -206,80 +202,45 @@ function threadBody(email: string, messages: Row[], events: Row[]) {
   };
 }
 
-/** The parts of Cloudflare's `ForwardableEmailMessage` the handler uses. */
-export interface InboundMessage {
-  from: string;
-  rawSize: number;
-  raw: ReadableStream<Uint8Array>;
-  headers: Headers;
-  forward(to: string): Promise<unknown>;
-}
-
-/** What the handler did with one email; logged, never returned to the sender. */
-export type EmailOutcome = { stored: boolean; forwarded: boolean; reason?: string };
-
-/** SHA-256 of the salted sender address; the rate limit never keeps the address itself. */
-async function senderHash(salt: string, sender: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt}:email:${sender}`));
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+/**
+ * Reads a Templates form body. Every `EmailFields` key must be present with
+ * the default's type; anything else is refused, so the server renders only
+ * what the template allows.
+ */
+function emailFields(input: unknown): EmailFields | null {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return null;
+  const record = input as Record<string, unknown>;
+  const fields = { ...DEFAULT_EMAIL_FIELDS };
+  for (const key of Object.keys(DEFAULT_EMAIL_FIELDS) as (keyof EmailFields)[]) {
+    if (typeof record[key] !== typeof DEFAULT_EMAIL_FIELDS[key]) return null;
+    (fields as Record<string, unknown>)[key] = record[key];
+  }
+  return fields;
 }
 
 /**
- * Email Routing handler. Order matters:
- * 1. Forward to `MESSENGER_FORWARD_TO` first, so the owner's mailbox never
- *    depends on parsing or storage succeeding.
- * 2. Parse (`parse` is injectable for tests), then skip auto-replies, bounces,
- *    list mail, and mail without a valid sender.
- * 3. Reserve a per-sender rate slot (`EMAIL_RATE_LIMIT`) in one statement.
- * 4. Store the message as channel `email`, ignoring a repeat `Message-ID`.
- * Mail is never rejected: a skipped email still reached the forward address.
+ * Saves the template as a Gmail draft to `to`. The server renders the HTML
+ * and text from validated fields (never client HTML), joins the sender's
+ * Gmail thread when their latest Gmail message is known, and records the
+ * handoff on the conversation when one exists.
  */
-export async function receiveMessengerEmail(
-  message: InboundMessage, env: MessengerEnv, now = new Date(),
-  parse: (raw: ReadableStream<Uint8Array>) => Promise<ParsedEmail> = (raw) => PostalMime.parse(raw) as Promise<ParsedEmail>,
-): Promise<EmailOutcome> {
-  const forwardTo = env.MESSENGER_FORWARD_TO?.trim();
-  let forwarded = false;
-  if (forwardTo) {
-    try { await message.forward(forwardTo); forwarded = true; }
-    catch (error) { console.error("Messenger: forwarding failed", error instanceof Error ? error.message : error); }
+async function saveDraft(request: Request, env: MessengerEnv, db: D1Database, url: URL, now: Date, fetcher: Fetcher): Promise<Response> {
+  if (request.method !== "POST") return ownerJson({ error: "Method not allowed." }, 405);
+  if (request.headers.get("Origin") !== url.origin) return ownerJson({ error: "Please make changes from this website." }, 403);
+  if (!messengerGmailConfigured(env)) return ownerJson({ error: GMAIL_NOT_SET, setup: true }, 503);
+  const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+  const to = conversationKey(typeof body?.to === "string" ? body.to : null);
+  const fields = emailFields(body?.fields);
+  if (!to || !fields) return ownerJson({ error: "Send an address and the template fields." }, 422);
+  const errors = validateEmailFields(fields);
+  if (errors.length) return ownerJson({ error: `Fix ${errors.length === 1 ? "1 field" : `${errors.length} fields`} before saving a draft.`, errors }, 422);
+  const latest = await db.prepare("SELECT id, source_thread FROM inquiries WHERE email = ? ORDER BY created_at DESC, id DESC LIMIT 1").bind(to).first<{ id: string; source_thread: string | null }>();
+  const thread = await db.prepare("SELECT source_thread FROM inquiries WHERE email = ? AND source_thread IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT 1").bind(to).first<{ source_thread: string }>();
+  const draft = await createGmailDraft(env, { to, subject: fields.subject.trim(), text: renderEmailText(fields), html: renderEmailHtml(fields), threadId: thread?.source_thread ?? null }, fetcher);
+  if (latest) {
+    await db.prepare("INSERT INTO inquiry_events (inquiry_id, at, kind, detail) VALUES (?, ?, 'reply-opened', ?)").bind(latest.id, now.toISOString(), REPLY_KINDS.draft).run();
   }
-  const db = env.INQUIRIES_DB;
-  if (!db) return { stored: false, forwarded, reason: "no-database" };
-
-  const parsed: ParsedEmail = message.rawSize > MAX_EMAIL_BYTES
-    ? {
-      // Too large to parse in a Worker: keep the headers and point to the mailbox.
-      headers: [...message.headers].map(([key, value]) => ({ key: key.toLowerCase(), value })),
-      subject: message.headers.get("subject") ?? "",
-      messageId: message.headers.get("message-id") ?? "",
-      text: "This email was too large to store here. Open it in your mailbox.",
-    }
-    : await parse(message.raw);
-  const inbound = inboundEmailRecord(parsed, message.from);
-  if (!inbound.ok) return { stored: false, forwarded, reason: inbound.reason };
-  const { name, email, topic, message: text, sourceRef } = inbound.record;
-  const at = now.toISOString();
-
-  const key = await senderHash(env.INQUIRY_HASH_SALT ?? "", email);
-  const since = new Date(now.getTime() - EMAIL_RATE_LIMIT.windowHours * 3_600_000).toISOString();
-  const slot = await db.prepare(`INSERT INTO inquiry_rate (key_hash, at)
-      SELECT ?, ? WHERE (SELECT COUNT(*) FROM inquiry_rate WHERE key_hash = ? AND at > ?) < ?
-      RETURNING rowid AS slot`).bind(key, at, key, since, EMAIL_RATE_LIMIT.max).first<{ slot: number }>();
-  if (!slot) return { stored: false, forwarded, reason: "rate-limited" };
-
-  const id = crypto.randomUUID();
-  const inserted = await db.prepare(`INSERT OR IGNORE INTO inquiries
-      (id, created_at, updated_at, channel, name, email, topic, message, consent_at, consent_version, status, next_action, status_changed_at, source_ref)
-      VALUES (?, ?, ?, 'email', ?, ?, ?, ?, ?, ?, 'new', '', ?, ?) RETURNING id`)
-    .bind(id, at, at, name, email, topic.slice(0, SUBJECT_LIMIT), text, at, EMAIL_CONSENT, at, sourceRef).first<{ id: string }>();
-  if (!inserted) {
-    // Same Message-ID already stored (for example a routing retry); give the slot back.
-    await db.prepare("DELETE FROM inquiry_rate WHERE rowid = ?").bind(slot.slot).run();
-    return { stored: false, forwarded, reason: "duplicate" };
-  }
-  await db.prepare("INSERT INTO inquiry_events (inquiry_id, at, kind, detail) VALUES (?, ?, 'received', 'Email')").bind(id, at).run();
-  return { stored: true, forwarded };
+  return ownerJson({ saved: true, openUrl: draft.openUrl });
 }
 
 export { OWNER_MESSENGER_API };

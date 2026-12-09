@@ -17,6 +17,13 @@
  *
  * copy the client ID or secret the same way, for the other two Worker secrets.
  *
+ *   node scripts/google-consent.mjs <file> --messenger
+ *
+ * asks instead for the Messenger's separate Gmail grant (#251): read mail and
+ * save drafts (`MESSENGER_SCOPES`). Its refresh token goes in
+ * `MESSENGER_GOOGLE_REFRESH_TOKEN`, so the dashboard grant stays read-only and
+ * either grant can be revoked on its own.
+ *
  * Uses PKCE (S256) and a random `state`, per Google's installed-app flow.
  * macOS only (`open`, `pbcopy`), matching the owner's machine.
  */
@@ -32,6 +39,15 @@ export const SCOPES = [
   'https://www.googleapis.com/auth/calendar.readonly',
   'https://www.googleapis.com/auth/drive.metadata.readonly',
   'https://www.googleapis.com/auth/spreadsheets.readonly',
+];
+/**
+ * Messenger grant (#251): read labelled mail and save reply drafts. Must match
+ * MESSENGER_GOOGLE_SCOPES in lib/messenger-gmail.ts. `gmail.compose` would
+ * also allow sending; the Worker only creates drafts.
+ */
+export const MESSENGER_SCOPES = [
+  'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/gmail.compose',
 ];
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -62,18 +78,18 @@ export function pkcePair() {
  * The consent URL. `access_type=offline` asks for a refresh token and
  * `prompt=consent` makes Google issue a new one even after an earlier grant.
  */
-export function authUrl({ clientId, redirectUri, state, challenge }) {
+export function authUrl({ clientId, redirectUri, state, challenge, scopes = SCOPES }) {
   const params = new URLSearchParams({
-    client_id: clientId, redirect_uri: redirectUri, response_type: 'code', scope: SCOPES.join(' '),
+    client_id: clientId, redirect_uri: redirectUri, response_type: 'code', scope: scopes.join(' '),
     access_type: 'offline', prompt: 'consent', state, code_challenge: challenge, code_challenge_method: 'S256',
   });
   return `${AUTH_URL}?${params}`;
 }
 
-/** Scopes from SCOPES that Google did not grant (the owner can untick some on the consent page). */
-export function missingScopes(granted) {
+/** Scopes from `scopes` that Google did not grant (the owner can untick some on the consent page). */
+export function missingScopes(granted, scopes = SCOPES) {
   const have = new Set(String(granted ?? '').split(/\s+/));
-  return SCOPES.filter((scope) => !have.has(scope));
+  return scopes.filter((scope) => !have.has(scope));
 }
 
 /** Copies text to the macOS clipboard without printing it. */
@@ -107,8 +123,11 @@ function waitForCode(server, state) {
 }
 
 async function main(argv) {
-  const [file, flag, what] = argv;
-  if (!file) throw new Error('Usage: node scripts/google-consent.mjs <client.json> [--copy client-id|client-secret]');
+  const messenger = argv.includes('--messenger');
+  const [file, flag, what] = argv.filter((arg) => arg !== '--messenger');
+  if (!file) throw new Error('Usage: node scripts/google-consent.mjs <client.json> [--copy client-id|client-secret] [--messenger]');
+  const scopes = messenger ? MESSENGER_SCOPES : SCOPES;
+  const secretName = messenger ? 'MESSENGER_GOOGLE_REFRESH_TOKEN' : 'GOOGLE_REFRESH_TOKEN';
   const { clientId, clientSecret } = readClient(await readFile(file, 'utf8'));
 
   if (flag === '--copy') {
@@ -123,8 +142,10 @@ async function main(argv) {
   const state = randomBytes(16).toString('hex');
   const { verifier, challenge } = pkcePair();
   try {
-    const url = authUrl({ clientId, redirectUri, state, challenge });
-    console.log('Opening Google consent in your browser. Sign in as the dashboard owner and allow the four read-only permissions.');
+    const url = authUrl({ clientId, redirectUri, state, challenge, scopes });
+    console.log(messenger
+      ? 'Opening Google consent in your browser. Sign in as forgekeeper@gemsforge.com and allow reading mail and managing drafts for the Messenger.'
+      : 'Opening Google consent in your browser. Sign in as the dashboard owner and allow the four read-only permissions.');
     console.log(`If no browser opens, visit:\n${url}\n`);
     spawn('open', [url], { stdio: 'ignore' }).on('error', () => undefined);
     const code = await waitForCode(server, state);
@@ -136,12 +157,12 @@ async function main(argv) {
     });
     const token = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(`Google refused the code (HTTP ${response.status}${token.error ? `, ${token.error}` : ''}).`);
-    const missing = missingScopes(token.scope);
-    if (missing.length) throw new Error(`These permissions were not granted, so the dashboard would be incomplete: ${missing.join(', ')}. Run again and allow all four.`);
+    const missing = missingScopes(token.scope, scopes);
+    if (missing.length) throw new Error(`These permissions were not granted: ${missing.join(', ')}. Run again and allow all of them.`);
     if (!token.refresh_token) throw new Error('Google sent no refresh token. Remove the app at myaccount.google.com/permissions and run again.');
     await copy(token.refresh_token);
     console.log('Refresh token copied to the clipboard. Store it now (paste when asked):');
-    console.log('  npx wrangler secret put GOOGLE_REFRESH_TOKEN --name <worker name>');
+    console.log(`  npx wrangler secret put ${secretName} --name <worker name>`);
     console.log('Then clear the clipboard: pbcopy < /dev/null');
   } finally {
     server.close();

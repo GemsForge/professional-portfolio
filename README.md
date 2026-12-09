@@ -97,7 +97,7 @@ Each environment keeps its own homepage content. A version published on staging 
 
 ## Owner inbox and Messenger
 
-The Contact page can show a message form, and email to an address routed by Cloudflare Email Routing can reach the Worker. Both land in **Messenger** at `/admin/inbox` (#251) as one conversation per person, where you set a status and the next action, then reply from `forgekeeper@gemsforge.com` through a Gmail draft, plainly or with the "What I need from you" template. Nothing is sent automatically, and no paid email service is used. The feature stays off until the D1 database and the Turnstile keys exist. Setup, retention, privacy rules, and recovery are in [docs/owner-inbox.md](docs/owner-inbox.md) (#167).
+The Contact page can show a message form, and Gmail messages you label `Messenger` are read by a Worker cron through the Messenger's own Google grant. Both land in **Messenger** at `/admin/inbox` (#251) as one conversation per person, where you set a status and the next action, then reply from `forgekeeper@gemsforge.com` through Gmail: a compose window, or the "What I need from you" template saved as a Gmail draft. Nothing is sent automatically, and no paid email service is used. The feature stays off until the D1 database and the Turnstile keys exist. Setup, retention, privacy rules, and recovery are in [docs/owner-inbox.md](docs/owner-inbox.md) (#167).
 
 ## Owner dashboard
 

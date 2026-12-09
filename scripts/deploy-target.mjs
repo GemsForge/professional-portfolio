@@ -160,9 +160,12 @@ export function inquiryConfigFor(env = {}) {
 export const INBOX_CRON = "17 3 * * *";
 /** Owner dashboard source refresh (#211): one group per tick, each group every 15 minutes. */
 export const DASHBOARD_REFRESH_CRON = "*/5 * * * *";
+/** Messenger Gmail sync (#251) on every target; a no-op until that environment has the Messenger grant. */
+export const MESSENGER_CRON = "*/10 * * * *";
 
 /**
- * Cron triggers for a target. The dashboard refresh cron runs on production
+ * Cron triggers for a target. The Messenger Gmail sync runs everywhere, each
+ * environment with its own grant. The dashboard refresh cron runs on production
  * only; staging refreshes on demand (`POST /api/owner-dashboard/refresh`) with
  * its own tokens, so it never spends production's API quota.
  *
@@ -170,7 +173,7 @@ export const DASHBOARD_REFRESH_CRON = "*/5 * * * *";
  * @returns {string[]} Cron expressions for `triggers.crons`.
  */
 export function cronsFor(target) {
-  return target === "production" ? [INBOX_CRON, DASHBOARD_REFRESH_CRON] : [INBOX_CRON];
+  return target === "production" ? [INBOX_CRON, DASHBOARD_REFRESH_CRON, MESSENGER_CRON] : [INBOX_CRON, MESSENGER_CRON];
 }
 
 /**

@@ -6,10 +6,12 @@
  * people send the owner, modeled on the Tax Client Platform inbox
  * (`worker/inbox.js`):
  * - Messages from the same address form one conversation.
- * - Two channels feed it: the Contact form (`site-contact`) and email routed
- *   to the Worker by Cloudflare Email Routing (`email`).
- * - Replies stay a handoff (owner decision on #167): a plain Gmail reply, or
- *   the "What I need from you" template in Templates. Nothing is sent from here.
+ * - Two channels feed it: the Contact form (`site-contact`) and email the
+ *   owner's Gmail labels for the Messenger (`email`), read by a Worker cron
+ *   through the Messenger's own Google grant (`lib/messenger-gmail.ts`).
+ * - Replies stay a handoff (owner decision on #167): a plain Gmail compose
+ *   link, or the "What I need from you" template saved as a Gmail draft.
+ *   Nothing is sent from here.
  */
 import { CONTROL_CHARS, EMAIL_PATTERN, LIMITS, type InquiryStatus } from "./inquiry-content.ts";
 
@@ -24,10 +26,21 @@ export const CHANNEL_LABELS: Record<string, string> = {
 export const CHANNELS = ["site-contact", "email"] as const;
 export type Channel = (typeof CHANNELS)[number];
 
-/** Inbound emails stored per sender address in 24 hours; more are still forwarded, just not stored. */
+/** Emails stored per sender address in 24 hours; the rest stay in Gmail, just not in the Messenger. */
 export const EMAIL_RATE_LIMIT = { max: 20, windowHours: 24 } as const;
-/** Largest raw email the Worker parses; larger ones are stored as a short pointer to the mailbox. */
-export const MAX_EMAIL_BYTES = 1_048_576;
+/** Gmail sync cron; must equal `MESSENGER_CRON` in scripts/deploy-target.mjs (a test checks). */
+export const MESSENGER_CRON = "*/10 * * * *";
+/** Gmail label the owner's filter applies to mail the Messenger should read. */
+export const DEFAULT_GMAIL_LABEL = "Messenger";
+/**
+ * Gmail search for one sync: labelled mail from the last 30 days that the
+ * owner did not send. Larger emails (over 1 MB, usually attachments) are
+ * read by headers only and stored as a pointer to Gmail.
+ */
+export const GMAIL_QUERY = "-from:me newer_than:30d";
+export const GMAIL_RAW_LIMIT = "1M";
+/** Labelled messages one sync looks at; Workers Free allows 50 subrequests a run. */
+export const GMAIL_SYNC_BATCH = 20;
 /** Subject length kept as the message topic. */
 export const SUBJECT_LIMIT = 200;
 /** Stored as `consent_version` for email: the sender chose to write, so no form consent applies. */
@@ -117,7 +130,11 @@ export function describeEvent(event: Pick<TimelineEvent, "kind" | "detail">): st
 }
 
 /** Kinds of reply handoff the Messenger records. */
-export const REPLY_KINDS = { plain: "Reply draft opened in Gmail", template: "Template reply started: What I need from you" } as const;
+export const REPLY_KINDS = {
+  plain: "Reply draft opened in Gmail",
+  template: "Template reply started: What I need from you",
+  draft: "Template saved as a Gmail draft: What I need from you",
+} as const;
 export type ReplyKind = keyof typeof REPLY_KINDS;
 
 /**
