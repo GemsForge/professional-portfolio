@@ -1,4 +1,4 @@
-import { homeContent as content, type HighlightStory } from "../../content/pages/home.ts";
+import type { HighlightStory, HomeContent } from "../../content/pages/home.ts";
 import { PageDocument, Slot } from "./page-document.tsx";
 
 /**
@@ -20,7 +20,7 @@ const SITE_STYLESHEET = "/assets/site.css?v=experience-logos-20261113";
 const PROFILE_SCRIPT = "/assets/creator-profile.js?v=profile-contact-highlight-20261113";
 
 /** One story in the experience highlight dialog; hidden until creator-profile.js shows it. */
-function Story({ story, index, total }: { story: HighlightStory; index: number; total: number }) {
+function Story({ story, index, total, closeLabel }: { story: HighlightStory; index: number; total: number; closeLabel: string }) {
   const metric = (item: HighlightStory["metrics"][number]) => (
     <div key={item.figure} className="sp-story-metric"><strong>{item.figure}</strong><span>{item.text}</span></div>
   );
@@ -34,7 +34,7 @@ function Story({ story, index, total }: { story: HighlightStory; index: number; 
           <img src={story.logo.src} alt="" aria-hidden="true" width={story.logo.width} height={story.logo.height} />
         </span>
         <div><h2 id={`story-${story.id}-org`}>{story.org}</h2><p>{story.period}</p></div>
-        <button type="button" className="sp-story-close" data-close-highlight="" aria-label={content.storyDialog.closeLabel}>×</button>
+        <button type="button" className="sp-story-close" data-close-highlight="" aria-label={closeLabel}>×</button>
       </header>
       <div className="sp-story-body">
         <p className="sp-story-eyebrow">{story.eyebrow}</p>
@@ -53,7 +53,7 @@ function Story({ story, index, total }: { story: HighlightStory; index: number; 
 }
 
 /** Profile homepage. */
-export function HomePage() {
+export function HomePage({ content }: { content: HomeContent }) {
   const header = (
     <header className="sp-topbar">
       <nav className="sp-topbar-inner" aria-label="Portfolio navigation">
@@ -88,7 +88,7 @@ export function HomePage() {
         <div className="post-image-dialog-viewport" tabIndex={0} aria-label={content.imageDialog.viewportLabel}><img id="post-image-dialog-preview" alt="" /></div>
       </dialog>
       <dialog id="highlight-dialog" className="sp-story-dialog" aria-label={content.storyDialog.label}>
-        {content.stories.map((story, index) => <Story key={story.id} story={story} index={index} total={content.stories.length} />)}
+        {content.stories.map((story, index) => <Story key={story.id} story={story} index={index} total={content.stories.length} closeLabel={content.storyDialog.closeLabel} />)}
       </dialog>
       {/* Keep primary destinations within thumb reach on phones; labels are exposed to assistive technology. */}
       <nav className="creator-mobile-nav" aria-label="Mobile navigation">

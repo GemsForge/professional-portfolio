@@ -1,9 +1,9 @@
-import { aboutContent as content } from "../../content/pages/about.ts";
+import type { AboutContent } from "../../content/pages/about.ts";
 import { RichText } from "../case-studies/content-blocks.tsx";
 import { Lines, PageDocument } from "./page-document.tsx";
 
 /** Layout for `/about/`. All text and images come from content/pages/about.ts. */
-export function AboutPage() {
+export function AboutPage({ content }: { content: AboutContent }) {
   const { hero, person, background } = content;
   return (
     <PageDocument meta={content.meta}>

@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ComponentType, type ReactElement, type ReactNode } from "react";
 import type { ProjectDefinition } from "../../scripts/project-catalog.mts";
 import type { Lines as LinesContent, PageMeta } from "../../content/pages/types.ts";
 
@@ -12,10 +12,30 @@ import type { Lines as LinesContent, PageMeta } from "../../content/pages/types.
  * import other modules only by relative path (types may come from anywhere).
  */
 
+/** Catalog projects keyed by slug, in catalog order. */
+export type CatalogProjects = Record<string, ProjectDefinition>;
+
 /** Props every site page receives from the build. */
-export interface SitePageProps {
+export interface SitePageProps<C> {
+  /**
+   * The page's text, normally its `content/pages/` object. The build also
+   * renders pages with substitute text to find which strings are editable
+   * in Site content (#257), so layouts must read text only from here.
+   */
+  content: C;
   /** Every catalog project, keyed by slug, in catalog order. */
-  projects: Record<string, ProjectDefinition>;
+  projects: CatalogProjects;
+}
+
+/** One registered site page: its content object and how to render it. */
+export interface SitePageEntry {
+  content: unknown;
+  render(content: unknown, projects: CatalogProjects): ReactElement;
+}
+
+/** Pairs a page component with its content for the registry in index.ts, keeping the two type-checked together. */
+export function sitePage<C>(content: C, Page: ComponentType<SitePageProps<C>>): SitePageEntry {
+  return { content, render: (value, projects) => <Page content={value as C} projects={projects} /> };
 }
 
 /**

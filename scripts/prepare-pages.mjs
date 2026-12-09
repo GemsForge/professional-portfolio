@@ -3,7 +3,8 @@ import { siApple, siDotnet, siMui, siMoq, siOpenjdk, siPostgresql, siSpotify, si
 // Node 22.13+ strips the catalog's TypeScript types at import time; no runtime
 // transpiler or JSX dependency is needed for this build-time-only module.
 import { renderDependencyGroup } from "./auralogbook-dependencies.mts";
-import { SITE_ORIGIN, applySocialMetadata, renderRobots, renderSitemap } from "./site-metadata.mjs";
+import { LEGACY_REDIRECTS, SITE_ORIGIN, applySocialMetadata, renderRobots, renderSitemap } from "./site-metadata.mjs";
+import { fillTemplate } from "../lib/page-content.ts";
 import { HOME_PROJECT_SLUGS, PORTFOLIO_POSTS, PROJECTS, renderProjectCards } from "./project-catalog.mts";
 import { renderCaseStudyPages, renderProductMarkup, renderSitePages } from "./render-case-studies.mjs";
 import { applySiteRedesign } from "./site-redesign.mjs";
@@ -204,7 +205,8 @@ const productMarkup = await renderProductMarkup(Object.keys(PROJECTS));
  * project cards, product badges, and the products section on the Projects page.
  *
  * @param {string} route Route the page is served at.
- * @param {string} html Page HTML rendered from its components/pages/ component.
+ * @param {string} html Page HTML (or editable template) rendered from its components/pages/ component.
+ * @returns {string} The finished page.
  */
 function buildSitePage(route, html) {
   let text = html;
@@ -233,16 +235,17 @@ function buildSitePage(route, html) {
       text = text.replace("<!--products-->", productMarkup.showcase);
     }
   }
-  finalizePage(route, text);
+  return finalizePage(route, text);
 }
 
 /**
- * Applies the transforms every generated page shares, then registers it.
+ * Applies the transforms every generated page shares.
  * Case study pages arrive here already rendered from React components, so
  * only dependency-group, shared-shell, metadata, and theme work happens here.
  *
  * @param {string} route Route the page is served at.
  * @param {string} html Page HTML before the shared transforms.
+ * @returns {string} The finished page.
  */
 function finalizePage(route, html) {
   let text = html;
@@ -273,23 +276,41 @@ function finalizePage(route, html) {
   // Theme boot + toggle for static pages; it must run in <head> so a stored choice applies before paint.
   if (!text.includes("/assets/theme.js")) text = text.replace("</head>", '<script src="/assets/theme.js"></script></head>');
 
-  pages[route] = text;
+  return text;
 }
 
 // Site pages are React components (components/pages/, #255), rendered to static HTML here.
 // The homepage component also renders the /portfolio/ alias, so the two pages cannot drift apart.
+//
+// Each page's editable-text template (#257) goes through the same transforms, so the
+// Worker can fill it with published text; see lib/page-content.ts.
 const sitePages = await renderSitePages(PROJECTS);
-for (const [baseRoute, html] of sitePages) {
-  buildSitePage(baseRoute, html);
+/** @type {import("../lib/page-content.ts").PageTemplates} */
+const pageTemplates = { pages: [], routes: {} };
+for (const [baseRoute, { html, template, fields }] of sitePages) {
   // The alias points search engines at the homepage, so the two URLs are not indexed as duplicates.
-  if (baseRoute === "/") buildSitePage("/portfolio/", html.replace("</head>", `<link rel="canonical" href="${SITE_ORIGIN}/"></head>`));
+  const routes = baseRoute === "/" ? { "/": "", "/portfolio/": `<link rel="canonical" href="${SITE_ORIGIN}/">` } : { [baseRoute]: "" };
+  for (const [route, extraHead] of Object.entries(routes)) {
+    const withHead = (text) => (extraHead ? text.replace("</head>", `${extraHead}</head>`) : text);
+    pages[route] = buildSitePage(route, withHead(html));
+    // Retired routes redirect before any page is served, so their text is not offered for editing.
+    if (!fields.length || LEGACY_REDIRECTS[baseRoute]) continue;
+    const built = buildSitePage(route, withHead(template));
+    if (fillTemplate(built, fields) !== pages[route]) throw new Error(`The editable template for ${route} changed during the build transforms.`);
+    pageTemplates.routes[route] = { page: baseRoute, template: built };
+  }
+  if (fields.length && !LEGACY_REDIRECTS[baseRoute]) {
+    const title = /<title>([^<]*)<\/title>/.exec(html)?.[1] ?? baseRoute;
+    pageTemplates.pages.push({ route: baseRoute, name: baseRoute === "/" ? "Homepage" : title.replace(/ · Diamond Brown$/, "").replace(/&amp;/g, "&"), fields });
+  }
 }
 // Case studies are React components (components/case-studies/, #132), rendered to static HTML here.
 for (const [route, html] of await renderCaseStudyPages(PROJECTS)) {
   if (pages[route]) throw new Error(`${route} has both a site page and a case study component.`);
-  finalizePage(route, html);
+  pages[route] = finalizePage(route, html);
 }
 await writeFile("lib/static-pages.json", JSON.stringify(pages));
+await writeFile("lib/page-templates.json", JSON.stringify(pageTemplates));
 // The owner asset manager lists these step titles so an upload can target a walkthrough step.
 const walkthroughSteps = Object.fromEntries(GRID_POSTS.filter((post) => post.walkthrough?.length).map((post) => [post.slug, post.walkthrough.map((step) => step.title)]));
 await writeFile("lib/walkthrough-steps.json", `${JSON.stringify(walkthroughSteps, null, 2)}\n`);

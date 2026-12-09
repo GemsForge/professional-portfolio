@@ -101,7 +101,7 @@ test('stale drafts, unpublished drafts, and broken records are refused or fall b
 test('the worker routes the booking API and applies it only to the Contact page', async () => {
   const worker = await readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8');
   assert.match(worker, /bookingRequest\(request,env,\{contactHtml:\(pages as Record<string,string>\)\['\/contact\/'\]\}\)/);
-  assert.match(worker, /if\(route==='\/contact\/'\) return publishedContactPage\(env,page\)/);
+  assert.match(worker, /if\(route==='\/contact\/'\) return new Response\(contactPageWithInquiryForm\(env,await publishedContactPage\(env,page\)\)/);
 });
 
 /** Saves `content` over whatever draft is stored now and returns the new draft. */

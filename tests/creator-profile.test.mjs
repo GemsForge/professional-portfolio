@@ -245,7 +245,7 @@ test("catalog text is escaped inside generated attributes, and /portfolio/ rende
   assert.match(builder, /function attr\(value\)/);
   assert.match(builder, /data-step-screenshot-alt="\$\{attr\(shot\.alt\)\}"/);
   assert.match(builder, /aria-label="Open post: \$\{attr\(label\)\}"/);
-  assert.match(builder, /if \(baseRoute === "\/"\) buildSitePage\("\/portfolio\/", /);
+  assert.match(builder, /baseRoute === "\/" \? { "\/": "", "\/portfolio\/": /);
   const html = await readGeneratedHome();
   assert.match(html, /aria-label="Open post: Dynamic Folder Structures\. Automation &amp; technical guide/, "ampersands in labels are encoded");
   const css = await read("../static-source/assets/site.css");
