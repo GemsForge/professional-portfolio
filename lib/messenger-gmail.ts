@@ -36,9 +36,9 @@ import { Budget, type Fetcher } from "./owner-dashboard-sources.ts";
 import { REPLY_FROM } from "./inquiry-content.ts";
 import type { InquiryEnv } from "./inquiry-server.ts";
 import { INBOUND_STATUS_SQL, OPEN_STATUSES, REPLY_LIMIT, adoptThread, autoAckEnabled, recordReply } from "./messenger-status.ts";
-import { REPLY_TEMPLATE_SUBJECT, fillReplyTemplate, templateReplyMime, type InlinePart, type ReplyTemplate } from "./messenger-reply-template.ts";
+import { REPLY_TEMPLATE_SUBJECT, fillReplyTemplate, mimeBase64, mimeHeader, templateReplyMime, type InlinePart, type ReplyTemplate } from "./messenger-reply-template.ts";
 import {
-  ACK_TIMING, AUTO_ACK, DEFAULT_GMAIL_LABEL, FORM_CONFIRMATIONS, FORM_CONFIRMATION_LIMITS, formConfirmationSubject, EMAIL_CONSENT, ackText, replySubjectFor, EMAIL_RATE_LIMIT, GMAIL_QUERY, GMAIL_RAW_LIMIT, GMAIL_SYNC_BATCH, SUBJECT_LIMIT,
+  ACK_TIMING, AUTO_ACK, QUICK_REPLIES, DEFAULT_GMAIL_LABEL, FORM_CONFIRMATIONS, FORM_CONFIRMATION_LIMITS, formConfirmationSubject, EMAIL_CONSENT, ackText, replySubjectFor, EMAIL_RATE_LIMIT, GMAIL_QUERY, GMAIL_RAW_LIMIT, GMAIL_SYNC_BATCH, SUBJECT_LIMIT,
   inboundEmailRecord, type ParsedEmail,
 } from "./messenger-content.ts";
 
@@ -185,12 +185,41 @@ async function autoAcknowledge(db: D1Database, env: MessengerGmailEnv, fetcher: 
     const thread = await db.prepare("SELECT source_thread FROM inquiries WHERE email = ? AND source_thread IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT 1").bind(email).first<{ source_thread: string }>();
     if (!latest) continue;
     const reply = { to: email, subject: replySubjectFor(latest.topic), text: ackText(latest.name, AUTO_ACK), threadId: thread?.source_thread ?? null };
-    const result = await sendWithToken(fetcher, budget, token, reply, template);
-    await recordReply(db, email, { subject: reply.subject, body: reply.text, at: now.toISOString(), sourceRef: result.id ? `gmail:${result.id}` : null, kind: "auto-ack" }, "automatic acknowledgment", now);
-    if (!thread) await adoptThread(db, email, result.threadId);
+    let result: { id: string; threadId: string };
+    try {
+      result = await sendWithToken(fetcher, budget, token, reply, template);
+    } catch (error) {
+      // Gmail refused: nothing was sent, so stop for this run and let the next one try again.
+      console.warn("Messenger: an automatic acknowledgment was not sent; retrying next run.", error);
+      break;
+    }
     sent += 1;
+    try {
+      await recordReply(db, email, { subject: reply.subject, body: reply.text, at: now.toISOString(), sourceRef: result.id ? `gmail:${result.id}` : null, kind: "auto-ack" }, "automatic acknowledgment", now);
+      if (!thread) await adoptThread(db, email, result.threadId);
+    } catch (error) {
+      // It was sent but not stored. The Sent-mail check finds it next run and
+      // stores it as an acknowledgment (ackKind), so it is never sent twice.
+      console.warn("Messenger: an acknowledgment was sent but not stored; the Sent-mail check will record it.", error);
+      break;
+    }
   }
   return sent;
+}
+
+/**
+ * The kind of a mail found in Sent: `auto-ack` when its text is one of the
+ * Messenger's own automatic replies (one that was sent but not stored, see
+ * {@link autoAcknowledge}), `ack` for a quick reply, else `reply`. Only
+ * `reply` marks the conversation Replied. Exported for tests.
+ */
+export function ackKind(body: string): "reply" | "ack" | "auto-ack" {
+  const text = body.replace(/\s+/g, " ").trim();
+  // Exactly "Hi <first name>, <line>", as ackText writes it; anything more is a real reply.
+  const sentLine = (line: string) => { const rest = /^Hi \S+, (.*)$/.exec(text)?.[1]; return rest === line.replace(/\s+/g, " ").trim(); };
+  if (sentLine(AUTO_ACK) || Object.values(FORM_CONFIRMATIONS).some(sentLine)) return "auto-ack";
+  if (QUICK_REPLIES.some((quick) => sentLine(quick.text))) return "ack";
+  return "reply";
 }
 
 /** Open conversations checked for a reply in Gmail's Sent mail per sync run (one search each). */
@@ -235,7 +264,8 @@ async function syncSentReplies(db: D1Database, fetcher: Fetcher, budget: Budget,
       const full = await gmail(fetcher, budget, token, `/messages/${item.id}?format=raw`);
       const parsed = await parse(base64UrlBytes(String(full.raw ?? "")));
       const at = Number(full.internalDate) ? new Date(Number(full.internalDate)).toISOString() : now.toISOString();
-      const stored = await recordReply(db, conversation.email, { subject: parsed.subject ?? "", body: replyText(parsed.text ?? ""), at, sourceRef: ref }, "your reply in Gmail", now);
+      const body = replyText(parsed.text ?? "");
+      const stored = await recordReply(db, conversation.email, { subject: parsed.subject ?? "", body, at, sourceRef: ref, kind: ackKind(body) }, "your reply in Gmail", now);
       if (stored) found += 1;
     }
   }
@@ -339,19 +369,9 @@ export async function confirmContactForm(env: MessengerGmailEnv, submission: { e
   return true;
 }
 
-/** Encodes a header value as RFC 2047 UTF-8 when it is not plain ASCII. */
-function headerValue(value: string): string {
-  const clean = value.replace(/[\r\n]+/g, " ").trim();
-  return /^[\x20-\x7e]*$/.test(clean) ? clean : `=?UTF-8?B?${btoa(String.fromCharCode(...new TextEncoder().encode(clean)))}?=`;
-}
-
-/** Base64 of UTF-8 text, wrapped at 76 characters as MIME requires. */
-function base64Body(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary).replace(/.{76}/g, "$&\r\n");
-}
+/** Header value (RFC 2047 when not plain ASCII) and UTF-8 base64 body, from the shared MIME helpers. */
+const headerValue = mimeHeader;
+const base64Body = (text: string) => mimeBase64(new TextEncoder().encode(text));
 
 /**
  * The draft as a MIME message: plain text and HTML alternatives, UTF-8,

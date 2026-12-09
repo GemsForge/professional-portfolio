@@ -46,15 +46,15 @@ export function fillReplyTemplate(template: ReplyTemplate, text: string): string
   return `${template.html.slice(0, start)}${body}<br>${template.html.slice(end)}`;
 }
 
-/** Base64 of bytes, wrapped at 76 characters as MIME requires. */
-function base64(bytes: Uint8Array): string {
+/** Base64 of bytes, wrapped at 76 characters as MIME requires. Shared by every Messenger MIME builder. */
+export function mimeBase64(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary).replace(/.{76}/g, "$&\r\n");
 }
 
-/** Header-safe value (RFC 2047 for non-ASCII). */
-function header(value: string): string {
+/** Header-safe value (RFC 2047 for non-ASCII). Shared by every Messenger MIME builder. */
+export function mimeHeader(value: string): string {
   const clean = value.replace(/[\r\n]+/g, " ").trim();
   return /^[\x20-\x7e]*$/.test(clean) ? clean : `=?UTF-8?B?${btoa(String.fromCharCode(...new TextEncoder().encode(clean)))}?=`;
 }
@@ -67,10 +67,10 @@ function header(value: string): string {
 export function templateReplyMime({ to, subject, text, html, inline }: { to: string; subject: string; text: string; html: string; inline: InlinePart[] }, id = crypto.randomUUID()): string {
   const related = `related-${id}`;
   const alternative = `alt-${id}`;
-  const utf8 = (value: string) => base64(new TextEncoder().encode(value));
+  const utf8 = (value: string) => mimeBase64(new TextEncoder().encode(value));
   const lines = [
-    `To: ${header(to)}`,
-    `Subject: ${header(subject)}`,
+    `To: ${mimeHeader(to)}`,
+    `Subject: ${mimeHeader(subject)}`,
     "MIME-Version: 1.0",
     `Content-Type: multipart/related; boundary="${related}"`,
     "",
@@ -91,14 +91,16 @@ export function templateReplyMime({ to, subject, text, html, inline }: { to: str
   ];
   for (const part of inline) {
     const cid = part.contentId.replace(/^<|>$/g, "");
+    // ASCII only, so an image named with accents or emoji can't break the message (btoa throws on non-Latin-1).
+    const filename = part.filename.replace(/[^\x20-\x7e]|["\\\r\n]/g, "_") || "image";
     lines.push(
       `--${related}`,
-      `Content-Type: ${part.mimeType}; name="${part.filename.replace(/["\r\n]/g, "")}"`,
+      `Content-Type: ${part.mimeType.replace(/[^\w.+/-]/g, "")}; name="${filename}"`,
       "Content-Transfer-Encoding: base64",
       `Content-ID: <${cid}>`,
-      `Content-Disposition: inline; filename="${part.filename.replace(/["\r\n]/g, "")}"`,
+      `Content-Disposition: inline; filename="${filename}"`,
       "",
-      base64(part.content),
+      mimeBase64(part.content),
     );
   }
   lines.push(`--${related}--`, "");
