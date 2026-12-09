@@ -14,9 +14,7 @@ declare namespace Cloudflare {
     TURNSTILE_SECRET_KEY?: string;
     /** Salt for the hashed rate-limit key (Worker secret, never in Git). */
     INQUIRY_HASH_SALT?: string;
-    /** Shared HMAC key for Apps Script snapshot pushes (#210; Worker secret, never in Git). See docs/owner-dashboard-ingest.md. */
-    DASHBOARD_INGEST_SECRET?: string;
-    /** `on` lets the Worker refresh Notion, GitHub and Cloudflare itself (#211); production build var, off by default. */
+    /** `on` runs the Worker refresh cron for every source, Google included (#211, #212); production build var, off by default. */
     DASHBOARD_WORKER_REFRESH?: string;
     /** Read-only source tokens for the Worker refresh (#211; Worker secrets, never in Git). GITHUB_TOKEN_<OWNER> overrides GITHUB_TOKEN per owner. */
     NOTION_TOKEN?: string;
@@ -28,5 +26,11 @@ declare namespace Cloudflare {
     GOOGLE_DRIVE_SERVICE_ACCOUNT?: string;
     /** Drive file id the Brand kit writes BRAND.md to (#240); defaults to the BRAND.md the kit started from. */
     BRAND_DRIVE_FILE_ID?: string;
+    /** Read-only Google grant from the owner's one-time consent (#212; Worker secrets, never in Git). See scripts/google-consent.mjs. */
+    GOOGLE_CLIENT_ID?: string;
+    GOOGLE_CLIENT_SECRET?: string;
+    GOOGLE_REFRESH_TOKEN?: string;
+    /** ID of the dashboard configuration Sheet the Worker reads once the Google grant is set (#212). */
+    DASHBOARD_CONFIG_SHEET_ID?: string;
   }
 }

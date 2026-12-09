@@ -11,27 +11,36 @@ import ts from "typescript";
  * repo-relative layout so imports between the two folders still resolve.
  */
 const SOURCE_DIRS = ["components/case-studies", "content/case-studies"];
-/** Build cache root for the compiled modules; inside the repo so `react` resolves from node_modules. */
+/**
+ * Parent of every render's compiled-module folder. It sits inside the repo so
+ * `react` resolves from `node_modules` when the compiled modules import it.
+ */
 const CACHE_ROOT = path.resolve("node_modules/.cache");
 
 /**
- * Creates a fresh build folder for one render, `<CACHE_ROOT>/<prefix>-XXXXXX`.
- * Each call gets its own folder because `node --test` runs test files in
- * parallel processes: a shared folder let one run delete files another run
- * was still writing or importing (ENOTEMPTY on rmdir in CI). A new folder also
- * gives the compiled modules new import URLs, so no stale module is reused.
+ * Compiles into a folder that belongs to this call alone, runs `render`, then
+ * removes the folder whether `render` succeeds or throws.
  *
- * @param {string} prefix Folder name prefix, e.g. "case-studies".
- * Callers remove the folder once its modules are imported (static imports are
- * resolved by then, so rendering needs no files on disk).
+ * Each call gets a fresh `mkdtemp` folder, so concurrent renders (the parallel
+ * `node --test` processes, or several calls in one process) never delete or
+ * overwrite each other's modules (#246). A shared fixed folder let one render's
+ * `rm` remove files another render was still importing.
  *
- * @returns {Promise<string>} Absolute path of the new folder, holding an ESM `package.json`.
+ * @template T
+ * @param {string} prefix Folder name prefix under `node_modules/.cache/`, e.g. `case-studies`.
+ * @param {(outDir: string) => Promise<T>} render Receives the absolute folder path, already
+ *   holding a `package.json` that marks the compiled `.js` files as ES modules.
+ * @returns {Promise<T>} Whatever `render` returns.
  */
-async function freshBuildDir(prefix) {
+export async function withRenderDir(prefix, render) {
   await mkdir(CACHE_ROOT, { recursive: true });
-  const dir = await mkdtemp(path.join(CACHE_ROOT, `${prefix}-`));
-  await writeFile(path.join(dir, "package.json"), '{"type":"module"}\n');
-  return dir;
+  const outDir = await mkdtemp(path.join(CACHE_ROOT, `${prefix}-`));
+  try {
+    await writeFile(path.join(outDir, "package.json"), '{"type":"module"}\n');
+    return await render(outDir);
+  } finally {
+    await rm(outDir, { recursive: true, force: true });
+  }
 }
 
 /** Formats diagnostics as `path(line,col): error TSxxxx: message`, relative to the repo. */
@@ -104,38 +113,39 @@ function stripImagePreloads(html) {
 
 /**
  * Renders every registered case study to a complete HTML document, after
- * type-checking and compiling the components and content.
+ * type-checking and compiling the components and content. Compiles into its
+ * own temporary folder (see `withRenderDir`), so it is safe to run alongside
+ * other renders in this or another process.
  *
  * @param {Record<string, import("./project-catalog.mts").ProjectDefinition>} projects Catalog projects keyed by slug.
  * @returns {Promise<Map<string, string>>} Document HTML keyed by route, e.g. `/portfolio/projects/dev-wiki/`.
  */
 export async function renderCaseStudyPages(projects) {
-  const outDir = await freshBuildDir("case-studies");
-  let CASE_STUDIES;
-  try {
-    compileCaseStudies(await caseStudySourceFiles(), outDir);
-    ({ CASE_STUDIES } = await import(pathToFileURL(path.join(outDir, "components/case-studies/index.js")).href));
-  } finally {
-    await rm(outDir, { recursive: true, force: true });
-  }
-  const pages = new Map();
-  for (const [slug, Component] of Object.entries(CASE_STUDIES)) {
-    const project = projects[slug];
-    if (!project) throw new Error(`Case study "${slug}" has no project in scripts/project-catalog.mts.`);
-    // React 19 hoists a preload for every eager <img>; static pages keep their original loading behavior.
-    const html = stripImagePreloads(renderToStaticMarkup(createElement(Component, { project, projects })));
-    pages.set(`/portfolio/projects/${slug}/`, `<!doctype html>${html}`);
-  }
-  return pages;
+  const sourceFiles = await caseStudySourceFiles();
+  return withRenderDir("case-studies", async (outDir) => {
+    compileCaseStudies(sourceFiles, outDir);
+    const { CASE_STUDIES } = await import(pathToFileURL(path.join(outDir, "components/case-studies/index.js")).href);
+    const pages = new Map();
+    for (const [slug, Component] of Object.entries(CASE_STUDIES)) {
+      const project = projects[slug];
+      if (!project) throw new Error(`Case study "${slug}" has no project in scripts/project-catalog.mts.`);
+      // React 19 hoists a preload for every eager <img>; static pages keep their original loading behavior.
+      const html = stripImagePreloads(renderToStaticMarkup(createElement(Component, { project, projects })));
+      pages.set(`/portfolio/projects/${slug}/`, `<!doctype html>${html}`);
+    }
+    return pages;
+  });
 }
 
-/** Folders compiled for the Shipped & Selling products (#153), kept apart from the case study cache. */
+/** Folders compiled for the Shipped & Selling products (#153), into their own render folder. */
 const PRODUCT_DIRS = ["components/products", "content/products"];
 
 /**
  * Renders the Projects page product section and the card badges from
  * `content/products/index.ts` (#153), after type-checking the product
- * components and data with the same rules as the case studies.
+ * components and data with the same rules as the case studies. Compiles into
+ * its own temporary folder (see `withRenderDir`), so it is safe to run
+ * alongside other renders in this or another process.
  *
  * @param {string[]} projectSlugs Catalog project slugs a product may badge.
  * @param {import("../content/products/types.ts").ProductListing[]} [products] Overrides the catalog list (tests only).
@@ -150,23 +160,18 @@ export async function renderProductMarkup(projectSlugs, products) {
   for (const dir of PRODUCT_DIRS) {
     for (const name of await readdir(dir)) if (/\.tsx?$/.test(name)) files.push(path.resolve(dir, name));
   }
-  const outDir = await freshBuildDir("products");
-  let showcaseModule;
-  let list;
-  try {
+  return withRenderDir("products", async (outDir) => {
     compileCaseStudies(files, outDir);
-    showcaseModule = await import(pathToFileURL(path.join(outDir, "components/products/product-showcase.js")).href);
-    list = products ?? (await import(pathToFileURL(path.join(outDir, "content/products/index.js")).href)).PRODUCTS;
-  } finally {
-    await rm(outDir, { recursive: true, force: true });
-  }
-  const problems = showcaseModule.validateProducts(list, projectSlugs);
-  if (problems.length) throw new Error(`content/products/index.ts has invalid products:\n${problems.join("\n")}`);
-  const showcase = renderToStaticMarkup(createElement(showcaseModule.ProductShowcase, { products: list }));
-  // validateProducts rejects duplicate projectSlug values, so each key below has exactly one product.
-  const badges = new Map(list.filter((product) => product.projectSlug).map((product) => [
-    product.projectSlug,
-    renderToStaticMarkup(createElement(showcaseModule.ProductBadge, { name: product.name })),
-  ]));
-  return { showcase, badges };
+    const showcaseModule = await import(pathToFileURL(path.join(outDir, "components/products/product-showcase.js")).href);
+    const list = products ?? (await import(pathToFileURL(path.join(outDir, "content/products/index.js")).href)).PRODUCTS;
+    const problems = showcaseModule.validateProducts(list, projectSlugs);
+    if (problems.length) throw new Error(`content/products/index.ts has invalid products:\n${problems.join("\n")}`);
+    const showcase = renderToStaticMarkup(createElement(showcaseModule.ProductShowcase, { products: list }));
+    // validateProducts rejects duplicate projectSlug values, so each key below has exactly one product.
+    const badges = new Map(list.filter((product) => product.projectSlug).map((product) => [
+      product.projectSlug,
+      renderToStaticMarkup(createElement(showcaseModule.ProductBadge, { name: product.name })),
+    ]));
+    return { showcase, badges };
+  });
 }

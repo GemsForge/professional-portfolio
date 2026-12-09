@@ -6,10 +6,10 @@
  * Tasks), GitHub (Project V2 stage counts and merged pull requests), and
  * Cloudflare (deployments, 24-hour Worker analytics across accounts, and an
  * uptime check). Every request is read-only. Google sources (calendar, mail,
- * Drive) stay with Apps Script until #212.
+ * Drive) are read in `owner-dashboard-google.ts` (#212).
  *
- * The Sheet mappings arrive with the signed Apps Script push (#210) and are
- * validated by {@link validateConfig}; the Sheet stays the source of truth.
+ * The Sheet mappings are read by the Worker itself (#212) and validated by
+ * {@link validateConfig}; the Sheet stays the source of truth.
  *
  * Every outbound request goes through a {@link Budget} so one cron run stays
  * under the Workers Free limit of 50 subrequests. Error messages match the
@@ -18,7 +18,7 @@
 
 import { dayKey } from "./owner-dashboard.ts";
 
-/* ---------- Configuration pushed from the Sheet ---------- */
+/* ---------- Configuration from the Sheet ---------- */
 
 /** One enabled Projects tab row. */
 export interface ProjectRow {
@@ -32,8 +32,15 @@ export interface TaskSourceRow {
 }
 /** One Highlights tab row. */
 export interface HighlightRow { Date: string; Title: string; Category: string; URL: string; Pinned: string }
+/** One enabled Calendars tab row (read by the Worker from #212). */
+export interface CalendarRow { CalendarId: string; Label: string }
+/** One enabled DriveFolders tab row (read by the Worker from #212). */
+export interface FolderRow { FolderId: string; Label: string }
 
-/** The mappings the Worker needs, as pushed by Apps Script with each snapshot. */
+/**
+ * The mappings the Worker needs, read from the configuration Sheet by the
+ * Worker itself (#212).
+ */
 export interface DashboardConfig {
   /** Notion data source of the projects list. */
   notionProjectSource: string;
@@ -42,6 +49,9 @@ export interface DashboardConfig {
   projects: ProjectRow[];
   taskSources: TaskSourceRow[];
   highlights: HighlightRow[];
+  /** Calendars and Drive folders; empty in mappings saved by the former Apps Script push (#210) until the next Sheet read. */
+  calendars: CalendarRow[];
+  folders: FolderRow[];
 }
 
 const LIMITS = { rows: 200, text: 300 } as const;
@@ -62,7 +72,7 @@ function rowsOf<T>(raw: unknown, fields: readonly string[], name: string): T[] {
 
 const safeLink = (value: unknown) => (typeof value === "string" && /^https:\/\//.test(value) ? value.slice(0, LIMITS.text) : "");
 
-/** Validates the pushed mappings; unknown fields are dropped and links must be https. */
+/** Validates saved or freshly read mappings; unknown fields are dropped and links must be https. */
 export function validateConfig(raw: unknown): { ok: true; config: DashboardConfig } | { ok: false; error: string } {
   try {
     if (!isRecord(raw)) throw new Error("the configuration must be an object.");
@@ -77,6 +87,8 @@ export function validateConfig(raw: unknown): { ok: true; config: DashboardConfi
         projects: rowsOf<ProjectRow>(raw.projects, ["NotionPageId", "GitHubRepo", "GitHubProjectId", "ProductionHostname", "CloudflareWorker", "CloudflareAccountId"], "projects"),
         taskSources: rowsOf<TaskSourceRow>(raw.taskSources, ["DataSourceId", "Label", "AssigneeProperty", "StatusProperty", "DueProperty", "TitleProperty", "DoneStatuses"], "taskSources"),
         highlights: rowsOf<HighlightRow>(raw.highlights, ["Date", "Title", "Category", "URL", "Pinned"], "highlights"),
+        calendars: rowsOf<CalendarRow>(raw.calendars, ["CalendarId", "Label"], "calendars"),
+        folders: rowsOf<FolderRow>(raw.folders, ["FolderId", "Label"], "folders"),
       },
     };
   } catch (error) {

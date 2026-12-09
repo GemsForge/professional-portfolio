@@ -29,7 +29,9 @@ flowchart LR
 - `.github/workflows/deploy-staging.yml` runs on every push to `staging` and
   by hand (**Actions → Deploy staging Worker → Run workflow** on a reviewed
   branch). It runs lint and tests, builds for staging, confirms the generated
-  config names only staging resources, deploys, runs
+  config names only staging resources, applies pending inbox D1 migrations
+  through `scripts/d1-migrations.mjs` (skipped while `INQUIRIES_DB_ID` is
+  unset; #234), deploys, runs
   `scripts/smoke-check.mjs`, and writes the commit and Worker version to the
   run summary.
 
@@ -60,7 +62,10 @@ GitHub setting or a secret and needs explicit approval.
    Cloudflare → My Profile → API Tokens, start from the **Edit Cloudflare
    Workers** template, limit the account policy to the owner's account, and
    limit the zone policy to `gemsforge.com` with Workers Routes edit, DNS edit
-   and Zone read. Save it straight into GitHub as the `staging` environment's
+   and Zone read. Add **Account → D1 → Edit**: since #234 the deploy applies
+   inbox database migrations, and **Back up inbox database** exports the
+   database, so a token without it fails those steps once `INQUIRIES_DB_ID`
+   is set. Save it straight into GitHub as the `staging` environment's
    `CLOUDFLARE_API_TOKEN` secret with
    `gh secret set CLOUDFLARE_API_TOKEN -e staging` (it prompts without echoing).
    Do not paste it anywhere else. Production has its own token with the same
@@ -102,7 +107,8 @@ environments is #164.
 node scripts/smoke-check.mjs https://portfolio-staging.gemsforge.com --target staging
 ```
 
-Add `--sha <commit>` to confirm the deployed commit.
+Add `--sha <commit>` to confirm the deployed commit. Without a local
+checkout, use **Actions → Smoke check → Run workflow** with `staging`.
 
 ## Rollback
 
@@ -110,9 +116,10 @@ Add `--sha <commit>` to confirm the deployed commit.
   Deployments → roll back, or `npx wrangler rollback --name
   gemsforge-portfolio-staging`. You can also revert the merge on `staging`,
   which redeploys.
-- **Data**: rolling back the Worker does not change R2 objects. If D1 is
-  added (#161), migrations are not undone by a rollback either; write them so
-  older code still runs.
+- **Data**: rolling back the Worker does not change R2 objects, and the inbox
+  D1 migrations the deploy applied are not undone; write them so older code
+  still runs. **Actions → Back up inbox database → staging** exports the
+  database first (#234).
 - **Turn staging off**: set `CF_STAGING_DEPLOY_ENABLED` to `false`.
 
 ## If a run fails
