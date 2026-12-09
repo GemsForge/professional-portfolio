@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { escapeHtml, fieldLabel, fillTemplate, fillTemplateForEditing, pageStorageId, sentinel, usablePageValues, validatePageValues } from '../lib/page-content.ts';
+import { PAGE_LIST_MAX, escapeHtml, fieldLabel, fillListForEditing, fillTemplate, fillTemplateForEditing, itemSentinel, listSentinel, pageStorageId, sameListItems, samePageValues, sentinel, usablePageValues, validatePageValues } from '../lib/page-content.ts';
 import { PUBLISHED_PAGE_CACHE_MS, pageContentRequest, publishedPageText } from '../lib/page-content-server.ts';
 import { SITE_CONFIG } from '../lib/site-config.mjs';
 
 /**
- * Page text editing (#257): generated templates, validation, owner-only API,
- * draft and public separation, publish, restore, and public rendering.
+ * Page text editing (#257) and editable lists (#258): generated templates,
+ * validation, owner-only API, draft and public separation, publish, restore,
+ * and public rendering.
  */
 
 /** In-memory stand-in for the R2 bucket with etag-conditional writes. */
@@ -41,8 +42,7 @@ async function save(env, values, route = '/about/') {
 test('every template filled with its defaults is the built page, byte for byte', () => {
   assert.ok(templates.pages.length >= 9);
   for (const [route, { page, template }] of Object.entries(templates.routes)) {
-    const fields = templates.pages.find((item) => item.route === page).fields;
-    assert.equal(fillTemplate(template, fields), pages[route], route);
+    assert.equal(fillTemplate(template, templates.pages.find((item) => item.route === page)), pages[route], route);
   }
   // Retired routes redirect, so they are not offered.
   assert.equal(templates.routes['/contacts/'], undefined);
@@ -59,14 +59,14 @@ test('links, images, and the contact address are never editable fields', () => {
 });
 
 test('fillTemplate escapes text and ignores unknown values', () => {
-  const fields = [{ key: 'a', group: 'G', label: 'A', default: 'Tom & Jerry' }];
+  const fields = { fields: [{ key: 'a', group: 'G', label: 'A', default: 'Tom & Jerry' }], lists: [] };
   assert.equal(fillTemplate(`<p title="${sentinel(0)}">${sentinel(0)}</p>`, fields), '<p title="Tom &amp; Jerry">Tom &amp; Jerry</p>');
   assert.equal(fillTemplate(`<p>${sentinel(0)}</p>`, fields, { a: '<script>"x"\'' , b: 'ignored' }), '<p>&lt;script&gt;&quot;x&quot;&#x27;</p>');
   assert.equal(escapeHtml('a'), 'a');
 });
 
 test('the edit-mode preview marks page text but never markup inside tags or the title', () => {
-  const fields = [{ key: 'a', group: 'G', label: 'A', default: 'Hi & bye' }];
+  const fields = { fields: [{ key: 'a', group: 'G', label: 'A', default: 'Hi & bye' }], lists: [] };
   const html = fillTemplateForEditing(`<head><title>${sentinel(0)}</title><meta content="${sentinel(0)}"></head><h1>${sentinel(0)}</h1><img alt="${sentinel(0)}">`, fields);
   assert.equal(html, '<head><title>Hi &amp; bye</title><meta content="Hi &amp; bye"></head><h1><span data-page-field="a">Hi &amp; bye</span></h1><img alt="Hi &amp; bye">');
   // Raw-text elements never get markup, and the state resets once they close.
@@ -75,30 +75,123 @@ test('the edit-mode preview marks page text but never markup inside tags or the 
   // On every real page, removing the markers gives back the filled page exactly.
   for (const page of templates.pages) {
     const { template } = templates.routes[page.route];
-    const edit = fillTemplateForEditing(template, page.fields).replace(/<span data-page-field="[^"]*">([^<]*)<\/span>/g, '$1');
-    assert.equal(edit, fillTemplate(template, page.fields), page.route);
+    const edit = fillTemplateForEditing(template, page)
+      .replace(/<span data-page-field="[^"]*"(?: data-page-item="\d+" data-page-sub="[^"]*")?>([^<]*)<\/span>/g, '$1')
+      .replace(/<!--\/?page-list:[^>]*-->/g, '');
+    assert.equal(edit, fillTemplate(template, page), page.route);
   }
 });
 
 test('validation stores only changed text and rejects bad input', () => {
-  const ok = validatePageValues({ 'hero.eyebrow': 'New eyebrow', 'hero.heading.0': about.fields.find((f) => f.key === 'hero.heading.0').default }, about.fields);
+  const ok = validatePageValues({ 'hero.eyebrow': 'New eyebrow', 'person.eyebrow': about.fields.find((f) => f.key === 'person.eyebrow').default }, about);
   assert.deepEqual(ok, { ok: true, values: { 'hero.eyebrow': 'New eyebrow' } });
-  const bad = validatePageValues({ 'hero.eyebrow': '', 'hero.heading.0': 'a\nb', 'person.paragraphs.0': 'x'.repeat(700), nope: 'x' }, about.fields);
+  const bad = validatePageValues({ 'hero.eyebrow': '', 'person.eyebrow': 'a\nb', 'meta.description': 'x'.repeat(700), nope: 'x' }, about);
   assert.equal(bad.ok, false);
-  assert.deepEqual(bad.errors.map((error) => error.field).sort(), ['hero.eyebrow', 'hero.heading.0', 'nope', 'person.paragraphs.0']);
+  assert.deepEqual(bad.errors.map((error) => error.field).sort(), ['hero.eyebrow', 'meta.description', 'nope', 'person.eyebrow']);
   // Stored records drop fields the page no longer has instead of failing.
   // Edge spaces are kept, since split text such as the Projects heading depends on them.
-  assert.deepEqual(validatePageValues({ 'hero.eyebrow': ' Spaced ' }, about.fields), { ok: true, values: { 'hero.eyebrow': ' Spaced ' } });
-  assert.equal(validatePageValues({ 'hero.eyebrow': '   ' }, about.fields).ok, false);
-  assert.deepEqual(validatePageValues({ gone: 'x' }, about.fields, { stored: true }), { ok: true, values: {} });
-  assert.equal(validatePageValues([], about.fields).ok, false);
+  assert.deepEqual(validatePageValues({ 'hero.eyebrow': ' Spaced ' }, about), { ok: true, values: { 'hero.eyebrow': ' Spaced ' } });
+  assert.equal(validatePageValues({ 'hero.eyebrow': '   ' }, about).ok, false);
+  assert.deepEqual(validatePageValues({ gone: 'x' }, about, { stored: true }), { ok: true, values: {} });
+  assert.equal(validatePageValues([], about).ok, false);
 });
 
 test('usable stored values keep valid edits and report the rest', () => {
-  const { values, dropped } = usablePageValues({ 'hero.eyebrow': 'Kept', 'hero.heading.0': '', gone: 'x' }, about.fields);
+  const { values, dropped } = usablePageValues({ 'hero.eyebrow': 'Kept', 'person.eyebrow': '', gone: 'x' }, about);
   assert.deepEqual(values, { 'hero.eyebrow': 'Kept' });
-  assert.deepEqual(dropped.map((error) => error.field), ['hero.heading.0']);
-  assert.equal(usablePageValues(null, about.fields).dropped.length, 1);
+  assert.deepEqual(dropped.map((error) => error.field), ['person.eyebrow']);
+  assert.equal(usablePageValues(null, about).dropped.length, 1);
+});
+
+/** A page with one plain list (`tags`) and one card list (`cards`), as the build would describe them. */
+const listPage = {
+  fields: [{ key: 'label', group: 'G', label: 'Label', default: 'Tags' }],
+  lists: [
+    { key: 'tags', group: 'G', label: 'Tags', itemKeys: [''], default: ['One', 'Two'], empty: '', head: `<li>${itemSentinel('')}</li>`, each: `<li>${itemSentinel('')}</li>`, tail: '' },
+    { key: 'cards', group: 'G', label: 'Cards', itemKeys: ['title', 'text'], default: [{ title: 'T', text: 'X' }], empty: '<p>None</p>', head: `<h3>${itemSentinel('title')}</h3><p>${itemSentinel('text')}</p>`, each: `<hr/><h3>${itemSentinel('title')}</h3><p>${itemSentinel('text')}</p>`, tail: '' },
+  ],
+};
+const listTemplate = `<ul aria-label="${sentinel(0)}">${listSentinel(0)}</ul><div>${listSentinel(1)}</div>`;
+
+test('every generated list is plain text or text cards, apart from the page fields', () => {
+  const lists = templates.pages.flatMap((page) => page.lists.map((list) => ({ page, list })));
+  assert.ok(lists.length >= 10);
+  for (const { page, list } of lists) {
+    const where = `${page.route} ${list.key}`;
+    assert.ok(list.group && list.label && list.default.length, where);
+    assert.doesNotMatch(list.key, /(^|\.)(href|src|image|email|id|icon|cardOrder)(\.|$)/, where);
+    // A list's strings are edited as items, never also as separate fields.
+    assert.ok(!page.fields.some((field) => field.key.startsWith(`${list.key}.`)), where);
+    for (const item of list.default) {
+      if (list.itemKeys.length === 1 && list.itemKeys[0] === '') assert.equal(typeof item, 'string', where);
+      else assert.deepEqual(Object.keys(item).sort(), [...list.itemKeys].sort(), where);
+    }
+    // Markup that follows the items whatever their number stays in the page template, so the
+    // region the editor redraws holds whole items only.
+    assert.ok(!(list.tail && list.tail === list.empty), where);
+    assert.match(list.head + list.each, //, where);
+  }
+});
+
+test('lists fill with any number of items, in order, escaped', () => {
+  assert.equal(fillTemplate(listTemplate, listPage), '<ul aria-label="Tags"><li>One</li><li>Two</li></ul><div><h3>T</h3><p>X</p></div>');
+  const html = fillTemplate(listTemplate, listPage, {
+    tags: ['Two', '<b>', 'One'],
+    cards: [{ title: 'A', text: '1' }, { title: 'B & C', text: '2' }],
+  });
+  assert.equal(html, '<ul aria-label="Tags"><li>Two</li><li>&lt;b&gt;</li><li>One</li></ul><div><h3>A</h3><p>1</p><hr/><h3>B &amp; C</h3><p>2</p></div>');
+  // No items: the list's empty form, which may differ from an empty run of items.
+  assert.equal(fillTemplate(listTemplate, listPage, { tags: [], cards: [] }), '<ul aria-label="Tags"></ul><div><p>None</p></div>');
+  // A value of the wrong kind for its key falls back to the default.
+  assert.equal(fillTemplate(listTemplate, listPage, { tags: 'x', label: ['y'] }), fillTemplate(listTemplate, listPage));
+});
+
+test('the edit-mode preview marks list items and wraps each list so it can be redrawn', () => {
+  const values = { tags: ['A', 'B & C'] };
+  const html = fillTemplateForEditing(listTemplate, listPage, values);
+  const tags = '<li><span data-page-field="tags" data-page-item="0" data-page-sub="">A</span></li><li><span data-page-field="tags" data-page-item="1" data-page-sub="">B &amp; C</span></li>';
+  const cards = '<h3><span data-page-field="cards" data-page-item="0" data-page-sub="title">T</span></h3><p><span data-page-field="cards" data-page-item="0" data-page-sub="text">X</span></p>';
+  assert.equal(html, `<ul aria-label="Tags"><!--page-list:tags-->${tags}<!--/page-list:tags--></ul><div><!--page-list:cards-->${cards}<!--/page-list:cards--></div>`);
+  // Redrawing one list gives exactly what sits between its comments.
+  assert.equal(fillListForEditing(listPage.lists[0], values.tags, listPage, values), tags);
+  assert.equal(fillListForEditing(listPage.lists[1], [], listPage, values), '<p>None</p>');
+  // On a real page too, for a list with one more item than built in.
+  const projects = templates.pages.find((page) => page.route === '/portfolio/projects/');
+  const chips = projects.lists.find((list) => list.key === 'featured.chips');
+  const more = { 'featured.chips': [...chips.default, 'New chip'] };
+  const preview = fillTemplateForEditing(templates.routes[projects.route].template, projects, more);
+  const region = preview.split('<!--page-list:featured.chips-->')[1].split('<!--/page-list:featured.chips-->')[0];
+  assert.equal(region, fillListForEditing(chips, more['featured.chips'], projects, more));
+  assert.equal(region.match(/data-page-item=/g).length, chips.default.length + 1);
+  assert.match(region, /data-page-item="6" data-page-sub="">New chip<\/span><\/li>$/);
+});
+
+test('list validation stores only changed lists and names the item at fault', () => {
+  const check = (values, options) => validatePageValues(values, listPage, options);
+  // Unchanged lists store nothing; key order inside a card does not count as a change.
+  assert.deepEqual(check({ tags: ['One', 'Two'], cards: [{ text: 'X', title: 'T' }] }), { ok: true, values: {} });
+  // Reordering, removing every item, and adding are all changes.
+  assert.deepEqual(check({ tags: ['Two', 'One'] }), { ok: true, values: { tags: ['Two', 'One'] } });
+  assert.deepEqual(check({ tags: [] }), { ok: true, values: { tags: [] } });
+  assert.deepEqual(check({ cards: [{ title: 'T', text: 'X' }, { title: 'N', text: 'New' }] }).values.cards.length, 2);
+
+  const errorFields = (values) => check(values).errors.map((error) => error.field).sort();
+  assert.deepEqual(errorFields({ tags: 'One' }), ['tags']);
+  assert.deepEqual(errorFields({ tags: Array(PAGE_LIST_MAX + 1).fill('x') }), ['tags']);
+  assert.deepEqual(errorFields({ tags: ['ok', '', 'a\nb', 5, { title: 'x' }] }), ['tags.1', 'tags.2', 'tags.3', 'tags.4']);
+  assert.deepEqual(errorFields({ cards: [{ title: 'T', text: '' }, 'text', { title: 'T', text: 'X', href: '/x' }, { title: 'T' }] }), ['cards.0.text', 'cards.1', 'cards.2', 'cards.3.text']);
+  // A text field cannot take a list.
+  assert.deepEqual(errorFields({ label: ['x'] }), ['label']);
+
+  // Stored values keep each valid list and report each bad one, without hiding the other edits.
+  const { values, dropped } = usablePageValues({ tags: ['Kept'], cards: [{ title: '' }], label: 'Kept too', gone: ['x'] }, listPage);
+  assert.deepEqual(values, { tags: ['Kept'], label: 'Kept too' });
+  assert.deepEqual(dropped.map((error) => error.field).sort(), ['cards.0.text', 'cards.0.title']);
+
+  assert.ok(sameListItems([{ title: 'a', text: 'b' }], [{ text: 'b', title: 'a' }]));
+  assert.ok(!sameListItems(['a', 'b'], ['b', 'a']));
+  assert.ok(samePageValues({ tags: ['a'], label: 'x' }, { label: 'x', tags: ['a'] }));
+  assert.ok(!samePageValues({ tags: ['a'] }, { tags: ['a', 'b'] }));
 });
 
 test('field labels read as sections and positions', () => {
@@ -150,9 +243,9 @@ test('drafts stay private until published, then visitors see escaped text', asyn
 
 test('the editor gets drafts without removed fields, but keeps invalid values to flag', async () => {
   const env = { BUCKET: new Bucket() };
-  await env.BUCKET.put('site-content/pages/about/draft.json', JSON.stringify({ savedAt: '2026-12-09T00:00:00.000Z', values: { gone: 'old', 'hero.eyebrow': 'Fine', 'hero.heading.0': 'a\nb' } }));
+  await env.BUCKET.put('site-content/pages/about/draft.json', JSON.stringify({ savedAt: '2026-12-09T00:00:00.000Z', values: { gone: 'old', 'hero.eyebrow': 'Fine', 'person.eyebrow': 'a\nb' } }));
   const { draft } = await (await call(env, `${API}?route=/about/`)).json();
-  assert.deepEqual(draft.values, { 'hero.eyebrow': 'Fine', 'hero.heading.0': 'a\nb' });
+  assert.deepEqual(draft.values, { 'hero.eyebrow': 'Fine', 'person.eyebrow': 'a\nb' });
 });
 
 test('a save from a stale editor is refused instead of overwriting', async () => {
@@ -212,12 +305,64 @@ test('published text is cached briefly and storage failures serve the built page
   assert.equal(await publishedPageText({ BUCKET: bad }, '/about/'), null);
   // One invalid value is skipped; the other published edits still show.
   const mixed = new Bucket();
-  await mixed.put('site-content/pages/about/published.json', JSON.stringify({ values: { 'hero.eyebrow': 'Still shown', 'person.paragraphs.0': 'x'.repeat(700), gone: 'old field' } }));
+  await mixed.put('site-content/pages/about/published.json', JSON.stringify({ values: { 'hero.eyebrow': 'Still shown', 'meta.description': 'x'.repeat(700), gone: 'old field' } }));
   const warn = console.warn; const warned = []; console.warn = (...args) => warned.push(args);
   try {
     const html = await publishedPageText({ BUCKET: mixed }, '/about/');
     assert.match(html, />Still shown</);
     assert.doesNotMatch(html, /x{700}/);
     assert.equal(warned.length, 1);
+  } finally { console.warn = warn; }
+});
+
+test('a list edit is saved, previewed, published, and restored like text', async () => {
+  const env = { BUCKET: new Bucket() };
+  const heading = about.lists.find((list) => list.key === 'hero.heading');
+  const capabilities = about.lists.find((list) => list.key === 'person.capabilities');
+  assert.ok((await (await call(env, API)).json()).pages.some((page) => page.route === '/about/' && page.listCount === about.lists.length));
+
+  // A bad item is refused with the item's own error key.
+  const bad = await save(env, { 'hero.heading': ['Fine', ''] });
+  assert.equal(bad.status, 400);
+  assert.deepEqual((await bad.json()).errors.map((error) => error.field), ['hero.heading.1']);
+
+  // One more heading line, and the capability cards reversed with the first removed.
+  const cards = capabilities.default.slice(1).reverse();
+  const values = { 'hero.heading': [...heading.default, 'A <third> line'], 'person.capabilities': cards };
+  const { draft } = await (await save(env, values)).json();
+  assert.deepEqual(draft.values, values);
+  assert.equal(await publishedPageText(env, '/about/'), null, 'drafts are never public');
+  const editPreview = await (await call(env, `${API}/preview?route=/about/&source=draft&mode=edit`)).text();
+  assert.match(editPreview, /<!--page-list:hero\.heading-->.*<span data-page-field="hero\.heading" data-page-item="2" data-page-sub="">A &lt;third&gt; line<\/span><!--\/page-list:hero\.heading-->/);
+
+  const { published } = await (await call(env, `${API}/publish?route=/about/`, { method: 'POST', body: { savedAt: draft.savedAt } })).json();
+  const html = await publishedPageText(env, '/about/');
+  assert.equal(html, fillTemplate(templates.routes['/about/'].template, about, values));
+  assert.match(html, /<br\/>A &lt;third&gt; line</);
+  const titles = (text) => [...text.matchAll(/<h3>([^<]*)<\/h3>/g)].map((match) => match[1]);
+  assert.deepEqual(titles(html.split('class="capabilities"')[1]).slice(0, cards.length), cards.map((card) => escapeHtml(card.title)));
+  assert.ok(!html.includes(`<h3>${escapeHtml(capabilities.default[0].title)}</h3>`));
+
+  // Back to the built-in lists, then restore the version with the list edits.
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const reset = await (await save(env, { 'hero.heading': heading.default })).json();
+  assert.deepEqual(reset.draft.values, {});
+  await call(env, `${API}/publish?route=/about/`, { method: 'POST', body: { savedAt: reset.draft.savedAt } });
+  assert.equal(await publishedPageText(env, '/about/'), null);
+  const restored = await (await call(env, `${API}/restore?route=/about/`, { method: 'POST', body: { versionId: published.versionId, baseSavedAt: reset.draft.savedAt } })).json();
+  assert.deepEqual(restored.draft.values, values);
+  assert.equal(await publishedPageText(env, '/about/'), html);
+});
+
+test('the editor gets an invalid stored list to flag, and visitors get the built-in one', async () => {
+  const env = { BUCKET: new Bucket() };
+  const stored = { 'hero.heading': ['Fine', ''], 'person.heading': 'not a list', 'hero.eyebrow': 'Kept' };
+  await env.BUCKET.put('site-content/pages/about/draft.json', JSON.stringify({ savedAt: '2026-12-09T00:00:00.000Z', values: stored }));
+  await env.BUCKET.put('site-content/pages/about/published.json', JSON.stringify({ versionId: 'v', publishedAt: '2026-12-09T00:00:00.000Z', values: stored }));
+  const { draft } = await (await call(env, `${API}?route=/about/`)).json();
+  assert.deepEqual(draft.values, { 'hero.heading': ['Fine', ''], 'hero.eyebrow': 'Kept' });
+  const warn = console.warn; console.warn = () => {};
+  try {
+    assert.equal(await publishedPageText(env, '/about/'), fillTemplate(templates.routes['/about/'].template, about, { 'hero.eyebrow': 'Kept' }));
   } finally { console.warn = warn; }
 });
