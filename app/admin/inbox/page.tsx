@@ -21,7 +21,7 @@ export default function InboxPage() {
     <StudioShell activeId="inbox">
       <div className="studio-intro">
         <h1>Messenger</h1>
-        <p className="lead">Everyone who writes to you, from the Contact page or by email, as one conversation per person. Triage it, then reply plainly or with a template. Nothing is sent from here.</p>
+        <p className="lead">Everyone who writes to you, from the Contact page or by email, as one conversation per person. New means you haven’t opened it, Needs reply means they wrote last, and Replied means you did. Replies send from your Gmail.</p>
       </div>
       <OwnerMessenger />
     </StudioShell>

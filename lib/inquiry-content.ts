@@ -34,14 +34,19 @@ export const RATE_LIMIT = { max: 5, windowHours: 24 } as const;
 export const INQUIRY_TOPICS = ["A role or interview", "A client project", "Something else"] as const;
 export type InquiryTopic = (typeof INQUIRY_TOPICS)[number];
 
-export const INQUIRY_STATUSES = ["new", "triaged", "waiting", "replied", "closed", "spam"] as const;
+/**
+ * Message statuses. New, Needs reply (stored as `triaged`), and Replied are set
+ * automatically by the Messenger (#251, `lib/messenger-status.ts`); Closed and
+ * Spam are yours. `waiting` was retired in migration 0003 (it meant Replied);
+ * the database still allows it so a rolled-back Worker keeps working.
+ */
+export const INQUIRY_STATUSES = ["new", "triaged", "replied", "closed", "spam"] as const;
 export type InquiryStatus = (typeof INQUIRY_STATUSES)[number];
 
 /** Owner-facing status names. */
 export const STATUS_LABELS: Record<InquiryStatus, string> = {
   new: "New",
-  triaged: "Triaged",
-  waiting: "Waiting on them",
+  triaged: "Needs reply",
   replied: "Replied",
   closed: "Closed",
   spam: "Spam",

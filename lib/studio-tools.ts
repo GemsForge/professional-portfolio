@@ -135,7 +135,7 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     id: "inbox",
     icon: "inbox",
     label: "Messenger",
-    description: "Every message from the Contact form and email, one conversation per person. Triage it and reply plainly or with a template.",
+    description: "Every message from the Contact form and email, one conversation per person, with statuses that update themselves. Reply from your Gmail.",
     href: "/admin/inbox",
     status: "available",
     actionLabel: "Open the Messenger",

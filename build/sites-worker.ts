@@ -25,7 +25,7 @@ import { REFRESH_CRON, groupForTime, refreshGroup, workerRefreshOn } from "../li
 import { googleConfigured } from "../lib/owner-dashboard-google";
 import { INQUIRY_API, OWNER_INQUIRY_API, contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from "../lib/inquiry-server";
 import { OWNER_MESSENGER_API, messengerOwnerRequest } from "../lib/messenger-server";
-import { syncMessengerGmail } from "../lib/messenger-gmail";
+import { confirmContactForm, syncMessengerGmail } from "../lib/messenger-gmail";
 import { MESSENGER_CRON } from "../lib/messenger-content";
 import {PROJECT_OPTIONS_HTML} from "../lib/project-registry.ts";
 import walkthroughSteps from "../lib/walkthrough-steps.json";
@@ -139,7 +139,9 @@ const site = {
     }
     // Contact form submissions (#167): public, but the response never returns stored data.
     if(url.pathname === INQUIRY_API) {
-      return inquiryPublicRequest(request,env).catch(()=>Response.json({error:'Your message could not be sent. Please use Email Diamond instead.'},{status:500,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}}));
+      // The Messenger's confirmation email goes out after the visitor has their answer (#251).
+      const confirm = (submission: { email: string; name: string; topic: string }) => ctx.waitUntil(confirmContactForm(env, submission).catch((error) => console.error('Messenger: Contact form confirmation failed', error)));
+      return inquiryPublicRequest(request,env,undefined,undefined,confirm).catch(()=>Response.json({error:'Your message could not be sent. Please use Email Diamond instead.'},{status:500,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}}));
     }
     // Owner-only dashboard snapshot (#209); read-only, never cached, never public.
     if(url.pathname === OWNER_DASHBOARD_API || url.pathname.startsWith(OWNER_DASHBOARD_API + '/')) {

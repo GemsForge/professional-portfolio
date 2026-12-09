@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { INQUIRY_STATUSES, LIMITS, OWNER_INQUIRY_API, REPLY_FROM, STATUS_LABELS, gmailComposeUrl, type InquiryStatus } from "@/lib/inquiry-content";
 import {
-  CHANNEL_LABELS, CHANNELS, OWNER_MESSENGER_API, buildTimeline, describeEvent, templateReplyUrl,
-  type Conversation, type ReplyKind, type TimelineEvent, type TimelineMessage,
+  CHANNEL_LABELS, CHANNELS, OWNER_MESSENGER_API, QUICK_REPLIES, STATUS_HINTS, ackText, buildTimeline, describeEvent, templateReplyUrl,
+  type Conversation, type ReplyKind, type TimelineEvent, type TimelineMessage, type TimelineReply,
 } from "@/lib/messenger-content";
 import { requestJson } from "@/lib/homepage-content";
 
@@ -18,9 +18,11 @@ type Mode = "reply" | "template" | "note" | "next";
 /** A message in a thread, with the per-message fields the API returns. */
 interface ThreadMessage extends TimelineMessage { nextAction: string; consentAt: string; consentVersion: string }
 interface Thread {
-  conversation: { email: string; name: string; status: InquiryStatus; topic: string; latestId: string; messageCount: number };
+  /** `replySubject`: the subject that keeps your reply in their Gmail thread, or null with no thread yet. */
+  conversation: { email: string; name: string; status: InquiryStatus; topic: string; latestId: string; messageCount: number; replySubject: string | null };
   messages: ThreadMessage[];
   events: TimelineEvent[];
+  replies: TimelineReply[];
 }
 
 /** Stroke icons on a 20px grid, shared with the Capital Tax Pros inbox. */
@@ -72,12 +74,16 @@ function waited(since: string, now = Date.now()): string {
  *   preview, age. A colored left edge shows the status. One card opens at a
  *   time, in place, and loads its thread.
  * - Open card: a contact bar (address, channels, conversation status), the
- *   thread as chat bubbles (their messages left, your replies and drafts
- *   right, private notes centered and dashed, status changes as small lines),
- *   then a composer with tabs: Reply (opens a Gmail draft from `REPLY_FROM`
- *   with the text typed here), Template (prefilled "What I need from you" in
- *   Templates, which can save a Gmail draft), Private note, and Next action.
- *   Nothing is sent from here (#167 owner decision).
+ *   thread as chat bubbles (their messages left, your sent replies and draft
+ *   handoffs right, private notes centered and dashed, status changes as small
+ *   lines), then a composer with tabs: Reply (quick-reply buttons that send a
+ *   short acknowledgment without changing the status; Send sends the typed
+ *   reply from your Gmail in your Reply design; Open in Gmail is the fallback), Template (prefilled "What I need from
+ *   you" in Templates, which can save a Gmail draft), Private note, and Next
+ *   action.
+ * - Statuses are automatic (`lib/messenger-status.ts`): opening a New
+ *   conversation makes it Needs reply, and sending a reply makes it Replied.
+ *   The status menu is for Closed, Spam, or a manual correction.
  * - Colors come from the studio theme tokens, so light and dark mode both
  *   follow the site's theme switch.
  */
@@ -98,8 +104,16 @@ export function OwnerMessenger() {
   const [message, setMessage] = useState("");
   const [setup, setSetup] = useState(false);
   const [busy, setBusy] = useState(true);
+  /** The automatic acknowledgment switch; null until the list has loaded. */
+  const [autoAck, setAutoAckState] = useState<boolean | null>(null);
   /** Card heads by sender, so focus can return to a card after changes. */
   const heads = useRef(new Map<string, HTMLButtonElement>());
+  /**
+   * The open conversation and the list it was opened in (view, channel,
+   * search). `load` keeps that card when refreshing the same list, so it
+   * never vanishes while you read it, but never adds it to a different list.
+   */
+  const openRef = useRef({ email: "", list: "" });
 
   /** Loads the first page, or with `before` appends the next, older page. */
   const load = useCallback(async (status: View, via: ChannelFilter, q: string, before?: string) => {
@@ -109,12 +123,18 @@ export function OwnerMessenger() {
     if (q.trim()) params.set("q", q.trim());
     if (before) params.set("before", before);
     const response = await fetch(`${OWNER_MESSENGER_API}?${params}`, { headers: { Accept: "application/json" }, cache: "no-store" }).catch(() => null);
-    const data = response ? await response.json().catch(() => ({})) as { conversations?: Conversation[]; nextCursor?: string | null; counts?: Record<string, number>; error?: string; setup?: boolean } : {};
+    const data = response ? await response.json().catch(() => ({})) as { conversations?: Conversation[]; nextCursor?: string | null; counts?: Record<string, number>; settings?: { autoAck?: boolean }; error?: string; setup?: boolean } : {};
     if (response?.ok && data.conversations) {
       const page = data.conversations;
-      setItems((current) => (before ? [...current, ...page.filter((item) => !current.some((seen) => seen.email === item.email))] : page));
+      setItems((current) => {
+        if (before) return [...current, ...page.filter((item) => !current.some((seen) => seen.email === item.email))];
+        // Opening a New card makes it Needs reply; in the New view that would remove it while you read it.
+        const open = openRef.current.list === `${status}|${via}|${q}` ? current.find((item) => item.email === openRef.current.email) : undefined;
+        return open && !page.some((item) => item.email === open.email) ? [open, ...page] : page;
+      });
       setNextCursor(data.nextCursor ?? null);
       setCounts(data.counts ?? {});
+      if (typeof data.settings?.autoAck === "boolean") setAutoAckState(data.settings.autoAck);
     } else {
       setSetup(Boolean(data.setup));
       setMessage(data.error ?? "Could not load the Messenger.");
@@ -136,26 +156,58 @@ export function OwnerMessenger() {
     if (!data) { setMessage(error ?? "Could not open that conversation."); return; }
     setThread(data);
     setMessage(notice);
+    // Keep a kept-open card's status pill in step with the thread (it may have left the current list).
+    setItems((current) => current.map((entry) => (entry.email === email ? { ...entry, status: data.conversation.status } : entry)));
     if (fresh) {
       const latest = data.messages[data.messages.length - 1];
       setMode("reply");
-      setSubject(replySubject(latest?.topic ?? data.conversation.topic));
+      setSubject(data.conversation.replySubject ?? replySubject(latest?.topic ?? data.conversation.topic));
       setBody(`Hi ${firstName(data.conversation.name)},\n\n`);
       setNote("");
       setNextAction(latest?.nextAction ?? "");
     }
   };
 
-  /** Opens a card in place, closing any other; a second click closes it. */
-  const toggle = (email: string) => {
-    if (openEmail === email) { setOpenEmail(""); setThread(null); return; }
+  /**
+   * Opens a card in place, closing any other; a second click closes it.
+   * Opening a New conversation marks it Needs reply first.
+   */
+  const toggle = (item: Conversation) => {
+    const email = item.email;
+    if (openEmail === email) { openRef.current = { email: "", list: "" }; setOpenEmail(""); setThread(null); return; }
+    openRef.current = { email, list: `${view}|${channel}|${query}` };
     setOpenEmail(email);
     setThread(null);
-    void fetchThread(email, "", true);
+    if (item.status === "new") {
+      void requestJson(`${OWNER_MESSENGER_API}/thread/opened?${new URLSearchParams({ email })}`, { method: "POST", headers: JSON_HEADERS, body: "{}" })
+        .then(({ data }) => {
+          // Only show Needs reply once the server has recorded it; otherwise the list keeps the true status.
+          if (data) setItems((current) => current.map((entry) => (entry.email === email && entry.status === "new" ? { ...entry, status: "triaged", newCount: 0 } : entry)));
+          return Promise.all([fetchThread(email, "", true), reload()]);
+        });
+    } else void fetchThread(email, "", true);
   };
 
+  /**
+   * Sends from your Gmail in your reply design. A typed reply makes the
+   * conversation Replied; a quick reply (`ack`) only acknowledges, so it
+   * keeps needing a real reply.
+   */
+  const deliver = async (text: string, ack: boolean) => {
+    if (!thread || !text.trim()) return;
+    setBusy(true);
+    const email = thread.conversation.email;
+    const { data, error } = await requestJson<{ branded?: boolean }>(`${OWNER_MESSENGER_API}/send`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ to: email, subject, text, ack }) });
+    if (data) {
+      const look = data.branded === false ? " (plain text: the Reply design draft wasn’t found in Gmail)" : "";
+      await fetchThread(email, `${ack ? "Quick reply" : "Reply"} sent to ${thread.conversation.name}${look}.`, !ack);
+    } else setMessage(error ?? "Could not send. Nothing was sent.");
+    await reload();
+  };
+  const send = (event: FormEvent) => { event.preventDefault(); void deliver(body, false); };
+
   const latest = thread?.messages[thread.messages.length - 1] ?? null;
-  const timeline = useMemo(() => (thread ? buildTimeline(thread.messages, thread.events) : []), [thread]);
+  const timeline = useMemo(() => (thread ? buildTimeline(thread.messages, thread.events, thread.replies ?? []) : []), [thread]);
 
   /** One change to the latest message through the #167 API, then a refresh. */
   const changeLatest = async (change: Record<string, string>, done: string) => {
@@ -187,7 +239,7 @@ export function OwnerMessenger() {
     const last = thread.messages.length === 1;
     const { data, error } = await requestJson(`${OWNER_INQUIRY_API}/${item.id}`, { method: "DELETE", headers: JSON_HEADERS, body: "{}" });
     if (data && !last) await fetchThread(email, "Message deleted.");
-    else if (data) { setOpenEmail(""); setThread(null); setMessage("Message deleted. That was the last one in the conversation."); }
+    else if (data) { openRef.current = { email: "", list: "" }; setOpenEmail(""); setThread(null); setMessage("Message deleted. That was the last one in the conversation."); }
     else setMessage(error ?? "Could not delete.");
     await reload();
     if (data && last) heads.current.get(email)?.focus();
@@ -199,6 +251,14 @@ export function OwnerMessenger() {
     const email = thread.conversation.email;
     void requestJson(`${OWNER_MESSENGER_API}/thread/reply-opened?${new URLSearchParams({ email })}`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ kind }), keepalive: true })
       .then(() => (kind === "plain" ? fetchThread(email, "Reply opened in Gmail. Check it and send it there.") : undefined));
+  };
+
+  /** Turns the automatic acknowledgment on or off. */
+  const toggleAutoAck = async (on: boolean) => {
+    setAutoAckState(on);
+    const { data, error } = await requestJson<{ settings: { autoAck: boolean } }>(`${OWNER_MESSENGER_API}/settings`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ autoAck: on }) });
+    if (data) { setAutoAckState(data.settings.autoAck); setMessage(data.settings.autoAck ? "Automatic acknowledgments are on." : "Automatic acknowledgments are off. Use the quick replies instead."); }
+    else { setAutoAckState(!on); setMessage(error ?? "Could not change that setting."); }
   };
 
   const pickView = (next: View) => { setView(next); setBusy(true); void load(next, channel, query); };
@@ -258,6 +318,15 @@ export function OwnerMessenger() {
                 </li>
               );
             }
+            if (entry.type === "reply") {
+              const label = entry.reply.kind === "auto-ack" ? "Automatic acknowledgment" : entry.reply.kind === "ack" ? "Quick reply" : "You replied";
+              return (
+                <li key={entry.key} className={`msgr-bubble msgr-out msgr-sent${entry.reply.kind === "reply" ? "" : " msgr-ack"}`}>
+                  <header><b><Icon name="send" /> {label}</b><span>{entry.reply.subject}</span><time dateTime={entry.reply.at}>{when(entry.reply.at)}</time></header>
+                  {entry.reply.body ? <div className="msgr-text">{entry.reply.body}</div> : null}
+                </li>
+              );
+            }
             const event = entry.event;
             if (event.kind === "note") {
               return (
@@ -290,17 +359,29 @@ export function OwnerMessenger() {
           </div>
 
           {mode === "reply" ? (
-            <div className="msgr-pane">
+            <form className="msgr-pane" onSubmit={(event) => void send(event)}>
               <p className="msgr-to"><span>To</span> <b>{thread.conversation.name}</b> &lt;{thread.conversation.email}&gt;</p>
-              <label className="msgr-subj"><span>Subject</span><input value={subject} maxLength={200} onChange={(event) => setSubject(event.currentTarget.value)} /></label>
+              <div className="msgr-quick" role="group" aria-label="Quick replies: send now, status stays the same">
+                {QUICK_REPLIES.map((quick) => (
+                  <button key={quick.label} type="button" className="msgr-chip" disabled={busy} title={ackText(thread.conversation.name, quick.text)}
+                    onClick={() => { if (window.confirm(`Send this to ${thread.conversation.name} now?\n\n${ackText(thread.conversation.name, quick.text)}`)) void deliver(ackText(thread.conversation.name, quick.text), true); }}>
+                    <Icon name="send" /> {quick.label}
+                  </button>
+                ))}
+              </div>
+              <label className="msgr-subj"><span>Subject</span><input value={subject} maxLength={200} onChange={(event) => setSubject(event.currentTarget.value)}
+                onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); /* Enter here must never send the email; only the Send button does. */ }} /></label>
               <textarea rows={5} aria-label={`Your reply to ${thread.conversation.name}`} value={body} placeholder={`Write your reply to ${who}…`} onChange={(event) => setBody(event.currentTarget.value)} />
               <div className="msgr-actions">
-                <span className="home-hint">Opens a Gmail draft from {REPLY_FROM}. You check it and send it there.</span>
-                <a className="studio-button" href={gmailComposeUrl({ to: thread.conversation.email, subject: subject || replySubject(latest.topic), body })} target="_blank" rel="noopener noreferrer" onClick={() => replyOpened("plain")}>
-                  <Icon name="send" /> Open in Gmail<span className="visually-hidden"> (opens a new tab)</span>
+                <span className="home-hint">Sends from {REPLY_FROM} in your Gmail Reply design, so it’s in Sent mail too.</span>
+                <a className="studio-button studio-button-secondary" href={gmailComposeUrl({ to: thread.conversation.email, subject: subject || replySubject(latest.topic), body })} target="_blank" rel="noopener noreferrer" onClick={() => replyOpened("plain")}>
+                  <Icon name="mail" /> Open in Gmail<span className="visually-hidden"> (opens a new tab)</span>
                 </a>
+                <button type="submit" className="studio-button" disabled={busy || !body.trim() || body.trim() === `Hi ${who},`}>
+                  <Icon name="send" /> Send
+                </button>
               </div>
-            </div>
+            </form>
           ) : null}
 
           {mode === "template" ? (
@@ -345,7 +426,7 @@ export function OwnerMessenger() {
       <div className="msgr-bar">
         <div className="msgr-views" role="group" aria-label="Show">
           {views.map(({ value, label }) => (
-            <button key={value} type="button" data-view={value} aria-pressed={view === value} onClick={() => pickView(value)}>
+            <button key={value} type="button" data-view={value} aria-pressed={view === value} aria-describedby={value === "open" ? undefined : `msgr-hint-${value}`} onClick={() => pickView(value)}>
               {label}{value === "new" && counts.new ? <span className="msgr-vcount"> {counts.new}</span> : null}
             </button>
           ))}
@@ -362,6 +443,14 @@ export function OwnerMessenger() {
         </form>
       </div>
 
+      {/* What each status means, read with its view button (STATUS_HINTS). */}
+      <div hidden>{INQUIRY_STATUSES.map((status) => <span key={status} id={`msgr-hint-${status}`}>{STATUS_HINTS[status]}</span>)}</div>
+      {autoAck !== null ? (
+        <label className="msgr-auto">
+          <input type="checkbox" checked={autoAck} onChange={(event) => void toggleAutoAck(event.currentTarget.checked)} />
+          <span>Automatic replies: confirm Contact-form messages right away, and send “Message received” to emails left unopened for 10 minutes</span>
+        </label>
+      ) : null}
       <p className="home-status" role="status" aria-live="polite">{message}</p>
 
       {items.length ? (
@@ -373,7 +462,7 @@ export function OwnerMessenger() {
               <li key={item.email} className={`msgr-conv msgr-st-${item.status}${open ? " is-open" : ""}`}>
                 <button type="button" className="msgr-head" aria-expanded={open} aria-controls={bodyId}
                   ref={(node) => { if (node) heads.current.set(item.email, node); else heads.current.delete(item.email); }}
-                  onClick={() => toggle(item.email)}>
+                  onClick={() => toggle(item)}>
                   <span className="msgr-avatar" aria-hidden="true">{initials(item.name)}</span>
                   <span className="msgr-main">
                     <span className="msgr-top">

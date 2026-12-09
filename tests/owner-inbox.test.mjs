@@ -1,10 +1,10 @@
 /**
  * Owner inbox (#167): authorization, validation, spam and abuse controls,
  * persistence, retention, and that the public API never returns stored data.
- * D1 is stood in for by Node's built-in SQLite running the real migration.
+ * D1 is stood in for by Node's built-in SQLite running the real migrations in order.
  */
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { CONSENT_VERSION, REPLY_FROM, applyInquiryForm, monthsBefore, replyComposeUrl, validateSubmission } from '../lib/inquiry-content.ts';
@@ -15,7 +15,8 @@ import { isStudioAppRoute } from '../lib/studio-routes.ts';
 import { siteSource } from "./site-page-source.mjs";
 
 const site = 'https://www.gemsforge.com';
-const migration = await readFile(new URL('../migrations/0001_inquiries.sql', import.meta.url), 'utf8');
+const migrationsDir = new URL('../migrations/', import.meta.url);
+const migrations = await Promise.all((await readdir(migrationsDir)).filter((name) => name.endsWith('.sql')).sort().map((name) => readFile(new URL(name, migrationsDir), 'utf8')));
 const owner = { 'oai-authenticated-user-id': 'owner', 'oai-authenticated-user-email': 'diamondbrown79@gmail.com', Origin: site };
 const other = { 'oai-authenticated-user-id': 'other', 'oai-authenticated-user-email': 'other@example.com', Origin: site };
 
@@ -23,7 +24,7 @@ const other = { 'oai-authenticated-user-id': 'other', 'oai-authenticated-user-em
 function fakeD1() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec('PRAGMA foreign_keys = ON;');
-  sqlite.exec(migration);
+  for (const sql of migrations) sqlite.exec(sql);
   const statement = (sql, args = []) => ({
     bind: (...values) => statement(sql, values),
     first: async () => sqlite.prepare(sql).get(...args) ?? null,
