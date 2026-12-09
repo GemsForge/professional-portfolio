@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { DEFAULT_HOMEPAGE_CONTENT, applyHomepageContent } from "../lib/homepage-content.ts";
-import { escapeHtml, fieldLabel, fillTemplate, imageAltSentinel, imageSentinel, imageSrcSentinel, itemSentinel, listSentinel, sentinel } from "../lib/page-content.ts";
+import { escapeHtml, fieldLabel, fillTemplate, imageAltSentinel, imageSentinel, imageSrcSentinel, itemSentinel, listSentinel, sectionSentinel, sentinel } from "../lib/page-content.ts";
 
 /**
  * Folders compiled for the case studies: the components with their `index.ts`
@@ -244,6 +244,59 @@ function findImageRegion(without, withImage) {
   return { start, endFromEnd, empty: without.slice(start, without.length - endFromEnd), filled: withImage.slice(start, withImage.length - endFromEnd) };
 }
 
+const VOID_ELEMENTS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+
+/** True when every element opened in `markup` is closed in it, and none is closed that it did not open. */
+function isBalanced(markup) {
+  let depth = 0;
+  for (const [, closing, name, selfClosing] of markup.matchAll(/<(\/?)([a-zA-Z][\w-]*)[^>]*?(\/?)>/g)) {
+    if (selfClosing || VOID_ELEMENTS.has(name.toLowerCase())) continue;
+    depth += closing ? -1 : 1;
+    if (depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+/**
+ * Moves the chunk `[start, end)` of `html` to where it is a run of whole
+ * elements. A removed chunk found by comparing two renders can be "rotated":
+ * `<a>x</a>` taken out of `…</a><a>x</a><a>…` is just as well `a>x</a><`. Any
+ * rotation removes the same text, so the nearest one that is a balanced run of elements (every
+ * tag it opens is closed inside it) in normal page text is the real one.
+ *
+ * @returns {{ start: number, end: number } | null} Null when no rotation is a run of whole elements.
+ */
+function settleChunk(html, start, end) {
+  const whole = (s, e) => html[s] === "<" && html[s + 1] !== "/" && html[e - 1] === ">" && inPageText(html, s) && inPageText(html, e) && isBalanced(html.slice(s, e));
+  if (whole(start, end)) return { start, end };
+  // Rotating left by one is valid while the character before the chunk equals its last; right, while its first equals the one after.
+  for (let s = start, e = end; s > 0 && html[s - 1] === html[e - 1];) { s -= 1; e -= 1; if (whole(s, e)) return { start: s, end: e }; }
+  for (let s = start, e = end; e < html.length && html[s] === html[e];) { s += 1; e += 1; if (whole(s, e)) return { start: s, end: e }; }
+  return null;
+}
+
+/**
+ * Finds what `full` has that `without` lacks, when that is one or two runs of
+ * whole elements (#258): a section left out of a page disappears from the
+ * page body and from its navigation.
+ *
+ * @returns {{ start: number, end: number }[] | null} The removed chunks as offsets in `full`, in page order; null if they cannot be found.
+ */
+function removedChunks(full, without) {
+  const removed = full.length - without.length;
+  if (removed <= 0) return null;
+  let prefix = 0;
+  while (prefix < without.length && full[prefix] === without[prefix]) prefix += 1;
+  let suffix = 0;
+  while (suffix < without.length - prefix && full[full.length - 1 - suffix] === without[without.length - 1 - suffix]) suffix += 1;
+  // What `without` keeps between the two chunks; with nothing there, one chunk was removed.
+  const middle = without.slice(prefix, without.length - suffix);
+  const at = middle ? full.indexOf(middle, prefix) : prefix + removed;
+  if (at < prefix || at - prefix > removed) return null;
+  const chunks = [[prefix, at], [at + middle.length, full.length - suffix]].filter(([start, end]) => end > start).map(([start, end]) => settleChunk(full, start, end));
+  return chunks.every(Boolean) ? chunks : null;
+}
+
 /** Probe text for item `index`'s `sub` field while finding a list's pattern; never valid page text. */
 const probeText = (index, sub) => `${index}.${sub}`;
 const PROBE_PATTERN = /(\d+)\.([^]*)/g;
@@ -359,7 +412,7 @@ export async function renderSitePages(projects) {
     const { SITE_PAGES, PAGE_LAYOUTS } = await import(pathToFileURL(path.join(outDir, "components/pages/index.js")).href);
     const pages = new Map();
     // Layouts for Studio-created pages (#258) are rendered like pages, at their stand-in route, and marked.
-    const layouts = Object.entries(PAGE_LAYOUTS).map(([id, layout]) => [layout.route, { ...layout.entry, images: layout.images, layout: { id, name: layout.name, card: layout.card, choice: layout.choice } }]);
+    const layouts = Object.entries(PAGE_LAYOUTS).map(([id, layout]) => [layout.route, { ...layout.entry, images: layout.images, sections: layout.sections, layout: { id, name: layout.name, card: layout.card, choice: layout.choice } }]);
     for (const [route, entry] of [...Object.entries(SITE_PAGES), ...layouts]) {
       const render = (content) => {
         let html = restoreHtmlComments(stripImagePreloads(renderToStaticMarkup(entry.render(content, projects))));
@@ -395,6 +448,8 @@ export async function renderSitePages(projects) {
       // An image the layout always shows is a placeholder in its `<img>`; an optional one is a region, cut out below.
       declaredImages.forEach((image, index) => { if (!image.optional) base = withImagePlaceholders(base, image, index); });
       let template = render(base);
+      /** The page with every placeholder, before any region is cut out; section offsets are measured in it. */
+      const baseRender = template;
       const lists = [];
       const regions = [];
       const images = declaredImages.map((image, index) => {
@@ -424,14 +479,71 @@ export async function renderSitePages(projects) {
         if (next && region.end > next.start) throw new Error(`Two editable regions overlap on ${route}.`);
         template = template.slice(0, region.start) + region.token + template.slice(region.end);
       });
-      const shape = { fields, lists, images };
-      if (fillTemplate(template, shape) !== html) throw new Error(`The editable template for ${route} does not reproduce the page.`);
+      // Whole sections the owner can show, hide, and reorder (#258), declared by a layout. Each section's
+      // markup in every place it appears (its navigation link, the section itself) becomes a part of its
+      // own, and each run of parts one placeholder.
+      const sectionSets = [];
+      /** The content a new page of this layout shows: for a section layout, only the sections shown at first. */
+      let shownContent = entry.content;
+      if (entry.sections) {
+        const { key, label, path: sectionsPath, name, shown } = entry.sections;
+        const all = valueAt(entry.content, sectionsPath.split("."));
+        const inBase = valueAt(base, sectionsPath.split("."));
+        const ids = all.map((section) => section.id);
+        if (new Set(ids).size !== ids.length || ids.some((id) => typeof id !== "string" || !id)) throw new Error(`Every section on ${route} needs its own id.`);
+        const chunks = inBase.map((_section, index) => removedChunks(baseRender, render(withValue(base, sectionsPath, inBase.filter((_other, other) => other !== index)))));
+        const regionCount = chunks[0]?.length;
+        if (!regionCount || chunks.some((found) => found?.length !== regionCount)) throw new Error(`The sections on ${route} do not each render as the same whole elements.`);
+        /** An offset in `baseRender` as an offset in `template`, now that the list and image regions before it are cut. */
+        const inTemplate = (position) => {
+          let shift = 0;
+          for (const region of regions) {
+            if (region.end <= position) shift += region.end - region.start - region.token.length;
+            else if (region.start < position) throw new Error(`A section on ${route} starts or ends inside an editable region.`);
+          }
+          return position - shift;
+        };
+        const parts = all.map(() => []);
+        for (let region = regionCount - 1; region >= 0; region -= 1) {
+          chunks.forEach((found, index) => {
+            if (index && chunks[index - 1][region].end !== found[region].start) throw new Error(`The sections on ${route} are not next to each other.`);
+            parts[index][region] = template.slice(inTemplate(found[region].start), inTemplate(found[region].end));
+          });
+          template = template.slice(0, inTemplate(chunks[0][region].start)) + sectionSentinel(0, region) + template.slice(inTemplate(chunks.at(-1)[region].end));
+        }
+        sectionSets.push({
+          key,
+          group: "Sections",
+          label,
+          noun: "section",
+          hiddenByDefault: ids.slice(shown),
+          cards: all.map((section, index) => {
+            const prefix = `${sectionsPath}.${index}.`;
+            const nameField = `${prefix}${name}`;
+            return { id: section.id, name: section[name], ...(fields.some((field) => field.key === nameField) ? { nameField } : {}), prefix, parts: parts[index] };
+          }),
+        });
+        shownContent = withValue(entry.content, sectionsPath, all.slice(0, shown));
+      }
+      const served = shownContent === entry.content ? html : render(shownContent);
+      const shape = { fields, lists, images, sectionSets };
+      if (fillTemplate(template, shape) !== served) throw new Error(`The editable template for ${route} does not reproduce the page.`);
+      // Any arrangement of sections must give exactly what the component renders for those sections in that order.
+      if (entry.sections) {
+        const { key, path: sectionsPath } = entry.sections;
+        const all = valueAt(entry.content, sectionsPath.split("."));
+        const order = all.map((section) => section.id).reverse();
+        for (const hidden of [[], [order[0], order.at(-2)]]) {
+          const expected = render(withValue(entry.content, sectionsPath, [...all].reverse().filter((section) => !hidden.includes(section.id))));
+          if (fillTemplate(template, shape, { [key]: { order, hidden } }) !== expected) throw new Error(`The section template for ${route} does not reproduce the page when sections are rearranged.`);
+        }
+      }
       // With an image chosen, the template must give exactly what the component renders for that image.
       declaredImages.forEach((image) => {
-        const expected = render(withValue(withValue(entry.content, image.src, PROBE_IMAGE.src), image.alt, PROBE_IMAGE.alt));
+        const expected = render(withValue(withValue(shownContent, image.src, PROBE_IMAGE.src), image.alt, PROBE_IMAGE.alt));
         if (fillTemplate(template, shape, { [image.key]: PROBE_IMAGE }) !== expected) throw new Error(`The ${image.key} image template for ${route} does not reproduce the page.`);
       });
-      pages.set(route, { html, template, fields, lists, ...(images.length ? { images } : {}), ...(entry.layout ? { layout: entry.layout } : {}) });
+      pages.set(route, { html: served, template, fields, lists, ...(images.length ? { images } : {}), ...(sectionSets.length ? { sectionSets } : {}), ...(entry.layout ? { layout: entry.layout } : {}) });
     }
     return pages;
   });

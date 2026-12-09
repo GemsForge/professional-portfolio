@@ -129,7 +129,7 @@ interface ResolvedPage {
 /** The editable definition of a created page: its layout's fields and lists at its own route. */
 function storedDefinition(stored: StoredPage): ResolvedPage {
   const layout = TEMPLATES.layouts[stored.layout];
-  return { page: { route: stored.route, name: stored.name, fields: layout.fields, lists: layout.lists, ...(layout.images ? { images: layout.images } : {}) }, template: layoutTemplate(layout, stored.route), stored };
+  return { page: { route: stored.route, name: stored.name, fields: layout.fields, lists: layout.lists, ...(layout.images ? { images: layout.images } : {}), ...(layout.sectionSets ? { sectionSets: layout.sectionSets } : {}) }, template: layoutTemplate(layout, stored.route), stored };
 }
 
 /** True when `route` could belong to a created page: a layout's prefix plus one slug. Cheap, with no storage read. */

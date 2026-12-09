@@ -30,7 +30,11 @@ export interface CaseStudyLayoutContent {
     /** Second fact chip; on the Projects card each part between " · " becomes a tag. */
     primaryTools: string;
   };
-  /** A fixed set of sections: their ids anchor the "On this page" links. */
+  /**
+   * Every section a created case study can have, spares included: the layout
+   * (`PAGE_LAYOUTS`) says how many show at first, and the owner shows, hides,
+   * and reorders them in Studio. Their ids anchor the "On this page" links.
+   */
   sections: CaseStudyLayoutSection[];
 }
 
@@ -76,5 +80,12 @@ export const caseStudyBlueprint: CaseStudyLayoutContent = {
       title: "What changed",
       blocks: ["What is better now, with a number or example if you have one.", "What you would do next."],
     },
+    // Spare sections, hidden until the owner shows one in the editor's Sections panel.
+    ...[5, 6, 7, 8].map((number) => ({
+      id: `section-${number}`,
+      nav: "New section",
+      title: "New section heading",
+      blocks: ["What this section covers."],
+    })),
   ],
 };

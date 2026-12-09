@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { IMAGE_ATTRIBUTE, PAGE_LIST_MAX, fillImageForEditing, layoutPrefix, layoutTemplate, cardArrangement, cardSetSentinel, cardsHtml, escapeHtml, fieldLabel, fillListForEditing, fillTemplate, fillTemplateForEditing, itemSentinel, listSentinel, pageStorageId, sameListItems, samePageValues, sentinel, usablePageValues, validatePageValues } from '../lib/page-content.ts';
+import { IMAGE_ATTRIBUTE, PAGE_LIST_MAX, fillImageForEditing, fillSectionsForEditing, hiddenSectionPrefixes, layoutPrefix, layoutTemplate, cardArrangement, cardSetSentinel, cardsHtml, escapeHtml, fieldLabel, fillListForEditing, fillTemplate, fillTemplateForEditing, itemSentinel, listSentinel, pageStorageId, sameListItems, samePageValues, sentinel, usablePageValues, validatePageValues } from '../lib/page-content.ts';
 import { PUBLISHED_PAGE_CACHE_MS, isStoredPageRoute, pageContentRequest, createdProjectCard, publishedCreatedPages, publishedPageText, storedPageResponse, workIndexWithCreatedPages } from '../lib/page-content-server.ts';
 import { SITE_CONFIG } from '../lib/site-config.mjs';
 import { PROJECT_FOCUS_LABELS, renderProjectCard } from '../scripts/project-catalog.mts';
@@ -709,7 +709,9 @@ test('the case study and text layouts are templates built from the existing page
   for (const part of ['class="case-banner"', 'class="case-nav"', '<article class="case-content">', '<nav class="next-project" aria-label="Project navigation"><a href="/portfolio/projects/">All projects</a></nav>']) assert.ok(study.includes(part), part);
   assert.match(study, /<title>New project · Diamond Brown<\/title>/);
   assert.match(study, /<a href="#overview">Overview<\/a><a href="#problem">Problem<\/a><a href="#approach">Approach<\/a><a href="#outcome">Outcome<\/a>/);
-  assert.deepEqual(caseStudy.lists.map((list) => list.key), [0, 1, 2, 3].map((index) => `sections.${index}.blocks`));
+  // Four sections show at first; four spares carry their own text too.
+  assert.deepEqual(caseStudy.lists.map((list) => list.key), [0, 1, 2, 3, 4, 5, 6, 7].map((index) => `sections.${index}.blocks`));
+  assert.doesNotMatch(study, /section-5|New section/);
   // The name fills the title, the breadcrumb, and the heading from one field.
   const renamed = fillTemplate(layoutTemplate(caseStudy, '/portfolio/projects/acme/'), caseStudy, { 'project.name': 'Acme <CLI>' });
   assert.equal(renamed.split('Acme &lt;CLI&gt;').length - 1, study.split('New project').length - 1);
@@ -952,4 +954,90 @@ test('a chosen image must be a published library image, and shows on the page an
   assert.doesNotMatch(careerHtml.split('<main')[1], /<svg/);
   const work = await workIndexWithCreatedPages(env, pages['/work/'], (now += 60_000));
   assert.ok(work.includes(`<a href="/work/acme/" class="project-visual" tabindex="-1" aria-hidden="true"><img src="${mediaSrc(1)}" alt="" loading="lazy"></a>`));
+});
+
+const sectionSet = caseStudy.sectionSets[0];
+const sectionIds = sectionSet.cards.map((section) => section.id);
+/** The section ids a filled case study shows, read from its "On this page" links and from its sections. */
+const sectionsShown = (html) => [[...html.split('class="case-nav"')[1].split('</aside>')[0].matchAll(/<a href="#([\w-]+)">/g)].map((match) => match[1]), [...html.matchAll(/<section id="([\w-]+)">/g)].map((match) => match[1])];
+
+test('a case study has spare sections that can be shown, hidden, and reordered', () => {
+  assert.deepEqual([sectionSet.key, sectionSet.noun, sectionSet.hiddenByDefault], ['sectionOrder', 'section', ['section-5', 'section-6', 'section-7', 'section-8']]);
+  assert.deepEqual(sectionIds, ['overview', 'problem', 'approach', 'outcome', 'section-5', 'section-6', 'section-7', 'section-8']);
+  sectionSet.cards.forEach((section, index) => {
+    assert.deepEqual([section.prefix, section.nameField, section.parts.length], [`sections.${index}.`, `sections.${index}.nav`, 2]);
+    assert.match(section.parts[0], new RegExp(`^<a href="#${section.id}">[^<]*</a>$`));
+    assert.match(section.parts[1], new RegExp(`^<section id="${section.id}">[^]*</section>$`));
+  });
+  const fill = (values) => fillTemplate(caseStudy.template, caseStudy, values);
+  const first = ['overview', 'problem', 'approach', 'outcome'];
+  assert.deepEqual(sectionsShown(fill({})), [first, first]);
+  assert.deepEqual(cardArrangement(sectionSet, {}), { order: sectionIds, hidden: sectionSet.hiddenByDefault });
+
+  // Adding a section shows a spare where it was moved to, in the links and in the page, with its own text.
+  const order = ['overview', 'section-5', 'problem', 'outcome', 'approach', 'section-6', 'section-7', 'section-8'];
+  const hidden = ['problem', 'section-6', 'section-7', 'section-8'];
+  const shown = ['overview', 'section-5', 'outcome', 'approach'];
+  const html = fill({ sectionOrder: { order, hidden }, 'sections.4.nav': 'Results & <numbers>', 'sections.4.title': 'What we measured', 'sections.4.blocks': ['One.', 'Two.'], 'sections.1.title': 'Kept while hidden' });
+  assert.deepEqual(sectionsShown(html), [shown, shown]);
+  assert.ok(html.includes('<a href="#section-5">Results &amp; &lt;numbers&gt;</a>'));
+  assert.ok(html.includes('<section id="section-5"><h2>What we measured</h2><p>One.</p><p>Two.</p></section>'));
+  // A hidden section leaves nothing behind, not even its edited text.
+  assert.doesNotMatch(html, /Kept while hidden|The problem|[-]/);
+  // Everything shown, and a single section, both fill cleanly.
+  assert.deepEqual(sectionsShown(fill({ sectionOrder: { order: sectionIds, hidden: [] } }))[1], sectionIds);
+  assert.deepEqual(sectionsShown(fill({ sectionOrder: { order: sectionIds, hidden: sectionIds.slice(1) } })), [['overview'], ['overview']]);
+
+  // The editor leaves a hidden section's text out of its panels, by these prefixes.
+  assert.deepEqual(hiddenSectionPrefixes(caseStudy, {}), ['sections.4.', 'sections.5.', 'sections.6.', 'sections.7.']);
+  assert.deepEqual(hiddenSectionPrefixes(caseStudy, { sectionOrder: { order, hidden } }), ['sections.1.', 'sections.5.', 'sections.6.', 'sections.7.']);
+  assert.deepEqual(hiddenSectionPrefixes(about, {}), []);
+
+  // The edit preview marks both places, and each can be drawn again on its own with the lists inside it.
+  const editing = fillTemplateForEditing(caseStudy.template, caseStudy, { sectionOrder: { order, hidden } });
+  for (const region of [0, 1]) {
+    const drawn = fillSectionsForEditing(sectionSet, region, caseStudy, { sectionOrder: { order, hidden } });
+    assert.ok(editing.includes(`<!--page-list:sectionOrder#${region}-->${drawn}<!--/page-list:sectionOrder#${region}-->`), String(region));
+  }
+  assert.ok(editing.includes('<section id="section-5"><h2><span data-page-field="sections.4.title">New section heading</span></h2><!--page-list:sections.4.blocks-->'));
+  assert.ok(!fill({}).includes('page-list'));
+});
+
+test('a section arrangement is validated like a card arrangement and keeps one section shown', () => {
+  const check = (value, options) => validatePageValues({ sectionOrder: value }, caseStudy, options);
+  const order = [...sectionIds].reverse();
+  assert.deepEqual(check({ order, hidden: ['overview'] }), { ok: true, values: { sectionOrder: { order, hidden: ['overview'] } } });
+  // The starting arrangement stores nothing.
+  assert.deepEqual(check({ order: sectionIds, hidden: sectionSet.hiddenByDefault }), { ok: true, values: {} });
+  for (const bad of [{ order: sectionIds, hidden: sectionIds }, { order: sectionIds.slice(1), hidden: [] }, { order: [...sectionIds, 'extra'], hidden: [] }, { order: sectionIds, hidden: ['nope'] }, { order: [...sectionIds.slice(1), 'problem'], hidden: [] }, 'overview', ['overview'], null]) {
+    const result = check(bad);
+    assert.equal(result.ok, false, JSON.stringify(bad));
+    assert.match(result.errors[0].message, /^Sections: Sections on this page/);
+  }
+  assert.match(check({ order: sectionIds, hidden: sectionIds }).errors[0].message, /keep at least one section shown/);
+  // A stored arrangement is fitted to today's sections: unknown ids go, and a spare it never listed stays hidden.
+  const stored = check({ order: ['gone', 'problem', 'overview', 'approach', 'outcome'], hidden: ['gone'] }, { stored: true });
+  assert.deepEqual(stored.values.sectionOrder, { order: ['problem', 'overview', 'approach', 'outcome', 'section-5', 'section-6', 'section-7', 'section-8'], hidden: sectionSet.hiddenByDefault });
+  // Other layouts and code-defined pages have no sections to arrange.
+  assert.equal(validatePageValues({ sectionOrder: { order: [], hidden: [] } }, about).ok, false);
+  assert.equal(templates.layouts.career.sectionSets, undefined);
+});
+
+test('a created case study is served with the sections its owner arranged', async () => {
+  const env = { BUCKET: new Bucket() };
+  const route = '/portfolio/projects/acme-cli/';
+  await create(env, { layout: 'case-study', slug: 'acme-cli', name: 'Acme CLI', choice: 'automation' });
+  const state = await (await call(env, pageApi(route))).json();
+  assert.deepEqual(state.page.sectionSets[0].cards.map((section) => section.id), sectionIds);
+  const order = ['outcome', 'overview', 'section-5', 'problem', 'approach', 'section-6', 'section-7', 'section-8'];
+  const hidden = ['problem', 'approach', 'section-6', 'section-7', 'section-8'];
+  assert.equal((await save(env, { sectionOrder: { order, hidden: order } }, route)).status, 400);
+  const { draft } = await (await save(env, { 'project.name': 'Acme CLI', sectionOrder: { order, hidden }, 'sections.4.nav': 'Numbers', 'sections.4.title': 'By the numbers' }, route)).json();
+  assert.equal((await call(env, pageApi(route, 'publish'), { method: 'POST', body: { savedAt: draft.savedAt } })).status, 200);
+  const html = await (await storedPageResponse(env, route, Date.now() + 60_000)).text();
+  assert.deepEqual(sectionsShown(html), [['outcome', 'overview', 'section-5'], ['outcome', 'overview', 'section-5']]);
+  assert.ok(html.includes('<a href="#section-5">Numbers</a>') && html.includes('<section id="section-5"><h2>By the numbers</h2>'));
+  assert.doesNotMatch(html, /page-list|[-]/);
+  const preview = await (await call(env, `${pageApi(route, 'preview')}&source=draft&mode=edit`)).text();
+  assert.ok(preview.includes('<!--page-list:sectionOrder#0--><a href="#outcome">'));
 });

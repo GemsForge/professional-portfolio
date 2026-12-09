@@ -58,6 +58,13 @@ export interface PageLayoutEntry {
    */
   images?: { key: string; label: string; src: string; alt: string; optional?: boolean }[];
   /**
+   * A content array of whole sections the owner can show, hide, and reorder:
+   * `path` is the array, `name` the item field that names a section in the
+   * editor, and `shown` how many (from the start) a new page shows. The rest
+   * are spares. Each item needs a unique `id`.
+   */
+  sections?: { key: string; label: string; path: string; name: string; shown: number };
+  /**
    * A choice made once in the "New page" form. `focus` is the Projects page
    * filter a case study belongs to; the build supplies its options from the
    * project catalog.
@@ -90,6 +97,7 @@ export const PAGE_LAYOUTS: Record<string, PageLayoutEntry> = {
       imageSlot: "project.image",
     },
     images: [{ key: "project.image", label: "Project image", src: "project.image", alt: "project.imageAlt" }],
+    sections: { key: "sectionOrder", label: "Sections on this page", path: "sections", name: "nav", shown: 4 },
     choice: "focus",
   },
   // A text page lives at the top level, so its address is also checked against reserved names.

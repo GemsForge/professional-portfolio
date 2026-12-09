@@ -333,11 +333,11 @@ const sitePages = await renderSitePages(PROJECTS);
 const pageTemplates = { pages: [], routes: {}, layouts: {}, builtRoutes: [], reservedSegments: [] };
 /** Card sets cut out of a page's template, by the page's base route. */
 const pageCardSets = new Map();
-for (const [baseRoute, { html, template, fields, lists, images, layout }] of sitePages) {
+for (const [baseRoute, { html, template, fields, lists, images, sectionSets, layout }] of sitePages) {
   // A layout for Studio-created pages (#258) is a template only: never a served page or a sitemap entry.
   if (layout) {
     const built = buildSitePage(baseRoute, template);
-    if (fillTemplate(built, { fields, lists, images }) !== buildSitePage(baseRoute, html)) throw new Error(`The ${layout.id} layout template changed during the build transforms.`);
+    if (fillTemplate(built, { fields, lists, images, sectionSets }) !== buildSitePage(baseRoute, html)) throw new Error(`The ${layout.id} layout template changed during the build transforms.`);
     if (layout.card?.imageSlot && !images?.some((image) => image.key === layout.card.imageSlot)) throw new Error(`The ${layout.id} layout's card uses an unknown image "${layout.card.imageSlot}".`);
     // The Worker swaps the stand-in route for the new page's own, so the stand-in must only ever appear as that whole route.
     const slug = baseRoute.split("/").at(-2);
@@ -347,7 +347,7 @@ for (const [baseRoute, { html, template, fields, lists, images, layout }] of sit
     if (missing.length) throw new Error(`The ${layout.id} layout's card uses unknown field(s): ${missing.join(", ")}.`);
     const choice = layout.choice ? LAYOUT_CHOICES[layout.choice] : undefined;
     if (layout.choice && !choice) throw new Error(`The ${layout.id} layout asks for an unknown choice "${layout.choice}".`);
-    pageTemplates.layouts[layout.id] = { name: layout.name, route: baseRoute, template: built, fields, lists, ...(images ? { images } : {}), ...(layout.card ? { card: layout.card } : {}), ...(choice ? { choice } : {}) };
+    pageTemplates.layouts[layout.id] = { name: layout.name, route: baseRoute, template: built, fields, lists, ...(images ? { images } : {}), ...(sectionSets ? { sectionSets } : {}), ...(layout.card ? { card: layout.card } : {}), ...(choice ? { choice } : {}) };
     continue;
   }
   // The alias points search engines at the homepage, so the two URLs are not indexed as duplicates.

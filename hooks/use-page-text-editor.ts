@@ -88,7 +88,7 @@ function textFor(page: EditablePage, values: PageValues): PageValues {
   return Object.fromEntries([
     ...page.fields.map((field) => [field.key, fieldText(field, values)]),
     ...page.lists.map((list) => [list.key, shapedItems(list, listItems(list, values))]),
-    ...(page.cardSets ?? []).map((set) => [set.key, cardArrangement(set, values)]),
+    ...[...(page.cardSets ?? []), ...(page.sectionSets ?? [])].map((set) => [set.key, cardArrangement(set, values)]),
     // An image slot with nothing chosen and no image of its own (a drawing) has no entry.
     ...(page.images ?? []).flatMap((image) => { const value = imageValue(image, values); return value ? [[image.key, value]] : []; }),
   ]);
@@ -99,7 +99,8 @@ function editsIn(page: EditablePage, text: PageValues): PageValues {
   return Object.fromEntries([
     ...page.fields.filter((field) => fieldText(field, text) !== field.default).map((field) => [field.key, fieldText(field, text)]),
     ...page.lists.filter((list) => !sameListItems(listItems(list, text), list.default)).map((list) => [list.key, listItems(list, text)]),
-    ...(page.cardSets ?? []).filter((set) => !sameArrangement(cardArrangement(set, text), cardArrangement(set, {}))).map((set) => [set.key, cardArrangement(set, text)]),
+    // Card sets and section sets are both stored as an arrangement, and only when it differs from the built-in one.
+    ...[...(page.cardSets ?? []), ...(page.sectionSets ?? [])].filter((set) => !sameArrangement(cardArrangement(set, text), cardArrangement(set, {}))).map((set) => [set.key, cardArrangement(set, text)]),
     ...(page.images ?? []).filter((image) => !sameImage(imageValue(image, text), image.default)).map((image) => [image.key, imageValue(image, text)]),
   ]);
 }
@@ -206,7 +207,7 @@ export function usePageTextEditor(route: string) {
     return () => { active = false; };
   }, [hasImages]);
 
-  /** Replaces a card set's arrangement (reorder, hide, show, reset). */
+  /** Replaces a card set's or section set's arrangement (reorder, hide, show, reset). */
   const updateCards = useCallback((key: string, arrangement: PageCardArrangement) => setText((current) => ({ ...current, [key]: arrangement })), []);
 
   /** Sets one item's text; `sub` is the card field, or "" in a list of plain strings. */
