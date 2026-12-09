@@ -137,7 +137,12 @@ function parseCursor(value: string | null): { createdAt: string; id: string } | 
  * honeypot gets the normal success reply so bots learn nothing, but nothing
  * is stored. `fetchImpl` is injectable for tests.
  */
-export async function inquiryPublicRequest(request: Request, env: InquiryEnv, now = new Date(), fetchImpl: typeof fetch = (...args) => fetch(...args)): Promise<Response> {
+/**
+ * Public Contact form handler. `afterAccept`, when given, runs with the
+ * stored submission once it is saved; the Worker uses it to email the
+ * Messenger's confirmation in the background (#251).
+ */
+export async function inquiryPublicRequest(request: Request, env: InquiryEnv, now = new Date(), fetchImpl: typeof fetch = (...args) => fetch(...args), afterAccept?: (submission: { email: string; name: string; topic: string }) => void): Promise<Response> {
   if (request.method !== "POST") return publicJson({ error: "Method not allowed." }, 405);
   if (!inquiriesEnabled(env)) return publicJson({ error: UNAVAILABLE }, 503);
   const db = env.INQUIRIES_DB!;
@@ -174,6 +179,7 @@ export async function inquiryPublicRequest(request: Request, env: InquiryEnv, no
       VALUES (?, ?, ?, 'site-contact', ?, ?, ?, ?, ?, ?, ${INBOUND_STATUS_SQL}, '', ?)`).bind(id, at, at, name, email, topic, message, at, CONSENT_VERSION, email, at),
     db.prepare("INSERT INTO inquiry_events (inquiry_id, at, kind, detail) VALUES (?, ?, 'received', 'Contact form')").bind(id, at),
   ]);
+  afterAccept?.({ email, name, topic });
   return accepted;
 }
 

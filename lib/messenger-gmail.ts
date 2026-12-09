@@ -38,7 +38,7 @@ import type { InquiryEnv } from "./inquiry-server.ts";
 import { INBOUND_STATUS_SQL, OPEN_STATUSES, REPLY_LIMIT, adoptThread, autoAckEnabled, recordReply } from "./messenger-status.ts";
 import { REPLY_TEMPLATE_SUBJECT, fillReplyTemplate, templateReplyMime, type InlinePart, type ReplyTemplate } from "./messenger-reply-template.ts";
 import {
-  ACK_TIMING, AUTO_ACK, DEFAULT_GMAIL_LABEL, EMAIL_CONSENT, ackText, replySubjectFor, EMAIL_RATE_LIMIT, GMAIL_QUERY, GMAIL_RAW_LIMIT, GMAIL_SYNC_BATCH, SUBJECT_LIMIT,
+  ACK_TIMING, AUTO_ACK, DEFAULT_GMAIL_LABEL, FORM_CONFIRMATIONS, FORM_CONFIRMATION_LIMITS, EMAIL_CONSENT, ackText, replySubjectFor, EMAIL_RATE_LIMIT, GMAIL_QUERY, GMAIL_RAW_LIMIT, GMAIL_SYNC_BATCH, SUBJECT_LIMIT,
   inboundEmailRecord, type ParsedEmail,
 } from "./messenger-content.ts";
 
@@ -302,6 +302,41 @@ export async function syncMessengerGmail(env: MessengerGmailEnv, now = new Date(
   const acknowledged = await autoAcknowledge(db, env, fetcher, budget, token, now, parse);
   if (acknowledged) result.acknowledged = acknowledged;
   return result;
+}
+
+/**
+ * Emails the person who just sent the Contact form a confirmation for their
+ * topic ({@link FORM_CONFIRMATIONS}) from the owner's Gmail, in the Reply
+ * design, like the Capital Tax Pros contact confirmation. It starts the Gmail
+ * thread later replies join, and shows in the Messenger thread as an
+ * automatic reply (the status stays New). Skipped when Gmail is not
+ * connected, automatic replies are switched off, this address got mail from
+ * the Messenger in the last day, or `FORM_CONFIRMATION_LIMITS.perDay` were
+ * already sent. Runs after the form has answered (`waitUntil`); errors are
+ * the caller's to log.
+ */
+export async function confirmContactForm(env: MessengerGmailEnv, submission: { email: string; name: string; topic: string }, now = new Date(), fetcher: Fetcher = (...args) => fetch(...args), parse: Parse = postalParse): Promise<boolean> {
+  const db = env.INQUIRIES_DB;
+  if (!db || !messengerGmailConfigured(env) || !(await autoAckEnabled(db, env.MESSENGER_AUTO_ACK))) return false;
+  const line = FORM_CONFIRMATIONS[submission.topic as keyof typeof FORM_CONFIRMATIONS] ?? FORM_CONFIRMATIONS["Something else"];
+  const since = new Date(now.getTime() - FORM_CONFIRMATION_LIMITS.perAddressHours * 3_600_000).toISOString();
+  const recent = await db.prepare(`SELECT 1 FROM messenger_replies r JOIN inquiries i ON i.id = r.inquiry_id WHERE i.email = ? AND r.at > ? LIMIT 1`).bind(submission.email, since).first();
+  if (recent) return false;
+  const today = await db.prepare("SELECT COUNT(*) AS n FROM messenger_replies WHERE kind = 'auto-ack' AND at > ?").bind(new Date(now.getTime() - 86_400_000).toISOString()).first<{ n: number }>();
+  if (Number(today?.n ?? 0) >= FORM_CONFIRMATION_LIMITS.perDay) return false;
+  const budget = new Budget(8);
+  const token = await accessToken(fetcher, budget, env);
+  let template: ReplyTemplate | null = null;
+  try {
+    template = await loadReplyTemplate(fetcher, budget, token, env, parse);
+  } catch (error) {
+    console.warn("Messenger: the Reply design could not be read; confirming in plain text.", error);
+  }
+  const reply = { to: submission.email, subject: replySubjectFor(submission.topic), text: ackText(submission.name, line), threadId: null };
+  const sent = await sendWithToken(fetcher, budget, token, reply, template);
+  await recordReply(db, submission.email, { subject: reply.subject, body: reply.text, at: now.toISOString(), sourceRef: sent.id ? `gmail:${sent.id}` : null, kind: "auto-ack" }, "Contact form confirmation", now);
+  await adoptThread(db, submission.email, sent.threadId);
+  return true;
 }
 
 /** Encodes a header value as RFC 2047 UTF-8 when it is not plain ASCII. */

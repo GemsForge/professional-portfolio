@@ -88,7 +88,8 @@ export async function recordReply(db: D1Database, email: string, reply: SentRepl
 }
 
 /**
- * Whether the sync sends automatic acknowledgments: the owner's switch on
+ * Whether automatic replies go out (Contact-form confirmations and the
+ * 10-minute email acknowledgment): the owner's switch on
  * the Messenger page (`messenger_settings` key `auto-ack`), on until turned
  * off. The Worker variable `MESSENGER_AUTO_ACK=off` overrides it.
  */

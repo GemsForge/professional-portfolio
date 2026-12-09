@@ -12,14 +12,14 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from '../lib/inquiry-server.ts';
 import { messengerOwnerRequest } from '../lib/messenger-server.ts';
-import { MESSENGER_GOOGLE_SCOPES, draftMime, replyText, storeInboundEmail, syncMessengerGmail } from '../lib/messenger-gmail.ts';
+import { MESSENGER_GOOGLE_SCOPES, confirmContactForm, draftMime, replyText, storeInboundEmail, syncMessengerGmail } from '../lib/messenger-gmail.ts';
 import { REPLY_TEMPLATE_SUBJECT, fillReplyTemplate, textToHtml } from '../lib/messenger-reply-template.ts';
 import { DEFAULT_EMAIL_FIELDS } from '../lib/email-templates.ts';
 import { MESSENGER_CRON } from '../lib/messenger-content.ts';
 import { MESSENGER_CRON as DEPLOY_MESSENGER_CRON, cronsFor } from '../scripts/deploy-target.mjs';
 import { MESSENGER_SCOPES } from '../scripts/google-consent.mjs';
 import {
-  EMAIL_RATE_LIMIT, QUICK_REPLIES, ackText, buildTimeline, conversationStatus, inboundEmailRecord, isAutomatedEmail, templatePrefill, templateReplyUrl,
+  EMAIL_RATE_LIMIT, FORM_CONFIRMATIONS, FORM_CONFIRMATION_LIMITS, QUICK_REPLIES, ackText, buildTimeline, conversationStatus, inboundEmailRecord, isAutomatedEmail, templatePrefill, templateReplyUrl,
 } from '../lib/messenger-content.ts';
 import { LIMITS, REPLY_FROM } from '../lib/inquiry-content.ts';
 import { STUDIO_TOOLS } from '../lib/studio-tools.ts';
@@ -463,6 +463,52 @@ test('new email conversations nobody opened get one automatic acknowledgment aft
   const quiet = fakeGmail();
   assert.equal((await syncMessengerGmail(off, minutes(11), quiet.fetcher)).acknowledged, undefined, 'MESSENGER_AUTO_ACK=off turns it off');
   assert.ok(!quiet.calls.some((c) => c.url.endsWith('/messages/send')));
+});
+
+test('Contact-form senders get a confirmation for their topic right away, like Capital Tax Pros (#251)', async () => {
+  const db = fakeD1();
+  const env = configured(db, grant);
+  const handed = [];
+  const body = { name: 'Ada Client', email: 'ada@example.com', topic: 'A client project', message: 'Rebuild my bakery site.', consent: true, website: '', turnstileToken: 'token' };
+  const post = (extra = {}, ip = '203.0.113.9') => inquiryPublicRequest(new Request(`${site}/api/inquiries`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip, Origin: site }, body: JSON.stringify({ ...body, ...extra }) }), env, new Date('2026-12-02T09:00:00Z'), async () => Response.json({ success: true }), (submission) => handed.push(submission));
+  assert.equal((await post()).status, 200);
+  assert.equal((await post({ consent: false })).status, 422);
+  assert.deepEqual(handed, [{ email: 'ada@example.com', name: 'Ada Client', topic: 'A client project' }], 'only stored submissions are confirmed');
+
+  const gmail = fakeGmail({ template: templateDraft() });
+  assert.equal(await confirmContactForm(env, handed[0], new Date('2026-12-02T09:00:05Z'), gmail.fetcher), true);
+  const send = JSON.parse(gmail.calls.find((c) => c.url.endsWith('/messages/send')).init.body);
+  assert.equal(send.threadId, undefined, 'it starts the thread');
+  const mime = sentMime(gmail);
+  assert.match(mime, /^To: ada@example\.com\r\nSubject: Re: A client project\r\n/);
+  assert.equal(mimePart(mime, 'text/plain'), `Hi Ada,\n\n${FORM_CONFIRMATIONS['A client project']}`);
+  assert.ok(!mime.includes('bakery'), 'their message is not repeated back');
+  assert.match(mimePart(mime, 'text/html'), /REPLY[\s\S]*Thanks for telling me about your project[\s\S]*class="sig"/, 'in the Reply design');
+  const thread = await (await call(env, `/thread?${new URLSearchParams({ email: 'ada@example.com' })}`)).json();
+  assert.equal(thread.conversation.status, 'new', 'you still owe a reply');
+  assert.deepEqual(thread.replies.map((r) => r.kind), ['auto-ack']);
+  assert.equal(db.sqlite.prepare("SELECT source_thread FROM inquiries WHERE email = 'ada@example.com'").get().source_thread, 't1', 'your replies join its thread');
+  for (const topic of Object.keys(FORM_CONFIRMATIONS)) assert.match(FORM_CONFIRMATIONS[topic], /two working days/);
+
+  const again = fakeGmail();
+  assert.equal(await confirmContactForm(env, handed[0], new Date('2026-12-02T15:00:00Z'), again.fetcher), false, 'once per address per day');
+  assert.equal(again.calls.length, 0);
+  assert.equal((await syncMessengerGmail(env, new Date('2026-12-02T09:20:00Z'), fakeGmail().fetcher)).acknowledged, undefined, 'no second, 10-minute acknowledgment');
+
+  await call(env, '/settings', { method: 'PUT', body: { autoAck: false } });
+  await formMessage(env, { email: 'lin@example.com' });
+  const off = fakeGmail();
+  assert.equal(await confirmContactForm(env, { email: 'lin@example.com', name: 'Lin', topic: 'Something else' }, new Date('2026-12-02T10:00:00Z'), off.fetcher), false, 'the automatic replies switch covers it');
+  assert.equal(off.calls.length, 0);
+  assert.equal(await confirmContactForm(configured(), handed[0]), false, 'no Gmail, no confirmation');
+
+  const capped = configured(fakeD1(), grant);
+  await formMessage(capped, { email: 'new@example.com' });
+  const insert = capped.INQUIRIES_DB.sqlite.prepare("INSERT INTO messenger_replies (inquiry_id, at, kind) VALUES ((SELECT id FROM inquiries), ?, 'auto-ack')");
+  for (let i = 0; i < FORM_CONFIRMATION_LIMITS.perDay; i += 1) insert.run('2026-12-02T08:00:00.000Z');
+  capped.INQUIRIES_DB.sqlite.prepare("UPDATE inquiries SET email = 'other@example.com'").run();
+  await formMessage(capped, { email: 'new@example.com', ip: '203.0.113.30' });
+  assert.equal(await confirmContactForm(capped, { email: 'new@example.com', name: 'New', topic: 'Something else' }, new Date('2026-12-02T09:00:00Z'), fakeGmail().fetcher), false, 'a daily cap stops the form being used to mail lists of strangers');
 });
 
 test('old mail labelled now keeps its Gmail date, so it is never acknowledged and earlier replies are found (#251)', async () => {

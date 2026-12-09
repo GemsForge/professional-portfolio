@@ -13,7 +13,7 @@
  *   link, or the "What I need from you" template saved as a Gmail draft.
  *   Nothing is sent from here.
  */
-import { CONTROL_CHARS, EMAIL_PATTERN, LIMITS, type InquiryStatus } from "./inquiry-content.ts";
+import { CONTROL_CHARS, EMAIL_PATTERN, LIMITS, type InquiryStatus, type InquiryTopic } from "./inquiry-content.ts";
 
 /** Owner-only Messenger API (conversations, one thread, thread changes). */
 export const OWNER_MESSENGER_API = "/api/owner/messenger";
@@ -146,6 +146,20 @@ export const AUTO_ACK = QUICK_REPLIES[0].text;
  * (so turning it on never mails an old backlog), and you have never replied.
  */
 export const ACK_TIMING = { afterMinutes: 10, maxAgeHours: 2, perRun: 5 } as const;
+/**
+ * Confirmation emailed right after someone sends the Contact form, one per
+ * topic (modelled on the Capital Tax Pros contact confirmation, which names
+ * the visitor's topic). It does not repeat their message, so a form filled in
+ * with someone else's address cannot carry text to them.
+ */
+export const FORM_CONFIRMATIONS: Record<InquiryTopic, string> = {
+  "A role or interview": "Thanks for reaching out about a role. I got your message and usually reply within two working days. If it helps, send the job description or a link to the posting in a reply to this email.",
+  "A client project": "Thanks for telling me about your project. I got your message and usually reply within two working days with next steps. If you’d rather talk it through, use the Book a call button below.",
+  "Something else": "Thanks for reaching out. I got your message and usually reply within two working days.",
+};
+/** Limits on Contact-form confirmations: one per address per day, and a daily total, so the form can't be used to mail lists of strangers. */
+export const FORM_CONFIRMATION_LIMITS = { perAddressHours: 24, perDay: 50 } as const;
+
 /** The full acknowledgment text for a person. */
 export const ackText = (name: string, line: string) => `Hi ${firstNameOf(name)},\n\n${line}`;
 
