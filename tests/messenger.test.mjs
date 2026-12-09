@@ -66,7 +66,7 @@ const email = (overrides = {}) => ({
   messageId: '<abc@mail.example.com>', text: 'Here are the photos you asked for.', attachments: [], ...overrides,
 });
 /** Stores one parsed email the way the Gmail sync does; the source ref follows the Message-ID. */
-async function receive(env, parsed = email(), _options = {}, now = new Date('2026-12-02T09:00:00Z')) {
+async function receive(env, parsed = email(), now = new Date('2026-12-02T09:00:00Z')) {
   const outcome = await storeInboundEmail(env.INQUIRIES_DB, env, parsed, { ref: `gmail:${parsed.messageId}`, thread: 'thread-1' }, now);
   return { outcome };
 }
@@ -145,8 +145,8 @@ test('form and email messages from one address form one conversation with a merg
 test('filters by channel, status, and search; spam stays hidden by default', async () => {
   const env = configured();
   await formMessage(env);
-  await receive(env, email({ from: { address: 'lin@example.com', name: 'Lin' }, messageId: '<l@x>', text: 'Invoice question about hosting' }), {}, new Date('2026-12-02T09:00:00Z'));
-  await receive(env, email({ from: { address: 'spam@example.com', name: 'Spam' }, messageId: '<s@x>' }), {}, new Date('2026-12-02T09:30:00Z'));
+  await receive(env, email({ from: { address: 'lin@example.com', name: 'Lin' }, messageId: '<l@x>', text: 'Invoice question about hosting' }), new Date('2026-12-02T09:00:00Z'));
+  await receive(env, email({ from: { address: 'spam@example.com', name: 'Spam' }, messageId: '<s@x>' }), new Date('2026-12-02T09:30:00Z'));
   await call(env, thread('spam@example.com'), { method: 'PATCH', body: { status: 'spam' } });
 
   const emails = (path) => call(env, path).then((r) => r.json()).then((b) => b.conversations.map((c) => c.email));
@@ -276,7 +276,7 @@ test('auto-replies, bounces, and list mail are skipped; senders are rate limited
   }
   assert.equal((await receive(env, email({ messageId: '<over@x>' }))).outcome.reason, 'rate-limited');
   const later = new Date(Date.parse('2026-12-02T09:00:00Z') + (EMAIL_RATE_LIMIT.windowHours + 1) * 3_600_000);
-  assert.equal((await receive(env, email({ messageId: '<next-day@x>' }), {}, later)).outcome.stored, true);
+  assert.equal((await receive(env, email({ messageId: '<next-day@x>' }), later)).outcome.stored, true);
 });
 
 test('email text is plain, capped, and notes attachments', async () => {
