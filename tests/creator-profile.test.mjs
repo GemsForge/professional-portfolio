@@ -53,7 +53,7 @@ test("social profile shows the résumé-backed header, experience highlights, an
   assert.match(adpStory, /semantic HTML, C#, and UI development process/);
   assert.match(html, /<p>Led a frontend accessibility refactor toward WCAG\.<\/p>/);
   assert.match(html, /Since May 2013[\s\S]*?Army National Guard service since 2013/);
-  assert.equal((html.match(/data-close-highlight aria-label="Close highlight"/g) ?? []).length, 4);
+  assert.equal((html.match(/data-close-highlight(?:="")? aria-label="Close highlight"/g) ?? []).length, 4);
 
   const grid = html.slice(html.indexOf('id="creator-post-grid"'), html.indexOf("</section>", html.indexOf('id="creator-post-grid"')));
   const tiles = [...grid.matchAll(/<a class="(creator-post-tile tile-[a-z0-9-]+|sp-feature-tile sp-tile-[a-z]+)"/g)].map((match) => match[1].split(" ")[1]);
@@ -245,7 +245,7 @@ test("catalog text is escaped inside generated attributes, and /portfolio/ rende
   assert.match(builder, /function attr\(value\)/);
   assert.match(builder, /data-step-screenshot-alt="\$\{attr\(shot\.alt\)\}"/);
   assert.match(builder, /aria-label="Open post: \$\{attr\(label\)\}"/);
-  assert.match(builder, /for \(const route of baseRoute === "\/" \? \["\/", "\/portfolio\/"\] : \[baseRoute\]\)/);
+  assert.match(builder, /baseRoute === "\/" \? { "\/": "", "\/portfolio\/": /);
   const html = await readGeneratedHome();
   assert.match(html, /aria-label="Open post: Dynamic Folder Structures\. Automation &amp; technical guide/, "ampersands in labels are encoded");
   const css = await read("../static-source/assets/site.css");

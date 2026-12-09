@@ -12,6 +12,7 @@ import { inquiryConfigFor } from '../scripts/deploy-target.mjs';
 import { contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from '../lib/inquiry-server.ts';
 import { STUDIO_TOOLS } from '../lib/studio-tools.ts';
 import { isStudioAppRoute } from '../lib/studio-routes.ts';
+import { siteSource } from "./site-page-source.mjs";
 
 const site = 'https://www.gemsforge.com';
 const migrationsDir = new URL('../migrations/', import.meta.url);
@@ -212,7 +213,7 @@ test('the reply handoff writes from the GemsForge address and sends nothing', ()
 });
 
 test('the form is accessible, escaped, and sits after the Email Diamond link', async () => {
-  const contact = await readFile(new URL('../static-source/contact/index.html', import.meta.url), 'utf8');
+  const contact = await siteSource('/contact/');
   assert.ok(contact.indexOf('<!--inquiry-->') > contact.indexOf('Email Diamond'), 'email stays the first, fallback option');
   const html = applyInquiryForm(contact, 'key"><script>');
   for (const id of ['inquiry-name', 'inquiry-email', 'inquiry-topic', 'inquiry-message', 'inquiry-consent']) {
@@ -234,9 +235,9 @@ test('the inbox is an owner studio tool with a private route', () => {
 
 test('the worker routes the inbox APIs before public pages and runs retention on a cron', async () => {
   const worker = await readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8');
-  assert.ok(worker.indexOf('url.pathname === INQUIRY_API') < worker.indexOf("const page = (pages"));
-  assert.ok(worker.indexOf('OWNER_INQUIRY_API') < worker.indexOf("const page = (pages"));
-  assert.match(worker, /route==='\/contact\/'\) return publishedContactPage\(env,page\)\.then\(\(html\)=>new Response\(contactPageWithInquiryForm\(env,html\)/);
+  assert.ok(worker.indexOf('url.pathname === INQUIRY_API') < worker.indexOf("const builtPage = (pages"));
+  assert.ok(worker.indexOf('OWNER_INQUIRY_API') < worker.indexOf("const builtPage = (pages"));
+  assert.match(worker, /route==='\/contact\/'\) return new Response\(contactPageWithInquiryForm\(env,await publishedContactPage\(env,page\)\)/);
   assert.match(worker, /async scheduled\([\s\S]*purgeExpiredInquiries/);
   const vite = await readFile(new URL('../vite.config.ts', import.meta.url), 'utf8');
   // Crons come from cronsFor (#211); the daily retention run is on every target.

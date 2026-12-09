@@ -7,6 +7,7 @@ import { renderStudioNav, renderStudioTopbar } from "../lib/studio-nav";
 import {adminPageRequest,mediaRequest,ownerPageGate} from "../lib/media-server";
 import {knowledgeRequest,publicKnowledgeRequest} from "../lib/knowledge-server";
 import { SITE_CONTENT_API, publishedHomepage, siteContentRequest } from "../lib/site-content-server";
+import { PAGE_CONTENT_API, pageContentRequest, publishedPageText } from "../lib/page-content-server";
 import { PROMOTION_API } from "../lib/content-package";
 import { contentPromotionRequest } from "../lib/content-promotion-server";
 import { BOOKING_API } from "../lib/booking-content";
@@ -127,6 +128,10 @@ const site = {
     if(url.pathname === SITE_CONTENT_API || url.pathname.startsWith(SITE_CONTENT_API + '/')) {
       return siteContentRequest(request,env,{homeHtml:(pages as Record<string,string>)['/']}).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
     }
+    // Owner-only page text API (#257); drafts and previews never leave it.
+    if(url.pathname === PAGE_CONTENT_API || url.pathname.startsWith(PAGE_CONTENT_API + '/')) {
+      return pageContentRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
     // Owner-only content promotion between environments (#164); imports land as drafts only.
     if(url.pathname === PROMOTION_API || url.pathname.startsWith(PROMOTION_API + '/')) {
       const deploy = env as unknown as DeployVars;
@@ -171,16 +176,20 @@ const site = {
     // Retired public routes keep inbound links working via a permanent redirect.
     const legacyTarget = (LEGACY_REDIRECTS as Record<string,string>)[route];
     if (legacyTarget) return Response.redirect(new URL(legacyTarget, url).toString(), 301);
-    const page = (pages as Record<string,string>)[route];
-    if(page && (request.method==='GET'||request.method==='HEAD')) {
+    const builtPage = (pages as Record<string,string>)[route];
+    if(builtPage && (request.method==='GET'||request.method==='HEAD')) {
       const headers={'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=0, must-revalidate'};
       if(request.method==='HEAD') return new Response(null,{headers});
-      // The homepage and its /portfolio/ alias carry the owner's published profile content (#158).
-      if(route==='/'||route==='/portfolio/') return publishedHomepage(env,page).then((html)=>new Response(html,{headers}));
-      // The Contact page carries the owner's published booking button, if any (#168), and the
-      // message form once the inbox is fully set up (#167); each fills its own comment slot.
-      if(route==='/contact/') return publishedContactPage(env,page).then((html)=>new Response(contactPageWithInquiryForm(env,html),{headers}));
-      return new Response(page,{headers});
+      // Text the owner published in Site content replaces the built text (#257); without any, the built page is served.
+      return publishedPageText(env,route).then(async (text)=>{
+        const page = text ?? builtPage;
+        // The homepage and its /portfolio/ alias carry the owner's published profile content (#158).
+        if(route==='/'||route==='/portfolio/') return new Response(await publishedHomepage(env,page),{headers});
+        // The Contact page carries the owner's published booking button, if any (#168), and the
+        // message form once the inbox is fully set up (#167); each fills its own comment slot.
+        if(route==='/contact/') return new Response(contactPageWithInquiryForm(env,await publishedContactPage(env,page)),{headers});
+        return new Response(page,{headers});
+      });
     }
     let binding = ctx.props?.CONNECTORS;
     // Local preview emulates the same request-scoped capability. This branch and

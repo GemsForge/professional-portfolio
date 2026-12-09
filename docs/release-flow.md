@@ -181,7 +181,7 @@ page is no longer the reviewed package.
 
 If the destination had never published a homepage, the import record has
 `replacesVersionId: null` and there is no version to restore: rolling back
-means returning to the built page (the `static-source/index.html` defaults).
+means returning to the built page (the `content/pages/home.ts` defaults).
 
 To go back to the built page after publishing the import, delete
 `site-content/homepage/published.json` from that environment's R2 bucket
