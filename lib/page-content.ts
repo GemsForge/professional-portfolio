@@ -218,8 +218,8 @@ export interface PageSectionSet {
   cards: PageSection[];
   /** Ids of the spare sections, hidden until the owner shows them. */
   hiddenByDefault: string[];
-  /** Word for one of these in messages. */
-  noun: "section";
+  /** Word for one of these in messages and the editor, e.g. "section" or "card". */
+  noun: string;
 }
 
 /** What the arrangement helpers need: a card set, or a section set. */

@@ -625,7 +625,9 @@ function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (na
   const inHiddenSection = (key: string) => hiddenPrefixes.some((prefix) => key.startsWith(prefix));
   const besideFields = onPage ? page.fields.filter((field) => !onPage.has(field.key) && !inHiddenSection(field.key)) : [];
   const panelLists = page.lists.filter((list) => !inHiddenSection(list.key));
-  const sectionSets = page.sectionSets ?? [];
+  // A section set of cards (the Work index's) is shown in the Cards panel; the rest are page sections.
+  const sectionSets = (page.sectionSets ?? []).filter((set) => set.noun !== "card");
+  const cardSectionSets = (page.sectionSets ?? []).filter((set) => set.noun === "card");
   const changedSections = sectionSets.some((set) => !sameArrangement(cardArrangement(set, text), cardArrangement(set, {})));
   const besideGroups = [...new Set(besideFields.map((field) => field.group))];
   const selectedField = selected && selected.index === undefined ? page.fields.find((field) => field.key === selected.key) : undefined;
@@ -674,7 +676,7 @@ function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (na
       <div className="ws-status-row">
         <dl className="home-state">
           <div><dt>Visitors see</dt><dd>{published ? `Version published ${when(published.publishedAt)}` : created ? "Nothing yet: this page is not online until you publish it" : "The built-in text (nothing published yet)"}</dd></div>
-          <div><dt>Changed from built-in</dt><dd>{changedFields === 1 ? "1 piece of text" : `${changedFields} pieces of text`}{changedLists ? `, ${changedLists === 1 ? "1 list" : `${changedLists} lists`}` : ""}{changedImages ? `, ${changedImages === 1 ? "1 image" : `${changedImages} images`}` : ""}{changedCards ? ", card order or visibility" : ""}{changedSections ? ", sections" : ""}</dd></div>
+          <div><dt>Changed from built-in</dt><dd>{changedFields === 1 ? "1 piece of text" : `${changedFields} pieces of text`}{changedLists ? `, ${changedLists === 1 ? "1 list" : `${changedLists} lists`}` : ""}{changedImages ? `, ${changedImages === 1 ? "1 image" : `${changedImages} images`}` : ""}{changedCards || cardSectionSets.some((set) => !sameArrangement(cardArrangement(set, text), cardArrangement(set, {}))) ? ", card order or visibility" : ""}{changedSections ? ", sections" : ""}</dd></div>
         </dl>
         <p className="home-status" role="status" aria-live="polite">{message}</p>
       </div>
@@ -757,7 +759,7 @@ function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (na
               {sectionSets.map((set) => (
                 <CardSetEditor
                   key={set.key}
-                  // Each section is named by its navigation label as it reads now.
+                  // Each card or section is named by its current text (its title or navigation label).
                   set={{ ...set, cards: set.cards.map((section) => ({ id: section.id, name: (section.nameField && typeof text[section.nameField] === "string" && (text[section.nameField] as string).trim()) || section.name })) }}
                   arrangement={cardArrangement(set, text)}
                   error={errors.find((error) => error.field === set.key)?.message}
@@ -775,10 +777,20 @@ function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (na
               ))}
             </>
           ) : null}
-          {cardSets.length ? (
+          {cardSets.length || cardSectionSets.length ? (
             <>
               <h2 id="page-text-cards-heading">Cards</h2>
               <p className="home-hint">Reorder cards or hide them. A hidden card leaves this page only; what it links to stays online.</p>
+              {cardSectionSets.map((set) => (
+                <CardSetEditor
+                  key={set.key}
+                  // Each card or section is named by its current text (its title or navigation label).
+                  set={{ ...set, cards: set.cards.map((section) => ({ id: section.id, name: (section.nameField && typeof text[section.nameField] === "string" && (text[section.nameField] as string).trim()) || section.name })) }}
+                  arrangement={cardArrangement(set, text)}
+                  error={errors.find((error) => error.field === set.key)?.message}
+                  onChange={(arrangement) => updateCards(set.key, arrangement)}
+                />
+              ))}
               {cardSets.map((set) => (
                 <CardSetEditor key={set.key} set={set} arrangement={cardArrangement(set, text)} error={errors.find((error) => error.field === set.key)?.message} onChange={(arrangement) => updateCards(set.key, arrangement)} />
               ))}

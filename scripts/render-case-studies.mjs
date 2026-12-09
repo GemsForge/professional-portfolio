@@ -297,6 +297,20 @@ function removedChunks(full, without) {
   return chunks.every(Boolean) ? chunks : null;
 }
 
+/**
+ * The Work index's cards (#258): arranged like a created case study's
+ * sections, so the owner can reorder and hide them while their text stays
+ * editable. Each card's id is the address it links to, which is also the id
+ * a created career page's card gets (its route; lib/page-content-server.ts),
+ * so built and created cards can never share one.
+ */
+const SITE_PAGE_SECTIONS = { key: "cardOrder", group: "Work", label: "Work cards", path: "cards", name: "title", idFrom: "href", noun: "card" };
+
+/** A section's stable id: its `id`, or the value of its `idFrom` field (e.g. the address a card links to). */
+function sectionId(declared, section) {
+  return declared.idFrom ? String(section[declared.idFrom] ?? "") : section.id;
+}
+
 /** Probe text for item `index`'s `sub` field while finding a list's pattern; never valid page text. */
 const probeText = (index, sub) => `${index}.${sub}`;
 const PROBE_PATTERN = /(\d+)\.([^]*)/g;
@@ -413,7 +427,10 @@ export async function renderSitePages(projects) {
     const pages = new Map();
     // Layouts for Studio-created pages (#258) are rendered like pages, at their stand-in route, and marked.
     const layouts = Object.entries(PAGE_LAYOUTS).map(([id, layout]) => [layout.route, { ...layout.entry, images: layout.images, sections: layout.sections, layout: { id, name: layout.name, card: layout.card, choice: layout.choice } }]);
-    for (const [route, entry] of [...Object.entries(SITE_PAGES), ...layouts]) {
+    // Site pages whose repeated blocks the owner can arrange like sections (#258), by route.
+    const arrangedPages = { "/work/": SITE_PAGE_SECTIONS };
+    for (const [route, registered] of [...Object.entries(SITE_PAGES), ...layouts]) {
+      const entry = arrangedPages[route] ? { ...registered, sections: arrangedPages[route] } : registered;
       const render = (content) => {
         let html = restoreHtmlComments(stripImagePreloads(renderToStaticMarkup(entry.render(content, projects))));
         // The homepage header slots render empty; their built-in defaults come from the Site content schema (#158),
@@ -486,10 +503,10 @@ export async function renderSitePages(projects) {
       /** The content a new page of this layout shows: for a section layout, only the sections shown at first. */
       let shownContent = entry.content;
       if (entry.sections) {
-        const { key, label, path: sectionsPath, name, shown } = entry.sections;
+        const { key, label, path: sectionsPath, name, shown = Infinity, group = "Sections", noun = "section" } = entry.sections;
         const all = valueAt(entry.content, sectionsPath.split("."));
         const inBase = valueAt(base, sectionsPath.split("."));
-        const ids = all.map((section) => section.id);
+        const ids = all.map((section) => sectionId(entry.sections, section));
         if (new Set(ids).size !== ids.length || ids.some((id) => typeof id !== "string" || !id)) throw new Error(`Every section on ${route} needs its own id.`);
         const chunks = inBase.map((_section, index) => removedChunks(baseRender, render(withValue(base, sectionsPath, inBase.filter((_other, other) => other !== index)))));
         const regionCount = chunks[0]?.length;
@@ -513,14 +530,14 @@ export async function renderSitePages(projects) {
         }
         sectionSets.push({
           key,
-          group: "Sections",
+          group,
           label,
-          noun: "section",
+          noun,
           hiddenByDefault: ids.slice(shown),
           cards: all.map((section, index) => {
             const prefix = `${sectionsPath}.${index}.`;
             const nameField = `${prefix}${name}`;
-            return { id: section.id, name: section[name], ...(fields.some((field) => field.key === nameField) ? { nameField } : {}), prefix, parts: parts[index] };
+            return { id: ids[index], name: section[name], ...(fields.some((field) => field.key === nameField) ? { nameField } : {}), prefix, parts: parts[index] };
           }),
         });
         shownContent = withValue(entry.content, sectionsPath, all.slice(0, shown));
@@ -532,9 +549,9 @@ export async function renderSitePages(projects) {
       if (entry.sections) {
         const { key, path: sectionsPath } = entry.sections;
         const all = valueAt(entry.content, sectionsPath.split("."));
-        const order = all.map((section) => section.id).reverse();
+        const order = all.map((section) => sectionId(entry.sections, section)).reverse();
         for (const hidden of [[], [order[0], order.at(-2)]]) {
-          const expected = render(withValue(entry.content, sectionsPath, [...all].reverse().filter((section) => !hidden.includes(section.id))));
+          const expected = render(withValue(entry.content, sectionsPath, [...all].reverse().filter((section) => !hidden.includes(sectionId(entry.sections, section)))));
           if (fillTemplate(template, shape, { [key]: { order, hidden } }) !== expected) throw new Error(`The section template for ${route} does not reproduce the page when sections are rearranged.`);
         }
       }

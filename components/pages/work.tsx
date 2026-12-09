@@ -1,6 +1,6 @@
 import type { WorkDetailContent, WorkIndexContent } from "../../content/pages/work.ts";
 import { RichText } from "../case-studies/content-blocks.tsx";
-import { Lines, PageDocument, Slot } from "./page-document.tsx";
+import { Lines, PageDocument } from "./page-document.tsx";
 import { WORK_ILLUSTRATIONS } from "./work-illustrations.tsx";
 
 /** Layout for the `/work/` index. All text comes from content/pages/work.ts. */
@@ -26,8 +26,6 @@ export function WorkIndexPage({ content }: { content: WorkIndexContent }) {
                 <a className="worklink" href={card.href}>{card.linkLabel}</a>
               </article>
             ))}
-            {/* Cards for pages the owner created and published in Studio (#258); the Worker fills this slot. */}
-            <Slot name="created-pages" />
           </div>
         </div>
       </section>

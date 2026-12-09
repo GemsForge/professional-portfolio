@@ -28,7 +28,7 @@
  * folder, editor, and routes above. Unlike a code-defined page it has no built
  * page behind it: visitors get it only while a published version exists.
  * - `POST /api/site-content/pages/create`                   `{ layout, slug, name }` adds a page (409 if the address is taken)
- *   While published, a created page has a card on the Work index (`workIndexWithCreatedPages`)
+ *   While published, a created page has a card on the Work index (`withCreatedCards`)
  *   and an entry in the sitemap (`publishedCreatedPages`).
  * - `POST /api/site-content/pages/unpublish?route=`         takes a created page offline; its draft and history stay
  * - `POST /api/site-content/pages/delete?route=`            removes a created page with its draft and history
@@ -373,8 +373,6 @@ export async function publishedCreatedPages(env: Cloudflare.Env, now = Date.now(
   }
 }
 
-/** The slot in the Work index (`components/pages/work.tsx`) that created-page cards fill. */
-const CREATED_PAGES_SLOT = "<!--created-pages--><!--/created-pages-->";
 const layoutVisuals = new Map<string, string>();
 
 /** A layout's illustration, as decoration for a card: the same drawing its pages show. */
@@ -391,23 +389,17 @@ function layoutVisual(id: string): string {
 }
 
 /**
- * Adds a card for each published created page (#258) to the Work index, after
- * the code-defined cards and in the same markup. All card text is escaped.
- * Without any, or if storage is unavailable, the page is returned unchanged.
- *
- * @param html The `/work/` page, built or with the owner's published text.
+ * The Work index card for a published created career page (#258), in the
+ * markup of the code-defined cards: the chosen picture or the layout's
+ * drawing, then eyebrow, headline, lead, and tags. All card text is escaped.
  */
-export async function workIndexWithCreatedPages(env: Cloudflare.Env, html: string, now = Date.now()): Promise<string> {
-  if (!html.includes(CREATED_PAGES_SLOT)) return html;
-  const cards = listedOn(await publishedCreatedPages(env, now), WORK_INDEX).map(({ route, layout, published }) => {
-    const { meta, title, text, tags, image } = published!.card!;
-    // A picture the page chose replaces the layout's drawing on its card too.
-    const visual = image && PAGE_MEDIA_IMAGE_PATTERN.test(image) ? `<img src="${image}" alt="" loading="lazy">` : layoutVisual(layout);
-    return `<article class="project">${visual ? `<a href="${route}" class="project-visual" tabindex="-1" aria-hidden="true">${visual}</a>` : ""}`
-      + `<div class="project-meta">${escapeHtml(meta)}</div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(text)}</p><div class="tags">${escapeHtml(tags)}</div>`
-      + `<a class="worklink" href="${route}">Read about this role<span class="sr-only">: ${escapeHtml(title)}</span></a></article>`;
-  });
-  return cards.length ? html.replace(CREATED_PAGES_SLOT, () => `<!--created-pages-->${cards.join("")}<!--/created-pages-->`) : html;
+export function createdWorkCard({ route, layout, published }: StoredPage): string {
+  const { meta, title, text, tags, image } = published!.card!;
+  // A picture the page chose replaces the layout's drawing on its card too.
+  const visual = image && PAGE_MEDIA_IMAGE_PATTERN.test(image) ? `<img src="${image}" alt="" loading="lazy">` : layoutVisual(layout);
+  return `<article class="project">${visual ? `<a href="${route}" class="project-visual" tabindex="-1" aria-hidden="true">${visual}</a>` : ""}`
+    + `<div class="project-meta">${escapeHtml(meta)}</div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(text)}</p><div class="tags">${escapeHtml(tags)}</div>`
+    + `<a class="worklink" href="${route}">Read about this role<span class="sr-only">: ${escapeHtml(title)}</span></a></article>`;
 }
 
 /**
@@ -428,12 +420,24 @@ export function createdProjectCard(stored: StoredPage): string {
 }
 
 /**
- * The Projects page with a card for each published created case study added
- * to its card set, after the catalog cards. The owner arranges and hides them
- * like any other card; `cardArrangement` already tolerates cards that come and
- * go. Any other page, or no created case studies, is returned as it is.
+ * An index page with a card for each published created page listed on it,
+ * after the code-defined cards: created case studies join the Projects page
+ * card set, and created career pages join the Work index cards (a section set
+ * whose built cards keep their editable text; a created card is finished
+ * markup with no text of its own there, and its id is its route). The owner
+ * arranges and hides them like any other card; `cardArrangement` already
+ * tolerates cards that come and go. Any other page, or none created, is
+ * returned as it is.
  */
 function withCreatedCards(page: EditablePage, created: StoredPage[]): EditablePage {
+  if (page.route === WORK_INDEX) {
+    const listed = listedOn(created, WORK_INDEX);
+    if (!listed.length || !page.sectionSets?.length) return page;
+    const [set, ...rest] = page.sectionSets;
+    const cards = listed.filter((stored) => !set.cards.some((built) => built.id === stored.route))
+      .map((stored) => ({ id: stored.route, name: stored.published!.card!.title, prefix: `created:${stored.route}`, parts: [createdWorkCard(stored)] }));
+    return { ...page, sectionSets: [{ ...set, cards: [...set.cards, ...cards] }, ...rest] };
+  }
   const listed = page.route === PROJECTS_INDEX ? listedOn(created, PROJECTS_INDEX) : [];
   if (!listed.length || !page.cardSets?.length) return page;
   const [set, ...rest] = page.cardSets;
@@ -502,8 +506,8 @@ export async function publishedPageText(env: Cloudflare.Env, route: string, now 
     const entry = TEMPLATES.routes[route];
     const builtPage = entry && PAGES.get(entry.page);
     if (!bucket || !entry || !builtPage) return null;
-    // The Projects page also shows published created case studies, even before any of its own text is published.
-    const page = entry.page === PROJECTS_INDEX ? withCreatedCards(builtPage, await storedPages(bucket, { now })) : builtPage;
+    // The Projects page and Work index also show published created pages, even before any of their own text is published.
+    const page = entry.page === PROJECTS_INDEX || entry.page === WORK_INDEX ? withCreatedCards(builtPage, await storedPages(bucket, { now })) : builtPage;
     const values = await cachedPublishedValues(bucket, entry.page, page, now);
     return values || page !== builtPage ? fillTemplate(entry.template, page, values ?? {}) : null;
   } catch {
@@ -614,7 +618,7 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
   const storedPage = routeParam && !builtPage ? (await storedPages(bucket, { fresh: true })).find((stored) => stored.route === routeParam) : undefined;
   const resolved: ResolvedPage | null = builtPage
     // The Projects page's card set also holds the published created case studies, so they can be arranged and hidden.
-    ? { page: builtPage.route === PROJECTS_INDEX ? withCreatedCards(builtPage, await storedPages(bucket, { fresh: true })) : builtPage, template: TEMPLATES.routes[builtPage.route].template }
+    ? { page: builtPage.route === PROJECTS_INDEX || builtPage.route === WORK_INDEX ? withCreatedCards(builtPage, await storedPages(bucket, { fresh: true })) : builtPage, template: TEMPLATES.routes[builtPage.route].template }
     : storedPage ? storedDefinition(storedPage) : null;
   if (!resolved) return json({ error: "Choose a page to edit." }, 404);
   const { page } = resolved;

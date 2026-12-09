@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { IMAGE_ATTRIBUTE, PAGE_LIST_MAX, fillImageForEditing, fillSectionsForEditing, hiddenSectionPrefixes, layoutPrefix, layoutTemplate, cardArrangement, cardSetSentinel, cardsHtml, escapeHtml, fieldLabel, fillListForEditing, fillTemplate, fillTemplateForEditing, itemSentinel, listSentinel, pageStorageId, sameListItems, samePageValues, sentinel, usablePageValues, validatePageValues } from '../lib/page-content.ts';
-import { PUBLISHED_PAGE_CACHE_MS, homepageWithCreatedProjects, isStoredPageRoute, pageContentRequest, createdProjectCard, publishedCreatedPages, publishedPageText, storedPageResponse, workIndexWithCreatedPages } from '../lib/page-content-server.ts';
+import { PUBLISHED_PAGE_CACHE_MS, homepageWithCreatedProjects, isStoredPageRoute, pageContentRequest, createdProjectCard, publishedCreatedPages, publishedPageText, storedPageResponse } from '../lib/page-content-server.ts';
 import { SITE_CONFIG } from '../lib/site-config.mjs';
 import { PROJECT_FOCUS_LABELS, renderProjectCard } from '../scripts/project-catalog.mts';
 
@@ -618,9 +618,7 @@ test('a storage outage gives created-page addresses a plain 503 and leaves the r
 test('a published created page gets a Work index card and a sitemap entry, and loses both when unpublished', async () => {
   const env = { BUCKET: new Bucket() };
   const work = pages['/work/'];
-  const slot = '<!--created-pages--><!--/created-pages-->';
-  // The slot sits at the end of the card grid, and an untouched Work index is served as built.
-  assert.ok(work.includes(`</article>${slot}</div></div></section>`));
+  // An untouched Work index is served as built.
   assert.equal(await workIndexWithCreatedPages(env, work), work);
   assert.deepEqual(await publishedCreatedPages(env), []);
 
@@ -637,14 +635,18 @@ test('a published created page gets a Work index card and a sitemap entry, and l
   assert.deepEqual((await publishedCreatedPages(env, later)).map((page) => page.route), ['/work/acme/']);
 
   const html = await workIndexWithCreatedPages(env, work, later);
-  const card = html.slice(html.indexOf('<!--created-pages-->'), html.indexOf('<!--/created-pages-->'));
+  // The created card follows the built cards, inside the grid.
+  const lastBuilt = work.lastIndexOf('</article>') + '</article>'.length;
+  assert.equal(html.slice(0, lastBuilt), work.slice(0, lastBuilt));
+  const card = html.slice(lastBuilt, html.length - (work.length - lastBuilt));
   assert.equal((card.match(/<article class="project">/g) ?? []).length, 1);
   assert.match(card, /<a href="\/work\/acme\/" class="project-visual" tabindex="-1" aria-hidden="true"><svg viewBox="[^"]+" aria-hidden="true" focusable="false">/);
   assert.match(card, /<div class="project-meta">Acme \/ 2024<\/div><h3>Platform &lt;work&gt; at Acme<\/h3><p>Led &quot;the&quot; rebuild &amp; launch\.<\/p><div class="tags">Go · Postgres<\/div>/);
   assert.match(card, /<a class="worklink" href="\/work\/acme\/">Read about this role<span class="sr-only">: Platform &lt;work&gt; at Acme<\/span><\/a><\/article>$/);
   assert.doesNotMatch(card, /draft-only|[-]|role="img"/);
-  // Everything outside the slot is untouched.
-  assert.equal(html.replace(card, '<!--created-pages-->'), work);
+  assert.match(card, /^<article class="project">/);
+  // Everything else is untouched.
+  assert.equal(html.replace(card, ''), work);
 
   // Republishing new text updates the card; fields left alone use the layout's text.
   const { draft } = await (await save(env, { heading: 'New headline' }, '/work/acme/')).json();
@@ -833,6 +835,9 @@ test('a published case study joins the Projects page cards and can be arranged, 
   // A new save that still names the removed card is refused.
   assert.equal((await save(env, { cardOrder: { order: first, hidden: [] } }, projectsRoute)).status, 400);
 });
+
+/** The Work index as the Worker serves it: the page text with created career cards in its card set, or the built page. */
+const workIndexWithCreatedPages = async (env, html, now = Date.now()) => (await publishedPageText(env, '/work/', now)) ?? html;
 
 const mediaId = (n) => `00000000-0000-4000-8000-00000000000${n}`;
 const mediaSrc = (n) => `/api/media/${mediaId(n)}`;
@@ -1087,4 +1092,39 @@ test('published created case studies get a homepage tile that follows the Projec
   assert.equal((await call(env, pageApi('/portfolio/projects/acme-cli/', 'unpublish'), { method: 'POST' })).status, 200);
   assert.equal(await homepageWithCreatedProjects(env, home, (now += 60_000)), home);
   assert.equal(await homepageWithCreatedProjects({ BUCKET: { get: async () => { throw new Error('down'); }, list: async () => { throw new Error('down'); } } }, home, (now += 60_000)), home);
+});
+
+test('the Work index cards, created ones included, can be reordered and hidden with their text still editable', async () => {
+  const workPage = templates.pages.find((page) => page.route === '/work/');
+  const [set] = workPage.sectionSets;
+  const builtIds = ['/portfolio/projects/auralogbook/', '/portfolio/projects/apple-ecosystem/', '/portfolio/projects/dynamic-folder-structures/', '/portfolio/projects/notion-api-shortcuts/'];
+  assert.deepEqual([set.key, set.group, set.label, set.noun, set.hiddenByDefault], ['cardOrder', 'Work', 'Work cards', 'card', []]);
+  assert.deepEqual(set.cards.map((card) => [card.id, card.nameField]), builtIds.map((id, index) => [id, `cards.${index}.title`]));
+  const entry = templates.routes['/work/'];
+  const cardHrefs = (html) => [...html.matchAll(/<a class="worklink" href="([^"]+)"/g)].map((match) => match[1]);
+  assert.equal(fillTemplate(entry.template, workPage), pages['/work/']);
+  const reordered = fillTemplate(entry.template, workPage, { cardOrder: { order: [...builtIds].reverse(), hidden: [builtIds[1]] }, 'cards.0.title': 'Edited <title>' });
+  assert.deepEqual(cardHrefs(reordered), [builtIds[3], builtIds[2], builtIds[0]]);
+  assert.ok(reordered.includes('<h3>Edited &lt;title&gt;</h3>'));
+  assert.equal(validatePageValues({ cardOrder: { order: builtIds, hidden: builtIds } }, workPage).errors[0].message, 'Work: Work cards: keep at least one card shown.');
+
+  // A created career page's card joins the set and is arranged like the others.
+  const env = { BUCKET: new Bucket() };
+  await create(env, { layout: 'career', slug: 'acme', name: 'Acme' });
+  const { draft } = await (await save(env, { heading: 'Acme role' }, '/work/acme/')).json();
+  await call(env, pageApi('/work/acme/', 'publish'), { method: 'POST', body: { savedAt: draft.savedAt } });
+  const state = await (await call(env, pageApi('/work/'))).json();
+  assert.deepEqual(state.page.sectionSets[0].cards.map((card) => card.id), [...builtIds, '/work/acme/']);
+  assert.equal(state.page.sectionSets[0].cards.at(-1).name, 'Acme role');
+  const order = ['/work/acme/', ...builtIds];
+  const saved = await (await save(env, { cardOrder: { order, hidden: [builtIds[0]] } }, '/work/')).json();
+  assert.equal((await call(env, pageApi('/work/', 'publish'), { method: 'POST', body: { savedAt: saved.draft.savedAt } })).status, 200);
+  let now = Date.now() + PUBLISHED_PAGE_CACHE_MS + 60_000;
+  assert.deepEqual(cardHrefs(await publishedPageText(env, '/work/', now)), ['/work/acme/', builtIds[1], builtIds[2], builtIds[3]]);
+  // The editor preview marks the region so a change redraws it in place.
+  const preview = await (await call(env, `${pageApi('/work/', 'preview')}&source=draft&mode=edit`)).text();
+  assert.ok(preview.includes('<!--page-list:cardOrder#0--><article class="project"><a href="/work/acme/"'));
+  // Unpublishing the created page drops its card; the saved order still applies to the rest.
+  await call(env, pageApi('/work/acme/', 'unpublish'), { method: 'POST' });
+  assert.deepEqual(cardHrefs(await publishedPageText(env, '/work/', (now += PUBLISHED_PAGE_CACHE_MS + 60_000))), [builtIds[1], builtIds[2], builtIds[3]]);
 });

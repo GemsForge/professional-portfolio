@@ -363,13 +363,13 @@ for (const [baseRoute, { html, template, fields, lists, images, sectionSets, lay
     const { template: built, cardSets } = baseRoute === "/portfolio/projects/"
       ? extractProjectCards(buildSitePage(route, withHead(template)))
       : { template: buildSitePage(route, withHead(template)), cardSets: undefined };
-    if (fillTemplate(built, { fields, lists, cardSets }) !== pages[route]) throw new Error(`The editable template for ${route} changed during the build transforms.`);
+    if (fillTemplate(built, { fields, lists, cardSets, sectionSets }) !== pages[route]) throw new Error(`The editable template for ${route} changed during the build transforms.`);
     pageTemplates.routes[route] = { page: baseRoute, template: built };
     if (cardSets) pageCardSets.set(baseRoute, cardSets);
   }
   if ((fields.length || lists.length) && !LEGACY_REDIRECTS[baseRoute]) {
     const title = /<title>([^<]*)<\/title>/.exec(html)?.[1] ?? baseRoute;
-    pageTemplates.pages.push({ route: baseRoute, name: baseRoute === "/" ? "Homepage" : title.replace(/ · Diamond Brown$/, "").replace(/&amp;/g, "&"), fields, lists, ...(pageCardSets.has(baseRoute) ? { cardSets: pageCardSets.get(baseRoute) } : {}) });
+    pageTemplates.pages.push({ route: baseRoute, name: baseRoute === "/" ? "Homepage" : title.replace(/ · Diamond Brown$/, "").replace(/&amp;/g, "&"), fields, lists, ...(pageCardSets.has(baseRoute) ? { cardSets: pageCardSets.get(baseRoute) } : {}), ...(sectionSets ? { sectionSets } : {}) });
   }
 }
 // Case studies are React components (components/case-studies/, #132), rendered to static HTML here.
