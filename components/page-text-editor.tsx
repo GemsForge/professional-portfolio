@@ -144,6 +144,20 @@ function PageTextWorkspace({ route }: { route: string }) {
             doc.getSelection()?.addRange(range);
           }
         });
+        // Paste as one line of plain text at the cursor, so line breaks never reach the text
+        // and the cursor is not reset when the editor tidies them afterwards.
+        span.addEventListener("paste", (event) => {
+          event.preventDefault();
+          const pasted = (event.clipboardData?.getData("text/plain") ?? "").replace(/\s*[\r\n]+\s*/g, " ");
+          if (!doc.execCommand("insertText", false, pasted)) {
+            const range = doc.getSelection()?.getRangeAt(0);
+            if (!range) return;
+            range.deleteContents();
+            range.insertNode(doc.createTextNode(pasted));
+            range.collapse(false);
+            span.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+        });
         span.addEventListener("input", () => {
           const value = (span.textContent ?? "").replace(/\s*\n\s*/g, " ");
           // Browsers can leave a stray <br> or empty text node behind; clear them so :empty shows the "Type here" box.

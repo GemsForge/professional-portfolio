@@ -75,14 +75,21 @@ async function readJson<T>(bucket: R2Bucket, key: string): Promise<T | null> {
 }
 
 /**
- * Returns a stored draft or version with values for fields the page no longer
- * has dropped, so the editor starts from what would actually publish. A record
- * that fails even that check is returned unchanged for the editor to report on save.
+ * Returns a stored draft or version as the editor should start from it.
+ * Values for fields the page no longer has are always dropped (they could
+ * never be saved, and would leave the editor showing unsaved changes). Valid
+ * values are normalised; invalid ones are kept as text so the editor shows
+ * them and flags them on save instead of losing them silently.
  */
 function cleanStored<T extends { values: PageValues }>(page: EditablePage, record: T | null): T | null {
   if (!record) return null;
-  const result = validatePageValues(record.values, page.fields, { stored: true });
-  return result.ok ? { ...record, values: result.values } : record;
+  const known = new Set(page.fields.map((field) => field.key));
+  const stored: Record<string, unknown> = record.values && typeof record.values === "object" ? record.values : {};
+  const { values } = usablePageValues(stored, page.fields);
+  for (const [key, raw] of Object.entries(stored)) {
+    if (known.has(key) && !(key in values) && !validatePageValues({ [key]: raw }, page.fields, { stored: true }).ok) values[key] = String(raw);
+  }
+  return { ...record, values };
 }
 
 /** Newest-first list of a page's published versions, without their text. */

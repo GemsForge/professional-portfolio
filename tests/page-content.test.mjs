@@ -148,6 +148,13 @@ test('drafts stay private until published, then visitors see escaped text', asyn
   assert.equal(again.unchanged, true);
 });
 
+test('the editor gets drafts without removed fields, but keeps invalid values to flag', async () => {
+  const env = { BUCKET: new Bucket() };
+  await env.BUCKET.put('site-content/pages/about/draft.json', JSON.stringify({ savedAt: '2026-12-09T00:00:00.000Z', values: { gone: 'old', 'hero.eyebrow': 'Fine', 'hero.heading.0': 'a\nb' } }));
+  const { draft } = await (await call(env, `${API}?route=/about/`)).json();
+  assert.deepEqual(draft.values, { 'hero.eyebrow': 'Fine', 'hero.heading.0': 'a\nb' });
+});
+
 test('a save from a stale editor is refused instead of overwriting', async () => {
   const env = { BUCKET: new Bucket() };
   await save(env, { 'hero.eyebrow': 'First' });
