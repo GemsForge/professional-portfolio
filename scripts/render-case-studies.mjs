@@ -289,11 +289,13 @@ function findListPattern(render, content, path, itemKeys) {
   // The pattern must predict the three-item render exactly.
   const fill = (part, index) => part.replace(/([^]*)/g, (_match, sub) => probeText(index, sub));
   if (fill(head, 0) + fill(each, 1) + fill(each, 2) + tail !== r3) return null;
-  // Markup that follows the items whatever their number (such as the list's closing tag) belongs to
-  // the page, not the list: leaving it out keeps the region to whole items, which the editor can
-  // replace in place.
-  if (tail && tail === empty) return { start, endFromEnd: endFromEnd + tail.length, empty: "", head, each, tail: "" };
-  return { start, endFromEnd, empty, head, each, tail };
+  // Markup that follows the list whatever its number of items (a parent's closing tag, the next
+  // element's opening tag) belongs to the page, not the list. Leaving it out keeps the region to
+  // whole elements, which the editor can replace in place.
+  let shared = 0;
+  while (shared < Math.min(tail.length, empty.length) && tail[tail.length - 1 - shared] === empty[empty.length - 1 - shared]) shared += 1;
+  while (shared > 0 && !(inPageText(tail, tail.length - shared) && inPageText(empty, empty.length - shared))) shared -= 1;
+  return { start, endFromEnd: endFromEnd + shared, empty: empty.slice(0, empty.length - shared), head, each, tail: tail.slice(0, tail.length - shared) };
 }
 
 /**

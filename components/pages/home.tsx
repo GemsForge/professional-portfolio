@@ -42,7 +42,8 @@ function Story({ story, index, total, closeLabel }: { story: HighlightStory; ind
         <p>{story.text}</p>
         {/* Several metrics share a row; a single metric stands alone. */}
         {story.metrics.length > 1 ? <div className="sp-story-metrics">{story.metrics.map(metric)}</div> : story.metrics.map(metric)}
-        <ul>{story.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}</ul>
+        {/* With every bullet removed in Studio (#258), the list is not rendered. */}
+        {story.bullets.length ? <ul>{story.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}</ul> : null}
       </div>
       <footer className="sp-story-foot">
         <a className="sp-story-cta" href={story.cta.href}>{story.cta.label}</a>

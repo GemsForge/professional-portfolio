@@ -126,9 +126,15 @@ test('every generated list is plain text or text cards, apart from the page fiel
       if (list.itemKeys.length === 1 && list.itemKeys[0] === '') assert.equal(typeof item, 'string', where);
       else assert.deepEqual(Object.keys(item).sort(), [...list.itemKeys].sort(), where);
     }
-    // Markup that follows the items whatever their number stays in the page template, so the
-    // region the editor redraws holds whole items only.
-    assert.ok(!(list.tail && list.tail === list.empty), where);
+    // The region the editor redraws holds whole elements only, for any number of items: markup
+    // that merely follows the list stays in the page template.
+    for (const items of [[], list.default.slice(0, 1), list.default]) {
+      const region = fillListForEditing(list, items, page, {});
+      const opened = (region.match(/<(?!\/|!--|br\b|hr\b|img\b)[a-z]/g) ?? []).length;
+      assert.equal(opened, (region.match(/<\//g) ?? []).length, `${where} with ${items.length} items`);
+    }
+    // An emptied list leaves no wrapper behind (#258: the row is not rendered).
+    if (list.head.startsWith('<') && !list.each.startsWith('<br')) assert.equal(list.empty, '', where);
     assert.match(list.head + list.each, //, where);
   }
 });
@@ -163,7 +169,7 @@ test('the edit-mode preview marks list items and wraps each list so it can be re
   const region = preview.split('<!--page-list:featured.chips-->')[1].split('<!--/page-list:featured.chips-->')[0];
   assert.equal(region, fillListForEditing(chips, more['featured.chips'], projects, more));
   assert.equal(region.match(/data-page-item=/g).length, chips.default.length + 1);
-  assert.match(region, /data-page-item="6" data-page-sub="">New chip<\/span><\/li>$/);
+  assert.match(region, /data-page-item="6" data-page-sub="">New chip<\/span><\/li><\/ul>$/);
 });
 
 test('list validation stores only changed lists and names the item at fault', () => {
