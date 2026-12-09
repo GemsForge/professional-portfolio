@@ -154,8 +154,7 @@ export interface SyncResult { stored: number; skipped: Record<string, number>; r
  * to new conversations nobody has opened: every message still New, the
  * latest between `ACK_TIMING.afterMinutes` and `maxAgeHours` old, and no
  * reply or acknowledgment ever sent to that address, and at least one message
- * by email: a Contact-form address is unverified, so it is never mailed
- * without a click (anyone could type someone else's address). At most
+ * by email (Contact-form senders get {@link confirmContactForm} instead). At most
  * `ACK_TIMING.perRun` per run. Spam and opened conversations are never
  * acknowledged. The switch on the Messenger page (or `MESSENGER_AUTO_ACK=off`)
  * turns this off. Only Messenger conversations are considered, never the rest
@@ -307,10 +306,10 @@ export async function syncMessengerGmail(env: MessengerGmailEnv, now = new Date(
 /**
  * Emails the person who just sent the Contact form a confirmation for their
  * topic ({@link FORM_CONFIRMATIONS}) from the owner's Gmail, in the Reply
- * design, like the Capital Tax Pros contact confirmation. It starts the Gmail
- * thread later replies join, and shows in the Messenger thread as an
+ * design, like the Capital Tax Pros contact confirmation. It joins the
+ * contact's Gmail thread, or starts the one later replies join, and shows in the Messenger thread as an
  * automatic reply (the status stays New). Skipped when Gmail is not
- * connected, automatic replies are switched off, this address got mail from
+ * connected, the sender is marked spam, automatic replies are switched off, this address got mail from
  * the Messenger in the last day, or `FORM_CONFIRMATION_LIMITS.perDay` were
  * already sent. Runs after the form has answered (`waitUntil`); errors are
  * the caller's to log.
@@ -318,6 +317,9 @@ export async function syncMessengerGmail(env: MessengerGmailEnv, now = new Date(
 export async function confirmContactForm(env: MessengerGmailEnv, submission: { email: string; name: string; topic: string }, now = new Date(), fetcher: Fetcher = (...args) => fetch(...args), parse: Parse = postalParse): Promise<boolean> {
   const db = env.INQUIRIES_DB;
   if (!db || !messengerGmailConfigured(env) || !(await autoAckEnabled(db, env.MESSENGER_AUTO_ACK))) return false;
+  // Never to someone you marked as spam (their new message stays spam).
+  const latest = await db.prepare("SELECT status FROM inquiries WHERE email = ? ORDER BY created_at DESC, id DESC LIMIT 1").bind(submission.email).first<{ status: string }>();
+  if (!latest || latest.status === "spam") return false;
   const line = FORM_CONFIRMATIONS[submission.topic as keyof typeof FORM_CONFIRMATIONS] ?? FORM_CONFIRMATIONS["Something else"];
   const since = new Date(now.getTime() - FORM_CONFIRMATION_LIMITS.perAddressHours * 3_600_000).toISOString();
   const recent = await db.prepare(`SELECT 1 FROM messenger_replies r JOIN inquiries i ON i.id = r.inquiry_id WHERE i.email = ? AND r.at > ? LIMIT 1`).bind(submission.email, since).first();
@@ -332,7 +334,11 @@ export async function confirmContactForm(env: MessengerGmailEnv, submission: { e
   } catch (error) {
     console.warn("Messenger: the Reply design could not be read; confirming in plain text.", error);
   }
-  const reply = { to: submission.email, subject: formConfirmationSubject(submission.name), text: ackText(submission.name, line), threadId: null };
+  // A known contact's confirmation joins their existing Gmail thread (Gmail
+  // needs a matching subject for that); otherwise it starts the thread.
+  const thread = await db.prepare("SELECT source_thread, topic FROM inquiries WHERE email = ? AND source_thread IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT 1").bind(submission.email).first<{ source_thread: string; topic: string }>();
+  const subject = thread ? replySubjectFor(thread.topic) : formConfirmationSubject(submission.name);
+  const reply = { to: submission.email, subject, text: ackText(submission.name, line), threadId: thread?.source_thread ?? null };
   const sent = await sendWithToken(fetcher, budget, token, reply, template);
   await recordReply(db, submission.email, { subject: reply.subject, body: reply.text, at: now.toISOString(), sourceRef: sent.id ? `gmail:${sent.id}` : null, kind: "auto-ack" }, "Contact form confirmation", now);
   await adoptThread(db, submission.email, sent.threadId);

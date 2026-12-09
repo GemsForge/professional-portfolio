@@ -107,8 +107,12 @@ export function OwnerMessenger() {
   const [autoAck, setAutoAckState] = useState<boolean | null>(null);
   /** Card heads by sender, so focus can return to a card after changes. */
   const heads = useRef(new Map<string, HTMLButtonElement>());
-  /** The open conversation, read by `load` so a refresh never drops the card you are reading. */
-  const openRef = useRef("");
+  /**
+   * The open conversation and the list it was opened in (view, channel,
+   * search). `load` keeps that card when refreshing the same list, so it
+   * never vanishes while you read it, but never adds it to a different list.
+   */
+  const openRef = useRef({ email: "", list: "" });
 
   /** Loads the first page, or with `before` appends the next, older page. */
   const load = useCallback(async (status: View, via: ChannelFilter, q: string, before?: string) => {
@@ -124,7 +128,7 @@ export function OwnerMessenger() {
       setItems((current) => {
         if (before) return [...current, ...page.filter((item) => !current.some((seen) => seen.email === item.email))];
         // Opening a New card makes it Needs reply; in the New view that would remove it while you read it.
-        const open = current.find((item) => item.email === openRef.current);
+        const open = openRef.current.list === `${status}|${via}|${q}` ? current.find((item) => item.email === openRef.current.email) : undefined;
         return open && !page.some((item) => item.email === open.email) ? [open, ...page] : page;
       });
       setNextCursor(data.nextCursor ?? null);
@@ -151,6 +155,8 @@ export function OwnerMessenger() {
     if (!data) { setMessage(error ?? "Could not open that conversation."); return; }
     setThread(data);
     setMessage(notice);
+    // Keep a kept-open card's status pill in step with the thread (it may have left the current list).
+    setItems((current) => current.map((entry) => (entry.email === email ? { ...entry, status: data.conversation.status } : entry)));
     if (fresh) {
       const latest = data.messages[data.messages.length - 1];
       setMode("reply");
@@ -167,8 +173,8 @@ export function OwnerMessenger() {
    */
   const toggle = (item: Conversation) => {
     const email = item.email;
-    if (openEmail === email) { openRef.current = ""; setOpenEmail(""); setThread(null); return; }
-    openRef.current = email;
+    if (openEmail === email) { openRef.current = { email: "", list: "" }; setOpenEmail(""); setThread(null); return; }
+    openRef.current = { email, list: `${view}|${channel}|${query}` };
     setOpenEmail(email);
     setThread(null);
     if (item.status === "new") {
@@ -231,7 +237,7 @@ export function OwnerMessenger() {
     const last = thread.messages.length === 1;
     const { data, error } = await requestJson(`${OWNER_INQUIRY_API}/${item.id}`, { method: "DELETE", headers: JSON_HEADERS, body: "{}" });
     if (data && !last) await fetchThread(email, "Message deleted.");
-    else if (data) { openRef.current = ""; setOpenEmail(""); setThread(null); setMessage("Message deleted. That was the last one in the conversation."); }
+    else if (data) { openRef.current = { email: "", list: "" }; setOpenEmail(""); setThread(null); setMessage("Message deleted. That was the last one in the conversation."); }
     else setMessage(error ?? "Could not delete.");
     await reload();
     if (data && last) heads.current.get(email)?.focus();

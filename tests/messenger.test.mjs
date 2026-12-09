@@ -504,6 +504,23 @@ test('Contact-form senders get a confirmation for their topic right away, like C
   assert.equal(off.calls.length, 0);
   assert.equal(await confirmContactForm(configured(), handed[0]), false, 'no Gmail, no confirmation');
 
+  const spammy = configured(fakeD1(), grant);
+  await formMessage(spammy, { email: 'spam@example.com' });
+  await call(spammy, `/thread?${new URLSearchParams({ email: 'spam@example.com' })}`, { method: 'PATCH', body: { status: 'spam' } });
+  await formMessage(spammy, { email: 'spam@example.com', ip: '203.0.113.40' });
+  const quiet = fakeGmail();
+  assert.equal(await confirmContactForm(spammy, { email: 'spam@example.com', name: 'S', topic: 'Something else' }, new Date('2026-12-03T09:00:00Z'), quiet.fetcher), false, 'never to someone marked spam');
+  assert.equal(quiet.calls.length, 0);
+
+  const known = configured(fakeD1(), grant);
+  await receive(known, email({ from: { address: 'kim@example.com', name: 'Kim Lee' }, messageId: '<k@x>' }), new Date('2026-11-20T09:00:00Z'));
+  await formMessage(known, { email: 'kim@example.com', ip: '203.0.113.41' });
+  const joined = fakeGmail({ template: templateDraft() });
+  assert.equal(await confirmContactForm(known, { email: 'kim@example.com', name: 'Kim Lee', topic: 'A client project' }, new Date('2026-12-02T09:00:05Z'), joined.fetcher), true);
+  assert.equal(JSON.parse(joined.calls.find((c) => c.url.endsWith('/messages/send')).init.body).threadId, 'thread-1', 'a known contact stays in their Gmail thread');
+  assert.match(sentMime(joined), /\r\nSubject: Re: Website quote\r\n/, 'with the subject Gmail needs to keep the thread');
+  assert.match(FORM_CONFIRMATIONS['A client project'], /https:\/\/calendar\.app\.google\//, 'the booking link works without the signature button');
+
   const capped = configured(fakeD1(), grant);
   await formMessage(capped, { email: 'new@example.com' });
   const insert = capped.INQUIRIES_DB.sqlite.prepare("INSERT INTO messenger_replies (inquiry_id, at, kind) VALUES ((SELECT id FROM inquiries), ?, 'auto-ack')");

@@ -14,6 +14,7 @@
  *   Nothing is sent from here.
  */
 import { CONTROL_CHARS, EMAIL_PATTERN, LIMITS, type InquiryStatus, type InquiryTopic } from "./inquiry-content.ts";
+import { SIGNATURE_BOOKING_URL } from "./booking-content.ts";
 
 /** Owner-only Messenger API (conversations, one thread, thread changes). */
 export const OWNER_MESSENGER_API = "/api/owner/messenger";
@@ -154,7 +155,8 @@ export const ACK_TIMING = { afterMinutes: 10, maxAgeHours: 2, perRun: 5 } as con
  */
 export const FORM_CONFIRMATIONS: Record<InquiryTopic, string> = {
   "A role or interview": "Thanks for reaching out about a role. I got your message and usually reply within two working days. If it helps, send the job description or a link to the posting in a reply to this email.",
-  "A client project": "Thanks for telling me about your project. I got your message and usually reply within two working days with next steps. If you’d rather talk it through, use the Book a call button below.",
+  // The booking link is written out, so it works even when the email goes out as plain text without the signature's button.
+  "A client project": `Thanks for telling me about your project. I got your message and usually reply within two working days with next steps. If you’d rather talk it through, you can book a call: ${SIGNATURE_BOOKING_URL}`,
   "Something else": "Thanks for reaching out. I got your message and usually reply within two working days.",
 };
 /** Limits on Contact-form confirmations: one per address per day, and a daily total, so the form can't be used to mail lists of strangers. */

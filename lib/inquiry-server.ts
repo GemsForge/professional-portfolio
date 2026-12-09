@@ -135,12 +135,9 @@ function parseCursor(value: string | null): { createdAt: string; id: string } | 
  * Public Contact form submission. Checks run cheapest first: configuration,
  * same origin, validation, honeypot, rate limit, then Turnstile. A filled
  * honeypot gets the normal success reply so bots learn nothing, but nothing
- * is stored. `fetchImpl` is injectable for tests.
- */
-/**
- * Public Contact form handler. `afterAccept`, when given, runs with the
- * stored submission once it is saved; the Worker uses it to email the
- * Messenger's confirmation in the background (#251).
+ * is stored. `fetchImpl` is injectable for tests. `afterAccept`, when
+ * given, runs with the submission once it is saved; the Worker uses it to
+ * email the Messenger's confirmation in the background (#251).
  */
 export async function inquiryPublicRequest(request: Request, env: InquiryEnv, now = new Date(), fetchImpl: typeof fetch = (...args) => fetch(...args), afterAccept?: (submission: { email: string; name: string; topic: string }) => void): Promise<Response> {
   if (request.method !== "POST") return publicJson({ error: "Method not allowed." }, 405);
