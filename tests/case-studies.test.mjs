@@ -20,9 +20,9 @@ test("every catalog project has a registered case study component and generated 
   }
 });
 
-test("static-source keeps no case study HTML templates", async () => {
-  const entries = await readdir("static-source/portfolio/projects", { withFileTypes: true });
-  assert.deepEqual(entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name), []);
+test("static-source keeps only assets, no page HTML templates (#255)", async () => {
+  const entries = await readdir("static-source", { recursive: true });
+  assert.deepEqual(entries.filter((entry) => entry.endsWith(".html")), []);
 });
 
 test("case study components render body content without raw HTML injection", async () => {

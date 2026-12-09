@@ -24,10 +24,11 @@ const eslintConfig = defineConfig([
     },
   },
   {
-    // Case studies are rendered to standalone static HTML at build time (#132),
-    // never mounted by the Next router, so next/link, next/image, and next/head
-    // do not apply; plain document elements are the intended output.
-    files: ["components/case-studies/**/*.{ts,tsx}"],
+    // Case studies (#132) and site pages (#255) are rendered to standalone
+    // static HTML at build time, never mounted by the Next router, so
+    // next/link, next/image, and next/head do not apply; plain document
+    // elements are the intended output.
+    files: ["components/case-studies/**/*.{ts,tsx}", "components/pages/**/*.{ts,tsx}"],
     rules: {
       "@next/next/no-html-link-for-pages": "off",
       "@next/next/no-img-element": "off",

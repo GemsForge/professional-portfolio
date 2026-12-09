@@ -1,12 +1,11 @@
-import { cp, readFile, readdir, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { cp, writeFile } from "node:fs/promises";
 import { siApple, siDotnet, siMui, siMoq, siOpenjdk, siPostgresql, siSpotify, siTestinglibrary, siVitest } from "simple-icons";
 // Node 22.13+ strips the catalog's TypeScript types at import time; no runtime
 // transpiler or JSX dependency is needed for this build-time-only module.
 import { renderDependencyGroup } from "./auralogbook-dependencies.mts";
-import { applySocialMetadata, renderRobots, renderSitemap } from "./site-metadata.mjs";
+import { SITE_ORIGIN, applySocialMetadata, renderRobots, renderSitemap } from "./site-metadata.mjs";
 import { HOME_PROJECT_SLUGS, PORTFOLIO_POSTS, PROJECTS, renderProjectCards } from "./project-catalog.mts";
-import { renderCaseStudyPages, renderProductMarkup } from "./render-case-studies.mjs";
+import { renderCaseStudyPages, renderProductMarkup, renderSitePages } from "./render-case-studies.mjs";
 import { applySiteRedesign } from "./site-redesign.mjs";
 import { SITE_CONFIG, assertValidSiteConfig } from "../lib/site-config.mjs";
 
@@ -14,7 +13,6 @@ import { SITE_CONFIG, assertValidSiteConfig } from "../lib/site-config.mjs";
 // active site configuration is invalid or carries a secret (#165).
 assertValidSiteConfig(SITE_CONFIG);
 
-const source = path.resolve("static-source");
 const pages = {};
 /** Local brand artwork and Simple Icons marks used by the Aura Logbook technology pills. */
 const TECH_PILL_MARKS = {
@@ -200,60 +198,42 @@ function renderPostViews() {
 // cards (/, /portfolio/, /portfolio/projects/); see renderProjectCards for which pages have cards today.
 const productMarkup = await renderProductMarkup(Object.keys(PROJECTS));
 
-async function visit(directory) {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const file = path.join(directory, entry.name);
-    if (entry.isDirectory()) {
-      await visit(file);
-      continue;
-    }
-    if (entry.name !== "index.html") continue;
+/**
+ * Adds the catalog-driven parts of a site page, then finalizes it: the creator
+ * grid and post stories on the profile home (and its /portfolio/ alias), and
+ * project cards, product badges, and the products section on the Projects page.
+ *
+ * @param {string} route Route the page is served at.
+ * @param {string} html Page HTML rendered from its components/pages/ component.
+ */
+function buildSitePage(route, html) {
+  let text = html;
+  if (route === "/" || route === "/portfolio/" || route === "/portfolio/projects/") {
+    const projects = route === "/" || route === "/portfolio/"
+      ? HOME_PROJECT_SLUGS.map((slug) => PROJECTS[slug])
+      : Object.values(PROJECTS);
 
-    let baseRoute = `/${path.relative(source, directory).split(path.sep).filter(Boolean).join("/")}`;
-    baseRoute = baseRoute === "/" ? baseRoute : `${baseRoute}/`;
-    // The homepage source also renders the /portfolio/ alias, so the two pages cannot drift apart.
-    for (const route of baseRoute === "/" ? ["/", "/portfolio/"] : [baseRoute]) {
-    let text = await readFile(file, "utf8");
-
-    if (route === "/" || route === "/portfolio/" || route === "/portfolio/projects/") {
-      const projects = route === "/" || route === "/portfolio/"
-        ? HOME_PROJECT_SLUGS.map((slug) => PROJECTS[slug])
-        : Object.values(PROJECTS);
-
-      if (route === "/" || route === "/portfolio/") {
-        text = text.replace(
-          /<div id="creator-post-grid" class="creator-post-grid" aria-label="Portfolio posts"><\/div>/,
-          `<div id="creator-post-grid" class="creator-post-grid" aria-label="Portfolio posts">${renderCreatorGrid()}</div>`,
-        );
-        // Keep the full story catalog mounted separately so filtering and the dialog can move one story without losing the others.
-        text = text.replace('<div id="post-stories"></div>', `<div id="post-stories">${renderPostViews()}</div>`);
-        if (!text.includes('data-post-view="auralogbook"') || !text.includes("creator-profile.js")) {
-          throw new Error("Creator posts were not rendered into the profile page.");
-        }
-      }
-
-      // Badges follow the card: any project card rendered on these routes gets its product badge. The homepage and
-      // /portfolio/ currently have no card placeholders (they show the creator grid), so only the Projects page is marked.
-      text = renderProjectCards(text, projects, productMarkup.badges);
-      if (route === "/portfolio/projects/") {
-        if (!text.includes("<!--products-->")) throw new Error("The Projects page has no <!--products--> slot.");
-        text = text.replace("<!--products-->", productMarkup.showcase);
+    if (route === "/" || route === "/portfolio/") {
+      text = text.replace(
+        /<div id="creator-post-grid" class="creator-post-grid" aria-label="Portfolio posts"><\/div>/,
+        `<div id="creator-post-grid" class="creator-post-grid" aria-label="Portfolio posts">${renderCreatorGrid()}</div>`,
+      );
+      // Keep the full story catalog mounted separately so filtering and the dialog can move one story without losing the others.
+      text = text.replace('<div id="post-stories"></div>', `<div id="post-stories">${renderPostViews()}</div>`);
+      if (!text.includes('data-post-view="auralogbook"') || !text.includes("creator-profile.js")) {
+        throw new Error("Creator posts were not rendered into the profile page.");
       }
     }
 
-    // Keep the product name readable in static-source copy while preserving
-    // AuraLogbook for technical identifiers and source links. Case study
-    // content files already use the display name, so they are not rewritten.
-    text = text
-      .replace(/>AuraLogbook</g, ">Aura Logbook<")
-      .replace(/Explore AuraLogbook/g, "Explore Aura Logbook")
-      .replace(/Next: AuraLogbook/g, "Next: Aura Logbook")
-      .replace(/AuraLogbook is/g, "Aura Logbook is")
-      .replace(/<title>AuraLogbook ·/g, "<title>Aura Logbook ·");
-
-    finalizePage(route, text);
+    // Badges follow the card: any project card rendered on these routes gets its product badge. The homepage and
+    // /portfolio/ currently have no card placeholders (they show the creator grid), so only the Projects page is marked.
+    text = renderProjectCards(text, projects, productMarkup.badges);
+    if (route === "/portfolio/projects/") {
+      if (!text.includes("<!--products-->")) throw new Error("The Projects page has no <!--products--> slot.");
+      text = text.replace("<!--products-->", productMarkup.showcase);
     }
   }
+  finalizePage(route, text);
 }
 
 /**
@@ -296,10 +276,17 @@ function finalizePage(route, html) {
   pages[route] = text;
 }
 
-await visit(source);
+// Site pages are React components (components/pages/, #255), rendered to static HTML here.
+// The homepage component also renders the /portfolio/ alias, so the two pages cannot drift apart.
+const sitePages = await renderSitePages(PROJECTS);
+for (const [baseRoute, html] of sitePages) {
+  buildSitePage(baseRoute, html);
+  // The alias points search engines at the homepage, so the two URLs are not indexed as duplicates.
+  if (baseRoute === "/") buildSitePage("/portfolio/", html.replace("</head>", `<link rel="canonical" href="${SITE_ORIGIN}/"></head>`));
+}
 // Case studies are React components (components/case-studies/, #132), rendered to static HTML here.
 for (const [route, html] of await renderCaseStudyPages(PROJECTS)) {
-  if (pages[route]) throw new Error(`${route} has both a static-source page and a case study component.`);
+  if (pages[route]) throw new Error(`${route} has both a site page and a case study component.`);
   finalizePage(route, html);
 }
 await writeFile("lib/static-pages.json", JSON.stringify(pages));

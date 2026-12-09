@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { readFile, stat } from "node:fs/promises";
 import { inflateSync } from "node:zlib";
 import { test } from "node:test";
+import { siteSource } from "./site-page-source.mjs";
 
-const page = new URL("../static-source/about/index.html", import.meta.url);
-const homePage = new URL("../static-source/index.html", import.meta.url);
 const stylesheet = new URL("../static-source/assets/site.css", import.meta.url);
 const portrait = new URL("../static-source/assets/profile-photo.jpg", import.meta.url);
 const gemsforgeLogo = new URL("../static-source/assets/gemsforge-logo.png", import.meta.url);
@@ -83,7 +82,7 @@ async function readTransparentPngCorners(fileUrl) {
 
 test("About page presents the optimized profile photo accessibly", async () => {
   const [html, css, imageStats] = await Promise.all([
-    readFile(page, "utf8"),
+    siteSource("/about/"),
     readFile(stylesheet, "utf8"),
     stat(portrait),
   ]);
@@ -91,7 +90,7 @@ test("About page presents the optimized profile photo accessibly", async () => {
   assert.match(html, /<img[^>]*src="\/assets\/profile-photo\.jpg"[^>]*alt="Diamond Brown smiling at the camera\."/);
   assert.equal((html.match(/src="\/assets\/profile-photo\.jpg"/g) ?? []).length, 1, "About should show the portrait once");
   assert.match(html, /width="1200"\s+height="1200"/);
-  const homeHtml = await readFile(homePage, "utf8");
+  const homeHtml = await siteSource("/");
   // The homepage avatar uses a 320px copy of the portrait; the About page keeps the full-size original.
   assert.equal((homeHtml.match(/src="\/assets\/profile-avatar-320\.jpg"/g) ?? []).length, 1, "Home should show the avatar once in the creator profile");
   assert.match(homeHtml, /<img class="sp-avatar" src="\/assets\/profile-avatar-320\.jpg" alt="Diamond Brown smiling at the camera\." width="320" height="320"/);
@@ -99,14 +98,14 @@ test("About page presents the optimized profile photo accessibly", async () => {
   assert.match(css, /\.about-hero\s*\{[^}]*display:grid/);
   assert.match(css, /\.about-section-portrait\s*\{[^}]*aspect-ratio:4\/5/);
   assert.match(css, /@media\s*\(max-width:\s*650px\)\s*\{\.about-hero\s*\{[^}]*grid-template-columns:1fr/);
-  const contactPage = await readFile(new URL("../static-source/contact/index.html", import.meta.url), "utf8");
+  const contactPage = await siteSource("/contact/");
   assert.doesNotMatch(contactPage, /profile-photo\.jpg/);
   assert.ok(imageStats.size < 500_000, "profile photo should stay below 500 KB");
 });
 
 test("About page GemsForge mark preserves transparent edges on the dark section", async () => {
   const [html, css, alphaCorners] = await Promise.all([
-    readFile(page, "utf8"),
+    siteSource("/about/"),
     readFile(stylesheet, "utf8"),
     readTransparentPngCorners(gemsforgeLogo),
   ]);

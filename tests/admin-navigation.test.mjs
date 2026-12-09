@@ -8,6 +8,7 @@ import { summarizeStudioStats, studioNextActions } from '../lib/studio-stats.ts'
 import { AVAILABLE_STUDIO_TOOLS, PLANNED_STUDIO_TOOLS, STUDIO_TOOLS, plannedStudioTool } from '../lib/studio-tools.ts';
 // Owner requests use the active site's first owner, so they pass for any site (#165).
 import { SITE_CONFIG } from '../lib/site-config.mjs';
+import { siteSource } from "./site-page-source.mjs";
 
 const site = 'https://www.gemsforge.com';
 const ownerHeaders = {
@@ -95,7 +96,7 @@ test('Manage Project Assets gives both upload steps the same panel and a clear W
 
 test('generated footer links to Admin without client-side identity checks', async () => {
   const [home, generatedPages, stylesheet] = await Promise.all([
-    readFile(new URL('../static-source/index.html', import.meta.url), 'utf8'),
+    siteSource('/'),
     readFile(new URL('../lib/static-pages.json', import.meta.url), 'utf8'),
     readFile(new URL('../static-source/assets/site.css', import.meta.url), 'utf8'),
   ]);
