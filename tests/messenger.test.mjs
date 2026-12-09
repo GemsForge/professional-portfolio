@@ -93,7 +93,11 @@ function fakeGmail({ small = [], large = [], sent = {}, raw = {}, meta = {}, lab
     if (id && path.includes('format=metadata')) return Response.json({ id, payload: { headers: meta[id] } });
     if (path.startsWith('/drafts?')) return Response.json(template ? { drafts: [{ id: 'tpl' }] } : {});
     if (path === '/drafts/tpl?format=raw') return Response.json({ id: 'tpl', message: { raw: b64url(template) } });
-    if (path === '/messages/send' && init.method === 'POST') return sendError ? new Response('quota', { status: 429 }) : Response.json({ id: 'sent-1', threadId: 't1' });
+    if (path === '/messages/send' && init.method === 'POST') {
+      // sendError: true is a 429 for every send; a function picks a status per raw message (or none).
+      const status = typeof sendError === 'function' ? sendError(Buffer.from(JSON.parse(init.body).raw, 'base64url').toString()) : (sendError ? 429 : 0);
+      return status ? new Response('refused', { status }) : Response.json({ id: 'sent-1', threadId: 't1' });
+    }
     if (path === '/drafts' && init.method === 'POST') return Response.json({ id: 'r-1', message: { id: 'msg-77' } });
     return new Response('not found', { status: 404 });
   };
@@ -526,6 +530,24 @@ test('Contact-form senders get a confirmation for their topic right away, like C
   assert.match(sentMime(joined), /\r\nSubject: Re: Website quote\r\n/, 'with the subject Gmail needs to keep the thread');
   assert.match(FORM_CONFIRMATIONS['A client project'], /https:\/\/calendar\.app\.google\//, 'the booking link works without the signature button');
 
+  // Your replies to a Contact-form sender stay in the thread the confirmation started.
+  const started = await (await call(env, `/thread?${new URLSearchParams({ email: 'ada@example.com' })}`)).json();
+  assert.equal(started.conversation.replySubject, 'Re: Thanks for reaching out, Ada — GemsForge', 'the subject Gmail needs to keep the thread');
+  const fresh = configured(fakeD1(), grant);
+  await formMessage(fresh, { email: 'new@example.com' });
+  assert.equal((await (await call(fresh, `/thread?${new URLSearchParams({ email: 'new@example.com' })}`)).json()).conversation.replySubject, null, 'no thread yet');
+
+  // A visitor-typed name is only used when it looks like a name.
+  const linky = configured(fakeD1(), grant);
+  await formMessage(linky, { email: 'victim@example.com', name: 'evil-login.example/verify Now' });
+  const phish = fakeGmail({ template: templateDraft() });
+  assert.equal(await confirmContactForm(linky, { email: 'victim@example.com', name: 'evil-login.example/verify Now', topic: 'Something else' }, new Date('2026-12-02T09:00:05Z'), phish.fetcher), true);
+  const phishMime = sentMime(phish);
+  assert.ok(!phishMime.includes('evil-login'), 'no link from the name field reaches the email');
+  assert.match(mimePart(phishMime, 'text/plain'), /^Hi there,/);
+  assert.equal(formConfirmationSubject('José Álvarez'), 'Thanks for reaching out, José — GemsForge');
+  assert.equal(formConfirmationSubject("O'Neil"), "Thanks for reaching out, O'Neil — GemsForge");
+
   const capped = configured(fakeD1(), grant);
   await call(capped, '/settings', { method: 'PUT', body: { autoAck: true } });
   await formMessage(capped, { email: 'new@example.com' });
@@ -639,6 +661,12 @@ test('review fixes: a refused acknowledgment does not stop the sync, found acks 
   const result = await syncMessengerGmail(env, new Date(t0.getTime() + 11 * 60_000), refused.fetcher);
   assert.equal(result.acknowledged, undefined, 'Gmail refused, so nothing is counted as sent');
   assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS n FROM messenger_replies').get().n, 0, 'and nothing is stored, so the next run tries again');
+
+  const bad = configured(fakeD1(), grant);
+  await receive(bad, email({ from: { address: 'bad@example.com', name: 'Bad' }, messageId: '<b1@x>' }), t0);
+  await receive(bad, email({ from: { address: 'ok@example.com', name: 'Ok' }, messageId: '<o1@x>' }), new Date(t0.getTime() + 60_000));
+  const oneRefused = fakeGmail({ sendError: (mime) => (mime.includes('To: bad@example.com') ? 400 : 0) });
+  assert.equal((await syncMessengerGmail(bad, new Date(t0.getTime() + 12 * 60_000), oneRefused.fetcher)).acknowledged, 1, 'an address Gmail refuses is skipped; the others still get theirs');
 
   assert.equal(ackKind('Hi Ada,\n\nThanks for reaching out! I got your message and will reply soon.'), 'auto-ack');
   assert.equal(ackKind('Hi Ada,\n\nThanks, got it. I’ll get back to you by the end of the day.'), 'ack');

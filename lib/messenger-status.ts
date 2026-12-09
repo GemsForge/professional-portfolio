@@ -18,6 +18,7 @@
  * status changes when the sent reply shows up.
  */
 import { STATUS_LABELS, type InquiryStatus } from "./inquiry-content.ts";
+import { replySubjectFor } from "./messenger-content.ts";
 
 /** Statuses that still need you; the sync checks these for replies you sent from Gmail. */
 export const OPEN_STATUSES = ["new", "triaged"] as const;
@@ -105,6 +106,24 @@ export async function autoAckEnabled(db: D1Database, envSetting?: string): Promi
 export async function setAutoAck(db: D1Database, on: boolean, now: Date): Promise<void> {
   await db.prepare(`INSERT INTO messenger_settings (key, value, updated_at) VALUES ('auto-ack', ?, ?)
       ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`).bind(on ? "on" : "off", now.toISOString()).run();
+}
+
+/**
+ * The Gmail thread a conversation's mail goes into, and the subject to send
+ * with (Gmail only keeps a message in a thread when the subject matches).
+ * An emailed thread replies to that email's subject. A Contact-form thread
+ * was started by your first sent mail (usually the confirmation, "Thanks for
+ * reaching out, …"), so it replies to that mail's subject. Null when there
+ * is no thread yet.
+ */
+export async function conversationThread(db: D1Database, email: string): Promise<{ threadId: string; subject: string } | null> {
+  const row = await db.prepare("SELECT source_thread, channel, topic FROM inquiries WHERE email = ? AND source_thread IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT 1")
+    .bind(email).first<{ source_thread: string; channel: string; topic: string }>();
+  if (!row) return null;
+  if (row.channel === "email") return { threadId: row.source_thread, subject: replySubjectFor(row.topic) };
+  const first = await db.prepare(`SELECT r.subject FROM messenger_replies r JOIN inquiries i ON i.id = r.inquiry_id
+      WHERE i.email = ? AND r.source_ref IS NOT NULL AND r.subject <> '' ORDER BY r.at, r.id LIMIT 1`).bind(email).first<{ subject: string }>();
+  return { threadId: row.source_thread, subject: replySubjectFor(first?.subject ?? row.topic) };
 }
 
 /**

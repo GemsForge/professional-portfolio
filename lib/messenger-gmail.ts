@@ -35,7 +35,7 @@ import { exchangeRefreshToken, GRANT_EXPIRED } from "./owner-dashboard-google.ts
 import { Budget, type Fetcher } from "./owner-dashboard-sources.ts";
 import { REPLY_FROM } from "./inquiry-content.ts";
 import type { InquiryEnv } from "./inquiry-server.ts";
-import { INBOUND_STATUS_SQL, OPEN_STATUSES, REPLY_LIMIT, adoptThread, autoAckEnabled, recordReply } from "./messenger-status.ts";
+import { INBOUND_STATUS_SQL, OPEN_STATUSES, REPLY_LIMIT, adoptThread, autoAckEnabled, conversationThread, recordReply } from "./messenger-status.ts";
 import { REPLY_TEMPLATE_SUBJECT, fillReplyTemplate, mimeBase64, mimeHeader, templateReplyMime, type InlinePart, type ReplyTemplate } from "./messenger-reply-template.ts";
 import {
   ACK_TIMING, AUTO_ACK, QUICK_REPLIES, DEFAULT_GMAIL_LABEL, FORM_CONFIRMATIONS, FORM_CONFIRMATION_LIMITS, formConfirmationSubject, EMAIL_CONSENT, ackText, replySubjectFor, EMAIL_RATE_LIMIT, GMAIL_QUERY, GMAIL_RAW_LIMIT, GMAIL_SYNC_BATCH, SUBJECT_LIMIT,
@@ -181,15 +181,19 @@ async function autoAcknowledge(db: D1Database, env: MessengerGmailEnv, fetcher: 
   for (const { email } of results) {
     if (budget.used + 1 > budget.max) break;
     const latest = await db.prepare("SELECT name, topic FROM inquiries WHERE email = ? ORDER BY created_at DESC, id DESC LIMIT 1").bind(email).first<{ name: string; topic: string }>();
-    const thread = await db.prepare("SELECT source_thread FROM inquiries WHERE email = ? AND source_thread IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT 1").bind(email).first<{ source_thread: string }>();
+    const thread = await conversationThread(db, email);
     if (!latest) continue;
-    const reply = { to: email, subject: replySubjectFor(latest.topic), text: ackText(latest.name, AUTO_ACK), threadId: thread?.source_thread ?? null };
+    const reply = { to: email, subject: thread?.subject ?? replySubjectFor(latest.topic), text: ackText(latest.name, AUTO_ACK), threadId: thread?.threadId ?? null };
     let result: { id: string; threadId: string };
     try {
       result = await sendWithToken(fetcher, budget, token, reply, template);
     } catch (error) {
-      // Gmail refused: nothing was sent, so stop for this run and let the next one try again.
-      console.warn("Messenger: an automatic acknowledgment was not sent; retrying next run.", error);
+      // Nothing was sent. Gmail refusing this one message (a 4xx such as a bad
+      // address) skips only this person, so one address can't hold up everyone
+      // else; anything else (expired grant, 429, 5xx) stops the run for a retry.
+      const refused = error instanceof Error && /^Gmail returned HTTP 4\d\d$/.test(error.message) && error.message !== "Gmail returned HTTP 429";
+      console.warn(`Messenger: an automatic acknowledgment was not sent; ${refused ? "skipping that address" : "retrying next run"}.`, error);
+      if (refused) continue;
       break;
     }
     sent += 1;
@@ -366,9 +370,9 @@ export async function confirmContactForm(env: MessengerGmailEnv, submission: { e
   }
   // A known contact's confirmation joins their existing Gmail thread (Gmail
   // needs a matching subject for that); otherwise it starts the thread.
-  const thread = await db.prepare("SELECT source_thread, topic FROM inquiries WHERE email = ? AND source_thread IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT 1").bind(submission.email).first<{ source_thread: string; topic: string }>();
-  const subject = thread ? replySubjectFor(thread.topic) : formConfirmationSubject(submission.name);
-  const reply = { to: submission.email, subject, text: ackText(submission.name, line), threadId: thread?.source_thread ?? null };
+  const thread = await conversationThread(db, submission.email);
+  const subject = thread ? thread.subject : formConfirmationSubject(submission.name);
+  const reply = { to: submission.email, subject, text: ackText(submission.name, line), threadId: thread?.threadId ?? null };
   const sent = await sendWithToken(fetcher, budget, token, reply, template);
   await recordReply(db, submission.email, { subject: reply.subject, body: reply.text, at: now.toISOString(), sourceRef: sent.id ? `gmail:${sent.id}` : null, kind: "auto-ack" }, "Contact form confirmation", now);
   await adoptThread(db, submission.email, sent.threadId);

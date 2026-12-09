@@ -124,7 +124,17 @@ export function buildTimeline(messages: TimelineMessage[], events: TimelineEvent
 }
 
 /** First name for greetings; "there" when unknown. */
-export const firstNameOf = (name: string) => name.trim().split(/\s+/)[0] || "there";
+/**
+ * A first name that is safe to put in mail sent automatically. The name is
+ * typed by the visitor (or taken from an email's From line), so only a word
+ * that looks like a name is used, never a link or other text; otherwise "".
+ */
+export const safeFirstName = (name: string) => {
+  const first = name.trim().split(/\s+/)[0] ?? "";
+  return /^\p{L}[\p{L}\p{M}'’-]{0,29}$/u.test(first) ? first : "";
+};
+/** First name for a greeting ("Hi Ada,"), or "there" when the name isn't a plain name. */
+export const firstNameOf = (name: string) => safeFirstName(name) || "there";
 /** Reply subject for a conversation topic: "Re: <topic>". */
 export const replySubjectFor = (topic: string) => (/^re:/i.test(topic) ? topic : `Re: ${topic || "your message"}`);
 
@@ -171,7 +181,7 @@ export const ackText = (name: string, line: string) => `Hi ${firstNameOf(name)},
  * ("Thanks for reaching out, {first name} — {business}").
  */
 export function formConfirmationSubject(name: string): string {
-  const first = name.trim().split(/\s+/)[0];
+  const first = safeFirstName(name);
   return first ? `Thanks for reaching out, ${first} — GemsForge` : "Thanks for reaching out — GemsForge";
 }
 

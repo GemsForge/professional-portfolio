@@ -35,7 +35,7 @@ import {
 } from "./messenger-content.ts";
 import { DEFAULT_EMAIL_FIELDS, renderEmailHtml, renderEmailText, validateEmailFields, type EmailFields } from "./email-templates.ts";
 import { GMAIL_NOT_SET, createGmailDraft, messengerGmailConfigured, sendGmailMessage, type MessengerGmailEnv } from "./messenger-gmail.ts";
-import { REPLY_LIMIT, adoptThread, autoAckEnabled, markOpened, moveConversation, recordReply, setAutoAck } from "./messenger-status.ts";
+import { REPLY_LIMIT, adoptThread, autoAckEnabled, conversationThread, markOpened, moveConversation, recordReply, setAutoAck } from "./messenger-status.ts";
 import type { Fetcher } from "./owner-dashboard-sources.ts";
 import { isOwner } from "./media-server.ts";
 
@@ -128,7 +128,8 @@ export async function messengerOwnerRequest(request: Request, env: MessengerEnv,
       JOIN inquiries i ON i.id = e.inquiry_id WHERE i.email = ? ORDER BY e.at, e.id`).bind(email).all<Row>()).results;
     const replies = (await db.prepare(`SELECT r.id, r.inquiry_id, r.at, r.subject, r.body, r.kind FROM messenger_replies r
       JOIN inquiries i ON i.id = r.inquiry_id WHERE i.email = ? ORDER BY r.at, r.id`).bind(email).all<Row>()).results;
-    return ownerJson(threadBody(email, messages, events, replies));
+    const thread = await conversationThread(db, email);
+    return ownerJson(threadBody(email, messages, events, replies, thread?.subject ?? null));
   }
 
   if (request.headers.get("Origin") !== url.origin) return ownerJson({ error: "Please make changes from this website." }, 403);
@@ -198,8 +199,12 @@ async function listConversations(db: D1Database, params: URLSearchParams, env: M
   });
 }
 
-/** One conversation: header facts, messages oldest first, their events, and your sent replies. */
-function threadBody(email: string, messages: Row[], events: Row[], replies: Row[]) {
+/**
+ * One conversation: header facts, messages oldest first, their events, and
+ * your sent replies. `replySubject` is the subject that keeps a reply in the
+ * conversation's Gmail thread (see conversationThread), or null with no thread yet.
+ */
+function threadBody(email: string, messages: Row[], events: Row[], replies: Row[], replySubject: string | null) {
   const latest = messages[messages.length - 1]!;
   const statuses = messages.map((row) => row.status as InquiryStatus);
   return {
@@ -210,6 +215,7 @@ function threadBody(email: string, messages: Row[], events: Row[], replies: Row[
       topic: String(latest.topic),
       latestId: String(latest.id),
       messageCount: messages.length,
+      replySubject,
     },
     messages: messages.map((row) => ({
       id: String(row.id), createdAt: String(row.created_at), channel: String(row.channel), topic: String(row.topic),

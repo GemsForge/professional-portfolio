@@ -18,7 +18,8 @@ type Mode = "reply" | "template" | "note" | "next";
 /** A message in a thread, with the per-message fields the API returns. */
 interface ThreadMessage extends TimelineMessage { nextAction: string; consentAt: string; consentVersion: string }
 interface Thread {
-  conversation: { email: string; name: string; status: InquiryStatus; topic: string; latestId: string; messageCount: number };
+  /** `replySubject`: the subject that keeps your reply in their Gmail thread, or null with no thread yet. */
+  conversation: { email: string; name: string; status: InquiryStatus; topic: string; latestId: string; messageCount: number; replySubject: string | null };
   messages: ThreadMessage[];
   events: TimelineEvent[];
   replies: TimelineReply[];
@@ -160,7 +161,7 @@ export function OwnerMessenger() {
     if (fresh) {
       const latest = data.messages[data.messages.length - 1];
       setMode("reply");
-      setSubject(replySubject(latest?.topic ?? data.conversation.topic));
+      setSubject(data.conversation.replySubject ?? replySubject(latest?.topic ?? data.conversation.topic));
       setBody(`Hi ${firstName(data.conversation.name)},\n\n`);
       setNote("");
       setNextAction(latest?.nextAction ?? "");
