@@ -3,7 +3,9 @@
  * the homepage fields the owner may change from the studio Site content tool.
  *
  * Editable components: the profile header (name heading, role, focus line,
- * highlight lines, location, profile links, avatar image; #158) and which
+ * highlight lines, location, profile links, avatar image; #158; plus the top
+ * bar handle, the stat counts, the photo greeting, and the highlight circles
+ * under the header; #235) and which
  * project posts appear in the homepage grid (`hiddenPosts`; #93). Everything
  * else on the homepage stays in `static-source/index.html` and the project
  * catalog (`scripts/project-catalog.mts`).
@@ -40,6 +42,75 @@ export interface HomepageImage {
   alt: string;
 }
 
+/** One profile stat, such as "7 projects": a short count and what it counts. */
+export interface HomepageStat {
+  /** The bold count, such as "7" or "10+". */
+  value: string;
+  /** What is counted, such as "projects". */
+  label: string;
+}
+
+/** Built-in line icons a highlight circle can show instead of an image; paths are drawn on a 24 × 24 grid. */
+export const CIRCLE_ICONS = {
+  document: { label: "Document", paths: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5M9 13h6M9 17h6"></path>' },
+  mail: { label: "Envelope", paths: '<rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m4 7 8 6 8-6"></path>' },
+  link: { label: "Link", paths: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"></path><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"></path>' },
+  briefcase: { label: "Briefcase", paths: '<rect x="3" y="7" width="18" height="13" rx="2"></rect><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"></path>' },
+  code: { label: "Code", paths: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 5l-4 14"></path>' },
+  star: { label: "Star", paths: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"></path>' },
+  shield: { label: "Shield", paths: '<path d="M12 3 5 6v6c0 4.4 3 7.7 7 9 4-1.3 7-4.6 7-9V6z"></path>' },
+  book: { label: "Book", paths: '<path d="M4 5a2 2 0 0 1 2-2h14v15H6a2 2 0 0 0-2 2z"></path><path d="M4 20a2 2 0 0 0 2 1h14"></path>' },
+} as const;
+export type CircleIcon = keyof typeof CIRCLE_ICONS;
+
+/**
+ * Ring colours for highlight circles. Each name maps to a CSS rule in
+ * `static-source/assets/site.css` (`[data-ring=NAME]`), so colours follow the
+ * light and dark themes instead of storing raw hex values.
+ */
+export const CIRCLE_RINGS = { accent: "Forest green", sage: "Sage", sand: "Sand", gold: "Gold", ink: "Ink" } as const;
+export type CircleRing = keyof typeof CIRCLE_RINGS;
+
+/** Fill colours behind a circle's image or icon (`[data-fill=NAME]` in site.css); icons switch to a readable stroke on each. */
+export const CIRCLE_FILLS = { surface: "Light", muted: "Stone", mint: "Mint", forest: "Forest", paper: "Page colour" } as const;
+export type CircleFill = keyof typeof CIRCLE_FILLS;
+
+/**
+ * Experience stories in the homepage highlight dialog (`data-highlight-view`
+ * in `static-source/index.html`). A circle may open one of them; otherwise it
+ * follows its link. Story text itself stays in the page source.
+ */
+export const CIRCLE_STORIES = { adp: "ADP", gemsforge: "GemsForge", apprentice: "Apprenticeship", army: "Army National Guard" } as const;
+export type CircleStory = keyof typeof CIRCLE_STORIES;
+
+/** Built-in logos offered as circle covers, besides published media library images. */
+export const CIRCLE_BUILT_IN_IMAGES = [
+  { src: "/assets/experience-logos/adp.png", label: "ADP logo" },
+  { src: "/assets/experience-logos/gemsforge.png", label: "GemsForge crest" },
+  { src: "/assets/experience-logos/ust-step-it-up.png", label: "UST Step It Up logo" },
+  { src: "/assets/experience-logos/army-national-guard.png", label: "Army National Guard seal" },
+] as const;
+
+/** One circle in the highlights row under the profile header (#235). */
+export interface HomepageCircle {
+  /** Visible name under the circle; it is also the link's accessible name. */
+  label: string;
+  /** Where the circle goes: a site path, `https://` URL, or `mailto:` address. */
+  href: string;
+  /** Experience story the circle opens in the dialog, or "" to follow the link. */
+  story: CircleStory | "";
+  /** Whether the circle shows `image` or `icon`; both are kept so switching back is lossless. */
+  cover: "image" | "icon";
+  /** Built-in `/assets/` image or published media library image; "" when unused. Decorative. */
+  image: string;
+  /** Built-in icon drawn when `cover` is "icon". */
+  icon: CircleIcon;
+  /** Ring colour name. */
+  ring: CircleRing;
+  /** Fill colour name. */
+  fill: CircleFill;
+}
+
 /** Every editable homepage field. All text is plain text; no markup is allowed. */
 export interface HomepageContent {
   /** The page's `<h1>`. */
@@ -56,6 +127,14 @@ export interface HomepageContent {
   links: HomepageLink[];
   /** Profile photo. */
   avatar: HomepageImage;
+  /** Handle shown as the homepage top bar's home link, such as "diamond.brown" (#235). */
+  handle: string;
+  /** Counts beside the name, such as projects and roles; résumé facts, never social engagement (#235). */
+  stats: HomepageStat[];
+  /** Message typed beside the photo when a visitor hovers or taps it (#235). */
+  greeting: string;
+  /** Highlight circles under the profile header, in display order (#235). */
+  circles: HomepageCircle[];
   /**
    * Slugs of project posts left out of the homepage grid (#93), from
    * `HOMEPAGE_POSTS`. Optional so versions published before #93 stay valid;
@@ -94,7 +173,14 @@ export interface HomepageVersion {
 }
 
 /** Profile header fields in the order the editor shows them; each one fills a `home:FIELD` slot. */
-export const HOMEPAGE_FIELDS = ["name", "role", "focus", "highlights", "location", "links", "avatar"] as const;
+export const HOMEPAGE_FIELDS = ["name", "role", "focus", "highlights", "location", "links", "avatar", "handle", "stats", "greeting", "circles"] as const;
+
+/**
+ * Fields added after content was first stored (#235). Drafts, versions, and
+ * content packages saved before then do not carry them, so a missing value
+ * means the built-in default instead of an error.
+ */
+const LATER_FIELDS = ["handle", "stats", "greeting", "circles"] as const;
 
 /** Every key the homepage content object may carry: the profile slots plus post visibility. */
 const CONTENT_KEYS: readonly string[] = [...HOMEPAGE_FIELDS, "hiddenPosts"];
@@ -135,6 +221,13 @@ export const HOMEPAGE_LIMITS = {
   links: 5,
   href: 300,
   alt: 200,
+  handle: 40,
+  statValue: 8,
+  statLabel: 24,
+  stats: 3,
+  greeting: 40,
+  circleLabel: 16,
+  circles: 8,
 } as const;
 
 /** Human labels used in validation messages and the editor. */
@@ -146,6 +239,10 @@ export const HOMEPAGE_FIELD_LABELS: Record<(typeof HOMEPAGE_FIELDS)[number], str
   location: "Location line",
   links: "Profile links",
   avatar: "Profile photo",
+  handle: "Top bar handle",
+  stats: "Profile stats",
+  greeting: "Photo greeting",
+  circles: "Highlight circles",
 };
 
 /** Editor and validation label for the project post visibility group (#93). */
@@ -168,6 +265,20 @@ export const DEFAULT_HOMEPAGE_CONTENT: HomepageContent = {
     { label: "LinkedIn", href: "https://www.linkedin.com/in/diamond-brown/" },
   ],
   avatar: { src: "/assets/profile-avatar-320.jpg", alt: "Diamond Brown smiling at the camera." },
+  handle: "diamond.brown",
+  stats: [
+    { value: "7", label: "projects" },
+    { value: "4", label: "roles" },
+  ],
+  greeting: "Hello World",
+  circles: [
+    { label: "ADP", href: "/work/enterprise-applications/", story: "adp", cover: "image", image: "/assets/experience-logos/adp.png", icon: "briefcase", ring: "accent", fill: "surface" },
+    { label: "GemsForge", href: "/work/gemsforge-business-systems/", story: "gemsforge", cover: "image", image: "/assets/experience-logos/gemsforge.png", icon: "briefcase", ring: "accent", fill: "surface" },
+    { label: "Apprentice", href: "/assets/diamond-brown-resume.pdf", story: "apprentice", cover: "image", image: "/assets/experience-logos/ust-step-it-up.png", icon: "briefcase", ring: "sand", fill: "surface" },
+    { label: "Résumé", href: "/assets/diamond-brown-resume.pdf", story: "", cover: "icon", image: "", icon: "document", ring: "sage", fill: "mint" },
+    { label: "Contact", href: "mailto:diamondbrown.tech@gmail.com", story: "", cover: "icon", image: "", icon: "mail", ring: "accent", fill: "forest" },
+    { label: "Army Guard", href: "/about/", story: "army", cover: "image", image: "/assets/experience-logos/army-national-guard.png", icon: "shield", ring: "accent", fill: "muted" },
+  ],
   hiddenPosts: [],
 };
 
@@ -256,10 +367,84 @@ export function validateHomepageContent(input: unknown, options: HomepageValidat
   }
   const alt = text("avatar.alt", avatarInput.alt, "Profile photo alt text", HOMEPAGE_LIMITS.alt);
 
+  // Fields added in #235 fall back to the built-in default when absent (see LATER_FIELDS).
+  const later = { ...Object.fromEntries(LATER_FIELDS.map((key) => [key, structuredClone(DEFAULT_HOMEPAGE_CONTENT[key])])), ...Object.fromEntries(LATER_FIELDS.filter((key) => input[key] !== undefined).map((key) => [key, input[key]])) };
+  const handle = text("handle", later.handle, HOMEPAGE_FIELD_LABELS.handle, HOMEPAGE_LIMITS.handle);
+  const greeting = text("greeting", later.greeting, HOMEPAGE_FIELD_LABELS.greeting, HOMEPAGE_LIMITS.greeting);
+  const stats: HomepageStat[] = [];
+  if (!Array.isArray(later.stats) || later.stats.length === 0) {
+    errors.push({ field: "stats", message: "Add at least one stat." });
+  } else if (later.stats.length > HOMEPAGE_LIMITS.stats) {
+    errors.push({ field: "stats", message: `Use ${HOMEPAGE_LIMITS.stats} stats or fewer.` });
+  } else {
+    later.stats.forEach((stat, index) => {
+      const row = isRecord(stat) ? stat : {};
+      stats.push({
+        value: text(`stats.${index}.value`, row.value, `Stat ${index + 1} count`, HOMEPAGE_LIMITS.statValue),
+        label: text(`stats.${index}.label`, row.label, `Stat ${index + 1} label`, HOMEPAGE_LIMITS.statLabel),
+      });
+    });
+  }
+
+  const circles = validateCircles(later.circles, errors);
+
   const hiddenPosts = validateHiddenPosts(input.hiddenPosts, errors, options.stored ?? false);
 
   if (errors.length) return { ok: false, errors };
-  return { ok: true, content: { name, role, focus, highlights, location, links, avatar: { src, alt }, hiddenPosts } };
+  return { ok: true, content: { name, role, focus, highlights, location, links, avatar: { src, alt }, handle, stats, greeting, circles, hiddenPosts } };
+}
+
+/**
+ * Checks the highlight circles (#235): one to `HOMEPAGE_LIMITS.circles`, each
+ * with a plain-text label, a supported link, a known story (or none), a cover
+ * image when the cover is an image, and colour and icon names from the
+ * built-in lists. Errors use paths such as `circles.2.image`.
+ *
+ * @param value The untrusted circle list.
+ * @param errors Receives any problems found.
+ * @returns The cleaned circles (callers check `errors`).
+ */
+function validateCircles(value: unknown, errors: HomepageFieldError[]): HomepageCircle[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    errors.push({ field: "circles", message: "Add at least one highlight circle." });
+    return [];
+  }
+  if (value.length > HOMEPAGE_LIMITS.circles) {
+    errors.push({ field: "circles", message: `Use ${HOMEPAGE_LIMITS.circles} highlight circles or fewer.` });
+    return [];
+  }
+  const oneOf = <T extends string>(list: Record<T, unknown>, raw: unknown, field: string, message: string): T => {
+    if (typeof raw === "string" && Object.hasOwn(list, raw)) return raw as T;
+    errors.push({ field, message });
+    return Object.keys(list)[0] as T;
+  };
+  return value.map((entry, index) => {
+    const row = isRecord(entry) ? entry : {};
+    const name = `Circle ${index + 1}`;
+    const rawLabel = typeof row.label === "string" ? row.label.trim() : "";
+    if (!rawLabel) errors.push({ field: `circles.${index}.label`, message: `${name} label is required.` });
+    else if (rawLabel.length > HOMEPAGE_LIMITS.circleLabel) errors.push({ field: `circles.${index}.label`, message: `${name} label must be ${HOMEPAGE_LIMITS.circleLabel} characters or fewer.` });
+    else if (UNSAFE_TEXT.test(rawLabel)) errors.push({ field: `circles.${index}.label`, message: `${name} label must be plain text. Remove < and > and any markup.` });
+    const href = typeof row.href === "string" ? row.href.trim() : "";
+    const hrefError = linkError(href);
+    if (hrefError) errors.push({ field: `circles.${index}.href`, message: `${name} link: ${hrefError}` });
+    const story = row.story === "" || row.story === undefined ? "" : oneOf(CIRCLE_STORIES, row.story, `circles.${index}.story`, `${name}: choose a story from the list, or none.`);
+    const cover = row.cover === "icon" ? "icon" : row.cover === "image" ? "image" : (errors.push({ field: `circles.${index}.cover`, message: `${name}: choose an image or an icon.` }), "icon");
+    const image = typeof row.image === "string" ? row.image.trim() : "";
+    if (cover === "image" && !ASSET_IMAGE_PATTERN.test(image) && !MEDIA_IMAGE_PATTERN.test(image)) {
+      errors.push({ field: `circles.${index}.image`, message: `${name}: choose a cover image.` });
+    }
+    return {
+      label: rawLabel,
+      href,
+      story,
+      cover,
+      image: cover === "image" || ASSET_IMAGE_PATTERN.test(image) || MEDIA_IMAGE_PATTERN.test(image) ? image : "",
+      icon: oneOf(CIRCLE_ICONS, row.icon, `circles.${index}.icon`, `${name}: choose an icon from the list.`),
+      ring: oneOf(CIRCLE_RINGS, row.ring, `circles.${index}.ring`, `${name}: choose a ring colour from the list.`),
+      fill: oneOf(CIRCLE_FILLS, row.fill, `circles.${index}.fill`, `${name}: choose a fill colour from the list.`),
+    };
+  });
 }
 
 /**
@@ -451,7 +636,32 @@ export function renderHomepageSlots(content: HomepageContent): Record<(typeof HO
       .join(""),
     // Fixed dimensions keep the layout stable; CSS crops any aspect ratio to the circle.
     avatar: `<img class="sp-avatar" src="${escapeHtml(content.avatar.src)}" alt="${escapeHtml(content.avatar.alt)}" width="320" height="320" fetchpriority="high">`,
+    // The whole home link, so its accessible name follows the name heading.
+    handle: `<a class="sp-handle" href="/" aria-label="${escapeHtml(content.name)} portfolio home">${escapeHtml(content.handle)}</a>`,
+    stats: content.stats.map(({ value, label }) => `<li><strong>${escapeHtml(value)}</strong> ${escapeHtml(label)}</li>`).join(""),
+    // creator-profile.js types data-hello-text when the photo is hovered or tapped.
+    greeting: `<span class="sp-hello-text" data-hello-text="${escapeHtml(content.greeting)}"></span>`,
+    circles: renderCircles(content.circles),
   };
+}
+
+/**
+ * Renders the highlight circles. A circle with a story keeps `data-highlight-link`
+ * so `creator-profile.js` opens the story dialog; others follow their link, and
+ * other sites open in a new tab. The first email circle carries `id="contact"`,
+ * the target of the top bar's Contact link. Covers are decorative, so the
+ * visible label is each link's accessible name.
+ */
+function renderCircles(circles: HomepageCircle[]): string {
+  const contactIndex = circles.findIndex((circle) => circle.href.startsWith("mailto:"));
+  return circles.map((circle, index) => {
+    const cover = circle.cover === "image"
+      ? `<img src="${escapeHtml(circle.image)}" alt="" aria-hidden="true" width="512" height="512">`
+      : `<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">${CIRCLE_ICONS[circle.icon].paths}</svg>`;
+    const target = circle.href.startsWith("https://") ? ' target="_blank" rel="noopener noreferrer"' : "";
+    const story = circle.story ? ` data-highlight-link="${circle.story}"` : "";
+    return `<li${index === contactIndex ? ' id="contact"' : ""}><a href="${escapeHtml(circle.href)}"${target}${story}><span class="sp-highlight-ring" data-ring="${circle.ring}" data-fill="${circle.fill}">${cover}</span><span class="sp-highlight-label">${escapeHtml(circle.label)}</span></a></li>`;
+  }).join("");
 }
 
 /**

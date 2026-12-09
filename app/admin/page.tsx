@@ -3,7 +3,7 @@ import { StudioHome } from "@/components/studio-workspace";
 import "./studio.css";
 
 export const metadata: Metadata = {
-  title: "Studio workspace · GemsForge",
+  title: "GemsForge Studio",
   robots: { index: false, follow: false },
 };
 

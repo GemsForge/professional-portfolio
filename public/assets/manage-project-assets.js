@@ -27,7 +27,7 @@ let wikiLoaded = false;
  * Shows one owner workflow and preserves the selected step in the page URL.
  * Step controls are the studio navigation links (lib/studio-nav.ts) carrying
  * data-workspace-step; the selected one is marked as the current page, and the
- * phone menu summary names it.
+ * phone menu summary and the top bar breadcrumb (#235) name it.
  */
 function selectStep(stepName, updateUrl = true) {
   stepButtons.forEach((control) => {
@@ -35,8 +35,11 @@ function selectStep(stepName, updateUrl = true) {
     if (selected) control.setAttribute("aria-current", "page");
     else control.removeAttribute("aria-current");
     if (selected) {
+      const label = control.textContent.trim();
       const current = document.querySelector(".studio-menu-current");
-      if (current) current.textContent = control.textContent.trim();
+      if (current) current.textContent = label;
+      const crumb = document.querySelector(".studio-crumbs [aria-current]");
+      if (crumb) crumb.textContent = label;
     }
   });
   stepPanels.forEach((panel) => {

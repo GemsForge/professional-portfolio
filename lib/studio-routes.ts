@@ -17,6 +17,16 @@ export const ASSETS_MANAGER_PATH = "/admin/assets/";
 export const STUDIO_HOME_PATH = "/admin";
 
 /**
+ * Id of the page-actions slot in the studio top bar (#235). The shell
+ * (`components/studio-workspace.tsx`) renders it empty; a tool's client
+ * component may portal its actions into it, such as Site content's draft
+ * status, History, Save draft and Publish, so they stay on screen while the
+ * owner scrolls. Kept here so client components can import it without
+ * pulling in the server-rendered shell.
+ */
+export const STUDIO_ACTIONS_SLOT_ID = "studio-topbar-actions";
+
+/**
  * What the worker should do with an `/admin` request:
  * - `redirect`: permanent (308) redirect to a canonical URL; no gate needed because nothing renders.
  * - `assets`: gate, then serve the Manage Project Assets HTML.
@@ -38,7 +48,7 @@ export type StudioRoute =
  */
 const STUDIO_APP_ROUTES: readonly RegExp[] = [
   /^\/admin$/,
-  /^\/admin\/(handbooks|site-content|content-promotion|booking|brand-kit|templates|inbox|dashboard)$/,
+  /^\/admin\/(handbooks|site-content|content-promotion|booking|brand-kit|templates|inbox|dashboard|settings)$/,
   /^\/admin\/knowledge(\/[^/]+)?$/,
 ];
 

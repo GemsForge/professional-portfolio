@@ -151,6 +151,16 @@ export const STUDIO_TOOLS: readonly StudioTool[] = [
     actionLabel: "Open the dashboard",
     issue: 209,
   },
+  {
+    id: "settings",
+    icon: "settings",
+    label: "Settings",
+    description: "Set your owner profile once, choose the Studio theme, and manage the booking link and other settings.",
+    href: "/admin/settings",
+    status: "available",
+    actionLabel: "Open settings",
+    issue: 238,
+  },
 ];
 
 /** Tools that work today, in navigation order. */

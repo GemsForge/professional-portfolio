@@ -4,7 +4,7 @@ import { HomepageEditor } from "@/components/homepage-editor";
 import "../studio.css";
 
 export const metadata: Metadata = {
-  title: "Site content · GemsForge studio",
+  title: "Site content · GemsForge Studio",
   robots: { index: false, follow: false },
 };
 
@@ -18,7 +18,6 @@ export default function SiteContentPage() {
   return (
     <StudioShell activeId="site-content">
       <div className="studio-intro">
-        <p className="eyebrow">Owner workspace</p>
         <h1>Site content</h1>
         <p className="lead">Edit the homepage profile header. Save a draft, preview it, then publish when it is ready. Visitors only ever see the published version.</p>
       </div>

@@ -15,7 +15,8 @@
  * - Links for steps of the asset manager carry `data-workspace-step` so that
  *   page can switch panels in place.
  */
-import { STUDIO_HOME_PATH } from "./studio-routes.ts";
+import { STUDIO_ACTIONS_SLOT_ID, STUDIO_HOME_PATH } from "./studio-routes.ts";
+import { DEV_WIKI_LINK, SITE_NAV_LINKS } from "./site-nav.ts";
 import { AVAILABLE_STUDIO_TOOLS, PLANNED_STUDIO_TOOLS, type StudioTool } from "./studio-tools.ts";
 import { studioIconSvg, type StudioIconName } from "./studio-icons.ts";
 
@@ -53,7 +54,7 @@ const toolLink = (tool: StudioTool, activeId: string) =>
  */
 export function renderStudioNavInner(activeId: string): string {
   return [
-    `<a class="studio-brand" href="${STUDIO_HOME_PATH}"><img src="/assets/gemsforge-crest.webp" alt="" width="32" height="32"><span>GemsForge studio</span></a>`,
+    `<a class="studio-brand" href="${STUDIO_HOME_PATH}"><img src="/assets/gemsforge-crest.webp" alt="" width="32" height="32"><span>GemsForge Studio</span></a>`,
     `<details class="studio-menu" open>`,
     `<summary class="studio-menu-summary"><span class="studio-menu-label">Studio menu</span><span class="studio-menu-current">${escapeHtml(studioNavCurrentLabel(activeId))}</span></summary>`,
     `<ul class="studio-nav-list">${link(STUDIO_HOME_PATH, "Studio home", "home", activeId === STUDIO_HOME_ID)}</ul>`,
@@ -64,6 +65,31 @@ export function renderStudioNavInner(activeId: string): string {
     PLANNED_STUDIO_TOOLS.length ? `<ul class="studio-nav-list" aria-labelledby="studio-nav-planned">${PLANNED_STUDIO_TOOLS.map((tool) => toolLink(tool, activeId)).join("")}</ul>` : "",
     `<ul class="studio-nav-list studio-nav-footer">${link("/", "View portfolio", "portfolio", false)}${link("/signout-with-chatgpt?return_to=%2F", "Sign out", "signout", false)}</ul>`,
     `</details>`,
+  ].join("");
+}
+
+/**
+ * Returns the studio top bar (#235) for static pages: skip link, studio brand,
+ * breadcrumb, an empty page-actions slot, the portfolio links, and a slot
+ * where `theme.js` adds the theme toggle. Mirrors `StudioTopbar` in components/studio-workspace.tsx;
+ * styles are in components/studio-shell.css. Every value is escaped.
+ *
+ * @param activeId Tool id of the current page, or `"home"` for the studio home.
+ */
+export function renderStudioTopbar(activeId: string): string {
+  const crumbs = [
+    activeId === STUDIO_HOME_ID ? "" : `<li><a href="${STUDIO_HOME_PATH}">Home</a></li>`,
+    `<li aria-current="page">${escapeHtml(studioNavCurrentLabel(activeId))}</li>`,
+  ].join("");
+  return [
+    `<header class="studio-topbar">`,
+    `<a class="skip" href="#main">Skip to content</a>`,
+    `<a class="studio-topbar-brand" href="${STUDIO_HOME_PATH}"><img src="/assets/gemsforge-crest.webp" alt="" width="28" height="28"><span>GemsForge Studio</span></a>`,
+    `<nav class="studio-crumbs" aria-label="Breadcrumb"><ol>${crumbs}</ol></nav>`,
+    `<div class="studio-topbar-actions" id="${STUDIO_ACTIONS_SLOT_ID}"></div>`,
+    `<nav class="studio-site-links" aria-label="Portfolio navigation"><ul>${[...SITE_NAV_LINKS, DEV_WIKI_LINK].map(([href, label]) => `<li><a href="${href}">${escapeHtml(label)}</a></li>`).join("")}</ul></nav>`,
+    `<div class="studio-topbar-theme" data-theme-toggle-slot></div>`,
+    `</header>`,
   ].join("");
 }
 

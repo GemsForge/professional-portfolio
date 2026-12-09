@@ -13,10 +13,13 @@ const when = (iso: string) => new Date(iso).toLocaleString();
 /**
  * Owner inbox for Contact form messages (#167).
  *
- * Left: the list, filtered by status (spam hidden unless chosen) and searched
- * across name, email, message, and next action. Right: one message with its
- * status, next action, private notes, audit history, a Gmail reply handoff
- * that writes from `REPLY_FROM`, and delete. Every change goes to
+ * Panel layout (#235), in three columns that stack on phones:
+ * - List: filtered by status (spam hidden unless chosen) and searched across
+ *   name, email, message, and next action. On wide screens it scrolls on its
+ *   own so the open message stays in view.
+ * - Message: the sender's details and text, a Gmail reply handoff that writes
+ *   from `REPLY_FROM`, and delete.
+ * - Inspector: status, next action, private notes, and audit history. Every change goes to
  * `lib/inquiry-server.ts`, which checks the owner and records an audit event.
  */
 export function OwnerInbox() {
@@ -111,26 +114,27 @@ export function OwnerInbox() {
 
   const inquiry = selected?.inquiry;
   return (
-    <div className="inbox">
+    <div className="inbox ws-editor">
       <p className="home-status" role="status" aria-live="polite">{message}</p>
-      <form className="inbox-tools" role="search" aria-label="Find messages" onSubmit={search}>
-        <div className="home-field">
-          <label htmlFor="inbox-filter">Show</label>
-          <select id="inbox-filter" value={filter} onChange={(event) => { const value = event.currentTarget.value as Filter; setFilter(value); setBusy(true); void load(value, query); }}>
-            <option value="open">Everything except spam</option>
-            <option value="all">Everything</option>
-            {INQUIRY_STATUSES.map((status) => <option key={status} value={status}>{STATUS_LABELS[status]} ({counts[status] ?? 0})</option>)}
-          </select>
-        </div>
-        <div className="home-field">
-          <label htmlFor="inbox-search">Search</label>
-          <input id="inbox-search" type="search" maxLength={LIMITS.search} value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
-        </div>
-        <button type="submit" className="studio-button studio-button-secondary" disabled={busy}>Search</button>
-      </form>
-
-      <div className="inbox-columns">
-        <section aria-labelledby="inbox-list-heading">
+      <div className="ws-grid ws-grid-inbox">
+        <section className="inbox-list-pane" aria-labelledby="inbox-list-heading">
+          <form className="inbox-tools" role="search" aria-label="Find messages" onSubmit={search}>
+            <div className="home-field">
+              <label htmlFor="inbox-filter">Show</label>
+              <select id="inbox-filter" value={filter} onChange={(event) => { const value = event.currentTarget.value as Filter; setFilter(value); setBusy(true); void load(value, query); }}>
+                <option value="open">Everything except spam</option>
+                <option value="all">Everything</option>
+                {INQUIRY_STATUSES.map((status) => <option key={status} value={status}>{STATUS_LABELS[status]} ({counts[status] ?? 0})</option>)}
+              </select>
+            </div>
+            <div className="inbox-search">
+              <div className="home-field">
+                <label htmlFor="inbox-search">Search</label>
+                <input id="inbox-search" type="search" maxLength={LIMITS.search} value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
+              </div>
+              <button type="submit" className="studio-button studio-button-secondary" disabled={busy}>Search</button>
+            </div>
+          </form>
           <h2 id="inbox-list-heading">Messages ({items.length}{nextCursor ? "+" : ""})</h2>
           {items.length ? (
             <ul className="inbox-list">
@@ -151,7 +155,7 @@ export function OwnerInbox() {
           ) : null}
         </section>
 
-        <section aria-labelledby="inbox-detail-heading" className="inbox-detail">
+        <section aria-labelledby="inbox-detail-heading" className="inbox-detail ws-pane">
           {inquiry ? (
             <>
               <h2 id="inbox-detail-heading" ref={detailHeading} tabIndex={-1}>{inquiry.name}</h2>
@@ -162,35 +166,12 @@ export function OwnerInbox() {
                 <div><dt>Consent</dt><dd>{when(inquiry.consentAt)} (wording {inquiry.consentVersion})</dd></div>
               </dl>
               <p className="inbox-message">{inquiry.message}</p>
-
               <div className="home-actions">
                 <a className="studio-button" href={replyComposeUrl(inquiry)} target="_blank" rel="noopener noreferrer" onClick={replyOpened}>
                   Reply from {REPLY_FROM}<span className="visually-hidden"> (opens Gmail in a new tab)</span>
                 </a>
                 <button type="button" className="studio-button studio-button-secondary" disabled={busy} onClick={() => void remove()}>Delete</button>
               </div>
-
-              <div className="home-field">
-                <label htmlFor="inbox-status">Status</label>
-                <select id="inbox-status" value={inquiry.status} disabled={busy} onChange={(event) => void change({ status: event.currentTarget.value }, "Status updated.")}>
-                  {INQUIRY_STATUSES.map((status) => <option key={status} value={status}>{STATUS_LABELS[status]}</option>)}
-                </select>
-              </div>
-              <form className="home-field" onSubmit={(event) => { event.preventDefault(); void change({ nextAction }, "Next action saved."); }}>
-                <label htmlFor="inbox-next">Next action</label>
-                <input id="inbox-next" maxLength={LIMITS.nextAction} value={nextAction} onChange={(event) => setNextAction(event.currentTarget.value)} />
-                <button type="submit" className="studio-button studio-button-secondary" disabled={busy}>Save next action</button>
-              </form>
-              <form className="home-field" onSubmit={(event) => { event.preventDefault(); if (note.trim()) void change({ note }, "Note added."); }}>
-                <label htmlFor="inbox-note">Private note</label>
-                <textarea id="inbox-note" rows={3} maxLength={LIMITS.note} value={note} onChange={(event) => setNote(event.currentTarget.value)} />
-                <button type="submit" className="studio-button studio-button-secondary" disabled={busy || !note.trim()}>Add note</button>
-              </form>
-
-              <h3>History</h3>
-              <ol className="inbox-events">
-                {selected.events.map((event) => <li key={event.id}><time dateTime={event.at}>{when(event.at)}</time> · {event.kind}{event.detail ? `: ${event.detail}` : ""}</li>)}
-              </ol>
             </>
           ) : (
             <>
@@ -199,6 +180,33 @@ export function OwnerInbox() {
             </>
           )}
         </section>
+
+        {/* Follow-up tools for the open message; shown only once one is chosen. */}
+        {inquiry ? (
+          <aside className="ws-inspector inbox-inspector" aria-labelledby="inbox-inspector-heading">
+            <h2 id="inbox-inspector-heading">Follow-up</h2>
+            <div className="home-field">
+              <label htmlFor="inbox-status">Status</label>
+              <select id="inbox-status" value={inquiry.status} disabled={busy} onChange={(event) => void change({ status: event.currentTarget.value }, "Status updated.")}>
+                {INQUIRY_STATUSES.map((status) => <option key={status} value={status}>{STATUS_LABELS[status]}</option>)}
+              </select>
+            </div>
+            <form className="home-field" onSubmit={(event) => { event.preventDefault(); void change({ nextAction }, "Next action saved."); }}>
+              <label htmlFor="inbox-next">Next action</label>
+              <input id="inbox-next" maxLength={LIMITS.nextAction} value={nextAction} onChange={(event) => setNextAction(event.currentTarget.value)} />
+              <button type="submit" className="studio-button studio-button-secondary" disabled={busy}>Save next action</button>
+            </form>
+            <form className="home-field" onSubmit={(event) => { event.preventDefault(); if (note.trim()) void change({ note }, "Note added."); }}>
+              <label htmlFor="inbox-note">Private note</label>
+              <textarea id="inbox-note" rows={3} maxLength={LIMITS.note} value={note} onChange={(event) => setNote(event.currentTarget.value)} />
+              <button type="submit" className="studio-button studio-button-secondary" disabled={busy || !note.trim()}>Add note</button>
+            </form>
+            <h3>History</h3>
+            <ol className="inbox-events">
+              {selected.events.map((event) => <li key={event.id}><time dateTime={event.at}>{when(event.at)}</time> · {event.kind}{event.detail ? `: ${event.detail}` : ""}</li>)}
+            </ol>
+          </aside>
+        ) : null}
       </div>
     </div>
   );

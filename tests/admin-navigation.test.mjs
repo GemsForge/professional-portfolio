@@ -170,10 +170,10 @@ test('every studio destination is owner-gated for anonymous and non-owner visito
 });
 
 test('studio registry separates available tools from planned ones', () => {
-  assert.deepEqual(AVAILABLE_STUDIO_TOOLS.map((tool) => tool.id), ['project-assets', 'wiki-uploader', 'dev-wiki', 'site-content', 'content-promotion', 'booking', 'brand-kit', 'templates', 'inbox', 'dashboard']);
+  assert.deepEqual(AVAILABLE_STUDIO_TOOLS.map((tool) => tool.id), ['project-assets', 'wiki-uploader', 'dev-wiki', 'site-content', 'content-promotion', 'booking', 'brand-kit', 'templates', 'inbox', 'dashboard', 'settings']);
   assert.deepEqual(PLANNED_STUDIO_TOOLS, [], 'every studio tool is available (#159, #160, #164, #167, #168)');
   assert.equal(new Set(STUDIO_TOOLS.map((tool) => tool.id)).size, STUDIO_TOOLS.length);
-  assert.ok(AVAILABLE_STUDIO_TOOLS.every((tool) => tool.href.startsWith(ASSETS_MANAGER_PATH) || tool.href.startsWith('/admin/knowledge') || ['/admin/site-content', '/admin/content-promotion', '/admin/booking', '/admin/brand-kit', '/admin/templates', '/admin/inbox', '/admin/dashboard'].includes(tool.href)));
+  assert.ok(AVAILABLE_STUDIO_TOOLS.every((tool) => tool.href.startsWith(ASSETS_MANAGER_PATH) || tool.href.startsWith('/admin/knowledge') || ['/admin/site-content', '/admin/content-promotion', '/admin/booking', '/admin/brand-kit', '/admin/templates', '/admin/inbox', '/admin/dashboard', '/admin/settings'].includes(tool.href)));
   assert.ok(PLANNED_STUDIO_TOOLS.every((tool) => tool.plannedScope?.length));
   assert.equal(plannedStudioTool('project-assets'), undefined);
   assert.equal(plannedStudioTool('brand-kit'), undefined, 'the brand kit is available (#159)');
@@ -255,7 +255,96 @@ test('studio pages label planned tools and every owner surface links back to the
   assert.match(manager, /<!--STUDIO_NAV_STYLES-->/);
   assert.doesNotMatch(manager, /data-workspace-step="walkthrough-uploader"|class="ws-side"/);
   assert.match(worker, /renderStudioNav\("wiki-uploader"\)/);
-  assert.equal((directory.match(/<a href="\/admin">Studio home<\/a>/g) || []).length, 2);
+  // Owner wiki views sit in the studio frame (#235), whose nav and crumbs lead home, so the old in-page links are gone.
+  assert.doesNotMatch(directory, /<a href="\/admin">Studio home<\/a>/);
   assert.doesNotMatch(directory, /href=\{?["`]\/admin\/\?step=/, 'wiki links point at the asset manager directly');
   assert.match(worker, /if\(isStudioPath\(url\.pathname\)\)/);
+});
+
+test('every studio page shares the GemsForge Studio top bar with the portfolio links (#235)', async () => {
+  const [workspace, manager, worker, theme] = await Promise.all([
+    readFile(new URL('../components/studio-workspace.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../lib/image-manager.html', import.meta.url), 'utf8'),
+    readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../static-source/assets/theme.js', import.meta.url), 'utf8'),
+  ]);
+  const { renderStudioTopbar } = await import('../lib/studio-nav.ts');
+  const { SITE_NAV_LINKS, DEV_WIKI_LINK } = await import('../lib/site-nav.ts');
+  const bar = renderStudioTopbar('project-assets');
+  assert.match(bar, /<span>GemsForge Studio<\/span>/);
+  assert.match(bar, /<li aria-current="page">Project assets<\/li>/);
+  for (const [href, label] of [...SITE_NAV_LINKS, DEV_WIKI_LINK]) assert.ok(bar.includes(`<a href="${href}">${label}</a>`), label);
+  assert.match(bar, /data-theme-toggle-slot/);
+  assert.match(theme, /document\.querySelector\("\[data-theme-toggle-slot\]"\)/);
+  // The React top bar renders the same brand and links.
+  assert.match(workspace, /<span>GemsForge Studio<\/span>/);
+  assert.match(workspace, /\[\.\.\.SITE_NAV_LINKS, DEV_WIKI_LINK\]\.map/);
+  assert.match(workspace, /import "@\/components\/studio-shell\.css";/);
+  // Manage Project Assets uses the studio app frame instead of the site header, card and footer.
+  assert.match(manager, /<div class="studio-page studio-app">\s*<!--STUDIO_TOPBAR-->\s*<div class="studio-body">/);
+  assert.doesNotMatch(manager, /class="sp-topbar"|creator-footer|class="page-wrap"/);
+  assert.match(worker, /\$\{studioNavCss\}\\n\$\{studioShellCss\}/);
+  assert.match(worker, /renderStudioTopbar\("project-assets"\)/);
+});
+
+test('the studio home keeps waiting work in a side panel beside the tool cards (#235)', async () => {
+  const workspace = await readFile(new URL('../components/studio-workspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /className="ws-grid ws-grid-aside studio-home-grid"/);
+  assert.match(workspace, /<div className="studio-home-aside">\s*<StudioNextActions \/>/);
+});
+
+test('studio pages drop the public site section spacing without overriding panel padding (#235)', async () => {
+  const shell = await readFile(new URL('../components/studio-shell.css', import.meta.url), 'utf8');
+  // :where() keeps the reset at class specificity, so .dash-panel, .promo-card and similar keep their own padding.
+  assert.match(shell, /\.studio-main :where\(section\)\{padding-block:0\}/);
+  const script = await readFile(new URL('../public/assets/manage-project-assets.js', import.meta.url), 'utf8');
+  assert.match(script, /\.studio-crumbs \[aria-current\]/, 'switching Project assets panels renames the breadcrumb');
+});
+
+test('the Dev Wiki library uses the GemsForge Studio frame and panel layout (#235)', async () => {
+  const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
+  const [directory, index, moduleRoute, handbooks, studioCss, publicPage] = await Promise.all([
+    read('../components/knowledge-directory.tsx'),
+    read('../app/admin/knowledge/page.tsx'),
+    read('../app/admin/knowledge/[module]/page.tsx'),
+    read('../app/admin/handbooks/page.tsx'),
+    read('../app/admin/studio.css'),
+    read('../app/knowledge/page.tsx'),
+  ]);
+  for (const page of [index, moduleRoute, handbooks]) {
+    assert.match(page, /<StudioShell activeId="dev-wiki">/);
+    assert.match(page, /GemsForge Studio"/);
+  }
+  assert.match(publicPage, /<KnowledgeDirectory publicMode \/>/);
+  const ownerView = directory.split('if (!publicMode) {')[1]?.split('\n  return (\n    <>')[0] ?? '';
+  assert.match(ownerView, /createPortal\(actions, actionsSlot\)/);
+  assert.match(ownerView, /className="ws-grid ws-pane-grid wiki-studio-grid"/);
+  assert.match(ownerView, /className="ws-grid ws-grid-aside wiki-module-grid"/);
+  assert.match(ownerView, /aria-label="Wiki modules"/);
+  assert.doesNotMatch(ownerView, /<SiteHeader|<SiteFooter|<main\b/, 'the studio shell supplies the header and main landmark');
+  assert.match(directory, /<SiteHeader pathname="\/knowledge\/" \/>/);
+  assert.match(studioCss, /\.knowledge-studio \.wiki-rail\{grid-area:outline/);
+});
+
+test('the handbook reader uses the GemsForge Studio frame and panel layout for the owner (#235)', async () => {
+  const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
+  const [reader, moduleRoute, studioCss, publicReader] = await Promise.all([
+    read('../components/knowledge-reader.tsx'),
+    read('../app/admin/knowledge/[module]/page.tsx'),
+    read('../app/admin/studio.css'),
+    read('../app/knowledge/[id]/page.tsx'),
+  ]);
+  assert.match(moduleRoute, /<StudioShell activeId="dev-wiki">\s*<KnowledgeReader id=\{id\} \/>/);
+  assert.match(publicReader, /<KnowledgeReader id=\{id\} publicMode \/>/);
+  const ownerView = reader.split('if (studio) {')[1]?.split('\n  return <>')[0] ?? '';
+  assert.match(ownerView, /createPortal\(actions, actionsSlot\)/);
+  assert.match(ownerView, /className="ws-grid ws-pane-grid reader-studio-grid"/);
+  assert.match(ownerView, /<nav className="reader-pages"/);
+  assert.match(ownerView, /<aside className="ws-aside reader-contents" aria-label="Handbook navigation">/);
+  assert.doesNotMatch(ownerView, /<SiteHeader|<SiteFooter|<main\b|reader-view-menu/, 'the studio shell supplies the header and main landmark');
+  assert.match(reader, /aria-orientation=\{studio \? "vertical" : undefined\}/);
+  assert.match(reader, /event\.key === "ArrowDown"/);
+  assert.match(studioCss, /\.reader-pages\{grid-area:outline/);
+  assert.match(ownerView, /\{download\}Markdown/);
+  assert.match(studioCss, /\.ws-bar-optional\{position:absolute/);
 });

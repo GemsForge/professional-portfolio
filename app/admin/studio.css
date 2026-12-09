@@ -1,28 +1,20 @@
 /*
  * Owner studio workspace (/admin/ and planned-tool pages).
- * Page layout and content styles; navigation and chips are in components/studio-nav.css.
+ * Page layout and content styles; navigation and chips are in components/studio-nav.css,
+ * and the app frame (top bar, sidebar, main area) is in components/studio-shell.css.
  * Reuses site.css tokens (--bg, --surface, --ink, --muted, --line, --accent-text,
  * --focus) and the forest sidebar treatment of Manage Project Assets
  * (lib/image-manager.html) so the two owner surfaces read as one workspace.
  * Overrides the site's large marketing h1/h2/h3 and section padding inside the studio only.
  */
-.studio-page{padding-top:12px;padding-bottom:56px}
-/* Compact site header on studio pages only: the owner works below it all day, so the
-   public site's 44px avatar row is trimmed. Nav links keep their 44px touch targets. */
-body:has(.studio-page) .sp-topbar-inner{padding-block:0}
-body:has(.studio-page) .sp-handle{font-size:16px;gap:8px}
-body:has(.studio-page) .sp-handle-avatar{width:30px;height:30px;flex-basis:30px}
-/* Navigation and chip styles live in components/studio-nav.css, shared with Manage Project Assets. */
-.studio-layout{display:grid;grid-template-columns:256px minmax(0,1fr);border:1px solid var(--line);border-radius:24px;overflow:hidden;background:var(--surface);box-shadow:var(--shadow-soft)}
 
 /* Main content */
-.studio-main{min-width:0;padding:clamp(16px,2.4vw,28px);background:var(--bg)}
 /* Page titles are workspace labels, not marketing headlines: keep them small so work content starts high. */
-.studio-main h1{margin:2px 0 6px;font-size:clamp(26px,2.6vw,32px);letter-spacing:-.6px;line-height:1.15}
+/* Page titles open each studio page directly, with no eyebrow above them. */
+.studio-main h1{margin:0 0 6px;font-size:clamp(26px,2.6vw,32px);letter-spacing:-.6px;line-height:1.15}
 .studio-main h2{margin:0 0 12px;font-size:22px;letter-spacing:-.3px;line-height:1.25}
 .studio-main h3{margin:0;font-size:18px;letter-spacing:-.2px;line-height:1.3}
 .studio-intro{padding-bottom:14px;margin-bottom:18px;border-bottom:1px solid var(--line)}
-.studio-intro .eyebrow{margin:0}
 .studio-intro .lead{max-width:640px;margin:0;font-size:15px}
 .studio-section{margin-bottom:32px}
 .studio-section-note{margin:-6px 0 14px;color:var(--muted);font-size:15px}
@@ -75,13 +67,7 @@ body:has(.studio-page) .sp-handle-avatar{width:30px;height:30px;flex-basis:30px}
 .studio-scope li{padding:3px 0}
 .studio-actions{display:flex;flex-wrap:wrap;gap:4px 24px}
 
-/* Phone and tablet: the navigation stacks above the content (its collapsed menu is in studio-nav.css). */
-@media (max-width:900px){
-  .studio-layout{grid-template-columns:1fr;border-radius:18px}
-}
 @media (max-width:600px){
-  .studio-page{padding-top:16px;padding-left:12px;padding-right:12px}
-  .studio-main{padding:18px 16px}
   .studio-cards{grid-template-columns:1fr}
   .studio-attention{padding:16px}
   .studio-attention-item{grid-template-columns:auto minmax(0,1fr)}
@@ -144,6 +130,105 @@ body:has(.studio-page) .sp-handle-avatar{width:30px;height:30px;flex-basis:30px}
 .home-history ol{display:grid;gap:8px;margin:0;padding:0;list-style:none}
 .home-history li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:10px 0;border-top:1px solid var(--line)}
 .home-history .studio-chip{margin-left:8px}
+/*
+ * Site content panel editor (#235): section outline, one-section inspector, and
+ * a live preview that stays in view. Wide screens show the three side by side
+ * (outline | preview | inspector, while the DOM order keeps the form before the
+ * preview); mid widths drop the outline into a row of buttons above; phones
+ * stack outline, inspector, then preview. Scoped to .ws-* so the other tools that
+ * reuse .home-* keep their layout.
+ */
+.ws-editor{gap:16px}
+.ws-status-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 24px}
+.ws-status-row .home-state{gap:4px 24px}
+.ws-status-row .home-state div{display:flex;gap:6px;align-items:baseline}
+.ws-grid{display:grid;grid-template-columns:200px minmax(0,1fr) minmax(320px,400px);grid-template-areas:"outline preview inspector";gap:20px;align-items:start}
+.ws-outline{grid-area:outline;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px)}
+.ws-outline ul{display:grid;gap:2px;margin:0;padding:0;list-style:none}
+.ws-outline button{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 8px;width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:6px;background:transparent;color:var(--ink);font:inherit;font-size:15px;text-align:left;cursor:pointer}
+.ws-outline button:hover{background:var(--surface-3)}
+.ws-outline button[aria-current]{background:var(--surface-3);font-weight:700;box-shadow:inset 3px 0 0 var(--accent-text)}
+.ws-outline-issue{color:#b3261e;font-size:12px;font-weight:700}
+.ws-inspector{grid-area:inspector;display:grid;gap:16px;padding:18px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.ws-inspector-body{display:grid;gap:14px;min-width:0}
+.ws-inspector-body > h2{margin:0;font-size:20px}
+.ws-inspector .home-group{padding:0;border:0}
+.ws-inspector .home-group > legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* Inspector rows stack: a narrow panel cannot fit text, address and Remove side by side. */
+.ws-inspector .home-row,.ws-inspector .home-link-row{grid-template-columns:minmax(0,1fr);gap:8px;padding:12px;border:1px solid var(--line);border-radius:6px}
+.ws-inspector .home-remove{justify-self:start}
+.ws-inspector-footer{padding-top:12px;border-top:1px solid var(--line)}
+.ws-preview{grid-area:preview;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px);gap:8px}
+.ws-preview-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
+.ws-preview-head h2{margin:0;font-size:18px}
+.ws-preview .home-frame-phone{margin-inline:auto}
+.ws-preview .home-frame iframe{height:calc(100vh - var(--studio-topbar-h,56px) - 150px);min-height:480px}
+/* Top bar actions: light controls on the forest bar; Publish is the one solid button. */
+.ws-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
+.ws-draft-state{margin:0 4px 0 0;color:var(--studio-on-muted);font-size:14px}
+.ws-bar-button{min-height:40px;padding:0 14px;border:1px solid rgba(201,216,197,.55);border-radius:4px;background:transparent;color:var(--studio-on);font:inherit;font-size:14px;cursor:pointer}
+.ws-bar-button:hover{background:rgba(255,255,255,.08)}
+.ws-bar-primary{border-color:var(--studio-on);background:var(--studio-on);color:var(--studio-forest);font-weight:700}
+.ws-bar-primary:hover{background:#ffffff}
+.ws-bar-button:disabled{opacity:.6;cursor:not-allowed}
+.ws-history{width:min(560px,calc(100vw - 32px));max-height:min(80vh,720px);padding:20px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+/* .home-history sets display:grid, which would override the closed dialog's hidden state. */
+.ws-history:not([open]){display:none}
+.ws-history::backdrop{background:rgba(18,25,21,.55)}
+.ws-history-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ws-history-head h2{margin:0;font-size:20px}
+/* One-section tools (Booking) have no outline: preview and inspector share the width. */
+.ws-grid-single{grid-template-columns:minmax(0,1fr) minmax(320px,420px);grid-template-areas:"preview inspector"}
+/* Read-only tools (Brand kit): the outline picks a section shown in .ws-pane; .ws-aside holds context that always applies. */
+.ws-pane{grid-area:preview;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+.ws-aside{grid-area:inspector;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px);display:grid;gap:12px;padding:18px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.ws-aside h2{margin:0;font-size:18px}
+@media (max-width:1279px){
+  .ws-grid{grid-template-columns:minmax(0,1fr) minmax(300px,380px);grid-template-areas:"outline outline" "preview inspector"}
+  .ws-outline{position:static}
+  .ws-outline ul{display:flex;flex-wrap:wrap;gap:6px}
+  .ws-outline button{width:auto;border:1px solid var(--line)}
+  .ws-outline button[aria-current]{box-shadow:inset 0 -3px 0 var(--accent-text)}
+  .ws-grid-single{grid-template-areas:"preview inspector"}
+  /* Read-only tools need the width for tables, so the context aside moves below the pane. */
+  .ws-pane-grid{grid-template-columns:minmax(0,1fr);grid-template-areas:"outline" "preview" "inspector"}
+  .ws-aside{position:static}
+}
+@media (max-width:900px){
+  .ws-grid{grid-template-columns:minmax(0,1fr);grid-template-areas:"outline" "inspector" "preview"}
+  .ws-grid-single{grid-template-areas:"inspector" "preview"}
+  .ws-pane-grid{grid-template-areas:"outline" "preview" "inspector"}
+  .ws-preview,.ws-aside{position:static}
+  .ws-preview .home-frame iframe{height:640px;min-height:0}
+}
+/* Phones: equal-width top-bar buttons however many a tool has (one to three); the slot's own row is in components/studio-shell.css. */
+@media (max-width:700px){
+  .ws-actions{width:100%}
+  .ws-draft-state{flex-basis:100%;margin:0;font-size:13px}
+  .ws-bar-button{flex:1 1 0;min-width:0;min-height:44px;padding:0 8px}
+  /* Words a phone button can drop and still make sense; kept for screen readers. */
+  .ws-bar-optional{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
+/* Main column plus side panel (#235: Content promotion, Dashboard). Declared after the .ws-grid breakpoints so these areas win;
+   the side panel moves under the main column below 1280px, where both need the width. */
+.ws-grid-aside{grid-template-columns:minmax(0,1fr) minmax(300px,380px);grid-template-areas:"preview inspector"}
+a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}
+/* Link buttons sit in .studio-topbar, whose `a{color:inherit}` would otherwise give the solid primary its own background colour as text. */
+.studio-topbar a.ws-bar-primary{color:var(--studio-forest)}
+@media (max-width:1279px){.ws-grid-aside{grid-template-columns:minmax(0,1fr);grid-template-areas:"preview" "inspector"}}
+/* Studio home (#235): tool cards in the main column, Needs your attention in a sticky side panel.
+   The narrow panel stacks each waiting item (count and text, then a full-width button). */
+.studio-home-grid .ws-pane{gap:0}
+.studio-home-aside{grid-area:inspector;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px);min-width:0}
+.studio-home-aside .studio-attention{margin:0}
+.studio-home-aside .studio-attention-item{grid-template-columns:auto minmax(0,1fr)}
+.studio-home-aside .studio-attention-item .studio-button{grid-column:1 / -1;width:100%}
+@media (max-width:1279px){
+  .studio-home-grid{grid-template-areas:"inspector" "preview"}
+  .studio-home-aside{position:static}
+  .studio-home-aside .studio-attention-item{grid-template-columns:auto minmax(0,1fr) auto}
+  .studio-home-aside .studio-attention-item .studio-button{grid-column:auto;width:auto}
+}
 /* Content promotion (#164): export, reviewed import as a draft, and import history. */
 .promo{display:grid;gap:24px}
 .promo-card,.promo-review{display:grid;gap:12px;justify-items:start;min-width:0}
@@ -153,6 +238,9 @@ body:has(.studio-page) .sp-handle-avatar{width:30px;height:30px;flex-basis:30px}
 .promo input[type=file]{font:inherit;min-height:44px}
 .promo input:focus-visible,.promo button:focus-visible,.promo a:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .promo button:disabled{opacity:.55;cursor:not-allowed}
+.promo-aside > section{display:grid;gap:10px;justify-items:start}
+.promo-aside > section + section{padding-top:14px;border-top:1px solid var(--line)}
+.promo-diff-scroll{width:100%;overflow-x:auto}
 .promo-diff{width:100%;border-collapse:collapse;font-size:14px}
 .promo-diff caption{text-align:left;color:var(--muted);padding-bottom:8px}
 .promo-diff th,.promo-diff td{padding:8px 10px;border-top:1px solid var(--line);text-align:left;vertical-align:top;white-space:pre-line;overflow-wrap:anywhere}
@@ -190,8 +278,7 @@ body:has(.studio-page) .sp-handle-avatar{width:30px;height:30px;flex-basis:30px}
 .brand-table th,.brand-table td{padding:10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 .brand-table code,.brand-swatches code{overflow-wrap:anywhere}
 .brand-pair{display:inline-block;padding:4px 10px;border:1px solid var(--line);border-radius:8px;font-weight:600;white-space:nowrap}
-.brand-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:24px}
-.brand-columns ul,.brand-kit section > ul{margin:0;padding-left:20px;display:grid;gap:6px}
+.brand-kit section > ul{margin:0;padding-left:20px;display:grid;gap:6px}
 .brand-previews{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;margin:12px 0}
 .brand-preview{display:grid;gap:8px;margin:0;align-content:start}
 .brand-preview figcaption{font-weight:700;font-size:14px}
@@ -213,6 +300,8 @@ body:has(.studio-page) .sp-handle-avatar{width:30px;height:30px;flex-basis:30px}
    region rather than restyling rows into grids. */
 .brand-table-scroll{max-width:100%;overflow-x:auto;border-radius:8px}
 .brand-table-scroll:focus-visible{outline:3px solid var(--accent-text);outline-offset:2px}
+/* Source details in the Brand kit aside (#235): one column so long Drive names wrap. */
+.ws-aside.brand-source dl div{grid-template-columns:minmax(0,1fr)}
 @media (max-width:640px){.brand-table{min-width:560px}.brand-source dl div,.brand-facts div{grid-template-columns:1fr}}
 
 /* Templates (#160): reuses the Site content editor layout (.home-*); these add the checkbox rows, subject line, and error status. */
@@ -227,9 +316,26 @@ body:has(.studio-page) .sp-handle-avatar{width:30px;height:30px;flex-basis:30px}
 .booking-toggle input:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 /* Inbox (#167): reuses the Site content layout (.home-*); these add the search bar, list, detail, and status badges. Badges carry their status as text, so color is never the only cue. */
 .inbox{display:grid;gap:20px}
-.inbox-tools{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:end}
-.inbox-tools .home-field{min-width:min(100%,240px)}
-.inbox-columns{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:28px;align-items:start}
+/* Inbox panel layout (#235): list | message | follow-up inspector. The list scrolls on its own beside the open message. */
+.ws-grid-inbox{grid-template-columns:minmax(260px,320px) minmax(0,1fr) minmax(300px,360px)}
+.inbox-list-pane{grid-area:outline;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px);display:grid;gap:12px;max-height:calc(100vh - var(--studio-topbar-h,56px) - 32px);overflow-y:auto;padding:2px 6px 2px 2px}
+.inbox-list-pane h2{margin:0;font-size:18px}
+.inbox-tools{display:grid;gap:10px}
+.inbox-search{display:flex;gap:8px;align-items:end}
+.inbox-search .home-field{flex:1;min-width:0}
+.inbox-inspector h2{margin:0;font-size:18px}
+.inbox-inspector h3{margin:0;font-size:16px}
+/* Inbox fields match the studio's text inputs; without a type attribute they missed .home-field input[type=text]. */
+.inbox .home-field :is(select,input,textarea){width:100%;min-height:44px;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit}
+.inbox .home-field :is(select,input,textarea):focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+/* After the base inbox rules so they win: below 1280px follow-up tools drop under the message; below 900px everything stacks. */
+@media (max-width:1279px){
+  .ws-grid-inbox{grid-template-columns:minmax(240px,300px) minmax(0,1fr);grid-template-areas:"outline preview" "outline inspector"}
+}
+@media (max-width:900px){
+  .ws-grid-inbox{grid-template-columns:minmax(0,1fr);grid-template-areas:"outline" "preview" "inspector"}
+  .inbox-list-pane{position:static;max-height:none;overflow:visible;padding:0}
+}
 .inbox-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}
 .inbox-item{display:grid;gap:4px;width:100%;min-height:44px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);text-align:left;cursor:pointer}
 .inbox-item[aria-current="true"]{border:2px solid var(--accent-text)}
@@ -239,12 +345,11 @@ body:has(.studio-page) .sp-handle-avatar{width:30px;height:30px;flex-basis:30px}
 .inbox-badge{padding:2px 8px;border:1px solid var(--line);border-radius:999px;font-size:13px;font-weight:700;white-space:nowrap}
 .inbox-badge-new{border-color:var(--accent-text);color:var(--accent-text)}
 .inbox-badge-spam,.inbox-badge-closed{color:var(--muted)}
-.inbox-detail{display:grid;gap:16px;padding:18px;border:1px solid var(--line);border-radius:16px}
+.inbox-detail{display:grid;gap:16px;padding:18px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
 .inbox-detail h2{font-size:24px;margin:0}
 .inbox-detail h2:focus-visible{outline:3px solid var(--focus);outline-offset:4px}
 .inbox-message{margin:0;padding:14px;border-left:4px solid var(--accent-text);background:var(--surface);white-space:pre-wrap;overflow-wrap:anywhere}
 .inbox-events{margin:0;padding-left:20px;display:grid;gap:4px;font-size:14px;color:var(--muted)}
-@media (max-width:820px){.inbox-columns{grid-template-columns:1fr}}
 .inbox .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* Owner dashboard (#209). Status colors are only ever paired with text (chips
@@ -252,7 +357,7 @@ body:has(.studio-page) .sp-handle-avatar{width:30px;height:30px;flex-basis:30px}
    warn/bad pairs meet 4.5:1 in light and dark themes. */
 /* Dashboard intro is compact so the banner, KPI row, and first panels fit one laptop screen. */
 .studio-intro-compact{padding-bottom:14px;margin-bottom:18px}
-.studio-main .studio-intro-compact h1{margin:4px 0 6px;font-size:clamp(26px,2.6vw,32px);letter-spacing:-.6px}
+.studio-main .studio-intro-compact h1{margin:0 0 6px;font-size:clamp(26px,2.6vw,32px);letter-spacing:-.6px}
 .studio-intro-compact .lead{font-size:15px}
 .dash{--dash-warn:#8a5a00;--dash-warn-bg:#fbf1dc;--dash-bad:#a8322b;--dash-bad-bg:#fbe9e7;--dash-quiet-bg:var(--surface-2);display:grid;gap:16px}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .dash{--dash-warn:#f2c46b;--dash-warn-bg:#3a2d12;--dash-bad:#f4a7a0;--dash-bad-bg:#3d1f1c}}
@@ -292,8 +397,9 @@ body:has(.studio-page) .sp-handle-avatar{width:30px;height:30px;flex-basis:30px}
 .dash-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
 .dash-panel{display:grid;gap:8px;min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
 .dash-wide{grid-column:1/-1}
-/* Next up (the longest list) spans two rows so Projects and Site health stack beside it without a gap; DOM and reading order stay Next up, Projects, Site health. */
-.dash-grid>.dash-panel:first-child{grid-row:span 2}
+/* Dashboard side panel (#235): Site health and Work folders, sticky beside the main lists on wide screens. */
+.dash-aside{grid-area:inspector;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px);display:grid;gap:16px;align-content:start;min-width:0}
+.dash-aside .dash-folders{grid-template-columns:minmax(0,1fr)}
 .dash-panel-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
 .dash-panel h2{margin:0;font-size:19px}
 .dash-note{margin:0;font-size:13px;color:var(--muted)}
@@ -320,6 +426,289 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
    three over two on mid widths (six-track grid), and two per row with the
    fifth spanning the row on phones. */
 @media (max-width:1100px){.dash-kpis{grid-template-columns:repeat(6,minmax(0,1fr))}.dash-kpi{grid-column:span 2}.dash-kpi:nth-child(n+4){grid-column:span 3}}
-@media (max-width:1100px){.dash-folders{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:820px){.dash-grid{grid-template-columns:1fr}.dash-grid>.dash-panel:first-child{grid-row:auto}.dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.dash-kpi,.dash-kpi:nth-child(n+4){grid-column:auto}.dash-kpi:nth-child(5){grid-column:1/-1}}
-@media (max-width:520px){.dash-folders{grid-template-columns:1fr}}
+/* Below 1280px the side panel sits under the main lists, so its two panels go side by side. */
+@media (max-width:1279px){.dash-aside{position:static;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}}
+@media (max-width:820px){.dash-grid,.dash-aside{grid-template-columns:1fr}.dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.dash-kpi,.dash-kpi:nth-child(n+4){grid-column:auto}.dash-kpi:nth-child(5){grid-column:1/-1}}
+/* Dark theme: the error red used on light surfaces is too dark on the dark surface, so outline issue counts use a lighter red. */
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .ws-outline-issue{color:#ff8a80}}
+:root[data-theme="dark"] .ws-outline-issue{color:#ff8a80}
+/* Studio Settings (#238): theme choices as color buttons, plus read-only link lists. */
+.settings-card{display:grid;gap:12px;min-width:0;padding:18px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.settings-card h2{margin:0;font-size:20px}
+.settings-card h3{margin:0;font-size:17px}
+/* Card title row with one action pinned top right (e.g. Site identity → Edit). */
+.settings-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.settings-card-action{min-height:36px;padding:6px 14px;font-size:14px}
+.settings-card .home-status:empty{display:none}
+/* A group inside a settings card (Configurations: Booking link, Other settings), separated by a rule. */
+.settings-subcard{display:grid;gap:12px;min-width:0;padding-top:14px;border-top:1px solid var(--line)}
+.settings-subcard .home-status:empty{display:none}
+.settings-actions{display:flex;flex-wrap:wrap;gap:8px}
+.theme-picker{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 20px}
+.theme-choices{display:flex;flex-wrap:wrap;gap:2px;margin:0;padding:0;border:0}
+.theme-choice{position:relative;display:grid;justify-items:center;gap:3px;min-width:52px;padding:4px 2px;border-radius:8px;cursor:pointer}
+.theme-choice:hover{background:var(--surface-2)}
+.theme-chip{position:relative;width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,var(--chip-bg) 0 45%,var(--chip-accent) 45% 58%,var(--chip-band) 58%);box-shadow:0 0 0 1px var(--line-strong)}
+.theme-choice:has(input:checked) .theme-chip{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--accent-text)}
+.theme-choice:has(input:focus-visible){outline:3px solid var(--focus);outline-offset:1px}
+.theme-choice-name{color:var(--muted);font-size:12px;line-height:1.2}
+.theme-choice:has(input:checked) .theme-choice-name{color:var(--ink);font-weight:700}
+/* Outline + pane with no side panel (Settings): the pane takes the aside's width; below 1280px the outline stacks above it. */
+.ws-grid.ws-pane-only{grid-template-columns:200px minmax(0,1fr);grid-template-areas:"outline preview"}
+@media (max-width:1279px){.ws-grid.ws-pane-only{grid-template-columns:minmax(0,1fr);grid-template-areas:"outline" "preview"}}
+.settings-links,.settings-projects{display:grid;gap:0;margin:0;padding:0;list-style:none;border-top:1px solid var(--line)}
+.settings-links li,.settings-projects>li{display:grid;gap:4px;padding:12px 0;border-bottom:1px solid var(--line)}
+.settings-links a{display:inline-flex;align-items:center;min-height:44px;color:var(--accent-text)}
+.settings-links span,.settings-projects p{margin:0;color:var(--muted);font-size:14px}
+.settings-facts{display:grid;gap:8px;margin:0}
+.settings-facts div{display:grid;grid-template-columns:minmax(120px,160px) minmax(0,1fr);gap:12px}
+.settings-facts dt{color:var(--muted);font-size:14px}
+.settings-facts dd{margin:0;overflow-wrap:anywhere}
+.settings-radios{display:grid;gap:4px;margin:0;padding:0;border:0}
+.settings-radios legend{margin-bottom:6px;font-weight:700}
+.settings-radios label{display:flex;align-items:center;gap:10px;min-height:44px}
+.settings-radios input{width:20px;height:20px;margin:0;accent-color:var(--accent-text)}
+.settings-tag{margin-left:6px;padding:2px 8px;border:1px solid var(--line-strong);border-radius:999px;color:var(--muted);font-size:12px;font-weight:600;vertical-align:middle}
+.settings-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 0;padding:0;list-style:none}
+.settings-chips li{padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:var(--surface-2);font-size:13px}
+@media (max-width:700px){.settings-facts div{grid-template-columns:minmax(0,1fr);gap:2px}}
+/* Dev Wiki library (#235): browse rail | handbooks | shelves on the catalog; folders beside a module switcher on module pages.
+   Below 900px app/knowledge/knowledge.css turns the rail into a scrolling row of filters. */
+.knowledge-studio .wiki-rail{grid-area:outline;top:calc(var(--studio-topbar-h,56px) + 16px)}
+/* Handbooks are the main reading list, so the shelf panel is narrower than an editor inspector. */
+@media (min-width:1280px){.wiki-studio-grid{grid-template-columns:200px minmax(0,1fr) minmax(280px,340px)}}
+.knowledge-studio .library-section{padding:0;border-top:0}
+.wiki-shelves .library-shelves{grid-template-columns:minmax(0,1fr);gap:24px;padding:0}
+.wiki-shelves .library-panel{scroll-margin-top:0}
+.wiki-shelves .library-panel h2{font-size:18px}
+.wiki-module-nav ul{display:grid;gap:2px;margin:0;padding:0;list-style:none}
+.wiki-module-nav a{display:flex;align-items:center;min-height:44px;padding:8px 12px;border-radius:6px;color:var(--ink);text-decoration:none}
+.wiki-module-nav a:hover{background:var(--surface-3)}
+.wiki-module-nav a[aria-current]{background:var(--surface-3);font-weight:700;box-shadow:inset 3px 0 0 var(--accent-text)}
+.wiki-module-grid .library-grid{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
+/* Folder cards use the studio surfaces; the wiki's translucent sage fill washes out in the dark theme. */
+.knowledge-studio .library-card{border-color:var(--line);background:var(--surface);color:var(--ink)}
+.knowledge-studio .library-card:hover{border-color:var(--line);background:var(--surface-3)}
+@media (max-width:1279px){
+  .knowledge-studio .wiki-rail{position:static}
+  .knowledge-studio .handbook-filters{display:flex;flex-wrap:wrap;gap:6px}
+  .knowledge-studio .handbook-filter{width:auto;border:1px solid var(--line)}
+  .knowledge-studio .handbook-filter.is-active{box-shadow:inset 0 -3px 0 var(--accent-text)}
+  .knowledge-studio .wiki-rail-links{display:flex;flex-wrap:wrap;gap:6px}
+  .knowledge-studio .wiki-rail-links a{border:1px solid var(--line)}
+  .knowledge-studio .wiki-rail-tip{display:none}
+  .wiki-shelves .library-shelves{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wiki-module-nav ul{display:flex;flex-wrap:wrap;gap:6px}
+  .wiki-module-nav a{border:1px solid var(--line)}
+  .wiki-module-nav a[aria-current]{box-shadow:inset 0 -3px 0 var(--accent-text)}
+}
+@media (max-width:650px){.wiki-shelves .library-shelves{grid-template-columns:minmax(0,1fr)}}
+/* Handbook reader (#235): pages | the page | search and contents. Headings clear the studio top bar through the scroll-padding in components/studio-shell.css.
+   Below 1280px the page list becomes a wrapping row above the page, and search and contents move under it. */
+.knowledge-studio-reader{padding:0}
+@media (min-width:1280px){.reader-studio-grid{grid-template-columns:220px minmax(0,1fr) minmax(260px,300px)}}
+.reader-pages{grid-area:outline;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px);display:grid;gap:8px;max-height:calc(100vh - var(--studio-topbar-h,56px) - 32px);overflow:auto}
+.reader-pages h2,.reader-contents .knowledge-toc h2{margin:0;font-size:15px;color:var(--muted)}
+.reader-pages [role="tablist"]{display:grid;gap:2px}
+.reader-pages [role="tab"]{width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:6px;background:transparent;color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.reader-pages [role="tab"]:hover{background:var(--surface-3)}
+.reader-pages [role="tab"][aria-selected="true"]{background:var(--surface-3);font-weight:700;box-shadow:inset 3px 0 0 var(--accent-text)}
+.reader-pages [role="tab"]:focus-visible{outline:3px solid var(--focus);outline-offset:-2px}
+.knowledge-studio-reader .knowledge-reader-content{max-width:none;margin:0;padding:clamp(20px,3vw,40px);border-color:var(--line);background:var(--surface)}
+.knowledge-studio-reader .knowledge-reader-content :is(h2,h3,h4,h5,h6){scroll-margin-top:0}
+.reader-contents{max-height:calc(100vh - var(--studio-topbar-h,56px) - 32px);overflow:auto}
+.reader-contents .knowledge-toc h2{margin-top:16px}
+.reader-contents .knowledge-toc ol{max-height:none;overflow:visible}
+.knowledge-studio-reader .knowledge-html-preview{height:calc(100vh - var(--studio-topbar-h,56px) - 180px)}
+@media (max-width:1279px){
+  .reader-pages{position:static;max-height:none}
+  .reader-pages [role="tablist"]{display:flex;flex-wrap:wrap;gap:6px}
+  .reader-pages [role="tab"]{width:auto;border:1px solid var(--line)}
+  .reader-pages [role="tab"][aria-selected="true"]{box-shadow:inset 0 -3px 0 var(--accent-text)}
+  .reader-contents{max-height:none}
+  .reader-contents .knowledge-toc ol{max-height:320px;overflow:auto}
+}
+@media (max-width:650px){.knowledge-studio-reader .knowledge-reader-content{padding:20px 16px}}
+/* Editable Brand kit (#240): sections stack their fields; color and contact rows wrap; the aside holds the downloads. */
+.brand-pane,.brand-pane > section{display:grid;gap:16px;min-width:0}
+.brand-pane > section[hidden]{display:none}
+.brand-kit .home-field :is(input[type=email],textarea){width:100%;min-height:44px;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit}
+.brand-kit .home-field textarea{line-height:1.5;resize:vertical}
+.brand-kit .home-field :is(textarea,input)[aria-invalid=true]{border-color:#b3261e}
+.brand-kit .home-field input[type=file]{max-width:100%;font:inherit;font-size:14px}
+.brand-kit .home-field :is(input,textarea):focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.brand-kit .home-remove{justify-self:start}
+.brand-row-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.brand-image-field{display:grid;grid-template-columns:minmax(120px,200px) minmax(0,1fr);gap:16px;align-items:start;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.brand-image-preview{display:grid;place-items:center;min-height:120px;padding:12px;border:1px dashed var(--line-strong);border-radius:8px;background:#ffffff}
+.brand-image-preview.is-dark{background:#1f2a22}
+.brand-image-preview.is-dark .home-hint{color:#e8e5da}
+.brand-image-preview img{display:block;max-width:100%;max-height:160px;object-fit:contain}
+.brand-image-controls{display:grid;gap:12px;min-width:0}
+.brand-banner{display:grid;gap:10px}
+.brand-banner .brand-image-field{grid-template-columns:minmax(0,1fr)}
+.brand-banner .brand-image-preview img{max-height:220px}
+.brand-color-list,.brand-contact-list{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.brand-color-row{display:grid;grid-template-columns:48px minmax(140px,1fr) minmax(150px,180px) minmax(180px,2fr);gap:10px 12px;align-items:start;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.brand-color-row .brand-swatch{margin-top:26px}
+.brand-hex-inputs{display:flex;gap:6px;align-items:center}
+.brand-hex-inputs input[type=color]{flex:none;width:44px;height:44px;padding:2px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer}
+.brand-hex-inputs input[type=text]{min-width:0;font-family:ui-monospace,Menlo,Consolas,monospace}
+.brand-row-actions{grid-column:2 / -1;display:flex;flex-wrap:wrap;gap:8px}
+.brand-contact-row{display:grid;grid-template-columns:minmax(200px,1fr) minmax(0,2fr) auto;gap:10px 12px;align-items:end;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.brand-fonts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px}
+.brand-font{display:grid;gap:12px;min-width:0;margin:0;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.brand-font legend{padding:0 4px;font-weight:700}
+.brand-specimen{margin:0;font-size:28px;line-height:1.2;overflow-wrap:anywhere}
+.ws-aside.brand-source{align-content:start}
+.ws-aside.brand-source .studio-button{align-self:stretch;width:100%}
+.ws-aside.brand-source h2 + .home-hint{margin-top:-4px}
+.ws-aside.brand-source #brand-source-heading{margin-top:12px}
+/* Brand kit rows respond to the form's own width, not the window's: the studio rail, outline and aside all
+   take space, so a wide window can still leave a narrow form. */
+.brand-pane{container:brand-pane/inline-size}
+@container brand-pane (max-width:720px){
+  /* Name and hex share a line; the longer role gets its own line under them. */
+  .brand-color-row{grid-template-columns:48px minmax(0,1fr) minmax(150px,190px)}
+  .brand-color-row .brand-swatch{grid-row:span 2}
+  .brand-color-row .brand-role{grid-column:2 / -1}
+  .brand-contact-row{grid-template-columns:minmax(0,1fr);align-items:start}
+}
+@container brand-pane (max-width:560px){
+  .brand-image-field{grid-template-columns:minmax(0,1fr)}
+  .brand-color-row{grid-template-columns:minmax(0,1fr)}
+  .brand-color-row .brand-swatch{grid-row:auto;margin-top:0;width:100%;height:28px}
+  .brand-color-row .brand-hex,.brand-color-row .brand-role,.brand-row-actions{grid-column:1}
+}
+/* Brand kit grid (#240): an editing form needs more width than the reading panes that share .ws-pane-grid.
+   Wide windows keep outline | form | aside with a slimmer aside. From 1280px to 1599px the outline becomes a row of
+   chips above, so the form and the Downloads aside sit side by side. Below 1280px the shared stacking applies. */
+@media (min-width:1600px){.brand-grid{grid-template-columns:200px minmax(0,1fr) minmax(280px,340px)}}
+@media (min-width:1280px) and (max-width:1599px){
+  .brand-grid{grid-template-columns:minmax(0,1fr) minmax(280px,320px);grid-template-areas:"outline outline" "preview inspector"}
+  .brand-grid .ws-outline{position:static}
+  .brand-grid .ws-outline ul{display:flex;flex-wrap:wrap;gap:6px}
+  .brand-grid .ws-outline button{width:auto;border:1px solid var(--line)}
+  .brand-grid .ws-outline button[aria-current]{box-shadow:inset 0 -3px 0 var(--accent-text)}
+}
+/* #240 Drive update block in the Brand kit aside: a quiet link under the button; errors reuse .home-error. */
+.ws-aside.brand-source .brand-drive-link{justify-self:start;color:var(--accent,inherit);text-underline-offset:3px}
+.ws-aside.brand-source code{overflow-wrap:anywhere}
+/* Site content highlight circles (#235): one card per circle with a live swatch. Swatch colours mirror the
+   [data-ring] and [data-fill] rules in static-source/assets/site.css, which the studio does not load. */
+.home-circle-head{display:flex;align-items:center;gap:10px}
+.home-circle-swatch{display:inline-flex;flex:none;align-items:center;justify-content:center;width:44px;height:44px;overflow:hidden;border:3px solid var(--accent-text);border-radius:50%;background:var(--surface-2);box-shadow:inset 0 0 0 2px var(--bg)}
+.home-circle-swatch img{width:100%;height:100%;padding:3px;border-radius:50%;object-fit:contain}
+.home-circle-icon{width:20px;height:20px;background:var(--ink);-webkit-mask:var(--icon) center/contain no-repeat;mask:var(--icon) center/contain no-repeat}
+.home-circle-swatch[data-ring="sage"]{border-color:#8eaf8b}.home-circle-swatch[data-ring="sand"]{border-color:#b9b6a6}.home-circle-swatch[data-ring="gold"]{border-color:#c9a24a}.home-circle-swatch[data-ring="ink"]{border-color:var(--ink)}
+.home-circle-swatch[data-fill="muted"]{background:var(--surface-3)}.home-circle-swatch[data-fill="mint"]{background:#b5d7b6}.home-circle-swatch[data-fill="forest"]{background:#2f4e39}.home-circle-swatch[data-fill="paper"]{background:var(--bg)}
+.home-circle-swatch[data-fill="mint"] .home-circle-icon{background:#1e2823}.home-circle-swatch[data-fill="forest"] .home-circle-icon{background:#f4f2e8}
+.home-circle-actions{display:flex;flex-wrap:wrap;gap:8px}
+.home-field select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit}
+/* Compact studio scale (#240). The owner found the studio bulky, so every studio page uses this denser scale.
+   It is one layer, declared last, that overrides the sizes above instead of editing each tool's rules.
+   - Headers sit close to the content below them; an empty status line takes no row (it stays in the DOM for
+     screen readers).
+   - Fields, labels, buttons, cards and side panels shrink. With a mouse, controls are 36px tall; on touch
+     screens they stay 44px so they remain easy to tap (WCAG 2.5.8 needs 24px; 44px is the touch comfort size). */
+.studio-main h2{margin-bottom:8px;font-size:19px}
+.studio-main h3{font-size:16px}
+.studio-main .studio-intro{padding-bottom:10px;margin-bottom:12px}
+.studio-main :is(.home-editor,.ws-editor){gap:12px}
+.studio-main .home-status:empty{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.studio-main .home-field{gap:4px}
+.studio-main :is(.home-field label,.home-group legend){font-size:14px}
+.studio-main .home-hint{font-size:13px}
+.studio-main .home-field :is(input[type=text],input[type=email],input[type=url],input[type=number],input[type=date],input[type=time],input:not([type]),select,textarea){padding:6px 10px;border-radius:8px;font-size:15px}
+.studio-main input[type=file]{font-size:13px}
+.studio-main .home-group{gap:10px;padding:10px;border-radius:10px}
+.studio-main .home-columns{gap:20px}
+.studio-main :is(.home-remove,.home-reset,.home-device button){padding:6px 10px;font-size:14px}
+.studio-main .studio-button{padding:6px 14px;font-size:14px}
+.studio-main .studio-card{padding:14px;border-radius:12px}
+.studio-main .studio-attention{margin-bottom:20px;padding:14px 16px}
+.studio-main .studio-notice{margin-bottom:16px;padding:10px 14px}
+.studio-main :is(.home-error-summary,.home-load-error){padding:10px 14px}
+.studio-main :is(.home-error-summary,.home-load-error) h2{font-size:17px}
+.studio-main .ws-grid{gap:16px}
+.studio-main .ws-outline button{padding:6px 10px;font-size:14px}
+.studio-main :is(.ws-inspector,.ws-aside){gap:8px;padding:14px}
+.studio-main :is(.ws-aside h2,.ws-inspector-body > h2,.ws-preview-head h2,.ws-history-head h2){font-size:16px}
+.studio-main .promo{gap:16px}
+.studio-main .promo-card{padding:14px 16px}
+.studio-main .promo-card h2{font-size:17px}
+.studio-main .inbox{gap:16px}
+.studio-main .inbox-item{padding:8px 12px;border-radius:10px}
+.studio-main .inbox-detail{gap:12px;padding:14px}
+.studio-main .inbox-detail h2{font-size:20px}
+.studio-main .inbox-message{padding:10px 12px}
+.studio-main .dash-panel{padding:12px 14px}
+.studio-main .dash-panel h2{font-size:17px}
+.studio-main .dash-kpi-value{font-size:24px}
+.studio-main .wiki-shelves .library-shelves{gap:16px}
+.studio-main :is(.wiki-module-nav a,.reader-pages [role="tab"]){padding:6px 10px}
+@media (pointer:fine){
+  .studio-main .home-field :is(input[type=text],input[type=email],input[type=url],input[type=number],input[type=date],input[type=time],input:not([type]),select){min-height:36px}
+  .studio-main :is(.studio-button,.studio-card-link,.home-remove,.home-reset,.home-device button,.ws-outline button,.wiki-module-nav a,.reader-pages [role="tab"],.inbox-item,.home-checks label,.email-check,.booking-toggle,.promo input[type=file]){min-height:36px}
+  .studio-main .brand-hex-inputs input[type=color]{width:36px;height:36px}
+}
+/* Brand kit details on top of the studio scale: smaller image, color, contact and font cards. */
+.brand-kit .brand-image-field{grid-template-columns:minmax(96px,150px) minmax(0,1fr);gap:12px;padding:10px}
+.brand-kit .brand-image-preview{min-height:84px;padding:8px}
+.brand-kit .brand-image-preview img{max-height:110px}
+.brand-kit .brand-banner .brand-image-preview img{max-height:160px}
+.brand-kit :is(.brand-pane,.brand-pane > section){gap:12px}
+.brand-kit .brand-pane h2{margin:0;font-size:19px}
+.brand-kit :is(.brand-color-row,.brand-contact-row){gap:8px 10px;padding:10px}
+.brand-kit .brand-color-row{grid-template-columns:36px minmax(140px,1fr) minmax(150px,180px) minmax(180px,2fr)}
+.brand-kit .brand-color-row .brand-swatch{width:36px;height:36px;margin-top:22px;border-radius:8px}
+.brand-kit :is(.brand-color-list,.brand-contact-list){gap:8px}
+.brand-kit .brand-font legend{font-size:14px}
+.brand-kit .brand-font{gap:8px;padding:10px}
+.brand-kit .brand-specimen{font-size:22px}
+.brand-kit .brand-fonts{gap:12px}
+@container brand-pane (max-width:720px){
+  .brand-kit .brand-color-row{grid-template-columns:36px minmax(0,1fr) minmax(150px,190px)}
+}
+@container brand-pane (max-width:560px){
+  .brand-kit .brand-image-field{grid-template-columns:minmax(0,1fr)}
+  .brand-kit .brand-color-row{grid-template-columns:minmax(0,1fr)}
+  .brand-kit .brand-color-row .brand-swatch{width:100%;height:24px;margin-top:0}
+}
+/* Logo rules (#240): read-only list with an Edit button; the textarea opens on Edit. */
+.brand-rules-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.brand-rules-title{font-size:14px;font-weight:700}
+.brand-rules-description{margin:0}
+.brand-rules-list{display:grid;gap:4px;margin:0;padding:10px 12px 10px 28px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-size:15px}
+.brand-rules-empty{margin:0;padding:10px 12px;border:1px dashed var(--line-strong);border-radius:8px;color:var(--muted,inherit);font-size:14px}
+/* Contact identities read view (#240): address and its use side by side, stacked in a narrow form. */
+.brand-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.brand-section-head h2{margin:0}
+.brand-contact-view{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);margin:0;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+/* Rows share the parent's columns (subgrid), so every address column is as wide as the longest address. */
+.brand-contact-view div{display:grid;grid-column:1 / -1;grid-template-columns:subgrid;gap:4px 16px;padding:8px 12px;border-top:1px solid var(--line)}
+.brand-contact-view div:first-child{border-top:0}
+.brand-contact-view dt{font-size:15px;font-weight:700;overflow-wrap:break-word}
+.brand-contact-view dd{margin:0;font-size:15px}
+.brand-contact-note{margin:0;font-size:14px}
+@container brand-pane (max-width:560px){.brand-contact-view{grid-template-columns:minmax(0,1fr)}.brand-contact-view div{grid-template-columns:minmax(0,1fr)}}
+/* Brand colors read view (#240): swatch cards that wrap to the form's width. */
+.brand-kit .brand-color-view{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:8px;margin:0;padding:0;list-style:none}
+.brand-color-view li{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.brand-color-view .brand-swatch{width:36px;height:36px;border-radius:8px}
+.brand-color-view-text{display:grid;gap:2px;min-width:0}
+.brand-color-view-text strong{font-size:15px}
+.brand-color-view-text code{font-size:13px}
+/* Fonts read view (#240): one card per typeface role with a live specimen. */
+.brand-kit .brand-font-view{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;margin:0;padding:0;list-style:none}
+.brand-font-view li{display:grid;gap:4px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.brand-font-view-role{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.brand-font-view p{margin:0}
+.brand-font-view-family{font-size:15px;overflow-wrap:anywhere}
+.brand-kit .brand-section-head h3{margin:0;font-size:16px}
+
+/* Added font types (#240): the platforms a type is used on, as a wrapping row of checkboxes. */
+.brand-font-platforms{display:flex;flex-wrap:wrap;gap:4px 14px;min-width:0;margin:0;padding:0;border:0}
+.brand-font-platforms legend{padding:0;margin-bottom:4px;font-size:14px;font-weight:600}
+.brand-font-platform{display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:14px}
+.brand-font-platforms .home-error{flex-basis:100%;margin:0}

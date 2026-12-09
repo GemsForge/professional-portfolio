@@ -1,0 +1,84 @@
+/*
+ * Full-window studio app shell (#235), shared by every studio page. React pages
+ * get it through components/studio-workspace.tsx; the worker inlines it into the
+ * static Manage Project Assets page (lib/image-manager.html), whose top bar comes
+ * from renderStudioTopbar in lib/studio-nav.ts. A sticky top bar, a full-height
+ * navigation sidebar, and content that uses the whole width; no site header,
+ * footer, or max-width wrapper. --studio-topbar-h is the top bar's one-row
+ * height; sticky panels offset by it. Colour tokens are in components/studio-nav.css.
+ */
+.studio-app{--studio-topbar-h:56px;min-height:100vh;display:flex;flex-direction:column;background:var(--bg)}
+/* In-page jumps clear the sticky top bar plus a 16px gap; site.css sizes this (90px) for the taller public header.
+   Studio targets then need no scroll-margin of their own. */
+html:has(.studio-app){scroll-padding-top:72px}
+@media (max-width:1279px){html:has(.studio-app){scroll-padding-top:118px}}
+.studio-topbar{position:sticky;top:0;z-index:30;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-height:var(--studio-topbar-h);padding:6px 12px 6px 16px;background:var(--studio-forest);color:var(--studio-on)}
+.studio-topbar a{color:inherit}
+.studio-topbar a:focus-visible,.studio-topbar button:focus-visible{outline:3px solid var(--studio-gold);outline-offset:2px}
+.studio-topbar-brand{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:700;text-decoration:none}
+.studio-topbar-brand img{flex:none;border-radius:5px}
+.studio-crumbs ol{display:flex;align-items:center;gap:8px;margin:0;padding:0;list-style:none;color:var(--studio-on-muted);font-size:15px}
+.studio-crumbs li+li::before{content:"/";margin-right:8px;color:var(--studio-on-muted)}
+.studio-crumbs a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none}
+.studio-crumbs a:hover{text-decoration:underline}
+.studio-crumbs [aria-current]{color:var(--studio-on);font-weight:700}
+/* Page actions portalled in by a tool (see STUDIO_ACTIONS_SLOT_ID); empty for most tools. */
+.studio-topbar-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;flex:1;min-width:0}
+.studio-topbar .sp-theme-toggle{color:var(--studio-on);border-color:rgba(201,216,197,.4)}
+.studio-topbar .sp-theme-toggle:hover{background:rgba(255,255,255,.08)}
+.studio-body{flex:1;display:grid;grid-template-columns:240px minmax(0,1fr);align-items:start}
+/* The sidebar fills the window height under the top bar and scrolls on its own. */
+.studio-app .studio-nav{position:sticky;top:var(--studio-topbar-h);height:calc(100vh - var(--studio-topbar-h));overflow-y:auto}
+/* The top bar carries the brand, so the sidebar's own brand link is hidden. */
+.studio-app .studio-brand{display:none}
+/* Portfolio links (lib/site-nav.ts): the owner's way back to the public site, before the theme toggle.
+   Below 1280px they take their own slim row; on phones that row scrolls sideways instead of wrapping. */
+.studio-site-links ul{display:flex;align-items:center;gap:2px;margin:0;padding:0;list-style:none}
+.studio-site-links a{display:inline-flex;align-items:center;min-height:40px;padding:0 10px;border-radius:6px;color:var(--studio-on-muted);font-size:14px;font-weight:600;text-decoration:none;white-space:nowrap}
+.studio-site-links a:hover{background:rgba(255,255,255,.08);color:var(--studio-on)}
+/* Static pages: theme.js puts its toggle in this slot (React pages render <ThemeToggle /> in its place). */
+.studio-topbar-theme{display:flex;align-items:center}
+.studio-main{min-width:0;padding:clamp(16px,2vw,28px);background:var(--bg)}
+/* site.css gives every <section> 96px (70px on phones) of marketing spacing, which opened large gaps
+   around studio panels. :where() keeps this at class specificity, so a panel's own padding class still applies. */
+.studio-main :where(section){padding-block:0}
+
+/*
+ * Mid widths (901-1279px): the sidebar becomes a 68px icon rail. Labels stay in
+ * the markup as each link's accessible name and appear as a tooltip on hover or
+ * keyboard focus; group headings and Planned chips are hidden visually only.
+ */
+@media (min-width:901px) and (max-width:1279px){
+  .studio-body{grid-template-columns:68px minmax(0,1fr)}
+  .studio-app .studio-nav{padding:12px 10px;overflow:visible}
+  .studio-app .studio-nav-link{position:relative;justify-content:center;padding:8px}
+  .studio-app .studio-nav-label{position:absolute;left:calc(100% + 10px);top:50%;z-index:40;padding:6px 10px;border-radius:4px;background:var(--studio-forest);color:var(--studio-on);font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.25);transform:translateY(-50%);opacity:0;pointer-events:none}
+  .studio-app .studio-nav-link:is(:hover,:focus-visible) .studio-nav-label{opacity:1}
+  .studio-app :is(.studio-nav-heading,.studio-nav .studio-chip){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
+/* Phone and tablet: the navigation stacks above the content (its collapsed menu is in studio-nav.css). */
+@media (max-width:1279px){
+  /* Two rows now, so sticky panels and the icon rail start below both (one row plus the 36px links row and gap). */
+  .studio-app{--studio-topbar-h:102px}
+  .studio-site-links{order:4;flex-basis:100%;margin:0 -4px;border-top:1px solid rgba(201,216,197,.2);overflow-x:auto}
+  .studio-site-links a{min-height:36px}
+}
+@media (max-width:900px){
+  .studio-body{grid-template-columns:1fr}
+  .studio-app .studio-nav{position:static;height:auto;overflow:visible}
+}
+@media (max-width:600px){
+  .studio-topbar{padding:6px 8px 6px 12px}
+  .studio-main{padding:16px 12px}
+}
+/* Phones: page actions take their own full-width row under the brand and breadcrumb.
+   A long tool name truncates so the theme toggle stays on the first row. */
+@media (max-width:700px){
+  .studio-topbar-actions:not(:empty){order:3;flex-basis:100%;padding-bottom:4px}
+  .studio-crumbs{flex:1;min-width:0}
+  .studio-crumbs ol{min-width:0}
+  .studio-crumbs [aria-current]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  /* The Studio brand already links home, so phones drop the Home crumb and keep the tool name readable. */
+  .studio-crumbs li:not([aria-current]){display:none}
+  .studio-crumbs li+li::before{content:none}
+}

@@ -39,8 +39,8 @@ test("shared navigation exposes accessible active state for nested project route
   assert.match(header, /handbookReader\?: boolean/);
   assert.match(header, /handbookReader \|\| pathname\.startsWith\("\/knowledge"\) \? "Portfolio" : "Dev Wiki"/);
   assert.match(header, /href=\{handbookReader \|\| pathname\.startsWith\("\/knowledge"\) \? "\/" : "\/knowledge"\}/);
-  assert.match(knowledgeReader, /<SiteHeader pathname=\{publicMode \? "\/knowledge\/" : "\/admin\/knowledge\/"\} handbookReader \/>/);
-  assert.match(knowledgeReader, /<SiteHeader pathname=\{publicMode \? "\/knowledge\/" : "\/admin\/knowledge\/"\} handbookReader \/>/);
+  // The owner reader sits in the GemsForge Studio frame (#235), so only the public reader renders the site header.
+  assert.match(knowledgeReader, /<SiteHeader pathname="\/knowledge\/" handbookReader \/>/);
   assert.match(footer, /aria-label="Footer navigation"/);
   assert.match(footer, /wikiMode \? "Portfolio" : "Dev Wiki"/);
   assert.match(knowledgeDirectory, /<SiteFooter wikiMode \/>/);

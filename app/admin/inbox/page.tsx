@@ -4,7 +4,7 @@ import { OwnerInbox } from "@/components/owner-inbox";
 import "../studio.css";
 
 export const metadata: Metadata = {
-  title: "Inbox · GemsForge studio",
+  title: "Inbox · GemsForge Studio",
   robots: { index: false, follow: false },
 };
 
@@ -17,7 +17,6 @@ export default function InboxPage() {
   return (
     <StudioShell activeId="inbox">
       <div className="studio-intro">
-        <p className="eyebrow">Owner workspace</p>
         <h1>Inbox</h1>
         <p className="lead">Messages from the Contact page. Set a status and the next action, then reply from the GemsForge address. Nothing is sent from here.</p>
       </div>
