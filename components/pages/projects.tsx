@@ -1,5 +1,4 @@
 import type { ProjectsContent } from "../../content/pages/projects.ts";
-import { RichText } from "../case-studies/content-blocks.tsx";
 import { HtmlComment, PageDocument, type SitePageProps } from "./page-document.tsx";
 
 /**
@@ -22,7 +21,7 @@ export function ProjectsPage({ content, projects }: SitePageProps<ProjectsConten
         <section className="rd-intro" aria-labelledby="projects-heading">
           <div>
             <div className="rd-eyebrow">{intro.eyebrow}</div>
-            <h1 id="projects-heading"><RichText text={intro.heading} /></h1>
+            <h1 id="projects-heading">{intro.heading.before}<em>{intro.heading.emphasis}</em>{intro.heading.after}</h1>
             <p>{intro.text}</p>
           </div>
           <dl className="rd-counts" aria-label={intro.countsLabel}>

@@ -46,7 +46,7 @@ function textFor(page: EditablePage, values: PageValues): PageValues {
 
 /** Only the text that differs from the built-in defaults, as the server stores it. */
 function editsIn(page: EditablePage, text: PageValues): PageValues {
-  return Object.fromEntries(page.fields.filter((field) => text[field.key]?.trim() !== field.default).map((field) => [field.key, text[field.key]?.trim() ?? ""]));
+  return Object.fromEntries(page.fields.filter((field) => (text[field.key] ?? field.default) !== field.default).map((field) => [field.key, text[field.key] ?? ""]));
 }
 
 /**

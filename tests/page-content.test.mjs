@@ -78,12 +78,15 @@ test('the edit-mode preview marks page text but never markup inside tags or the 
 });
 
 test('validation stores only changed text and rejects bad input', () => {
-  const ok = validatePageValues({ 'hero.eyebrow': '  New eyebrow ', 'hero.heading.0': about.fields.find((f) => f.key === 'hero.heading.0').default }, about.fields);
+  const ok = validatePageValues({ 'hero.eyebrow': 'New eyebrow', 'hero.heading.0': about.fields.find((f) => f.key === 'hero.heading.0').default }, about.fields);
   assert.deepEqual(ok, { ok: true, values: { 'hero.eyebrow': 'New eyebrow' } });
   const bad = validatePageValues({ 'hero.eyebrow': '', 'hero.heading.0': 'a\nb', 'person.paragraphs.0': 'x'.repeat(700), nope: 'x' }, about.fields);
   assert.equal(bad.ok, false);
   assert.deepEqual(bad.errors.map((error) => error.field).sort(), ['hero.eyebrow', 'hero.heading.0', 'nope', 'person.paragraphs.0']);
   // Stored records drop fields the page no longer has instead of failing.
+  // Edge spaces are kept, since split text such as the Projects heading depends on them.
+  assert.deepEqual(validatePageValues({ 'hero.eyebrow': ' Spaced ' }, about.fields), { ok: true, values: { 'hero.eyebrow': ' Spaced ' } });
+  assert.equal(validatePageValues({ 'hero.eyebrow': '   ' }, about.fields).ok, false);
   assert.deepEqual(validatePageValues({ gone: 'x' }, about.fields, { stored: true }), { ok: true, values: {} });
   assert.equal(validatePageValues([], about.fields).ok, false);
 });

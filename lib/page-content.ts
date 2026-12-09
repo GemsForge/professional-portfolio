@@ -143,7 +143,8 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
  * Checks edited text against a page's fields and returns only the values that
  * differ from their defaults, so a page with nothing changed stores nothing.
  *
- * Rejects unknown fields, non-strings, empty text, line breaks and other
+ * Text is kept exactly as typed, including edge spaces. Rejects unknown
+ * fields, non-strings, blank text, line breaks and other
  * control characters, and text longer than `PAGE_TEXT_MAX`. With `stored`,
  * values for fields the page no longer has are dropped instead of rejected,
  * so a content change in code cannot block loading or publishing a draft.
@@ -170,8 +171,10 @@ export function validatePageValues(
       errors.push({ field: key, message: `${name} must be text.` });
       continue;
     }
-    const value = raw.trim();
-    if (!value) errors.push({ field: key, message: `${name} cannot be empty. Use Reset to restore the built-in text.` });
+    // Kept as typed: some text relies on its edge spaces (the Projects heading is
+    // split around its emphasised word), so only blank text is refused.
+    const value = raw;
+    if (!value.trim()) errors.push({ field: key, message: `${name} cannot be empty. Use Reset to restore the built-in text.` });
     else if (CONTROL.test(value)) errors.push({ field: key, message: `${name} must be one line without special characters.` });
     else if (value.length > PAGE_TEXT_MAX) errors.push({ field: key, message: `${name} must be ${PAGE_TEXT_MAX} characters or fewer.` });
     else if (value !== field.default) values[key] = value;

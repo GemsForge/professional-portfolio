@@ -161,7 +161,7 @@ function PageTextWorkspace({ route }: { route: string }) {
       const invalid = errors.some((error) => error.field === field.key);
       for (const span of byKey.get(field.key) ?? []) {
         if (span.textContent !== value) span.textContent = value;
-        span.toggleAttribute("data-changed", value.trim() !== field.default);
+        span.toggleAttribute("data-changed", value !== field.default);
         if (invalid) span.setAttribute("aria-invalid", "true"); else span.removeAttribute("aria-invalid");
       }
     }
@@ -183,7 +183,7 @@ function PageTextWorkspace({ route }: { route: string }) {
   const besideFields = onPage ? page.fields.filter((field) => !onPage.has(field.key)) : [];
   const besideGroups = [...new Set(besideFields.map((field) => field.group))];
   const selectedField = page.fields.find((field) => field.key === selected);
-  const changedCount = page.fields.filter((field) => (text[field.key] ?? field.default).trim() !== field.default).length;
+  const changedCount = page.fields.filter((field) => (text[field.key] ?? field.default) !== field.default).length;
   const draftState = dirty ? "Unsaved changes" : draft ? `Draft saved ${when(draft.savedAt)}` : "No draft saved";
 
   const onSubmit = (event: FormEvent) => {
@@ -227,7 +227,7 @@ function PageTextWorkspace({ route }: { route: string }) {
             {selectedField ? (
               <>
                 <p><strong>{selectedField.group} · {selectedField.label}</strong></p>
-                {(text[selectedField.key] ?? selectedField.default).trim() !== selectedField.default ? (
+                {(text[selectedField.key] ?? selectedField.default) !== selectedField.default ? (
                   <p className="home-hint">Built-in: “{selectedField.default}” <button type="button" className="home-remove" onClick={() => update(selectedField.key, selectedField.default)}>Reset</button></p>
                 ) : <p className="home-hint">Built-in text.</p>}
               </>
@@ -314,7 +314,7 @@ function ErrorSummary({ errors, onPick }: { errors: PageFieldError[]; onPick: (k
 /** One labelled text input for text not shown on the page, with its built-in text, a reset, and any error. */
 function TextField({ field, value, error, onChange }: { field: PageField; value: string; error?: string; onChange: (value: string) => void }) {
   const id = inputId(field.key);
-  const changed = value.trim() !== field.default;
+  const changed = value !== field.default;
   const describedBy = [changed ? `${id}-default` : "", error ? `${id}-error` : ""].filter(Boolean).join(" ") || undefined;
   const common = { id, value, maxLength: PAGE_TEXT_MAX + 20, "aria-invalid": error ? true : undefined, "aria-describedby": describedBy };
   return (
