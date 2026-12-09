@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>WFWorkflowClientVersion</key><string>2605.0.5</string>
+  <key>WFWorkflowMinimumClientVersion</key><integer>900</integer>
+  <key>WFWorkflowIcon</key>
+  <dict>
+    <key>WFWorkflowIconStartColor</key><integer>463140863</integer>
+    <key>WFWorkflowIconGlyphNumber</key><integer>59511</integer>
+  </dict>
+  <key>WFWorkflowTypes</key><array/>
+  <key>WFWorkflowInputContentItemClasses</key><array/>
+  <key>WFWorkflowImportQuestions</key><array/>
+  <key>WFWorkflowActions</key>
+  <array>
+    <dict>
+      <key>WFWorkflowActionIdentifier</key><string>is.workflow.actions.openapp</string>
+      <key>WFWorkflowActionParameters</key>
+      <dict>
+        <key>WFAppIdentifier</key><string>com.apple.Safari.WebApp.D5E35F0A-2B87-49E3-8A7B-92CD15E8198E</string>
+        <key>WFSelectedApp</key>
+        <dict>
+          <key>BundleIdentifier</key><string>com.apple.Safari.WebApp.D5E35F0A-2B87-49E3-8A7B-92CD15E8198E</string>
+          <key>Name</key><string>Dashboard · GemsForge Studio</string>
+          <key>TeamIdentifier</key><string>0000000000</string>
+        </dict>
+      </dict>
+    </dict>
+  </array>
+</dict>
+</plist>
