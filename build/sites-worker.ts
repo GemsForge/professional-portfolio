@@ -23,6 +23,7 @@ import { ownerDashboardRequest } from "../lib/owner-dashboard-server";
 import { REFRESH_CRON, groupForTime, refreshGroup, workerRefreshOn } from "../lib/owner-dashboard-refresh";
 import { googleConfigured } from "../lib/owner-dashboard-google";
 import { INQUIRY_API, OWNER_INQUIRY_API, contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from "../lib/inquiry-server";
+import { OWNER_MESSENGER_API, messengerOwnerRequest, receiveMessengerEmail, type InboundMessage } from "../lib/messenger-server";
 import {PROJECT_OPTIONS_HTML} from "../lib/project-registry.ts";
 import walkthroughSteps from "../lib/walkthrough-steps.json";
 import handler from "vinext/server/fetch-handler";
@@ -141,6 +142,10 @@ const site = {
     if(url.pathname === OWNER_INQUIRY_API || url.pathname.startsWith(OWNER_INQUIRY_API + '/')) {
       return inquiryOwnerRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
     }
+    // Messenger API (#251): conversations per sender; every request is owner-checked inside.
+    if(url.pathname === OWNER_MESSENGER_API || url.pathname.startsWith(OWNER_MESSENGER_API + '/')) {
+      return messengerOwnerRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
     if(url.pathname === '/api/media' || url.pathname.startsWith('/api/media/')) {
       return mediaRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'no-store'}}));
     }
@@ -237,6 +242,22 @@ export default {
       return;
     }
     if (env.INQUIRIES_DB) ctx.waitUntil(purgeExpiredInquiries(env.INQUIRIES_DB).then(() => undefined));
+  },
+  /**
+   * Messenger email channel (#251). Cloudflare Email Routing sends mail for
+   * the address the owner routes here (docs/owner-inbox.md). The handler
+   * forwards a copy to `MESSENGER_FORWARD_TO`, then stores the message for the
+   * Messenger. It never rejects mail, so a storage problem cannot bounce a
+   * sender; failures are logged for Workers Logs.
+   */
+  async email(message: ForwardableEmailMessage, env: Cloudflare.Env) {
+    // Awaited, not waitUntil: Email Routing expects forward() before the handler returns.
+    try {
+      const outcome = await receiveMessengerEmail(message as unknown as InboundMessage, env);
+      if (!outcome.stored) console.log("Messenger: email not stored", outcome);
+    } catch (error) {
+      console.error("Messenger: email handling failed", error instanceof Error ? error.message : error);
+    }
   },
 };
 

@@ -227,7 +227,7 @@ test('the inbox is an owner studio tool with a private route', () => {
   const tool = STUDIO_TOOLS.find((t) => t.id === 'inbox');
   assert.equal(tool?.href, '/admin/inbox');
   assert.equal(tool?.status, 'available');
-  assert.equal(tool?.issue, 167);
+  assert.equal(tool?.issue, 251, 'the inbox grew into the Messenger (#251)');
   assert.ok(isStudioAppRoute('/admin/inbox'));
 });
 
@@ -289,8 +289,8 @@ test('the owner list pages through every inquiry, 50 at a time (#208 review)', a
   assert.equal((await (await ownerCall(env, '?before=junk')).json()).inquiries.length, 50, 'a malformed cursor reads the first page');
 });
 
-test('the inbox shows list, message and follow-up side by side (#235)', async () => {
-  const component = await readFile(new URL('../components/owner-inbox.tsx', import.meta.url), 'utf8');
+test('the Messenger shows list, thread and follow-up side by side (#235, #251)', async () => {
+  const component = await readFile(new URL('../components/owner-messenger.tsx', import.meta.url), 'utf8');
   const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
   assert.match(component, /className="ws-grid ws-grid-inbox"/);
   assert.match(component, /className="inbox-list-pane"/);

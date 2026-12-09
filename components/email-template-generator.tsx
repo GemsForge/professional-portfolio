@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
+import Link from "next/link";
 import {
   DEFAULT_EMAIL_FIELDS,
   EMAIL_FIELD_LABELS,
@@ -12,6 +13,8 @@ import {
   validateEmailFields,
   type EmailFields,
 } from "@/lib/email-templates";
+import { gmailComposeUrl } from "@/lib/inquiry-content";
+import { templatePrefill } from "@/lib/messenger-content";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { WorkspaceOutline } from "@/components/workspace-outline";
 
@@ -56,6 +59,9 @@ export interface EmailTemplateGeneratorProps {
  * never carries placeholders or an unsafe link. Nothing is saved or sent:
  * fields live only in this page's memory and are gone on reload.
  *
+ * Opened from the Messenger (#251) with `?to=&firstName=&project=`, it
+ * pre-fills the name and project and offers a Gmail draft to that address.
+ *
  * Any field change clears the status line, so a stale "Fix N fields" or
  * "copied" message never outlives the content it described.
  *
@@ -70,7 +76,20 @@ export function EmailTemplateGenerator({ senderAddress, brandRevision }: EmailTe
   const [status, setStatus] = useState<{ message: string; error: boolean }>({ message: "", error: false });
   const [showErrors, setShowErrors] = useState(false);
   const [section, setSection] = useState<SectionId>("message");
+  /** Contact address when the Messenger opened this page for a reply (#251); offers a Gmail draft to it. */
+  const [replyTo, setReplyTo] = useState<string | null>(null);
   const actionsSlot = useStudioActionsSlot();
+
+  // A Messenger "Reply with template" link carries ?to=&firstName=&project=.
+  // Read once after mount (the page is statically rendered); invalid values are dropped.
+  useEffect(() => {
+    const prefill = templatePrefill(window.location.search);
+    if (!prefill.to && !prefill.firstName && !prefill.project) return;
+    queueMicrotask(() => {
+      setReplyTo(prefill.to);
+      setFields((current) => ({ ...current, firstName: prefill.firstName || current.firstName, project: prefill.project || current.project }));
+    });
+  }, []);
   const errors = useMemo(() => validateEmailFields(fields), [fields]);
   const html = useMemo(() => renderEmailHtml(fields), [fields]);
 
@@ -172,6 +191,14 @@ export function EmailTemplateGenerator({ senderAddress, brandRevision }: EmailTe
           <div><dt>Template</dt><dd>{WHAT_I_NEED_SOURCE.name} · from the {WHAT_I_NEED_SOURCE.capture}</dd></div>
           <div><dt>Brand guide</dt><dd>BRAND.md revision of <time dateTime={brandRevision.dateTime}>{brandRevision.label}</time>, correspondence treatment</dd></div>
         </dl>
+        {replyTo ? (
+          <p className="email-reply-to">
+            Replying to <strong>{replyTo}</strong> from the Messenger. Copy the email, then{" "}
+            <a href={gmailComposeUrl({ to: replyTo, subject: fields.subject.trim() || DEFAULT_EMAIL_FIELDS.subject })} target="_blank" rel="noopener noreferrer">
+              open a Gmail draft to them<span className="visually-hidden"> (opens Gmail in a new tab)</span>
+            </a>{" "}and paste it in. <Link href="/admin/inbox">Back to the Messenger</Link>
+          </p>
+        ) : null}
         <p className={`home-status${status.error ? " email-status-error" : ""}`} role="status" aria-live="polite">{status.message || (errors.length ? "Fill the required fields to copy or export." : "Ready to copy or download.")}</p>
       </div>
 

@@ -1,4 +1,37 @@
-# Owner inbox (#167)
+# Owner inbox and Messenger (#167, #251)
+
+**Messenger (#251)** is this inbox grown into one place for every message people send you. It lives at the same `/admin/inbox` route:
+
+- **One conversation per person.** Messages from the same address are grouped, latest activity first. Each row shows the channels used, the message count, and how long a new message has waited.
+- **Two channels.** The Contact form (`site-contact`) and email routed to the Worker (`email`, see "Email channel" below).
+- **Timeline.** Each conversation shows messages, private notes, status changes and reply handoffs in time order. You can set one status for the whole conversation, or change one message.
+- **Replies stay a handoff, at no cost.** **Reply from forgekeeper@** opens a Gmail draft. **Reply with template** opens Templates with the contact's first name, project and address filled in, plus a Gmail draft link. Both are recorded in the history. Nothing is sent from the studio, and no paid email service is used.
+
+Model: the Tax Client Platform inbox (`worker/inbox.js`), adapted to this repository's owner gate, D1 schema and the #167 rule that nothing is sent automatically.
+
+## Email channel (#251)
+
+Cloudflare Email Routing (no charge) delivers mail for one address you choose, for example `messages@gemsforge.com`, to the Worker's `email()` handler (`receiveMessengerEmail` in `lib/messenger-server.ts`). The handler:
+
+1. Forwards the original to `MESSENGER_FORWARD_TO` first, so routing an address here never hides mail from your mailbox. That address must be a verified Email Routing destination.
+2. Skips auto-replies, bounces, list and bulk mail, and mail without a valid sender. Skipped mail was still forwarded.
+3. Stores at most 20 emails per sender in 24 hours (a salted hash, as for the form). Extra mail is forwarded, not stored.
+4. Stores the plain text only (capped at 4,000 characters, with a note when trimmed), the subject, sender name and address. Attachments are never stored; the message says how many there were. A repeated `Message-ID` is stored once.
+5. Never rejects mail, so a storage problem cannot bounce a sender.
+
+Email messages use `consent_version` `email` and follow the same retention as form messages.
+
+**Turning it on (needs owner approval):**
+
+1. Apply the migrations (the deploy does this once `INQUIRIES_DB_ID` is set; `0002_messenger.sql` adds `source_ref` and an index).
+2. In Cloudflare, **Email → Email Routing → Destination addresses**: verify the mailbox that should keep receiving copies.
+3. Set the Worker variable `MESSENGER_FORWARD_TO` to that address and deploy.
+4. **Routing rules → Create address**: route the chosen address to the portfolio Worker (staging first).
+5. Send a test email and check that it appears in Messenger and in your mailbox.
+
+To turn the email channel off, delete the routing rule or point it back at your mailbox. Stored messages stay.
+
+## Contact form inbox (#167)
 
 Messages sent from the Contact page land in a private inbox at `/admin/inbox`. The owner can triage them there, record the next action, and reply from `forgekeeper@gemsforge.com`. Nothing is sent automatically.
 
@@ -102,7 +135,7 @@ Do this for staging first, then for production.
 
 ## Tests
 
-`npm run test:admin` covers:
+`tests/messenger.test.mjs` covers conversations, the timeline, conversation status, reply handoffs, the email channel, the Templates prefill and owner access. `npm run test:admin` covers:
 
 - authorization (`tests/owner-inbox.test.mjs`)
 - validation

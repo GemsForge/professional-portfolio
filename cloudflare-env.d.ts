@@ -14,6 +14,8 @@ declare namespace Cloudflare {
     TURNSTILE_SECRET_KEY?: string;
     /** Salt for the hashed rate-limit key (Worker secret, never in Git). */
     INQUIRY_HASH_SALT?: string;
+    /** Verified Email Routing destination that gets a copy of every email routed to the Messenger (#251). See docs/owner-inbox.md. */
+    MESSENGER_FORWARD_TO?: string;
     /** `on` runs the Worker refresh cron for every source, Google included (#211, #212); production build var, off by default. */
     DASHBOARD_WORKER_REFRESH?: string;
     /** Read-only source tokens for the Worker refresh (#211; Worker secrets, never in Git). GITHUB_TOKEN_<OWNER> overrides GITHUB_TOKEN per owner. */
