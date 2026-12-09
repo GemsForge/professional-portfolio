@@ -1,4 +1,4 @@
-import { projectsContent as content } from "../../content/pages/projects.ts";
+import type { ProjectsContent } from "../../content/pages/projects.ts";
 import { RichText } from "../case-studies/content-blocks.tsx";
 import { HtmlComment, PageDocument, type SitePageProps } from "./page-document.tsx";
 
@@ -11,7 +11,7 @@ import { HtmlComment, PageDocument, type SitePageProps } from "./page-document.t
  * build places the Shipped & Selling section (#153), above the filters.
  * The filters start hidden; /assets/projects-redesign.js reveals them.
  */
-export function ProjectsPage({ projects }: SitePageProps) {
+export function ProjectsPage({ content, projects }: SitePageProps<ProjectsContent>) {
   const { intro, featured } = content;
   for (const slug of content.cardOrder) {
     if (!projects[slug]) throw new Error(`content/pages/projects.ts lists unknown project "${slug}".`);
@@ -26,7 +26,7 @@ export function ProjectsPage({ projects }: SitePageProps) {
             <p>{intro.text}</p>
           </div>
           <dl className="rd-counts" aria-label={intro.countsLabel}>
-            {intro.counts.map((count) => <div key={count.label}><dt>{count.label}</dt><dd>{count.value}</dd></div>)}
+            {intro.counts.map((count) => <div key={count.label}><dt>{count.label}</dt><dd>{count.count}</dd></div>)}
           </dl>
         </section>
         <section className="rd-featured" aria-labelledby="featured-heading">

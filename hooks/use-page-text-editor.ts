@@ -1,0 +1,185 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { requestJson } from "@/lib/homepage-content";
+import {
+  PAGE_CONTENT_API,
+  samePageValues,
+  validatePageValues,
+  type EditablePage,
+  type PageDraft,
+  type PageFieldError,
+  type PageValues,
+  type PageVersion,
+} from "@/lib/page-content";
+
+/** One row of a page's publish history. */
+export interface PageHistoryItem {
+  versionId: string;
+  publishedAt: string;
+  restoredFrom?: string;
+}
+
+/** What the editor is doing; drives button states and the status message. */
+export type PageEditorStatus = "loading" | "ready" | "saving" | "publishing" | "restoring" | "error";
+
+const JSON_HEADERS = { Accept: "application/json", "Content-Type": "application/json" };
+
+/** API URL for one page, with an optional action such as `publish`. */
+export function pageApi(route: string, action = "", query = "") {
+  return `${PAGE_CONTENT_API}${action ? `/${action}` : ""}?route=${encodeURIComponent(route)}${query}`;
+}
+
+/** The editor's view of one page from `GET ?route=`. */
+type PageState = Awaited<ReturnType<typeof fetchPageState>>;
+
+/** Loads a page's fields, draft, published version, and history. Never throws. */
+function fetchPageState(route: string) {
+  return requestJson<{ page: EditablePage; draft: PageDraft | null; published: PageVersion | null; versions: PageHistoryItem[] }>(
+    pageApi(route), { headers: { Accept: "application/json" }, cache: "no-store" });
+}
+
+/** Every field's text: the stored edit where there is one, otherwise the built-in default. */
+function textFor(page: EditablePage, values: PageValues): PageValues {
+  return Object.fromEntries(page.fields.map((field) => [field.key, values[field.key] ?? field.default]));
+}
+
+/** Only the text that differs from the built-in defaults, as the server stores it. */
+function editsIn(page: EditablePage, text: PageValues): PageValues {
+  return Object.fromEntries(page.fields.filter((field) => text[field.key]?.trim() !== field.default).map((field) => [field.key, text[field.key]?.trim() ?? ""]));
+}
+
+/**
+ * State and actions for one page's text editor (#257).
+ *
+ * `text` is the single source of truth for the working text; the
+ * click-to-edit preview writes into it and mirrors it back, so the preview
+ * never needs reloading after a save, publish, restore, or discard.
+ *
+ * Keeps the working text of every field, the last saved draft, the published
+ * version, and its history for `route`. Requests go through `requestJson`,
+ * which never throws, so a failed request always ends with a message and the
+ * buttons enabled again. Saving validates with the same rules as the server
+ * first (lib/page-content.ts), then calls the owner-only API in
+ * lib/page-content-server.ts; server errors replace the field errors.
+ *
+ * @param route Editable page route, e.g. `/about/`. Remount the editor (via `key`) to switch pages.
+ */
+export function usePageTextEditor(route: string) {
+  const [page, setPage] = useState<EditablePage | null>(null);
+  const [text, setText] = useState<PageValues>({});
+  const [draft, setDraft] = useState<PageDraft | null>(null);
+  const [published, setPublished] = useState<PageVersion | null>(null);
+  const [versions, setVersions] = useState<PageHistoryItem[]>([]);
+  const [status, setStatus] = useState<PageEditorStatus>("loading");
+  const [message, setMessage] = useState("Loading this page's text…");
+  const [errors, setErrors] = useState<PageFieldError[]>([]);
+
+  /** Puts a loaded page state into the editor, or shows why it could not load. */
+  const apply = useCallback(({ data, error }: PageState) => {
+    if (!data) {
+      setStatus("error");
+      setMessage(error ?? "Could not load this page's text.");
+      return;
+    }
+    setPage(data.page);
+    setDraft(data.draft);
+    setPublished(data.published);
+    setVersions(data.versions);
+    setText(textFor(data.page, data.draft?.values ?? data.published?.values ?? {}));
+    setErrors([]);
+    setStatus("ready");
+    setMessage("");
+  }, []);
+
+  /** Reloads after publish or restore, which already show the editor as busy. */
+  const load = useCallback(async () => apply(await fetchPageState(route)), [apply, route]);
+
+  // Load once per page; the editor is keyed by route, so switching pages remounts it.
+  useEffect(() => {
+    let active = true;
+    void fetchPageState(route).then((state) => { if (active) apply(state); });
+    return () => { active = false; };
+  }, [apply, route]);
+
+  /** Text the saved draft (or, with none, the live page) holds. */
+  const baseline = useMemo(() => draft?.values ?? published?.values ?? {}, [draft, published]);
+  const dirty = !!page && !samePageValues(editsIn(page, text), baseline);
+  /** Something would change for visitors: unsaved edits, or a saved draft that differs from the live page. */
+  const publishable = dirty || (!!draft && !samePageValues(draft.values, published?.values ?? {}));
+  const busy = status !== "ready";
+
+  const update = useCallback((key: string, value: string) => setText((current) => ({ ...current, [key]: value })), []);
+
+  /** Saves the working text as the private draft; returns the saved draft, or null after showing why not. */
+  const save = useCallback(async (): Promise<PageDraft | null> => {
+    if (!page) return null;
+    const checked = validatePageValues(text, page.fields);
+    if (!checked.ok) {
+      setErrors(checked.errors);
+      setMessage("Fix the highlighted fields and try again.");
+      return null;
+    }
+    setStatus("saving");
+    const result = await requestJson<{ draft: PageDraft }>(pageApi(route), {
+      method: "PUT",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ values: checked.values, baseSavedAt: draft?.savedAt ?? null }),
+    });
+    setStatus("ready");
+    if (!result.data) {
+      setErrors(result.errors ?? []);
+      setMessage(result.error ?? "Could not save the draft.");
+      return null;
+    }
+    setDraft(result.data.draft);
+    setErrors([]);
+    setMessage("Draft saved. Visitors still see the published page until you publish.");
+    return result.data.draft;
+  }, [draft, page, route, text]);
+
+  /** Saves unsaved edits first, then publishes the draft. */
+  const publish = useCallback(async () => {
+    const saved = dirty || !draft ? await save() : draft;
+    if (!saved) return;
+    setStatus("publishing");
+    const result = await requestJson<{ published: PageVersion; unchanged?: boolean }>(pageApi(route, "publish"), {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ savedAt: saved.savedAt }),
+    });
+    if (!result.data) {
+      setStatus("ready");
+      setErrors(result.errors ?? []);
+      setMessage(result.error ?? "Could not publish.");
+      return;
+    }
+    await load();
+    setMessage(result.data.unchanged ? "That text is already live. Nothing new was published." : "Published. Visitors now see this text.");
+  }, [dirty, draft, load, route, save]);
+
+  /** Publishes an earlier version again and makes it the draft. */
+  const restore = useCallback(async (versionId: string) => {
+    setStatus("restoring");
+    const result = await requestJson<{ warning?: string }>(pageApi(route, "restore"), {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ versionId, baseSavedAt: draft?.savedAt ?? null }),
+    });
+    if (!result.data) {
+      setStatus("ready");
+      setMessage(result.error ?? "Could not restore that version.");
+      return;
+    }
+    await load();
+    setMessage(result.data.warning ?? "Restored and published. Visitors now see that version.");
+  }, [draft, load, route]);
+
+  /** Puts the working text back to the saved draft (or live text). */
+  const discard = useCallback(() => {
+    if (page) setText(textFor(page, baseline));
+    setErrors([]);
+  }, [baseline, page]);
+
+  return { page, text, draft, published, versions, status, message, errors, dirty, publishable, busy, update, save, publish, restore, discard, reload: load };
+}

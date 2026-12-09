@@ -197,7 +197,7 @@ test('the worker serves published content on the homepage and keeps the API owne
     readFile(new URL('../components/homepage-editor.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../hooks/use-homepage-editor.ts', import.meta.url), 'utf8'),
   ]);
-  assert.match(worker, /if\(route==='\/'\|\|route==='\/portfolio\/'\) return publishedHomepage\(env,page\)/);
+  assert.match(worker, /if\(route==='\/'\|\|route==='\/portfolio\/'\) return new Response\(await publishedHomepage\(env,page\)/);
   assert.match(worker, /return siteContentRequest\(request,env,\{homeHtml:/);
   assert.doesNotMatch(editor + hook, /from "[^"]*site-content-server/, 'the client bundle never imports the server module');
   assert.doesNotMatch(editor, /dangerouslySetInnerHTML/);

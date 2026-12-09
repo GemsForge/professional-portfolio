@@ -14,7 +14,7 @@ let rendered;
  */
 export async function siteSource(route) {
   rendered ??= renderSitePages(PROJECTS);
-  const html = (await rendered).get(route);
+  const html = (await rendered).get(route)?.html;
   if (html === undefined) throw new Error(`No site page is registered for ${route}.`);
   return html;
 }

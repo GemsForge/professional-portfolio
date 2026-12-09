@@ -1,11 +1,10 @@
-import { workDetailContent, workIndexContent, type WorkDetailContent } from "../../content/pages/work.ts";
+import type { WorkDetailContent, WorkIndexContent } from "../../content/pages/work.ts";
 import { RichText } from "../case-studies/content-blocks.tsx";
 import { Lines, PageDocument } from "./page-document.tsx";
 import { WORK_ILLUSTRATIONS } from "./work-illustrations.tsx";
 
 /** Layout for the `/work/` index. All text comes from content/pages/work.ts. */
-export function WorkIndexPage() {
-  const content = workIndexContent;
+export function WorkIndexPage({ content }: { content: WorkIndexContent }) {
   return (
     <PageDocument meta={content.meta}>
       <div className="wrap pagehero">
@@ -39,7 +38,7 @@ export function WorkIndexPage() {
  * impact cards, illustration with its evidence note, case sections, and
  * closing actions.
  */
-function WorkDetailPage({ content }: { content: WorkDetailContent }) {
+export function WorkDetailPage({ content }: { content: WorkDetailContent }) {
   const Illustration = WORK_ILLUSTRATIONS[content.visual.illustration];
   const background = content.visual.background ? { background: content.visual.background } : undefined;
   return (
@@ -95,8 +94,3 @@ function WorkDetailPage({ content }: { content: WorkDetailContent }) {
     </PageDocument>
   );
 }
-
-/** One page component per career route, so the page registry stays a plain route map. */
-export const WORK_DETAIL_PAGES = Object.fromEntries(
-  Object.entries(workDetailContent).map(([route, content]) => [route, () => <WorkDetailPage content={content} />]),
-);

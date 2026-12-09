@@ -1,4 +1,4 @@
-import { contactContent as content } from "../../content/pages/contact.ts";
+import type { ContactContent } from "../../content/pages/contact.ts";
 import { HtmlComment, Lines, PageDocument, Slot } from "./page-document.tsx";
 
 /**
@@ -8,7 +8,7 @@ import { HtmlComment, Lines, PageDocument, Slot } from "./page-document.tsx";
  * booking button when scheduling is set up, and the contact form (#167) only
  * when the owner inbox is configured.
  */
-export function ContactPage() {
+export function ContactPage({ content }: { content: ContactContent }) {
   const { hero, invitation } = content;
   const mailto = `mailto:${hero.email}`;
   return (
@@ -48,7 +48,7 @@ export function ContactPage() {
 }
 
 /** Layout for the legacy `/contacts/` page, which sends visitors to `/contact/`. */
-export function LegacyContactsPage() {
+export function LegacyContactsPage({ content }: { content: ContactContent }) {
   const { legacy } = content;
   return (
     <PageDocument meta={legacy.meta}>

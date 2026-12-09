@@ -12,7 +12,7 @@ export interface ProjectFilter {
 /** Text for `/portfolio/projects/`; layout lives in components/pages/projects.tsx. */
 export interface ProjectsContent {
   meta: PageMeta;
-  intro: { eyebrow: string; heading: Inline; text: string; countsLabel: string; counts: { label: string; value: string }[] };
+  intro: { eyebrow: string; heading: Inline; text: string; countsLabel: string; counts: { label: string; count: string }[] };
   featured: {
     eyebrow: string;
     heading: string;
@@ -42,9 +42,9 @@ export const projectsContent: ProjectsContent = {
     text: "Full-stack apps, API integrations, and the automation I use every day. Each project has the story, the stack, and the screens.",
     countsLabel: "Portfolio at a glance",
     counts: [
-      { label: "projects", value: "7" },
-      { label: "focus areas", value: "4" },
-      { label: "Apple Shortcuts", value: "31" },
+      { label: "projects", count: "7" },
+      { label: "focus areas", count: "4" },
+      { label: "Apple Shortcuts", count: "31" },
     ],
   },
   featured: {

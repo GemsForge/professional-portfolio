@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { DEFAULT_HOMEPAGE_CONTENT, applyHomepageContent } from "../lib/homepage-content.ts";
+import { escapeHtml, fieldLabel, fillTemplate, sentinel } from "../lib/page-content.ts";
 
 /**
  * Folders compiled for the case studies: the components with their `index.ts`
@@ -160,13 +161,49 @@ export function restoreHtmlComments(html) {
 }
 
 /**
+ * Content keys whose strings are structure, not text: links, image paths, the
+ * contact address (also the mailto link), ids,
+ * class suffixes, filter values, and enum choices. They are never offered for
+ * editing even when swapping them would only change text in the output.
+ */
+const NON_TEXT_KEYS = new Set(["href", "src", "image", "email", "id", "avatar", "story", "illustration", "tone", "value", "icon", "loading", "background", "ring", "fill", "cardOrder"]);
+
+/** Paths (as key arrays) of the non-empty strings in a content object, skipping `NON_TEXT_KEYS`. */
+function textPaths(value, path = []) {
+  if (typeof value === "string") return value.trim() ? [path] : [];
+  if (!value || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, child]) => (NON_TEXT_KEYS.has(key) ? [] : textPaths(child, [...path, key])));
+}
+
+/** Reads the value at `path`. */
+const valueAt = (object, path) => path.reduce((node, key) => node[key], object);
+
+/** A deep copy of `content` with the string at each path replaced by `replace(path)`. */
+function withStrings(content, paths, replace) {
+  const copy = structuredClone(content);
+  for (const path of paths) {
+    const parent = path.slice(0, -1).reduce((node, key) => node[key], copy);
+    parent[path.at(-1)] = replace(path);
+  }
+  return copy;
+}
+
+/**
  * Renders every registered site page (components/pages/index.ts) to a
  * complete HTML document, after type-checking and compiling the components and
  * content. Compiles into its own temporary folder (see `withRenderDir`), so it
  * is safe to run alongside other renders.
  *
+ * Also builds each page's editable-text template (#257). A string counts as
+ * editable only when rendering the page with that one string swapped for a
+ * sentinel changes nothing but that text, so strings used in logic, parsed as
+ * inline formatting, or not shown at all are left out automatically.
+ *
  * @param {Record<string, import("./project-catalog.mts").ProjectDefinition>} projects Catalog projects keyed by slug.
- * @returns {Promise<Map<string, string>>} Document HTML keyed by route, before the shared page transforms.
+ * @returns {Promise<Map<string, { html: string, template: string, fields: import("../lib/page-content.ts").PageField[] }>>}
+ *   Per route: document HTML before the shared page transforms, the same document with a sentinel for each
+ *   editable string, and those strings' fields in sentinel order.
+ * @throws When a template filled with its defaults does not reproduce the page exactly.
  */
 export async function renderSitePages(projects) {
   const sourceFiles = await caseStudySourceFiles(SITE_PAGE_DIRS);
@@ -174,12 +211,31 @@ export async function renderSitePages(projects) {
     compileCaseStudies(sourceFiles, outDir);
     const { SITE_PAGES } = await import(pathToFileURL(path.join(outDir, "components/pages/index.js")).href);
     const pages = new Map();
-    for (const [route, Component] of Object.entries(SITE_PAGES)) {
-      let html = restoreHtmlComments(stripImagePreloads(renderToStaticMarkup(createElement(Component, { projects }))));
-      // The homepage header slots render empty; their built-in defaults come from the Site content schema (#158),
-      // the same values the editor starts from, so the page and the editor cannot disagree.
-      if (route === "/") html = applyHomepageContent(html, DEFAULT_HOMEPAGE_CONTENT);
-      pages.set(route, `<!doctype html>${html}`);
+    for (const [route, entry] of Object.entries(SITE_PAGES)) {
+      const render = (content) => {
+        let html = restoreHtmlComments(stripImagePreloads(renderToStaticMarkup(entry.render(content, projects))));
+        // The homepage header slots render empty; their built-in defaults come from the Site content schema (#158),
+        // the same values the editor starts from, so the page and the editor cannot disagree.
+        if (route === "/") html = applyHomepageContent(html, DEFAULT_HOMEPAGE_CONTENT);
+        return `<!doctype html>${html}`;
+      };
+      const html = render(entry.content);
+      const editable = textPaths(entry.content).filter((path) => {
+        const marker = sentinel(0);
+        try {
+          const probe = render(withStrings(entry.content, [path], () => marker));
+          return probe.includes(marker) && probe.split(marker).join(escapeHtml(valueAt(entry.content, path))) === html;
+        } catch {
+          return false;
+        }
+      });
+      const template = render(withStrings(entry.content, editable, (path) => sentinel(editable.indexOf(path))));
+      const fields = editable.map((path) => {
+        const key = path.join(".");
+        return { key, ...fieldLabel(key), default: valueAt(entry.content, path) };
+      });
+      if (fillTemplate(template, fields) !== html) throw new Error(`The editable template for ${route} does not reproduce the page.`);
+      pages.set(route, { html, template, fields });
     }
     return pages;
   });
