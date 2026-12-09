@@ -13,7 +13,8 @@
  *   link, or the "What I need from you" template saved as a Gmail draft.
  *   Nothing is sent from here.
  */
-import { CONTROL_CHARS, EMAIL_PATTERN, LIMITS, type InquiryStatus } from "./inquiry-content.ts";
+import { CONTROL_CHARS, EMAIL_PATTERN, LIMITS, type InquiryStatus, type InquiryTopic } from "./inquiry-content.ts";
+import { SIGNATURE_BOOKING_URL } from "./booking-content.ts";
 
 /** Owner-only Messenger API (conversations, one thread, thread changes). */
 export const OWNER_MESSENGER_API = "/api/owner/messenger";
@@ -90,22 +91,108 @@ export interface TimelineEvent {
   detail: string;
 }
 
+/** A reply you sent (Messenger Send button or Gmail Sent mail, #251). */
+export interface TimelineReply {
+  id: number;
+  inquiryId: string;
+  at: string;
+  subject: string;
+  body: string;
+  /** `reply`, `ack` (quick reply), or `auto-ack` (sent by the sync). */
+  kind: string;
+}
+
 export type TimelineItem =
   | { type: "message"; at: string; key: string; message: TimelineMessage }
+  | { type: "reply"; at: string; key: string; reply: TimelineReply }
   | { type: "event"; at: string; key: string; event: TimelineEvent };
 
 /**
- * Merges messages and their audit events into one timeline, oldest first.
- * `received` events are left out because the message itself shows that. Ties
- * keep messages before the events recorded at the same moment.
+ * Merges messages, your sent replies, and audit events into one timeline,
+ * oldest first. `received` events are left out because the message itself
+ * shows that. Ties keep messages, then replies, before the events recorded at
+ * the same moment.
  */
-export function buildTimeline(messages: TimelineMessage[], events: TimelineEvent[]): TimelineItem[] {
+export function buildTimeline(messages: TimelineMessage[], events: TimelineEvent[], replies: TimelineReply[] = []): TimelineItem[] {
+  const rank = { message: 0, reply: 1, event: 2 } as const;
   const items: TimelineItem[] = [
     ...messages.map((message) => ({ type: "message" as const, at: message.createdAt, key: `m:${message.id}`, message })),
+    ...replies.map((reply) => ({ type: "reply" as const, at: reply.at, key: `r:${reply.id}`, reply })),
     ...events.filter((event) => event.kind !== "received").map((event) => ({ type: "event" as const, at: event.at, key: `e:${event.id}`, event })),
   ];
-  return items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.type === b.type ? 0 : a.type === "message" ? -1 : 1));
+  return items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : rank[a.type] - rank[b.type]));
 }
+
+/** First name for greetings; "there" when unknown. */
+/**
+ * A first name that is safe to put in mail sent automatically. The name is
+ * typed by the visitor (or taken from an email's From line), so only a word
+ * that looks like a name is used, never a link or other text; otherwise "".
+ */
+export const safeFirstName = (name: string) => {
+  const first = name.trim().split(/\s+/)[0] ?? "";
+  return /^\p{L}[\p{L}\p{M}'’-]{0,29}$/u.test(first) ? first : "";
+};
+/** First name for a greeting ("Hi Ada,"), or "there" when the name isn't a plain name. */
+export const firstNameOf = (name: string) => safeFirstName(name) || "there";
+/** Reply subject for a conversation topic: "Re: <topic>". */
+export const replySubjectFor = (topic: string) => (/^re:/i.test(topic) ? topic : `Re: ${topic || "your message"}`);
+
+/**
+ * Short acknowledgments (#251). Quick replies send one in a click; the sync
+ * sends {@link AUTO_ACK} to a new conversation left unopened for
+ * `ACK_TIMING.afterMinutes`. Neither changes the status: you still owe a
+ * real reply. Each is sent as "Hi <first name>,\n\n<text>" in the reply design.
+ */
+export const QUICK_REPLIES = [
+  { label: "Message received", text: "Thank you for your message. I’ve received it and will respond within one business day." },
+  { label: "Reply today", text: "Thank you for your message. I’ll respond by the end of the day." },
+  { label: "Reviewing now", text: "Thank you for sending this. I’m reviewing it now and will follow up with next steps shortly." },
+] as const;
+/** The automatic acknowledgment's text. */
+export const AUTO_ACK = QUICK_REPLIES[0].text;
+/**
+ * When the sync acknowledges a new conversation: its latest message is at
+ * least `afterMinutes` old and unopened, but not older than `maxAgeHours`
+ * (so turning it on never mails an old backlog), and you have never replied.
+ */
+export const ACK_TIMING = { afterMinutes: 10, maxAgeHours: 2, perRun: 5 } as const;
+/**
+ * Confirmation emailed right after someone sends the Contact form, one per
+ * topic (modelled on the Capital Tax Pros contact confirmation, which names
+ * the visitor's topic). It does not repeat their message, so a form filled in
+ * with someone else's address cannot carry text to them.
+ */
+export const FORM_CONFIRMATIONS: Record<InquiryTopic, string> = {
+  "A role or interview": "Thanks for reaching out about a role. I got your message and usually reply within two working days. If it helps, send the job description or a link to the posting in a reply to this email.",
+  // The booking link is written out, so it works even when the email goes out as plain text without the signature's button.
+  "A client project": `Thanks for telling me about your project. I got your message and usually reply within two working days with next steps. If you’d rather talk it through, you can book a call: ${SIGNATURE_BOOKING_URL}`,
+  "Something else": "Thanks for reaching out. I got your message and usually reply within two working days.",
+};
+/** Limits on Contact-form confirmations: one per address per day, and a daily total, so the form can't be used to mail lists of strangers. */
+export const FORM_CONFIRMATION_LIMITS = { perAddressHours: 24, perDay: 50 } as const;
+
+/** The full acknowledgment text for a person. */
+export const ackText = (name: string, line: string) => `Hi ${firstNameOf(name)},\n\n${line}`;
+
+/**
+ * Subject of the Contact-form confirmation. It is the first email they get,
+ * so not "Re:"; modelled on the Capital Tax Pros confirmation subject
+ * ("Thanks for reaching out, {first name} — {business}").
+ */
+export function formConfirmationSubject(name: string): string {
+  const first = safeFirstName(name);
+  return first ? `Thanks for reaching out, ${first} — GemsForge` : "Thanks for reaching out — GemsForge";
+}
+
+/** What each status means, for the view buttons' tooltips and the docs (#251). */
+export const STATUS_HINTS: Record<InquiryStatus, string> = {
+  new: "They wrote and you haven’t opened it yet",
+  triaged: "You opened it; they wrote last",
+  replied: "You wrote last",
+  closed: "Done. A new message from them reopens it",
+  spam: "Hidden, and their later messages stay here",
+};
 
 /** Conversation status rule from the reference inbox: any new message keeps it new. */
 export function conversationStatus(statuses: InquiryStatus[]): InquiryStatus {

@@ -46,10 +46,12 @@ export function localDatabaseConfig() {
 const q = (value) => (value === null ? "NULL" : `'${String(value).replaceAll("'", "''")}'`);
 
 /**
- * Sample conversations: several statuses, both channels, a multi-message
- * thread with a note and reply handoffs, and one long-waiting new sender.
+ * Sample conversations: every status, both channels, a multi-message thread
+ * with a note and sent replies, and one long-waiting new sender. Statuses
+ * follow the automatic rules in lib/messenger-status.ts.
  * Each message is `[hoursAgo, channel, topic, text, status, nextAction]`;
- * each event is `[messageIndex, hoursAgo, kind, detail]`.
+ * each event is `[messageIndex, hoursAgo, kind, detail]`; each sent reply is
+ * `[messageIndex, hoursAgo, subject, body, kind?]` (kind defaults to `reply`).
  */
 const SAMPLES = [
   {
@@ -60,31 +62,36 @@ const SAMPLES = [
       [2, "email", "Re: What I need from you", "Here are the logo files and the bakery photos you asked for. The menu PDF is coming Friday.\n\n[2 attachments not stored here. They are in your mailbox.]", "new", "Send the design review link"],
     ],
     events: [
-      [0, 118, "status", "new → triaged"],
-      [0, 117, "reply-opened", "Reply draft opened in Gmail"],
-      [0, 116, "status", "triaged → replied"],
+      [0, 118, "status", "New → Needs reply (opened)"],
+      [0, 117, "status", "Needs reply → Replied (sent from the Messenger)"],
       [1, 58, "reply-opened", "Template saved as a Gmail draft: What I need from you"],
       [1, 57, "note", "Wants pre-orders live before Valentine’s Day."],
-      [1, 57, "status", "new → replied"],
+      [1, 56, "status", "New → Replied (your reply in Gmail)"],
+    ],
+    replies: [
+      [0, 117, "Re: Website redesign", "Hi Ada,\n\nYes! I have Thursday at 2pm open. Does that work for a 30-minute call?\n\nDiamond"],
+      [1, 56, "What I need from you", "Hi Ada,\n\nHere is what I need to start: your logo, a few photos of the bakery, and the menu.\n\nDiamond"],
     ],
   },
   {
     name: "Marcus Reed", email: "marcus@example.org",
     messages: [[30, "email", "Portfolio site quote", "Hi! I run a small photography studio and want a portfolio site with booking. What would that cost, and how long would it take?", "new", ""]],
     events: [],
+    replies: [[0, 29.8, "Re: Portfolio site quote", "Hi Marcus,\n\nThank you for your message. I’ve received it and will respond within one business day.", "auto-ack"]],
   },
   {
     name: "Priya Shah", email: "priya@example.net",
     messages: [
-      [96, "site-contact", "Tax firm client portal", "We need a secure portal where clients upload tax documents. Is that something you build?", "waiting", ""],
-      [80, "site-contact", "Re: Tax firm client portal", "Thanks for the call. I will send the intake form fields by Monday.", "waiting", "Follow up Monday if no fields"],
+      [96, "site-contact", "Tax firm client portal", "We need a secure portal where clients upload tax documents. Is that something you build?", "triaged", ""],
+      [80, "site-contact", "Re: Tax firm client portal", "Thanks for the call. I will send the intake form fields by Monday.", "triaged", "Follow up Monday if no fields"],
     ],
-    events: [[0, 94, "status", "new → waiting"], [1, 79, "next-action", "Follow up Monday if no fields"]],
+    events: [[0, 94, "status", "New → Needs reply (opened)"], [1, 79, "status", "New → Needs reply (opened)"], [1, 79, "next-action", "Follow up Monday if no fields"]],
   },
   {
     name: "Jo Kim", email: "jo@example.com",
     messages: [[200, "site-contact", "Speaking invite", "Would you speak at our March meetup about building with Cloudflare Workers?", "replied", ""]],
-    events: [[0, 190, "reply-opened", "Reply draft opened in Gmail"], [0, 190, "status", "new → replied"]],
+    events: [[0, 190, "status", "New → Replied (sent from the Messenger)"]],
+    replies: [[0, 190, "Re: Speaking invite", "Hi Jo,\n\nI would love to. Send me the date and the expected audience size.\n\nDiamond"]],
   },
   {
     name: "Sam Ortiz", email: "sam@example.org",
@@ -92,12 +99,13 @@ const SAMPLES = [
       [600, "email", "Logo refresh", "Could you refresh our logo for the spring menu?", "closed", ""],
       [500, "email", "Re: Logo refresh", "All set, thank you so much!", "closed", ""],
     ],
-    events: [[1, 499, "status", "replied → closed"]],
+    events: [[0, 550, "status", "New → Replied (sent from the Messenger)"], [1, 499, "status", "New → Closed (set by you)"]],
+    replies: [[0, 550, "Re: Logo refresh", "Hi Sam,\n\nHappy to. Here are two directions to pick from.\n\nDiamond"]],
   },
   {
     name: "Win Big Today", email: "promo@example.net",
     messages: [[10, "site-contact", "Guaranteed SEO ranking", "We can get you to #1 on Google in 7 days. Reply now!", "spam", ""]],
-    events: [[0, 9, "status", "new → spam"]],
+    events: [[0, 9, "status", "New → Spam (set by you)"]],
   },
 ];
 
@@ -113,6 +121,7 @@ export function sampleMessengerSql(now = new Date()) {
   const at = (hoursAgo) => new Date(now.getTime() - hoursAgo * 3_600_000).toISOString();
   const lines = [
     `DELETE FROM inquiry_events WHERE inquiry_id LIKE '${SAMPLE_PREFIX}%';`,
+    `DELETE FROM messenger_replies WHERE inquiry_id LIKE '${SAMPLE_PREFIX}%';`,
     `DELETE FROM inquiries WHERE id LIKE '${SAMPLE_PREFIX}%';`,
   ];
   SAMPLES.forEach((person, p) => {
@@ -128,6 +137,9 @@ export function sampleMessengerSql(now = new Date()) {
     });
     for (const [m, hoursAgo, kind, detail] of person.events) {
       lines.push(`INSERT INTO inquiry_events (inquiry_id, at, kind, detail) VALUES (${[sampleId(p, m), at(hoursAgo), kind, detail].map(q).join(", ")});`);
+    }
+    for (const [m, hoursAgo, subject, body, kind = "reply"] of person.replies ?? []) {
+      lines.push(`INSERT INTO messenger_replies (inquiry_id, at, subject, body, source_ref, kind) VALUES (${[sampleId(p, m), at(hoursAgo), subject, body, null, kind].map(q).join(", ")});`);
     }
   });
   return `${lines.join("\n")}\n`;

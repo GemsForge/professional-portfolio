@@ -21,6 +21,7 @@
  *
  * Owner responses are `private, no-store`, `noindex`; owner writes must be same-origin.
  */
+import { INBOUND_STATUS_SQL } from "./messenger-status.ts";
 import {
   CONSENT_VERSION, INQUIRY_API, INQUIRY_STATUSES, LIMITS, OWNER_INQUIRY_API, RATE_LIMIT, RETENTION,
   applyInquiryForm, cutoff, monthsBefore, validateOwnerUpdate, validateSubmission, type InquiryStatus,
@@ -134,9 +135,11 @@ function parseCursor(value: string | null): { createdAt: string; id: string } | 
  * Public Contact form submission. Checks run cheapest first: configuration,
  * same origin, validation, honeypot, rate limit, then Turnstile. A filled
  * honeypot gets the normal success reply so bots learn nothing, but nothing
- * is stored. `fetchImpl` is injectable for tests.
+ * is stored. `fetchImpl` is injectable for tests. `afterAccept`, when
+ * given, runs with the submission once it is saved; the Worker uses it to
+ * email the Messenger's confirmation in the background (#251).
  */
-export async function inquiryPublicRequest(request: Request, env: InquiryEnv, now = new Date(), fetchImpl: typeof fetch = (...args) => fetch(...args)): Promise<Response> {
+export async function inquiryPublicRequest(request: Request, env: InquiryEnv, now = new Date(), fetchImpl: typeof fetch = (...args) => fetch(...args), afterAccept?: (submission: { email: string; name: string; topic: string }) => void): Promise<Response> {
   if (request.method !== "POST") return publicJson({ error: "Method not allowed." }, 405);
   if (!inquiriesEnabled(env)) return publicJson({ error: UNAVAILABLE }, 503);
   const db = env.INQUIRIES_DB!;
@@ -168,10 +171,12 @@ export async function inquiryPublicRequest(request: Request, env: InquiryEnv, no
   const id = crypto.randomUUID();
   const { name, email, topic, message } = checked.submission;
   await db.batch([
+    // New, unless this sender's conversation is spam (#251 automatic statuses).
     db.prepare(`INSERT INTO inquiries (id, created_at, updated_at, channel, name, email, topic, message, consent_at, consent_version, status, next_action, status_changed_at)
-      VALUES (?, ?, ?, 'site-contact', ?, ?, ?, ?, ?, ?, 'new', '', ?)`).bind(id, at, at, name, email, topic, message, at, CONSENT_VERSION, at),
+      VALUES (?, ?, ?, 'site-contact', ?, ?, ?, ?, ?, ?, ${INBOUND_STATUS_SQL}, '', ?)`).bind(id, at, at, name, email, topic, message, at, CONSENT_VERSION, email, at),
     db.prepare("INSERT INTO inquiry_events (inquiry_id, at, kind, detail) VALUES (?, ?, 'received', 'Contact form')").bind(id, at),
   ]);
+  afterAccept?.({ email, name, topic });
   return accepted;
 }
 
@@ -261,6 +266,12 @@ export async function inquiryOwnerRequest(request: Request, env: InquiryEnv, now
   if (request.method === "DELETE" && !action) {
     await db.batch([
       db.prepare("DELETE FROM inquiry_events WHERE inquiry_id = ?").bind(id),
+      // Your sent replies move to the sender's latest other message, so the
+      // thread keeps them; they go only with the conversation's last message.
+      db.prepare(`UPDATE messenger_replies SET inquiry_id = (SELECT o.id FROM inquiries o WHERE o.email = (SELECT email FROM inquiries WHERE id = ?) AND o.id <> ?
+          ORDER BY o.created_at DESC, o.id DESC LIMIT 1)
+        WHERE inquiry_id = ? AND EXISTS (SELECT 1 FROM inquiries o WHERE o.email = (SELECT email FROM inquiries WHERE id = ?) AND o.id <> ?)`).bind(id, id, id, id, id),
+      db.prepare("DELETE FROM messenger_replies WHERE inquiry_id = ?").bind(id),
       db.prepare("DELETE FROM inquiries WHERE id = ?").bind(id),
     ]);
     return ownerJson({ deleted: true });
@@ -279,10 +290,12 @@ export async function purgeExpiredInquiries(db: D1Database, now = new Date()): P
   const expired = "(status = 'spam' AND status_changed_at < ?) OR (status = 'closed' AND status_changed_at < ?)";
   const results = await db.batch([
     db.prepare(`DELETE FROM inquiry_events WHERE inquiry_id IN (SELECT id FROM inquiries WHERE ${expired})`).bind(spam, closed),
+    db.prepare(`DELETE FROM messenger_replies WHERE inquiry_id IN (SELECT id FROM inquiries WHERE ${expired})`).bind(spam, closed),
     db.prepare(`DELETE FROM inquiries WHERE ${expired}`).bind(spam, closed),
     db.prepare("DELETE FROM inquiry_rate WHERE at < ?").bind(new Date(now.getTime() - RATE_LIMIT.windowHours * 3_600_000).toISOString()),
   ]);
-  return { deleted: results[1]?.meta?.changes ?? 0 };
+  // Index 2 is the `inquiries` delete; the others clear its events, replies, and old rate hashes.
+  return { deleted: results[2]?.meta?.changes ?? 0 };
 }
 
 /** The Contact page visitors receive: the built page, with the form only when the inbox is fully set up. */

@@ -36,12 +36,13 @@ test("the sample data fits the schema, covers the Messenger, and reseeds in plac
   assert.equal(rows.length, 10, "reseeding replaces the samples instead of adding more");
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM inquiries WHERE id = 'mine'").get().n, 1, "your own local rows are kept");
   assert.equal(new Set(rows.map((row) => row.email)).size, 6);
-  assert.deepEqual([...new Set(rows.map((row) => row.status))].sort(), ["closed", "new", "replied", "spam", "waiting"]);
+  assert.deepEqual([...new Set(rows.map((row) => row.status))].sort(), ["closed", "new", "replied", "spam", "triaged"]);
   assert.deepEqual([...new Set(rows.map((row) => row.channel))].sort(), ["email", "site-contact"]);
   assert.ok(rows.every((row) => /@example\.(com|org|net)$/.test(row.email)), "reserved example domains only");
   assert.ok(rows.every((row) => /^[a-f0-9-]{36}$/.test(row.id)), "IDs the owner API accepts, so notes and status changes work locally");
   assert.ok(rows.every((row) => row.created_at < now.toISOString()), "dated before now");
   const kinds = db.prepare(`SELECT DISTINCT kind FROM inquiry_events WHERE inquiry_id LIKE '${SAMPLE_PREFIX}%'`).all().map((row) => row.kind).sort();
   assert.deepEqual(kinds, ["next-action", "note", "received", "reply-opened", "status"]);
+  assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM messenger_replies WHERE inquiry_id LIKE '${SAMPLE_PREFIX}%'`).get().n, 5, "sent replies are reseeded in place too");
   assert.match(sampleMessengerSql(now), /Valentine’s Day/, "text with quotes and apostrophes is escaped");
 });
