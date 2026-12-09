@@ -3,8 +3,29 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
-import { pageApi, usePageTextEditor } from "@/hooks/use-page-text-editor";
-import { EDITABLE_ATTRIBUTE, PAGE_CONTENT_API, PAGE_TEXT_MAX, type PageField, type PageFieldError } from "@/lib/page-content";
+import { blankItem, isPlainList, pageApi, usePageTextEditor } from "@/hooks/use-page-text-editor";
+import {
+  EDITABLE_ATTRIBUTE,
+  ITEM_ATTRIBUTE,
+  PAGE_CONTENT_API,
+  PAGE_LIST_MAX,
+  PAGE_TEXT_MAX,
+  SUB_ATTRIBUTE,
+  fieldText,
+  fillListForEditing,
+  itemErrorKey,
+  itemFieldLabel,
+  itemText,
+  listEndComment,
+  listItems,
+  listStartComment,
+  sameListItems,
+  type EditablePage,
+  type PageField,
+  type PageFieldError,
+  type PageList,
+  type PageListItem,
+} from "@/lib/page-content";
 import { requestJson } from "@/lib/homepage-content";
 
 /** A page as the picker lists it. */
@@ -41,12 +62,15 @@ body:hover [${EDITABLE_ATTRIBUTE}]{outline-color:rgba(127,127,127,.45)}
 `;
 
 /**
- * Site content editor for the text on every site page (#257).
+ * Site content editor for the text on every site page (#257, #258).
  *
  * Shows the real page in an edit-mode preview where each piece of text can be
  * clicked and typed over in place. Text that is not shown on the page (the
  * search title and description, image descriptions, screen reader labels, and
- * text in closed dialogs) is listed beside it. Same save draft → publish →
+ * text in closed dialogs) is listed beside it. Lists (heading lines, chips,
+ * bullets, simple cards) can also gain, lose, and reorder items: from the bar
+ * above the page for the selected item, or from the Lists panel beside it;
+ * the page redraws the list in place. Same save draft → publish →
  * restore flow as the homepage header editor; links, images, and layout stay
  * in code. Actions portal into the studio top bar, so mount only one editor
  * that does so at a time.
@@ -80,26 +104,105 @@ export function PageTextEditor() {
   );
 }
 
-/** Editable text runs in the preview document, by field key. */
+/**
+ * What an editable text run in the preview edits: a field's key, or a list's
+ * key with the item's position and sub-field. `marker` names it the way
+ * validation errors do (`itemErrorKey` for list items).
+ */
+interface Target {
+  key: string;
+  index?: number;
+  sub?: string;
+}
+const markerOf = ({ key, index, sub }: Target) => (index === undefined ? key : itemErrorKey(key, index, sub));
+
+/** Reads the target of a text run from its edit-mode attributes. */
+function targetOf(span: Element): Target {
+  const key = span.getAttribute(EDITABLE_ATTRIBUTE) ?? "";
+  const index = span.getAttribute(ITEM_ATTRIBUTE);
+  return index === null ? { key } : { key, index: Number(index), sub: span.getAttribute(SUB_ATTRIBUTE) ?? "" };
+}
+
+/** Editable text runs in the preview document, by marker. */
 function spansIn(doc: Document | null | undefined) {
-  const byKey = new Map<string, HTMLElement[]>();
+  const byMarker = new Map<string, HTMLElement[]>();
   doc?.querySelectorAll<HTMLElement>(`[${EDITABLE_ATTRIBUTE}]`).forEach((span) => {
-    const key = span.getAttribute(EDITABLE_ATTRIBUTE) ?? "";
-    byKey.set(key, [...(byKey.get(key) ?? []), span]);
+    const marker = markerOf(targetOf(span));
+    byMarker.set(marker, [...(byMarker.get(marker) ?? []), span]);
   });
-  return byKey;
+  return byMarker;
+}
+
+/** A list's place in the preview: the comments the edit-mode page puts around its items. */
+interface ListRegion {
+  start: Comment;
+  end: Comment;
+}
+
+/**
+ * Finds each list's region in the preview by its comments. Only regions whose
+ * comments share a parent are returned, because only those can be replaced as
+ * a whole; the build keeps list regions to whole items so that they do.
+ */
+function listRegionsIn(doc: Document): Map<string, ListRegion[]> {
+  const comments: Comment[] = [];
+  const walker = doc.createTreeWalker(doc, NodeFilter.SHOW_COMMENT);
+  while (walker.nextNode()) comments.push(walker.currentNode as Comment);
+  const regions = new Map<string, ListRegion[]>();
+  comments.forEach((start, at) => {
+    const key = /^page-list:(.*)$/.exec(start.data)?.[1];
+    if (key === undefined || start.data !== listStartComment(key)) return;
+    const end = comments.slice(at + 1).find((comment) => comment.data === listEndComment(key));
+    if (end && end.parentNode === start.parentNode) regions.set(key, [...(regions.get(key) ?? []), { start, end }]);
+  });
+  return regions;
+}
+
+/** Number of items drawn in a region, from the item positions on its text runs. */
+function drawnItemCount({ start, end }: ListRegion): number {
+  let count = 0;
+  for (let node = start.nextSibling; node && node !== end; node = node.nextSibling) {
+    if (!(node.nodeType === 1)) continue;
+    const element = node as Element;
+    for (const span of [element, ...element.querySelectorAll(`[${ITEM_ATTRIBUTE}]`)]) {
+      const index = span.getAttribute(ITEM_ATTRIBUTE);
+      if (index !== null) count = Math.max(count, Number(index) + 1);
+    }
+  }
+  return count;
+}
+
+/** Replaces a region's items with `html`, parsed in the context of the list's parent element. */
+function drawList({ start, end }: ListRegion, html: string) {
+  const range = start.ownerDocument.createRange();
+  range.setStartAfter(start);
+  range.setEndBefore(end);
+  range.deleteContents();
+  range.insertNode(range.createContextualFragment(html));
+}
+
+/** `items` with the item at `from` moved to `to`. */
+function moved(items: readonly PageListItem[], from: number, to: number): PageListItem[] {
+  const next = [...items];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
 }
 
 /** One page: the click-to-edit preview, the panel for text not on the page, actions, and history. */
 function PageTextWorkspace({ route }: { route: string }) {
   const editor = usePageTextEditor(route);
-  const { page, text, draft, published, versions, status, message, errors, dirty, publishable, busy, update } = editor;
+  const { page, text, draft, published, versions, status, message, errors, dirty, publishable, busy, update, updateList, updateItem } = editor;
   const frameRef = useRef<HTMLIFrameElement>(null);
   const historyRef = useRef<HTMLDialogElement>(null);
   const actionsSlot = useStudioActionsSlot();
-  /** Keys of fields shown (visible) on the page; null until the preview has loaded. */
+  /** Keys of fields and lists shown (visible) on the page; null until the preview has loaded. */
   const [onPage, setOnPage] = useState<Set<string> | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Target | null>(null);
+  /** List regions in the loaded preview, and how many items each currently shows. */
+  const regionsRef = useRef(new Map<string, ListRegion[]>());
+  const drawnRef = useRef(new WeakMap<Comment, number>());
+  /** Marker of the text to focus in the page once a list change has been drawn. */
+  const focusAfterDraw = useRef<string | null>(null);
   /**
    * The preview's address is fixed when the page first loads; after that the
    * editor writes text into it directly, so it never reloads and keeps its scroll.
@@ -107,7 +210,21 @@ function PageTextWorkspace({ route }: { route: string }) {
   const [frameSrc, setFrameSrc] = useState<string | null>(null);
   if (page && frameSrc === null) setFrameSrc(pageApi(route, "preview", `&source=${draft ? "draft" : "published"}&mode=edit`));
 
-  /** Makes every marked text run in the loaded preview editable and wires it to the editor state. */
+  /** Makes the marked text runs under `root` editable and names them for assistive technology. */
+  const prepare = useCallback((root: Document | Element) => {
+    if (!page) return;
+    root.querySelectorAll<HTMLElement>(`[${EDITABLE_ATTRIBUTE}]`).forEach((span) => {
+      const target = targetOf(span);
+      const label = accessibleName(page, target);
+      if (!label) return;
+      try { span.contentEditable = "plaintext-only"; } catch { span.contentEditable = "true"; }
+      span.spellcheck = true;
+      span.setAttribute("role", "textbox");
+      span.setAttribute("aria-label", label);
+    });
+  }, [page]);
+
+  /** Wires the loaded preview to the editor state. Listeners sit on the document, so text drawn later (list changes) works too. */
   const attach = useCallback(() => {
     const doc = frameRef.current?.contentDocument;
     if (!doc || !page) return;
@@ -120,91 +237,148 @@ function PageTextWorkspace({ route }: { route: string }) {
     }, true);
     doc.addEventListener("submit", (event) => event.preventDefault(), true);
 
-    const byKey = spansIn(doc);
-    const visible = new Set<string>();
-    for (const [key, spans] of byKey) {
-      const field = page.fields.find((item) => item.key === key);
-      if (!field) continue;
-      for (const span of spans) {
-        if (span.getClientRects().length) visible.add(key);
-        try { span.contentEditable = "plaintext-only"; } catch { span.contentEditable = "true"; }
-        span.spellcheck = true;
-        span.setAttribute("role", "textbox");
-        span.setAttribute("aria-label", `${field.group}: ${field.label}`);
-        span.addEventListener("focus", () => setSelected(key));
-        // Page text is one line: Enter and Escape finish editing instead of adding a break.
-        span.addEventListener("keydown", (event) => {
-          if (event.key === "Enter" || event.key === "Escape") { event.preventDefault(); span.blur(); }
-          // Select all selects only this text, not the whole page.
-          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a") {
-            event.preventDefault();
-            const range = doc.createRange();
-            range.selectNodeContents(span);
-            doc.getSelection()?.removeAllRanges();
-            doc.getSelection()?.addRange(range);
-          }
-        });
-        // Paste as one line of plain text at the cursor, so line breaks never reach the text
-        // and the cursor is not reset when the editor tidies them afterwards.
-        span.addEventListener("paste", (event) => {
-          event.preventDefault();
-          const pasted = (event.clipboardData?.getData("text/plain") ?? "").replace(/\s*[\r\n]+\s*/g, " ");
-          if (!doc.execCommand("insertText", false, pasted)) {
-            const range = doc.getSelection()?.getRangeAt(0);
-            if (!range) return;
-            range.deleteContents();
-            range.insertNode(doc.createTextNode(pasted));
-            range.collapse(false);
-            span.dispatchEvent(new Event("input", { bubbles: true }));
-          }
-        });
-        span.addEventListener("input", () => {
-          const value = (span.textContent ?? "").replace(/\s*\n\s*/g, " ");
-          // Browsers can leave a stray <br> or empty text node behind; clear them so :empty shows the "Type here" box.
-          if (!value) span.textContent = "";
-          // A field can appear more than once (e.g. a label repeated in a menu); keep every copy in step.
-          for (const copy of byKey.get(key) ?? []) if (copy !== span) copy.textContent = value;
-          update(key, value);
-        });
-      }
-    }
-    setOnPage(visible);
-  }, [page, update]);
+    /** The editable text run an event happened in, if any. */
+    const spanOf = (event: Event) => (event.target as Element | null)?.closest?.<HTMLElement>(`[${EDITABLE_ATTRIBUTE}][contenteditable]`) ?? null;
 
-  // Mirror the working text into the preview: covers Reset, Discard, the side panel, and restores.
+    doc.addEventListener("focusin", (event) => {
+      const span = spanOf(event);
+      if (span) setSelected(targetOf(span));
+    });
+    // Page text is one line: Enter and Escape finish editing instead of adding a break.
+    doc.addEventListener("keydown", (event) => {
+      const span = spanOf(event);
+      if (!span) return;
+      if (event.key === "Enter" || event.key === "Escape") { event.preventDefault(); span.blur(); }
+      // Select all selects only this text, not the whole page.
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        const range = doc.createRange();
+        range.selectNodeContents(span);
+        doc.getSelection()?.removeAllRanges();
+        doc.getSelection()?.addRange(range);
+      }
+    });
+    // Paste as one line of plain text at the cursor, so line breaks never reach the text
+    // and the cursor is not reset when the editor tidies them afterwards.
+    doc.addEventListener("paste", (event) => {
+      const span = spanOf(event);
+      if (!span) return;
+      event.preventDefault();
+      const pasted = (event.clipboardData?.getData("text/plain") ?? "").replace(/\s*[\r\n]+\s*/g, " ");
+      if (!doc.execCommand("insertText", false, pasted)) {
+        const range = doc.getSelection()?.getRangeAt(0);
+        if (!range) return;
+        range.deleteContents();
+        range.insertNode(doc.createTextNode(pasted));
+        range.collapse(false);
+        span.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    doc.addEventListener("input", (event) => {
+      const span = spanOf(event);
+      if (!span) return;
+      const target = targetOf(span);
+      const value = (span.textContent ?? "").replace(/\s*\n\s*/g, " ");
+      // Browsers can leave a stray <br> or empty text node behind; clear them so :empty shows the "Type here" box.
+      if (!value) span.textContent = "";
+      // Text can appear more than once (e.g. a label repeated in a menu); keep every copy in step.
+      for (const copy of spansIn(doc).get(markerOf(target)) ?? []) if (copy !== span) copy.textContent = value;
+      if (target.index === undefined) update(target.key, value);
+      else updateItem(target.key, target.index, target.sub ?? "", value);
+    });
+
+    prepare(doc);
+    const regions = listRegionsIn(doc);
+    regionsRef.current = regions;
+    for (const list of regions.values()) for (const region of list) drawnRef.current.set(region.start, drawnItemCount(region));
+    const visible = new Set<string>();
+    doc.querySelectorAll<HTMLElement>(`[${EDITABLE_ATTRIBUTE}]`).forEach((span) => {
+      if (span.getClientRects().length) visible.add(targetOf(span).key);
+    });
+    // A list with no items yet still counts as on the page when its place there is visible.
+    for (const [key, list] of regions) if (list.some(({ start }) => start.parentElement?.getClientRects().length)) visible.add(key);
+    setOnPage(visible);
+  }, [page, prepare, update, updateItem]);
+
+  // Mirror the working text into the preview: covers Reset, Discard, the side panel, restores, and list changes.
   useEffect(() => {
     if (!page || !onPage) return;
-    const byKey = spansIn(frameRef.current?.contentDocument);
-    for (const field of page.fields) {
-      const value = text[field.key] ?? field.default;
-      const invalid = errors.some((error) => error.field === field.key);
-      for (const span of byKey.get(field.key) ?? []) {
-        if (span.textContent !== value) span.textContent = value;
-        span.toggleAttribute("data-changed", value !== field.default);
-        if (invalid) span.setAttribute("aria-invalid", "true"); else span.removeAttribute("aria-invalid");
+    const doc = frameRef.current?.contentDocument;
+    if (!doc) return;
+    // Lists first: a list whose number of items changed is drawn again in place (reordering only swaps text).
+    for (const list of page.lists) {
+      const items = listItems(list, text);
+      for (const region of regionsRef.current.get(list.key) ?? []) {
+        if (drawnRef.current.get(region.start) === items.length) continue;
+        drawList(region, fillListForEditing(list, items, page, text));
+        drawnRef.current.set(region.start, items.length);
+        if (region.start.parentElement) prepare(region.start.parentElement);
       }
     }
-  }, [errors, onPage, page, text]);
+    const byMarker = spansIn(doc);
+    const mirror = (marker: string, value: string, changed: boolean) => {
+      const invalid = errors.some((error) => error.field === marker);
+      for (const span of byMarker.get(marker) ?? []) {
+        if (span.textContent !== value) span.textContent = value;
+        span.toggleAttribute("data-changed", changed);
+        if (invalid) span.setAttribute("aria-invalid", "true"); else span.removeAttribute("aria-invalid");
+      }
+    };
+    for (const field of page.fields) mirror(field.key, fieldText(field, text), fieldText(field, text) !== field.default);
+    for (const list of page.lists) {
+      listItems(list, text).forEach((item, index) => {
+        const builtIn = list.default[index];
+        for (const sub of list.itemKeys) {
+          const value = itemText(item, sub);
+          mirror(itemErrorKey(list.key, index, sub), value, builtIn === undefined || itemText(builtIn, sub) !== value);
+        }
+      });
+    }
+    if (focusAfterDraw.current) {
+      const spans = byMarker.get(focusAfterDraw.current) ?? [];
+      (spans.find((span) => span.getClientRects().length) ?? spans[0])?.focus();
+      focusAfterDraw.current = null;
+    }
+  }, [errors, onPage, page, prepare, text]);
 
   if (!page) return <p className="home-status" role="status" aria-live="polite">{message}</p>;
 
-  /** Focuses a field wherever it is edited: in the page if shown there, otherwise in the side panel. */
-  const focusField = (key: string) => {
+  /** Focuses text wherever it is edited: in the page if shown there, otherwise in the side panel. `marker` is an error's field. */
+  const focusField = (marker: string) => {
     // Prefer a copy that is on screen; any copy will do, since cleared text still renders as a "Type here" box.
-    const spans = onPage?.has(key) ? spansIn(frameRef.current?.contentDocument).get(key) ?? [] : [];
-    const span = spans.find((item) => item.getClientRects().length) ?? spans[0];
+    const spans = spansIn(frameRef.current?.contentDocument).get(marker) ?? [];
+    const span = spans.find((item) => item.getClientRects().length);
     if (span) {
       span.scrollIntoView({ block: "center", behavior: "smooth" });
       span.focus();
-    } else {
-      document.getElementById(inputId(key))?.focus();
+      return;
     }
+    // In the side panel: the input itself, or for a whole list or card, the first control inside it.
+    const exact = document.getElementById(inputId(marker));
+    const within = exact?.matches("input, textarea") ? exact : exact?.querySelector<HTMLElement>("input, textarea, button")
+      ?? document.querySelector<HTMLElement>(`[id^="${CSS.escape(inputId(marker))}."]`);
+    (within ?? exact)?.focus();
   };
 
   const besideFields = onPage ? page.fields.filter((field) => !onPage.has(field.key)) : [];
   const besideGroups = [...new Set(besideFields.map((field) => field.group))];
-  const selectedField = page.fields.find((field) => field.key === selected);
-  const changedCount = page.fields.filter((field) => (text[field.key] ?? field.default) !== field.default).length;
+  const selectedField = selected && selected.index === undefined ? page.fields.find((field) => field.key === selected.key) : undefined;
+  const selectedList = selected && selected.index !== undefined ? page.lists.find((list) => list.key === selected.key) : undefined;
+  const selectedItems = selectedList ? listItems(selectedList, text) : [];
+  /** The selected item's position, when it still exists (it may have been removed from the Lists panel). */
+  const selectedIndex = selectedList && selected?.index !== undefined && selected.index < selectedItems.length ? selected.index : null;
+  const changedFields = page.fields.filter((field) => fieldText(field, text) !== field.default).length;
+  const changedLists = page.lists.filter((list) => !sameListItems(listItems(list, text), list.default)).length;
+
+  /** Changes the selected item's list from the bar above the page, then puts the cursor on `focusIndex` there. */
+  const changeSelectedList = (items: PageListItem[], focusIndex: number | null) => {
+    if (!selectedList || !selected) return;
+    updateList(selectedList.key, items);
+    if (focusIndex === null) return setSelected(null);
+    const next = { key: selectedList.key, index: focusIndex, sub: selected.sub ?? selectedList.itemKeys[0] };
+    setSelected(next);
+    focusAfterDraw.current = markerOf(next);
+  };
   const draftState = dirty ? "Unsaved changes" : draft ? `Draft saved ${when(draft.savedAt)}` : "No draft saved";
 
   const onSubmit = (event: FormEvent) => {
@@ -230,7 +404,7 @@ function PageTextWorkspace({ route }: { route: string }) {
       <div className="ws-status-row">
         <dl className="home-state">
           <div><dt>Visitors see</dt><dd>{published ? `Version published ${when(published.publishedAt)}` : "The built-in text (nothing published yet)"}</dd></div>
-          <div><dt>Changed from built-in</dt><dd>{changedCount === 1 ? "1 piece of text" : `${changedCount} pieces of text`}</dd></div>
+          <div><dt>Changed from built-in</dt><dd>{changedFields === 1 ? "1 piece of text" : `${changedFields} pieces of text`}{changedLists ? `, ${changedLists === 1 ? "1 list" : `${changedLists} lists`}` : ""}</dd></div>
         </dl>
         <p className="home-status" role="status" aria-live="polite">{message}</p>
       </div>
@@ -241,14 +415,27 @@ function PageTextWorkspace({ route }: { route: string }) {
         <section className="page-text-canvas" aria-labelledby="page-text-canvas-heading">
           <div className="page-text-canvas-head">
             <h2 id="page-text-canvas-heading">{page.name}</h2>
-            <p className="home-hint">Click any outlined text on the page and type. Enter or Esc finishes. Links and buttons don&apos;t navigate while you edit. <a href={pageApi(route, "preview", "&source=draft")} target="_blank" rel="noopener">Open the saved draft in a new tab</a></p>
+            <p className="home-hint">Click any outlined text on the page and type. Enter or Esc finishes. Click a list item to move or remove it, or add one after it. Links and buttons don&apos;t navigate while you edit. <a href={pageApi(route, "preview", "&source=draft")} target="_blank" rel="noopener">Open the saved draft in a new tab</a></p>
           </div>
           {/* Always rendered, so choosing text never shifts the page under the pointer. */}
           <div className="page-text-selected" aria-live="polite">
-            {selectedField ? (
+            {selectedList && selectedIndex !== null ? (
+              <>
+                <p>
+                  <strong>{selectedList.group} · {selectedList.label}</strong> · item {selectedIndex + 1} of {selectedItems.length}
+                  {isPlainList(selectedList) ? "" : ` · ${itemFieldLabel(selected?.sub ?? "")}`}
+                </p>
+                <div className="page-text-item-actions">
+                  <button type="button" className="home-remove" disabled={selectedIndex === 0} onClick={() => changeSelectedList(moved(selectedItems, selectedIndex, selectedIndex - 1), selectedIndex - 1)}>Move up</button>
+                  <button type="button" className="home-remove" disabled={selectedIndex === selectedItems.length - 1} onClick={() => changeSelectedList(moved(selectedItems, selectedIndex, selectedIndex + 1), selectedIndex + 1)}>Move down</button>
+                  <button type="button" className="home-remove" onClick={() => changeSelectedList(selectedItems.filter((_, at) => at !== selectedIndex), null)}><span aria-hidden="true">× </span>Remove</button>
+                  <button type="button" className="home-remove" disabled={selectedItems.length >= PAGE_LIST_MAX} onClick={() => changeSelectedList(selectedItems.toSpliced(selectedIndex + 1, 0, blankItem(selectedList)), selectedIndex + 1)}>+ Add item after</button>
+                </div>
+              </>
+            ) : selectedField ? (
               <>
                 <p><strong>{selectedField.group} · {selectedField.label}</strong></p>
-                {(text[selectedField.key] ?? selectedField.default) !== selectedField.default ? (
+                {fieldText(selectedField, text) !== selectedField.default ? (
                   <p className="home-hint">Built-in: “{selectedField.default}” <button type="button" className="home-remove" onClick={() => update(selectedField.key, selectedField.default)}>Reset</button></p>
                 ) : <p className="home-hint">Built-in text.</p>}
               </>
@@ -271,10 +458,20 @@ function PageTextWorkspace({ route }: { route: string }) {
             <fieldset className="home-group" key={group}>
               <legend>{group}</legend>
               {besideFields.filter((field) => field.group === group).map((field) => (
-                <TextField key={field.key} field={field} value={text[field.key] ?? field.default} error={errors.find((error) => error.field === field.key)?.message} onChange={(value) => update(field.key, value)} />
+                <TextField key={field.key} field={field} value={fieldText(field, text)} error={errors.find((error) => error.field === field.key)?.message} onChange={(value) => update(field.key, value)} />
               ))}
             </fieldset>
           ))}
+          {onPage && page.lists.length ? (
+            <>
+              <h2 id="page-text-lists-heading">Lists</h2>
+              <p className="home-hint">Add, remove, or reorder items. Lists shown on the page update there as you go.</p>
+              {page.lists.map((list) => (
+                <ListEditor key={list.key} list={list} items={listItems(list, text)} errors={errors} shownOnPage={onPage.has(list.key)}
+                  onChange={(items) => updateList(list.key, items)} onItemText={(index, sub, value) => updateItem(list.key, index, sub, value)} />
+              ))}
+            </>
+          ) : null}
           <button type="button" className="home-reset" disabled={busy || !dirty} onClick={editor.discard}>Discard unsaved changes</button>
         </form>
       </div>
@@ -332,16 +529,132 @@ function ErrorSummary({ errors, onPick }: { errors: PageFieldError[]; onPick: (k
   );
 }
 
-/** One labelled text input for text not shown on the page, with its built-in text, a reset, and any error. */
-function TextField({ field, value, error, onChange }: { field: PageField; value: string; error?: string; onChange: (value: string) => void }) {
+/** Accessible name of an editable text run in the preview, or "" when the page has no such field or list. */
+function accessibleName(page: EditablePage, target: Target): string {
+  if (target.index === undefined) {
+    const field = page.fields.find((item) => item.key === target.key);
+    return field ? `${field.group}: ${field.label}` : "";
+  }
+  const list = page.lists.find((item) => item.key === target.key);
+  if (!list) return "";
+  return `${list.group}: ${list.label}, item ${target.index + 1}${isPlainList(list) ? "" : `, ${itemFieldLabel(target.sub ?? "")}`}`;
+}
+
+/**
+ * One list in the side panel (#258): every item's text with Move up, Move
+ * down, and Remove, plus Add item and a reset to the built-in items. Works for
+ * lists that are not visible on the page and is the keyboard route for those
+ * that are. After a change, focus follows the item (or moves to the next
+ * sensible control) and the change is announced.
+ *
+ * @param shownOnPage Starts collapsed when the list can also be edited on the page.
+ * @param onChange Receives the full new item array.
+ */
+function ListEditor({ list, items, errors, shownOnPage, onChange, onItemText }: {
+  list: PageList;
+  items: PageListItem[];
+  errors: PageFieldError[];
+  shownOnPage: boolean;
+  onChange: (items: PageListItem[]) => void;
+  onItemText: (index: number, sub: string, value: string) => void;
+}) {
+  const id = inputId(list.key);
+  const plain = isPlainList(list);
+  const [open, setOpen] = useState(!shownOnPage);
+  const [announcement, setAnnouncement] = useState("");
+  /** Id of the control to focus once the change has rendered. */
+  const focusNext = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusNext.current) return;
+    document.getElementById(focusNext.current)?.focus();
+    focusNext.current = null;
+  });
+
+  const listErrors = errors.filter((error) => error.field === list.key || error.field.startsWith(`${list.key}.`));
+  const errorFor = (marker: string) => errors.find((error) => error.field === marker)?.message;
+  const changed = !sameListItems(items, list.default);
+  const full = items.length >= PAGE_LIST_MAX;
+  /** Long text (paragraphs, card text) gets a taller box; decided from the built-in items so it never switches while typing. */
+  const multiline = (sub: string) => list.default.some((item) => itemText(item, sub).length > 60);
+
+  const change = (next: PageListItem[], focusId: string, said: string) => {
+    focusNext.current = focusId;
+    setAnnouncement(said);
+    onChange(next);
+  };
+  const move = (from: number, to: number) => {
+    // Keep focus on the same direction's button while it can still be used, so an item can be moved several places.
+    const direction = to < from ? "up" : "down";
+    const usable = direction === "up" ? to > 0 : to < items.length - 1;
+    change(moved(items, from, to), `${id}-${usable ? direction : direction === "up" ? "down" : "up"}-${to}`, `Item ${from + 1} moved to position ${to + 1} of ${items.length}.`);
+  };
+  const remove = (index: number) => {
+    const left = items.length - 1;
+    change(items.filter((_, at) => at !== index), left ? `${id}-remove-${Math.min(index, left - 1)}` : `${id}-add`, `Item ${index + 1} removed. ${left === 1 ? "1 item" : `${left} items`} left.`);
+  };
+  const add = () => change([...items, blankItem(list)], inputId(itemErrorKey(list.key, items.length, list.itemKeys[0])), `Item ${items.length + 1} added. Type its text.`);
+
+  return (
+    // Open whenever something in the list needs fixing, so error links can reach its inputs.
+    <details className="page-text-list" id={id} open={open || listErrors.length > 0} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{list.group} · {list.label} <span className="home-hint">({items.length === 1 ? "1 item" : `${items.length} items`}{changed ? ", changed" : ""})</span></summary>
+      {errorFor(list.key) ? <p className="home-error">{errorFor(list.key)}</p> : null}
+      <ol>
+        {items.map((item, index) => {
+          const rowError = plain ? undefined : errorFor(itemErrorKey(list.key, index));
+          return (
+            // Items have no identity beyond their position, so position is the key.
+            <li key={index} id={plain ? undefined : inputId(itemErrorKey(list.key, index))}>
+              {list.itemKeys.map((sub) => {
+                const marker = itemErrorKey(list.key, index, sub);
+                return (
+                  <TextField key={sub} field={{ key: marker, group: list.group, label: plain ? `Item ${index + 1}` : `Item ${index + 1} · ${itemFieldLabel(sub)}`, default: "" }}
+                    value={itemText(item, sub)} error={errorFor(marker)} multiline={multiline(sub)} showBuiltIn={false} onChange={(value) => onItemText(index, sub, value)} />
+                );
+              })}
+              {rowError ? <p className="home-error">{rowError}</p> : null}
+              <div className="page-text-item-actions">
+                <button type="button" className="home-remove" id={`${id}-up-${index}`} disabled={index === 0} aria-label={`Move item ${index + 1} up`} title="Move up" onClick={() => move(index, index - 1)}>↑</button>
+                <button type="button" className="home-remove" id={`${id}-down-${index}`} disabled={index === items.length - 1} aria-label={`Move item ${index + 1} down`} title="Move down" onClick={() => move(index, index + 1)}>↓</button>
+                <button type="button" className="home-remove" id={`${id}-remove-${index}`} aria-label={`Remove item ${index + 1}`} title="Remove" onClick={() => remove(index)}>×</button>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      <div className="page-text-item-actions">
+        <button type="button" className="home-remove" id={`${id}-add`} disabled={full} onClick={add}>+ Add item</button>
+        {changed ? <button type="button" className="home-remove" onClick={() => change(list.default, `${id}-add`, "List reset to the built-in items.")}>Reset list</button> : null}
+      </div>
+      {full ? <p className="home-hint">A list can have at most {PAGE_LIST_MAX} items.</p> : null}
+      <p className="page-text-announce" role="status">{announcement}</p>
+    </details>
+  );
+}
+
+/**
+ * One labelled text input in the side panel, with any error. Fields also show
+ * their built-in text and a reset once changed; list items (`showBuiltIn`
+ * false) do not, since the list resets as a whole.
+ *
+ * @param multiline Use a taller box; defaults to whether the built-in text is long.
+ */
+function TextField({ field, value, error, onChange, multiline = field.default.length > 60, showBuiltIn = true }: {
+  field: PageField;
+  value: string;
+  error?: string;
+  onChange: (value: string) => void;
+  multiline?: boolean;
+  showBuiltIn?: boolean;
+}) {
   const id = inputId(field.key);
-  const changed = value !== field.default;
+  const changed = showBuiltIn && value !== field.default;
   const describedBy = [changed ? `${id}-default` : "", error ? `${id}-error` : ""].filter(Boolean).join(" ") || undefined;
   const common = { id, value, maxLength: PAGE_TEXT_MAX + 20, "aria-invalid": error ? true : undefined, "aria-describedby": describedBy };
   return (
     <div className="home-field">
       <label htmlFor={id}>{field.label}</label>
-      {field.default.length > 60
+      {multiline
         ? <textarea {...common} rows={3} onChange={(event) => onChange(event.target.value)} />
         : <input {...common} type="text" onChange={(event) => onChange(event.target.value)} />}
       {changed ? (

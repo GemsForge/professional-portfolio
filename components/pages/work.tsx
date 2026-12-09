@@ -58,7 +58,8 @@ export function WorkDetailPage({ content }: { content: WorkDetailContent }) {
           <div className="tags">{content.tags}</div>
         </div>
         {/* #131: lead with the résumé-backed wins before the role detail. */}
-        {content.impact ? (
+        {/* With every card removed in Studio (#258), the section is not rendered. */}
+        {content.impact?.cards.length ? (
           <section className="rd-impact" aria-label={content.impact.label}>
             {content.impact.cards.map((card) => (
               <article key={card.title}>

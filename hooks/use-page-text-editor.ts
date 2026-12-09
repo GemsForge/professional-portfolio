@@ -4,11 +4,18 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { requestJson } from "@/lib/homepage-content";
 import {
   PAGE_CONTENT_API,
+  PAGE_LIST_MAX,
+  fieldText,
+  itemText,
+  listItems,
+  sameListItems,
   samePageValues,
   validatePageValues,
   type EditablePage,
   type PageDraft,
   type PageFieldError,
+  type PageList,
+  type PageListItem,
   type PageValues,
   type PageVersion,
 } from "@/lib/page-content";
@@ -39,20 +46,48 @@ function fetchPageState(route: string) {
     pageApi(route), { headers: { Accept: "application/json" }, cache: "no-store" });
 }
 
-/** Every field's text: the stored edit where there is one, otherwise the built-in default. */
-function textFor(page: EditablePage, values: PageValues): PageValues {
-  return Object.fromEntries(page.fields.map((field) => [field.key, values[field.key] ?? field.default]));
-}
+/** True for a list of plain strings rather than cards. */
+export const isPlainList = (list: PageList) => list.itemKeys.length === 1 && list.itemKeys[0] === "";
 
-/** Only the text that differs from the built-in defaults, as the server stores it. */
-function editsIn(page: EditablePage, text: PageValues): PageValues {
-  return Object.fromEntries(page.fields.filter((field) => (text[field.key] ?? field.default) !== field.default).map((field) => [field.key, text[field.key] ?? ""]));
+/** A new, blank item for `list`; the owner fills it in before saving. */
+export function blankItem(list: PageList): PageListItem {
+  return isPlainList(list) ? "" : Object.fromEntries(list.itemKeys.map((sub) => [sub, ""]));
 }
 
 /**
- * State and actions for one page's text editor (#257).
+ * `items` in the list's own shape, so the editor can show and flag a stored
+ * item that no longer fits (the server passes invalid drafts through for that).
+ */
+function shapedItems(list: PageList, items: readonly unknown[]): PageListItem[] {
+  const text = (value: unknown) => (typeof value === "string" ? value : value == null ? "" : String(value));
+  return items.map((item) => {
+    if (isPlainList(list)) return text(item);
+    const record = item && typeof item === "object" ? item as Record<string, unknown> : {};
+    return Object.fromEntries(list.itemKeys.map((sub) => [sub, text(record[sub])]));
+  });
+}
+
+/** Every field's text and every list's items: the stored edit where there is one, otherwise the built-in default. */
+function textFor(page: EditablePage, values: PageValues): PageValues {
+  return Object.fromEntries([
+    ...page.fields.map((field) => [field.key, fieldText(field, values)]),
+    ...page.lists.map((list) => [list.key, shapedItems(list, listItems(list, values))]),
+  ]);
+}
+
+/** Only the text and lists that differ from the built-in defaults, as the server stores them. */
+function editsIn(page: EditablePage, text: PageValues): PageValues {
+  return Object.fromEntries([
+    ...page.fields.filter((field) => fieldText(field, text) !== field.default).map((field) => [field.key, fieldText(field, text)]),
+    ...page.lists.filter((list) => !sameListItems(listItems(list, text), list.default)).map((list) => [list.key, listItems(list, text)]),
+  ]);
+}
+
+/**
+ * State and actions for one page's text editor (#257, #258).
  *
- * `text` is the single source of truth for the working text; the
+ * `text` is the single source of truth for the working text and list items
+ * (a string per field key, an item array per list key); the
  * click-to-edit preview writes into it and mirrors it back, so the preview
  * never needs reloading after a save, publish, restore, or discard.
  *
@@ -111,12 +146,28 @@ export function usePageTextEditor(route: string) {
 
   const update = useCallback((key: string, value: string) => setText((current) => ({ ...current, [key]: value })), []);
 
+  /** Replaces a list's items (add, remove, reorder, reset), up to `PAGE_LIST_MAX`. */
+  const updateList = useCallback((key: string, items: PageListItem[]) => {
+    setText((current) => (items.length > PAGE_LIST_MAX ? current : { ...current, [key]: items }));
+  }, []);
+
+  /** Sets one item's text; `sub` is the card field, or "" in a list of plain strings. */
+  const updateItem = useCallback((key: string, index: number, sub: string, value: string) => {
+    setText((current) => {
+      const items = current[key];
+      if (!Array.isArray(items) || index >= items.length || itemText(items[index], sub) === value) return current;
+      const item = items[index];
+      const changed = typeof item === "string" ? value : { ...item, [sub]: value };
+      return { ...current, [key]: items.map((other, at) => (at === index ? changed : other)) };
+    });
+  }, []);
+
   /** Saves the working text as the private draft; returns the saved draft, or null after showing why not. */
   const save = useCallback(async (): Promise<PageDraft | null> => {
     if (!page) return null;
     // Only edited text is checked and sent: built-in text is valid by definition, and a
     // long or unusual default must never block saving a different field.
-    const checked = validatePageValues(editsIn(page, text), page.fields);
+    const checked = validatePageValues(editsIn(page, text), page);
     if (!checked.ok) {
       setErrors(checked.errors);
       setMessage("Fix the highlighted fields and try again.");
@@ -183,5 +234,5 @@ export function usePageTextEditor(route: string) {
     setErrors([]);
   }, [baseline, page]);
 
-  return { page, text, draft, published, versions, status, message, errors, dirty, publishable, busy, update, save, publish, restore, discard, reload: load };
+  return { page, text, draft, published, versions, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, save, publish, restore, discard, reload: load };
 }

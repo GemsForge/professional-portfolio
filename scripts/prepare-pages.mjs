@@ -287,21 +287,21 @@ function finalizePage(route, html) {
 const sitePages = await renderSitePages(PROJECTS);
 /** @type {import("../lib/page-content.ts").PageTemplates} */
 const pageTemplates = { pages: [], routes: {} };
-for (const [baseRoute, { html, template, fields }] of sitePages) {
+for (const [baseRoute, { html, template, fields, lists }] of sitePages) {
   // The alias points search engines at the homepage, so the two URLs are not indexed as duplicates.
   const routes = baseRoute === "/" ? { "/": "", "/portfolio/": `<link rel="canonical" href="${SITE_ORIGIN}/">` } : { [baseRoute]: "" };
   for (const [route, extraHead] of Object.entries(routes)) {
     const withHead = (text) => (extraHead ? text.replace("</head>", `${extraHead}</head>`) : text);
     pages[route] = buildSitePage(route, withHead(html));
     // Retired routes redirect before any page is served, so their text is not offered for editing.
-    if (!fields.length || LEGACY_REDIRECTS[baseRoute]) continue;
+    if ((!fields.length && !lists.length) || LEGACY_REDIRECTS[baseRoute]) continue;
     const built = buildSitePage(route, withHead(template));
-    if (fillTemplate(built, fields) !== pages[route]) throw new Error(`The editable template for ${route} changed during the build transforms.`);
+    if (fillTemplate(built, { fields, lists }) !== pages[route]) throw new Error(`The editable template for ${route} changed during the build transforms.`);
     pageTemplates.routes[route] = { page: baseRoute, template: built };
   }
-  if (fields.length && !LEGACY_REDIRECTS[baseRoute]) {
+  if ((fields.length || lists.length) && !LEGACY_REDIRECTS[baseRoute]) {
     const title = /<title>([^<]*)<\/title>/.exec(html)?.[1] ?? baseRoute;
-    pageTemplates.pages.push({ route: baseRoute, name: baseRoute === "/" ? "Homepage" : title.replace(/ · Diamond Brown$/, "").replace(/&amp;/g, "&"), fields });
+    pageTemplates.pages.push({ route: baseRoute, name: baseRoute === "/" ? "Homepage" : title.replace(/ · Diamond Brown$/, "").replace(/&amp;/g, "&"), fields, lists });
   }
 }
 // Case studies are React components (components/case-studies/, #132), rendered to static HTML here.

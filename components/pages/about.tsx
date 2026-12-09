@@ -25,14 +25,17 @@ export function AboutPage({ content }: { content: AboutContent }) {
           </div>
           <div className="about-copy">
             {person.paragraphs.map((text, index) => <p key={index}>{text}</p>)}
-            <div className="capabilities">
-              {person.capabilities.map((item) => (
-                <div key={item.title}>
-                  <h3>{item.title}</h3>
-                  <p><RichText text={item.text} /></p>
-                </div>
-              ))}
-            </div>
+            {/* With every capability removed in Studio (#258), the grid is not rendered. */}
+            {person.capabilities.length ? (
+              <div className="capabilities">
+                {person.capabilities.map((item) => (
+                  <div key={item.title}>
+                    <h3>{item.title}</h3>
+                    <p><RichText text={item.text} /></p>
+                  </div>
+                ))}
+              </div>
+            ) : null}
             <div className="gems">
               <img src={person.gemsforge.logo.src} alt={person.gemsforge.logo.alt} width={person.gemsforge.logo.width} height={person.gemsforge.logo.height} loading={person.gemsforge.logo.loading} />
               <div>

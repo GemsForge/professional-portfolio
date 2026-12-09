@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { DEFAULT_HOMEPAGE_CONTENT, applyHomepageContent } from "../lib/homepage-content.ts";
-import { escapeHtml, fieldLabel, fillTemplate, sentinel } from "../lib/page-content.ts";
+import { escapeHtml, fieldLabel, fillTemplate, itemSentinel, listSentinel, sentinel } from "../lib/page-content.ts";
 
 /**
  * Folders compiled for the case studies: the components with their `index.ts`
@@ -168,17 +168,41 @@ export function restoreHtmlComments(html) {
  */
 const NON_TEXT_KEYS = new Set(["href", "src", "image", "email", "id", "avatar", "story", "illustration", "tone", "value", "icon", "loading", "background", "ring", "fill", "cardOrder"]);
 
-/** Paths (as key arrays) of the non-empty strings in a content object, skipping `NON_TEXT_KEYS`. */
-function textPaths(value, path = []) {
+/**
+ * Item keys when `value` is an editable list (#258): `[""]` for a non-empty
+ * array of strings, or the shared keys of a non-empty array of flat objects
+ * whose values are all strings under text keys. Anything else (lists with
+ * links, icons, images, or nested lists) returns null and stays fixed.
+ */
+function listItemKeys(value) {
+  if (!Array.isArray(value) || !value.length) return null;
+  if (value.every((item) => typeof item === "string")) return [""];
+  if (!value.every((item) => item && typeof item === "object" && !Array.isArray(item))) return null;
+  const keys = Object.keys(value[0]);
+  const sameKeys = (item) => Object.keys(item).length === keys.length && keys.every((key) => Object.hasOwn(item, key));
+  const textOnly = (item) => Object.entries(item).every(([key, child]) => typeof child === "string" && !NON_TEXT_KEYS.has(key));
+  return keys.length && value.every((item) => sameKeys(item) && textOnly(item)) ? keys : null;
+}
+
+/** Paths (as key arrays) of the editable-list candidates in a content object; their contents are not searched further. */
+function listPaths(value, path = []) {
+  if (listItemKeys(value)) return [path];
+  if (!value || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, child]) => (NON_TEXT_KEYS.has(key) ? [] : listPaths(child, [...path, key])));
+}
+
+/** Paths (as key arrays) of the non-empty strings in a content object, skipping `NON_TEXT_KEYS` and the arrays in `skip`. */
+function textPaths(value, path = [], skip = new Set()) {
+  if (skip.has(path.join("."))) return [];
   if (typeof value === "string") return value.trim() ? [path] : [];
   if (!value || typeof value !== "object") return [];
-  return Object.entries(value).flatMap(([key, child]) => (NON_TEXT_KEYS.has(key) ? [] : textPaths(child, [...path, key])));
+  return Object.entries(value).flatMap(([key, child]) => (NON_TEXT_KEYS.has(key) ? [] : textPaths(child, [...path, key], skip)));
 }
 
 /** Reads the value at `path`. */
 const valueAt = (object, path) => path.reduce((node, key) => node[key], object);
 
-/** A deep copy of `content` with the string at each path replaced by `replace(path)`. */
+/** A deep copy of `content` with the value at each path replaced by `replace(path)`. */
 function withStrings(content, paths, replace) {
   const copy = structuredClone(content);
   for (const path of paths) {
@@ -188,21 +212,111 @@ function withStrings(content, paths, replace) {
   return copy;
 }
 
+/** Probe text for item `index`'s `sub` field while finding a list's pattern; never valid page text. */
+const probeText = (index, sub) => `${index}.${sub}`;
+const PROBE_PATTERN = /(\d+)\.([^]*)/g;
+
+/** True when `position` in `html` is in normal page text: not inside a tag, comment, or raw-text element. */
+function inPageText(html, position) {
+  const before = html.slice(0, position);
+  if (before.lastIndexOf("<") > before.lastIndexOf(">")) return false;
+  if (before.lastIndexOf("<!--") > before.lastIndexOf("-->")) return false;
+  for (const tag of ["title", "script", "style", "textarea"]) {
+    if (before.lastIndexOf(`<${tag}`) > before.lastIndexOf(`</${tag}`)) return false;
+  }
+  return true;
+}
+
+/** Turns item `index`'s probe text in `part` into item placeholders; null if another item's text is there too. */
+function toItemPattern(part, index) {
+  let ok = true;
+  const pattern = part.replace(PROBE_PATTERN, (_match, at, sub) => {
+    if (Number(at) !== index) ok = false;
+    return itemSentinel(sub);
+  });
+  return ok ? pattern : null;
+}
+
+/**
+ * Finds how the list at `path` repeats (#258) by rendering the page with 0, 1,
+ * 2, and 3 probe items: what differs between the renders is the list's
+ * region, the second item's addition is the repeating part, and the region's
+ * edges are moved until they sit in normal page text so the editor can mark
+ * them. Returns null when the renders do not follow one repeating pattern
+ * (for example a layout that counts items or styles the last one).
+ *
+ * @returns {{ start: number, endFromEnd: number, empty: string, head: string, each: string, tail: string } | null}
+ *   Region offsets (identical for any item count) and the list parts, with probe text as item placeholders.
+ */
+function findListPattern(render, content, path, itemKeys) {
+  const plain = itemKeys.length === 1 && itemKeys[0] === "";
+  const items = (count) => Array.from({ length: count }, (_, index) => (plain ? probeText(index, "") : Object.fromEntries(itemKeys.map((sub) => [sub, probeText(index, sub)]))));
+  let docs;
+  try {
+    docs = [0, 1, 2, 3].map((count) => render(withStrings(content, [path], () => items(count))));
+  } catch {
+    return null;
+  }
+  // The part every render shares at the start and end is outside the list.
+  let start = 0;
+  const shortest = Math.min(...docs.map((doc) => doc.length));
+  while (start < shortest && docs.every((doc) => doc[start] === docs[0][start])) start += 1;
+  let endFromEnd = 0;
+  const fits = () => docs.every((doc) => doc.length - endFromEnd > start);
+  while (fits() && docs.every((doc) => doc[doc.length - 1 - endFromEnd] === docs[0][docs[0].length - 1 - endFromEnd])) endFromEnd += 1;
+  // Move the edges outward until both sit in normal page text (not mid-tag).
+  while (start > 0 && !docs.every((doc) => inPageText(doc, start))) start -= 1;
+  while (endFromEnd > 0 && !docs.every((doc) => inPageText(doc, doc.length - endFromEnd))) endFromEnd -= 1;
+  const regions = docs.map((doc) => doc.slice(start, doc.length - endFromEnd));
+  const [r0, r1, r2, r3] = regions;
+  // The second item is an insertion into the one-item region; prefer a split where it starts a new element.
+  const added = r2.length - r1.length;
+  if (added <= 0) return null;
+  let best = null;
+  for (let split = r1.length; split >= 0; split -= 1) {
+    if (!r2.startsWith(r1.slice(0, split)) || !r2.endsWith(r1.slice(split))) continue;
+    const each = r2.slice(split, split + added);
+    const candidate = { head: r1.slice(0, split), each, tail: r1.slice(split) };
+    if (!best) best = candidate;
+    if (each.startsWith("<") && !each.startsWith("</")) { best = candidate; break; }
+  }
+  if (!best) return null;
+  const head = toItemPattern(best.head, 0);
+  const each = toItemPattern(r2.slice(best.head.length, best.head.length + added), 1);
+  const tail = toItemPattern(best.tail, -1);
+  const empty = toItemPattern(r0, -1);
+  if (head === null || each === null || tail === null || empty === null) return null;
+  // The pattern must predict the three-item render exactly.
+  const fill = (part, index) => part.replace(/([^]*)/g, (_match, sub) => probeText(index, sub));
+  if (fill(head, 0) + fill(each, 1) + fill(each, 2) + tail !== r3) return null;
+  // Markup that follows the list whatever its number of items (a parent's closing tag, the next
+  // element's opening tag) belongs to the page, not the list. Leaving it out keeps the region to
+  // whole elements, which the editor can replace in place.
+  let shared = 0;
+  while (shared < Math.min(tail.length, empty.length) && tail[tail.length - 1 - shared] === empty[empty.length - 1 - shared]) shared += 1;
+  while (shared > 0 && !(inPageText(tail, tail.length - shared) && inPageText(empty, empty.length - shared))) shared -= 1;
+  return { start, endFromEnd: endFromEnd + shared, empty: empty.slice(0, empty.length - shared), head, each, tail: tail.slice(0, tail.length - shared) };
+}
+
 /**
  * Renders every registered site page (components/pages/index.ts) to a
  * complete HTML document, after type-checking and compiling the components and
  * content. Compiles into its own temporary folder (see `withRenderDir`), so it
  * is safe to run alongside other renders.
  *
- * Also builds each page's editable-text template (#257). A string counts as
- * editable only when rendering the page with that one string swapped for a
- * sentinel changes nothing but that text, so strings used in logic, parsed as
- * inline formatting, or not shown at all are left out automatically.
+ * Also builds each page's editable template (#257, #258):
+ * - **Lists** of plain text or simple text cards become repeatable patterns
+ *   (`findListPattern`) with one list placeholder in the template, so items can
+ *   be added, removed, and reordered.
+ * - **Text**: a remaining string counts as editable only when rendering the
+ *   page with that one string swapped for a sentinel changes nothing but that
+ *   text, so strings used in logic, parsed as inline formatting, or not shown
+ *   at all are left out automatically.
  *
  * @param {Record<string, import("./project-catalog.mts").ProjectDefinition>} projects Catalog projects keyed by slug.
- * @returns {Promise<Map<string, { html: string, template: string, fields: import("../lib/page-content.ts").PageField[] }>>}
- *   Per route: document HTML before the shared page transforms, the same document with a sentinel for each
- *   editable string, and those strings' fields in sentinel order.
+ * @returns {Promise<Map<string, { html: string, template: string, fields: import("../lib/page-content.ts").PageField[], lists: import("../lib/page-content.ts").PageList[] }>>}
+ *   Per route: document HTML before the shared page transforms, the same document with placeholders, and the
+ *   fields and lists in placeholder order.
  * @throws When a template filled with its defaults does not reproduce the page exactly.
  */
 export async function renderSitePages(projects) {
@@ -220,7 +334,12 @@ export async function renderSitePages(projects) {
         return `<!doctype html>${html}`;
       };
       const html = render(entry.content);
-      const editable = textPaths(entry.content).filter((path) => {
+
+      // Lists first: one that repeats cleanly is edited as a list, and its strings are not separate fields.
+      const listCandidates = listPaths(entry.content).filter((path) => findListPattern(render, entry.content, path, listItemKeys(valueAt(entry.content, path))));
+      const listKeys = new Set(listCandidates.map((path) => path.join(".")));
+
+      const editable = textPaths(entry.content, [], listKeys).filter((path) => {
         const marker = sentinel(0);
         try {
           const probe = render(withStrings(entry.content, [path], () => marker));
@@ -229,13 +348,32 @@ export async function renderSitePages(projects) {
           return false;
         }
       });
-      const template = render(withStrings(entry.content, editable, (path) => sentinel(editable.indexOf(path))));
       const fields = editable.map((path) => {
         const key = path.join(".");
         return { key, ...fieldLabel(key), default: valueAt(entry.content, path) };
       });
-      if (fillTemplate(template, fields) !== html) throw new Error(`The editable template for ${route} does not reproduce the page.`);
-      pages.set(route, { html, template, fields });
+      // With every text field as a placeholder, find each list's pattern again (so its parts carry those
+      // placeholders too), then cut each list's region out of the page in favour of one list placeholder.
+      const base = withStrings(entry.content, editable, (path) => sentinel(editable.indexOf(path)));
+      let template = render(base);
+      const lists = [];
+      const regions = [];
+      for (const path of listCandidates) {
+        const key = path.join(".");
+        const itemKeys = listItemKeys(valueAt(entry.content, path));
+        const pattern = findListPattern(render, base, path, itemKeys);
+        if (!pattern) throw new Error(`The ${key} list on ${route} stopped repeating cleanly once its text fields became placeholders.`);
+        regions.push({ start: pattern.start, end: template.length - pattern.endFromEnd, index: lists.length });
+        lists.push({ key, ...fieldLabel(key), itemKeys, default: valueAt(entry.content, path), empty: pattern.empty, head: pattern.head, each: pattern.each, tail: pattern.tail });
+      }
+      regions.sort((a, b) => b.start - a.start);
+      regions.forEach((region, i) => {
+        const next = regions[i - 1];
+        if (next && region.end > next.start) throw new Error(`Two editable lists overlap on ${route}.`);
+        template = template.slice(0, region.start) + listSentinel(region.index) + template.slice(region.end);
+      });
+      if (fillTemplate(template, { fields, lists }) !== html) throw new Error(`The editable template for ${route} does not reproduce the page.`);
+      pages.set(route, { html, template, fields, lists });
     }
     return pages;
   });

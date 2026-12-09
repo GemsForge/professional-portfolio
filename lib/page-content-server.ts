@@ -36,6 +36,7 @@ import {
   type PageDraft,
   type PageFieldError,
   type PageTemplates,
+  type PageListItem,
   type PageValues,
   type PageVersion,
 } from "./page-content.ts";
@@ -83,11 +84,15 @@ async function readJson<T>(bucket: R2Bucket, key: string): Promise<T | null> {
  */
 function cleanStored<T extends { values: PageValues }>(page: EditablePage, record: T | null): T | null {
   if (!record) return null;
-  const known = new Set(page.fields.map((field) => field.key));
+  const fieldKeys = new Set(page.fields.map((field) => field.key));
+  const listKeys = new Set(page.lists.map((list) => list.key));
   const stored: Record<string, unknown> = record.values && typeof record.values === "object" ? record.values : {};
-  const { values } = usablePageValues(stored, page.fields);
+  const { values } = usablePageValues(stored, page);
   for (const [key, raw] of Object.entries(stored)) {
-    if (known.has(key) && !(key in values) && !validatePageValues({ [key]: raw }, page.fields, { stored: true }).ok) values[key] = String(raw);
+    if (key in values || validatePageValues({ [key]: raw }, page, { stored: true }).ok) continue;
+    // Invalid but still shaped like the field or list, so the editor can show and flag it.
+    if (fieldKeys.has(key)) values[key] = String(raw);
+    else if (listKeys.has(key) && Array.isArray(raw)) values[key] = raw as PageListItem[];
   }
   return { ...record, values };
 }
@@ -146,7 +151,7 @@ function renderPage(route: string, values: PageValues, editing = false): string 
   const entry = TEMPLATES.routes[route];
   const page = entry && PAGES.get(entry.page);
   if (!entry || !page) return null;
-  return (editing ? fillTemplateForEditing : fillTemplate)(entry.template, page.fields, values);
+  return (editing ? fillTemplateForEditing : fillTemplate)(entry.template, page, values);
 }
 
 /**
@@ -170,13 +175,13 @@ export async function publishedPageText(env: Cloudflare.Env, route: string, now 
     if (!cached || now - cached.at >= PUBLISHED_PAGE_CACHE_MS) {
       const generation = publishGeneration;
       const published = await readJson<PageVersion>(bucket, keys(entry.page).published);
-      const usable = published ? usablePageValues(published.values, page.fields) : null;
+      const usable = published ? usablePageValues(published.values, page) : null;
       // Keep every valid edit; a value that no longer passes is skipped and logged, not allowed to hide the rest.
       if (usable?.dropped.length) console.warn(`Page text for ${entry.page} skipped invalid stored values`, usable.dropped);
       cached = { at: now, values: usable && Object.keys(usable.values).length ? usable.values : null };
       if (generation === publishGeneration) byPage.set(entry.page, cached);
     }
-    return cached.values ? fillTemplate(entry.template, page.fields, cached.values) : null;
+    return cached.values ? fillTemplate(entry.template, page, cached.values) : null;
   } catch {
     return null;
   }
@@ -194,7 +199,7 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
   const routeParam = url.searchParams.get("route");
 
   if (request.method === "GET" && action === "" && routeParam === null) {
-    return json({ pages: TEMPLATES.pages.map(({ route, name, fields }) => ({ route, name, fieldCount: fields.length })) });
+    return json({ pages: TEMPLATES.pages.map(({ route, name, fields, lists }) => ({ route, name, fieldCount: fields.length, listCount: lists.length })) });
   }
 
   const page = routeParam ? PAGES.get(routeParam) : undefined;
@@ -217,7 +222,7 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
       ? (await readJson<PageDraft>(bucket, draftKey))?.values
       : (await readJson<PageVersion>(bucket, publishedKey))?.values;
     // Previews match what visitors would get: valid edits shown, any invalid stored value skipped.
-    let html = renderPage(route, stored ? usablePageValues(stored, page.fields).values : {}, url.searchParams.get("mode") === "edit") ?? "";
+    let html = renderPage(route, stored ? usablePageValues(stored, page).values : {}, url.searchParams.get("mode") === "edit") ?? "";
     // The homepage preview also carries the published header (#158), as visitors would see it.
     if (route === "/") html = await publishedHomepage(env, html);
     // Previews may only be framed by the studio editor on this site.
@@ -230,7 +235,7 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
 
   if (request.method === "PUT" && action === "") {
     const body = await request.json().catch(() => null) as { values?: unknown; baseSavedAt?: unknown } | null;
-    const result = validatePageValues(body?.values, page.fields);
+    const result = validatePageValues(body?.values, page);
     if (!result.ok) return invalid(result.errors);
     // The editor sends the savedAt of the draft it started from (null for none),
     // so a save made in another tab or window is not silently overwritten.
@@ -249,7 +254,7 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
     if (!draft) return json({ error: "Save a draft before publishing." }, 409);
     // Publish only the draft the owner is looking at, never one saved in another tab since.
     if (typeof body?.savedAt !== "string" || body.savedAt !== draft.savedAt) return json({ error: DRAFT_CHANGED }, 409);
-    const result = validatePageValues(draft.values, page.fields, { stored: true });
+    const result = validatePageValues(draft.values, page, { stored: true });
     if (!result.ok) return invalid(result.errors);
     const live = await readJson<PageVersion>(bucket, publishedKey);
     // Publishing what is already live would only add an identical version to the history.
@@ -267,7 +272,7 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
     if ((body?.baseSavedAt ?? null) !== currentSavedAt) return json({ error: DRAFT_CHANGED }, 409);
     const earlier = await readJson<PageVersion>(bucket, `${versionPrefix}${versionId}.json`);
     if (!earlier) return json({ error: "That version no longer exists." }, 404);
-    const result = validatePageValues(earlier.values, page.fields, { stored: true });
+    const result = validatePageValues(earlier.values, page, { stored: true });
     if (!result.ok) return invalid(result.errors);
     const published = await publish(bucket, route, result.values, versionId);
     // The draft follows the restore so the editor shows what is now live, unless another tab saved meanwhile.
