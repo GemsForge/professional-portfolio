@@ -39,7 +39,41 @@ test('Forest mirrors the built stylesheets, so the default injects nothing', asy
   const css = await readFile(new URL('../static-source/assets/site.css', import.meta.url), 'utf8');
   const forest = siteTheme('forest');
   for (const value of [forest.light.bg, forest.light.ink, forest.light.accent, forest.dark.bg, forest.dark.accent]) assert.ok(css.includes(value), value);
+  // The status and code tokens (#279) are declared with Forest's values for light, OS dark and chosen dark.
+  for (const mode of ['light', 'dark']) {
+    const p = forest[mode];
+    const declared = `--danger:${p.danger};--success:${p.success};--code-bg:${p.codeBg};--code-ink:${p.codeInk}`;
+    assert.equal(css.split(declared).length - 1, mode === 'light' ? 1 : 2, `${mode} status and code tokens`);
+  }
+  assert.match(css, /\.code\{[^}]*background:var\(--code-bg\);color:var\(--code-ink\)/, 'code blocks read the code tokens');
   assert.equal(renderSiteThemeCss('forest'), '');
+});
+
+test('every theme keeps danger, success and code text readable in light and dark (#279)', () => {
+  for (const theme of SITE_THEMES) {
+    for (const mode of ['light', 'dark']) {
+      const p = theme[mode];
+      for (const name of ['danger', 'success']) {
+        for (const [surface, bg] of [['bg', p.bg], ['surface', p.surface], ['surface-2', p.surface2], ['surface-3', p.surface3]]) {
+          assert.ok(contrastRatio(p[name], bg) >= 4.5, `${theme.id} ${mode} ${name} on ${surface}: ${contrastRatio(p[name], bg).toFixed(2)}`);
+        }
+      }
+      assert.ok(contrastRatio(p.codeInk, p.codeBg) >= 4.5, `${theme.id} ${mode} code: ${contrastRatio(p.codeInk, p.codeBg).toFixed(2)}`);
+    }
+    assert.equal(theme.light.codeBg, theme.band, `${theme.id} light code blocks use the band`);
+  }
+});
+
+test('a non-default theme emits the status and code tokens in every mode rule (#279)', () => {
+  const css = renderSiteThemeCss('ocean');
+  const ocean = siteTheme('ocean');
+  for (const mode of ['light', 'dark']) {
+    for (const [name, key] of [['--danger', 'danger'], ['--success', 'success'], ['--code-bg', 'codeBg'], ['--code-ink', 'codeInk']]) {
+      assert.ok(css.includes(`${name}:${ocean[mode][key]}`), `${mode} ${name}`);
+    }
+  }
+  // Light, OS dark and chosen dark each declare the tokens once.
+  assert.equal(css.split('--code-bg:').length - 1, 3);
 });
 
 test('every theme keeps WCAG AA text contrast and a visible focus ring in light and dark', () => {
