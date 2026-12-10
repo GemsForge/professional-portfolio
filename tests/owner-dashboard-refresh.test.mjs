@@ -5,7 +5,7 @@ import { groupForTime, refreshGroup, REFRESH_CRON } from '../lib/owner-dashboard
 import { Budget, validateConfig, githubToken } from '../lib/owner-dashboard-sources.ts';
 import { ownerDashboardRequest, OWNER_DASHBOARD_REFRESH_API } from '../lib/owner-dashboard-server.ts';
 import { cronsFor, dashboardRefreshVarsFor, DASHBOARD_REFRESH_CRON } from '../scripts/deploy-target.mjs';
-import { GOOGLE_SCOPES, allDayStart, configFromTabs, findGmailLabel, labelKey, tabRows } from '../lib/owner-dashboard-google.ts';
+import { GOOGLE_SCOPES, allDayStart, configFromTabs, findGmailLabel, labelKey, plainLabel, tabRows } from '../lib/owner-dashboard-google.ts';
 import { SCOPES as CONSENT_SCOPES } from '../scripts/google-consent.mjs';
 
 /**
@@ -73,6 +73,7 @@ function upstream(overrides = {}) {
         { fieldValues: { nodes: [{ name: 'Done', field: { name: 'Status' } }] }, content: { repository: { nameWithOwner: 'example-org/lantern' } } },
       ] } } } });
     }
+    if (url.includes('/repos/example-org/lantern/pulls?state=open')) return Response.json([{ title: 'Add waitlist' }, { title: 'Fix time zones' }, { title: 'Draft: pricing' }]);
     if (url.includes('/repos/example-org/lantern/pulls')) return Response.json([
       { merged_at: '2026-12-05T15:02:11Z', title: 'Add date picker', html_url: 'https://github.com/example-org/lantern/pull/42', updated_at: '2026-12-05T15:02:11Z' },
       { merged_at: null, title: 'Closed unmerged', html_url: 'https://github.com/example-org/lantern/pull/41', updated_at: '2026-12-04T00:00:00Z' },
@@ -168,6 +169,10 @@ test('GitHub: stage counts join projects, merged PRs reach activity, one unreada
   assert.deepEqual(lantern.stages, { Todo: 1, Done: 2 });
   assert.equal(lantern.deliveryStatus, '');
   assert.equal(harbor.deliveryStatus, 'GitHub repo not readable by the dashboard token');
+  // Open pull requests (#269): counted per repository; an unreadable repository has no count, never 0.
+  assert.equal(lantern.openPulls, 3);
+  assert.equal(harbor.openPulls, null);
+  assert.ok(result.requests <= 45, `used ${result.requests}`);
   const merged = sections.activity.value.items.find((i) => i.category === 'Merged PR');
   assert.deepEqual(merged, { at: '2026-12-05T15:02:11Z', title: 'Add date picker', category: 'Merged PR', url: 'https://github.com/example-org/lantern/pull/42', project: 'Lantern Booking App' });
   assert.ok(sections.activity.value.partialSources.includes('GitHub other-org/harbor'));
@@ -545,6 +550,17 @@ test('Google: label matching ignores case and leading symbols, prefers exact nam
   assert.equal(findGmailLabel([labels[0]], 'dashboard/follow-up')?.id, 'a');
   assert.equal(findGmailLabel([{ id: 'c', name: 'Follow-up' }], 'Dashboard/Follow-up'), undefined, 'a different path is not a match');
   assert.equal(findGmailLabel(undefined, 'Messenger'), undefined);
+});
+
+test('Google: a follow-up label with an emoji prefix is found and linked by its real name (#269)', async () => {
+  const env = envWith(undefined, google);
+  const labels = [{ id: 'INBOX', name: 'INBOX' }, { id: 'Label_7', name: '\u{1F3F7}\uFE0F Dashboard/Follow-up' }];
+  const result = await run('cloudflare', env, googleUpstream({ labels }).fetcher);
+  assert.equal(result.errors.mail, undefined);
+  assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.mail.value, { followUpCount: 4, sourceUrl: `https://mail.google.com/mail/u/0/#label/${encodeURIComponent('\u{1F3F7}\uFE0F Dashboard/Follow-up')}` });
+  assert.equal(plainLabel('\u{1F3F7}\uFE0F Dashboard/Follow-up'), 'Dashboard/Follow-up');
+  assert.equal(plainLabel('Dashboard/Follow-up'), 'Dashboard/Follow-up');
+  assert.notEqual(plainLabel('Old Dashboard/Follow-up'), 'Dashboard/Follow-up', 'only decoration is dropped, not words');
 });
 
 test('Google: a missing follow-up label fails only mail, keeping the last count', async () => {

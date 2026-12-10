@@ -281,6 +281,13 @@ export function findGmailLabel<T extends { id?: string; name?: string }>(labels:
 }
 
 /**
+ * A Gmail label name without leading decoration: emoji, symbols and spaces
+ * before the first letter or digit are dropped, so "🏷️ Dashboard/Follow-up"
+ * reads as "Dashboard/Follow-up". Exported for tests.
+ */
+export const plainLabel = (name: string) => name.replace(/^[^\p{L}\p{N}]+/u, "").trim();
+
+/**
  * Counts threads under {@link FOLLOW_UP_LABEL} (two requests: the label list,
  * then that label's totals). A missing label is an error, as in Apps Script,
  * so the section keeps its last good count with a note.
