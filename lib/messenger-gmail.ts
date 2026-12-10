@@ -31,7 +31,7 @@
  * drafts, so no new consent is needed for the Send button.
  */
 import PostalMime from "postal-mime";
-import { exchangeRefreshToken, GRANT_EXPIRED } from "./owner-dashboard-google.ts";
+import { exchangeRefreshToken, findGmailLabel, GRANT_EXPIRED } from "./owner-dashboard-google.ts";
 import { Budget, type Fetcher } from "./owner-dashboard-sources.ts";
 import { REPLY_FROM } from "./inquiry-content.ts";
 import type { InquiryEnv } from "./inquiry-server.ts";
@@ -289,7 +289,8 @@ export async function syncMessengerGmail(env: MessengerGmailEnv, now = new Date(
   const token = await accessToken(fetcher, budget, env);
   const labelName = (env.MESSENGER_GMAIL_LABEL ?? DEFAULT_GMAIL_LABEL).trim();
   const labels = (await gmail(fetcher, budget, token, "/labels")).labels as { id: string; name: string }[] | undefined;
-  const label = labels?.find((item) => item.name.toLowerCase() === labelName.toLowerCase());
+  // Same matching as the dashboard: a decorated name such as "💬 Messenger" still counts.
+  const label = findGmailLabel(labels, labelName);
   if (!label) throw new Error(`Create the Gmail label "${labelName}" and a filter that applies it.`);
 
   const search = async (size: string) => {
