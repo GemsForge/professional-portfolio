@@ -5,7 +5,7 @@ import { groupForTime, refreshGroup, REFRESH_CRON } from '../lib/owner-dashboard
 import { Budget, validateConfig, githubToken } from '../lib/owner-dashboard-sources.ts';
 import { ownerDashboardRequest, OWNER_DASHBOARD_REFRESH_API } from '../lib/owner-dashboard-server.ts';
 import { cronsFor, dashboardRefreshVarsFor, DASHBOARD_REFRESH_CRON } from '../scripts/deploy-target.mjs';
-import { GOOGLE_SCOPES, allDayStart, configFromTabs, tabRows } from '../lib/owner-dashboard-google.ts';
+import { GOOGLE_SCOPES, allDayStart, configFromTabs, plainLabel, tabRows } from '../lib/owner-dashboard-google.ts';
 import { SCOPES as CONSENT_SCOPES } from '../scripts/google-consent.mjs';
 
 /**
@@ -531,6 +531,17 @@ test('Google: the Cloudflare tick counts follow-up threads from label totals onl
   assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.mail.value, { followUpCount: 4, sourceUrl: 'https://mail.google.com/mail/u/0/#label/Dashboard%2FFollow-up' });
   const gmail = calls.filter((call) => call.url.includes('gmail.googleapis.com')).map((call) => new URL(call.url).pathname);
   assert.deepEqual(gmail, ['/gmail/v1/users/me/labels', '/gmail/v1/users/me/labels/Label_7'], 'labels only, never messages');
+});
+
+test('Google: a follow-up label with an emoji prefix is found and linked by its real name (#269)', async () => {
+  const env = envWith(undefined, google);
+  const labels = [{ id: 'INBOX', name: 'INBOX' }, { id: 'Label_7', name: '\u{1F3F7}\uFE0F Dashboard/Follow-up' }];
+  const result = await run('cloudflare', env, googleUpstream({ labels }).fetcher);
+  assert.equal(result.errors.mail, undefined);
+  assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.mail.value, { followUpCount: 4, sourceUrl: `https://mail.google.com/mail/u/0/#label/${encodeURIComponent('\u{1F3F7}\uFE0F Dashboard/Follow-up')}` });
+  assert.equal(plainLabel('\u{1F3F7}\uFE0F Dashboard/Follow-up'), 'Dashboard/Follow-up');
+  assert.equal(plainLabel('Dashboard/Follow-up'), 'Dashboard/Follow-up');
+  assert.notEqual(plainLabel('Old Dashboard/Follow-up'), 'Dashboard/Follow-up', 'only decoration is dropped, not words');
 });
 
 test('Google: a missing follow-up label fails only mail, keeping the last count', async () => {

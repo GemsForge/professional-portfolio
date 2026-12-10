@@ -181,7 +181,8 @@ How it runs (`lib/owner-dashboard-google.ts`):
 - It also refreshes **mail** (two requests, as `loadMail_`): the number of
   threads under the Gmail label `Dashboard/Follow-up`. It reads label
   totals only, never messages. A missing label fails the section with
-  "Create Gmail label Dashboard/Follow-up." and keeps the last count.
+  "Create Gmail label Dashboard/Follow-up." and keeps the last count. An emoji
+  or symbol in front of the name is ignored, so "🏷️ Dashboard/Follow-up" counts (#269).
 - If the grant expires or is revoked, the run keeps the saved mappings,
   refreshes everything else, and Recent progress lists "Configuration Sheet"
   as a partial source. Calendar, mail and documents keep their last good values
