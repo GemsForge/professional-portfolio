@@ -5,7 +5,7 @@ import { groupForTime, refreshGroup, REFRESH_CRON } from '../lib/owner-dashboard
 import { Budget, validateConfig, githubToken } from '../lib/owner-dashboard-sources.ts';
 import { ownerDashboardRequest, OWNER_DASHBOARD_REFRESH_API } from '../lib/owner-dashboard-server.ts';
 import { cronsFor, dashboardRefreshVarsFor, DASHBOARD_REFRESH_CRON } from '../scripts/deploy-target.mjs';
-import { GOOGLE_SCOPES, allDayStart, configFromTabs, plainLabel, tabRows } from '../lib/owner-dashboard-google.ts';
+import { GOOGLE_SCOPES, allDayStart, configFromTabs, findGmailLabel, labelKey, plainLabel, tabRows } from '../lib/owner-dashboard-google.ts';
 import { SCOPES as CONSENT_SCOPES } from '../scripts/google-consent.mjs';
 
 /**
@@ -531,6 +531,25 @@ test('Google: the Cloudflare tick counts follow-up threads from label totals onl
   assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.mail.value, { followUpCount: 4, sourceUrl: 'https://mail.google.com/mail/u/0/#label/Dashboard%2FFollow-up' });
   const gmail = calls.filter((call) => call.url.includes('gmail.googleapis.com')).map((call) => new URL(call.url).pathname);
   assert.deepEqual(gmail, ['/gmail/v1/users/me/labels', '/gmail/v1/users/me/labels/Label_7'], 'labels only, never messages');
+});
+
+test('Google: a follow-up label decorated with an emoji still counts (#212)', async () => {
+  const env = envWith(undefined, google);
+  const result = await run('cloudflare', env, googleUpstream({ labels: [{ id: 'INBOX', name: 'INBOX' }, { id: 'Label_7', name: '\u{1F3F7}\uFE0F Dashboard/Follow-up' }] }).fetcher);
+  assert.equal(result.errors.mail, undefined);
+  const mail = env.BUCKET.json(SNAPSHOT_KEY).sections.mail.value;
+  assert.equal(mail.followUpCount, 4);
+  assert.equal(mail.sourceUrl, `https://mail.google.com/mail/u/0/#label/${encodeURIComponent('\u{1F3F7}\uFE0F Dashboard/Follow-up')}`);
+});
+
+test('Google: label matching ignores case and leading symbols, prefers exact names, and keeps the nesting', () => {
+  assert.equal(labelKey('\u{1F3F7}\uFE0F Dashboard/Follow-up'), 'dashboard/follow-up');
+  assert.equal(labelKey('\u{1F4AC} Messenger'), 'messenger');
+  const labels = [{ id: 'a', name: '\u{1F3F7}\uFE0F Dashboard/Follow-up' }, { id: 'b', name: 'Dashboard/Follow-up' }];
+  assert.equal(findGmailLabel(labels, 'Dashboard/Follow-up')?.id, 'b', 'exact name wins');
+  assert.equal(findGmailLabel([labels[0]], 'dashboard/follow-up')?.id, 'a');
+  assert.equal(findGmailLabel([{ id: 'c', name: 'Follow-up' }], 'Dashboard/Follow-up'), undefined, 'a different path is not a match');
+  assert.equal(findGmailLabel(undefined, 'Messenger'), undefined);
 });
 
 test('Google: a follow-up label with an emoji prefix is found and linked by its real name (#269)', async () => {

@@ -208,6 +208,17 @@ export type Tone = "ok" | "warn" | "bad" | "quiet";
 export interface TodayItem { text: string; tone: Tone; url: string | null }
 
 /**
+ * Today item for a failed mail refresh that names the real cause, so a
+ * missing label or an expired grant is not reported as "Gmail not connected"
+ * while Google access works (#212). Exported for tests.
+ */
+export function mailProblem(error: string): TodayItem {
+  if (/label/i.test(error)) return { text: "Gmail follow-up label not found", tone: "quiet", url: "https://mail.google.com/mail/u/0/#settings/labels" };
+  if (/expired or was revoked/i.test(error)) return { text: "Google access expired", tone: "quiet", url: "https://mail.google.com/" };
+  return { text: "Gmail not connected", tone: "quiet", url: "https://mail.google.com/" };
+}
+
+/**
  * Up to five things that need the owner today, most urgent first: sites down,
  * overdue tasks, tasks due today, the next timed event today or tomorrow,
  * new leads, emails to answer, then Worker errors. A failed source shows a
@@ -259,7 +270,7 @@ export function todayItems(snapshot: DashboardSnapshot | null, now: Date, leads?
   const newLeads = leads && !leads.error ? num(field(leads.value, "newCount")) ?? 0 : 0;
   if (newLeads > 0) items.push({ text: newLeads === 1 ? "1 new lead" : `${newLeads} new leads`, tone: "warn", url: MESSENGER_URL });
 
-  if (mail.error) items.push({ text: "Gmail not connected", tone: "quiet", url: "https://mail.google.com/" });
+  if (mail.error) items.push(mailProblem(mail.error));
   else {
     const count = num(field(mail.value, "followUpCount")) ?? 0;
     if (count > 0) items.push({ text: count === 1 ? "1 email to answer" : `${count} emails to answer`, tone: "warn", url: safeUrl(field(mail.value, "sourceUrl")) });

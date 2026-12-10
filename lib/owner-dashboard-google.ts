@@ -262,6 +262,25 @@ export async function loadDocuments(fetcher: Fetcher, budget: Budget, accessToke
 export const FOLLOW_UP_LABEL = "Dashboard/Follow-up";
 
 /**
+ * Comparable form of a Gmail label name: lower case, with emoji, symbols and
+ * spaces dropped from the start of each path part. Gmail lets the owner
+ * decorate labels ("🏷️ Dashboard/Follow-up"), and an exact match then reports
+ * a label that is really there as missing (the dashboard said "Gmail not
+ * connected" while Google access worked). Letters, digits and the `/`
+ * nesting still have to match. Exported for tests.
+ */
+export function labelKey(name: string): string {
+  return name.split("/").map((part) => part.replace(/^[^\p{L}\p{N}]+/u, "").trim().toLowerCase()).join("/");
+}
+
+/** The Gmail label named `name`, ignoring case and a leading emoji or symbol on each part; exact names win. */
+export function findGmailLabel<T extends { id?: string; name?: string }>(labels: T[] | undefined, name: string): T | undefined {
+  const list = labels ?? [];
+  const key = labelKey(name);
+  return list.find((item) => item.name === name) ?? list.find((item) => labelKey(item.name ?? "") === key);
+}
+
+/**
  * A Gmail label name without leading decoration: emoji, symbols and spaces
  * before the first letter or digit are dropped, so "🏷️ Dashboard/Follow-up"
  * reads as "Dashboard/Follow-up". Exported for tests.
@@ -269,16 +288,14 @@ export const FOLLOW_UP_LABEL = "Dashboard/Follow-up";
 export const plainLabel = (name: string) => name.replace(/^[^\p{L}\p{N}]+/u, "").trim();
 
 /**
- * Counts threads under {@link FOLLOW_UP_LABEL} (matched by {@link plainLabel} when no label has the exact name) (two requests: the label list,
+ * Counts threads under {@link FOLLOW_UP_LABEL} (two requests: the label list,
  * then that label's totals). A missing label is an error, as in Apps Script,
  * so the section keeps its last good count with a note.
  */
 export async function loadMail(fetcher: Fetcher, budget: Budget, accessToken: string) {
   const base = "https://gmail.googleapis.com/gmail/v1/users/me/labels";
   const list = await googleGet(fetcher, budget, base, accessToken);
-  const labels = (list.labels as { id?: string; name?: string }[] | undefined) ?? [];
-  // An exact name wins; otherwise accept a decorated one such as "🏷️ Dashboard/Follow-up" (#269).
-  const label = labels.find((item) => item.name === FOLLOW_UP_LABEL) ?? labels.find((item) => plainLabel(item.name ?? "") === FOLLOW_UP_LABEL);
+  const label = findGmailLabel(list.labels as { id?: string; name?: string }[] | undefined, FOLLOW_UP_LABEL);
   if (!label?.id) throw new Error(`Create Gmail label ${FOLLOW_UP_LABEL}.`);
   const detail = await googleGet(fetcher, budget, `${base}/${encodeURIComponent(label.id)}`, accessToken);
   // A malformed total is an error, so the card keeps its last good count instead of showing "Clear".
@@ -286,7 +303,7 @@ export async function loadMail(fetcher: Fetcher, budget: Budget, accessToken: st
   if (!Number.isInteger(count) || count < 0) throw new Error("Gmail returned an unreadable follow-up count.");
   return {
     followUpCount: count,
-    // Link to the label under the name Gmail has for it, so a decorated label still opens.
+    // Link to the label as Gmail names it, so a decorated name still opens the right list.
     sourceUrl: `https://mail.google.com/mail/u/0/#label/${encodeURIComponent(label.name ?? FOLLOW_UP_LABEL)}`,
   };
 }
