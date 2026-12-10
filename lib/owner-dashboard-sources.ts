@@ -217,8 +217,15 @@ export async function loadTasks(fetcher: Fetcher, budget: Budget, env: SourceEnv
 
 /* ---------- GitHub ---------- */
 
-/** Stage counts per repository, unreadable repositories, and merged PRs for the activity feed. */
+/**
+ * Stage counts per repository, unreadable repositories, and merged PRs for the
+ * activity feed. `open` (#269) is the number of open pull requests per
+ * repository, capped at 100 (one page); a repository whose read failed has no
+ * entry, so the page shows no count rather than 0. Absent in state saved
+ * before #269.
+ */
 export interface GitHubProgress {
+  open?: Record<string, number>;
   counts: Record<string, Record<string, number>>;
   unreadable: Record<string, string>;
   merges: { at: string; title: string; url: string; repo: string }[];
@@ -228,12 +235,12 @@ export interface GitHubProgress {
 const ITEMS_QUERY = "query($id:ID!,$after:String){node(id:$id){... on ProjectV2{items(first:100,after:$after){pageInfo{hasNextPage endCursor}nodes{fieldValues(first:20){nodes{... on ProjectV2ItemFieldSingleSelectValue{name field{... on ProjectV2FieldCommon{name}}}}}content{... on Issue{repository{nameWithOwner}} ... on PullRequest{repository{nameWithOwner}}}}}}}}";
 
 /**
- * Reads GitHub Project V2 Status counts for each mapped repository and merged
- * pull requests since `sinceDay` (YYYY-MM-DD). One unreadable repository is
+ * Reads GitHub Project V2 Status counts for each mapped repository, merged
+ * pull requests since `sinceDay` (YYYY-MM-DD), and the open pull request count. One unreadable repository is
  * recorded and skipped; it never hides the others.
  */
 export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEnv, config: DashboardConfig, sinceDay: string): Promise<GitHubProgress> {
-  const progress: GitHubProgress = { counts: {}, unreadable: {}, merges: [], partialRepos: [] };
+  const progress: GitHubProgress = { counts: {}, unreadable: {}, merges: [], partialRepos: [], open: {} };
   const repos = config.projects.filter((row) => row.GitHubRepo);
   const graphql = async (token: string | undefined, query: string, variables: Record<string, unknown>) =>
     (await jsonRequest(fetcher, budget, "https://api.github.com/graphql", token, { method: "POST", body: { query, variables }, headers: { Accept: "application/vnd.github+json" } })).data as unknown;
@@ -308,6 +315,13 @@ export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEn
       if (error instanceof BudgetExceeded) throw error;
     }
     if (!complete) progress.partialRepos.push(repo);
+    // Open pull requests (#269): one request per repository. A failed read leaves no count.
+    try {
+      const open = await jsonRequest(fetcher, budget, `https://api.github.com/repos/${repo}/pulls?state=open&per_page=100`, githubToken(env, repo.split("/")[0]), { headers: { Accept: "application/vnd.github+json" } }) as unknown;
+      if (Array.isArray(open)) progress.open![repo] = open.length;
+    } catch (error) {
+      if (error instanceof BudgetExceeded) throw error;
+    }
   }
   return progress;
 }

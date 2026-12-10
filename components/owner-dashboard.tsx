@@ -1,18 +1,23 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
+  MESSENGER_URL,
   OWNER_DASHBOARD_API,
+  activityGrid,
   dateText,
   field,
   kpiCards,
+  leadsSection,
+  leadsSummary,
   list,
   nextUpRows,
   num,
   projectFilters,
   recentActivity,
   refreshStatus,
+  requestsText,
   siteHealthSummary,
   safeUrl,
   section,
@@ -20,6 +25,7 @@ import {
   str,
   toDate,
   todayItems,
+  weekTrend,
   type DashboardSnapshot,
   type Section,
 } from "@/lib/owner-dashboard";
@@ -28,6 +34,12 @@ import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 
 /** Recent items shown before "Show all"; kept short so the panel never dominates the page. */
 const RECENT_PAGE = 5;
+/** How often an open, visible tab reloads the saved view (#269). The cron writes every 5 minutes. */
+const RELOAD_MS = 60_000;
+/** Source groups "Refresh now" runs, in the cron's order. */
+const REFRESH_GROUPS = ["notion", "github", "cloudflare"] as const;
+/** Weekday labels for the activity grid rows (Sunday first, as the saved weeks are). */
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** One panel: heading, a summary chip, an optional source link, its stale or updated note, then its list. */
 function Panel({ id, title, summary, summaryTone, part, name, source, wide, children }: {
@@ -58,6 +70,9 @@ const summaryFor = (part: Section, healthy: string) => (part.error ? (part.updat
 /** Count summary such as "3 active"; an unreadable count says so instead of showing 0. */
 const countText = (value: number | null, words: string) => (value === null ? "Count unavailable" : `${value} ${words}`);
 
+/** Reads the saved view and the live leads from the owner-only API; never cached. */
+const fetchView = () => requestJson<{ snapshot: DashboardSnapshot | null; leads?: Section | null }>(OWNER_DASHBOARD_API, { headers: { Accept: "application/json" }, cache: "no-store" });
+
 /**
  * Owner dashboard (#209): the scan-first review page ported from the Apps
  * Script dashboard. Reads the stored snapshot from `/api/owner-dashboard`
@@ -67,13 +82,26 @@ const countText = (value: number | null, words: string) => (value === null ? "Co
  * `lib/owner-dashboard.ts`; a failed source shows its last value with a stale
  * note, never a zero. The page is read-only and links out to each source.
  *
+ * Sync (#269): the saved view is reloaded every minute while the tab is
+ * visible and when it regains focus, so an open tab never drifts from the
+ * snapshot. "Refresh now" runs the three source groups on demand and reloads.
+ * A reload that fails keeps the data on screen and says so in the status.
+ * Leads come live from the Messenger database with every load.
+ *
  * Layout (#235): the refresh status sits in the studio top bar. Today and the
  * KPI cards span the page; below them the main column holds Next up, Projects
- * in motion and Recent progress, and a side panel holds Site health and Work
- * folders. Below 1280px the side panel moves under the main column.
+ * in motion and Recent progress (with the 13-week activity grid), and a side
+ * panel holds Leads, Site health and Work folders. Below 1280px the side panel moves under the main column.
  */
 export function OwnerDashboard() {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
+  const [leadsData, setLeadsData] = useState<Section | null>(null);
+  /** Set when a background reload fails; the last loaded data stays on screen. */
+  const [reloadError, setReloadError] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  /** Outcome of the last "Refresh now", announced above the Today line; `problems` lists sections that failed. */
+  const [refreshNote, setRefreshNote] = useState<{ text: string; problems: string[] } | null>(null);
+  const loaded = useRef(false);
   const [state, setState] = useState<"loading" | "ready" | "empty" | "error">("loading");
   const [message, setMessage] = useState("");
   const [now, setNow] = useState<Date | null>(null);
@@ -81,17 +109,47 @@ export function OwnerDashboard() {
   const [showAll, setShowAll] = useState(false);
   const actionsSlot = useStudioActionsSlot();
 
+  /** Shows a loaded view. The first failure shows the error page; later ones keep the data and add a note. */
+  const show = useCallback(({ data, error }: Awaited<ReturnType<typeof fetchView>>) => {
+    setNow(new Date());
+    if (!data) {
+      if (loaded.current) setReloadError(error ?? "Could not reload the dashboard.");
+      else { setMessage(error ?? "Could not load the dashboard."); setState("error"); }
+      return;
+    }
+    loaded.current = true;
+    setReloadError("");
+    setSnapshot(data.snapshot);
+    setLeadsData(data.leads ?? null);
+    setState(data.snapshot ? "ready" : "empty");
+  }, []);
+
   useEffect(() => {
     let active = true;
-    void requestJson<{ snapshot: DashboardSnapshot | null }>(OWNER_DASHBOARD_API, { headers: { Accept: "application/json" }, cache: "no-store" }).then(({ data, error }) => {
-      if (!active) return;
-      setNow(new Date());
-      if (!data) { setMessage(error ?? "Could not load the dashboard."); setState("error"); return; }
-      setSnapshot(data.snapshot);
-      setState(data.snapshot ? "ready" : "empty");
-    });
-    return () => { active = false; };
-  }, []);
+    const load = () => void fetchView().then((result) => { if (active) show(result); });
+    load();
+    // Reload on a timer only while the tab is visible, and at once when it becomes visible again.
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") load(); }, RELOAD_MS);
+    const onVisible = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { active = false; window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+  }, [show]);
+
+  /** Runs each source group now (owner-only API), then reloads; reports sections that failed. */
+  const refreshNow = async () => {
+    setRefreshing(true);
+    setRefreshNote(null);
+    const problems: string[] = [];
+    for (const group of REFRESH_GROUPS) {
+      const { data, error } = await requestJson<{ errors?: Record<string, string>; skipped?: string }>(`${OWNER_DASHBOARD_API}/refresh`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ group }) });
+      if (!data) problems.push(`${group}: ${error ?? "no answer"}`);
+      else if (data.skipped) problems.push(`${group}: ${data.skipped}`);
+      else problems.push(...Object.entries(data.errors ?? {}).map(([name, reason]) => `${name}: ${reason}`));
+    }
+    show(await fetchView());
+    setRefreshNote({ text: problems.length ? `Refresh finished with ${problems.length} ${problems.length === 1 ? "problem" : "problems"}.` : "Refresh finished. Every source answered.", problems });
+    setRefreshing(false);
+  };
 
   if (state === "loading" || !now) return <p className="home-status" role="status">Loading the latest saved view…</p>;
   if (state === "error") {
@@ -103,8 +161,13 @@ export function OwnerDashboard() {
     );
   }
 
-  const status = refreshStatus(snapshot);
-  const today = todayItems(snapshot, now);
+  const status = refreshStatus(snapshot, now);
+  const leads = leadsSection(leadsData);
+  const leadRows = list(field(leads.value, "conversations"));
+  const waitingSince = toDate(field(leads.value, "waitingSince"));
+  const today = todayItems(snapshot, now, leads);
+  const grid = activityGrid(snapshot);
+  const trend = weekTrend(snapshot, now);
   const cards = kpiCards(snapshot, now);
   const projects = section(snapshot, "projects");
   const tasks = section(snapshot, "tasks");
@@ -131,15 +194,24 @@ export function OwnerDashboard() {
   const nextUp = nextUpRows(snapshot, now);
 
   // Refresh status, portalled into the studio top bar so it stays in view while scrolling.
+  const statusText = !snapshot ? "No snapshot saved yet · the dashboard fills in after the first refresh" : reloadError ? `${status.text} · couldn’t reload just now, showing the view loaded earlier` : status.text;
   const statusLine = (
     <div className="ws-actions">
-      <p className={status.failures ? "ws-draft-state dash-status dash-status-warn" : "ws-draft-state dash-status"} role="status">{snapshot ? status.text : "No snapshot saved yet · the dashboard fills in after the first refresh"}</p>
+      <p className={status.failures || status.overdue || reloadError ? "ws-draft-state dash-status dash-status-warn" : "ws-draft-state dash-status"} role="status">{refreshing ? "Refreshing every source…" : statusText}</p>
+      <button type="button" className="ws-bar-button" disabled={refreshing} onClick={() => void refreshNow()}>{refreshing ? "Refreshing…" : "Refresh now"}</button>
     </div>
   );
 
   return (
     <div className="dash ws-editor">
       {actionsSlot ? createPortal(statusLine, actionsSlot) : statusLine}
+      {/* Result of "Refresh now": kept in the page so a long list of problems never crowds the top bar. */}
+      {refreshNote ? (
+        <div className={refreshNote.problems.length ? "dash-note dash-note-stale" : "dash-note"} role="status">
+          {refreshNote.text}
+          {refreshNote.problems.length ? <ul className="dash-problems">{refreshNote.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul> : null}
+        </div>
+      ) : null}
       <div className="dash-banner">
         <div className="dash-today" role="group" aria-label="Needs you today">
           <span className="dash-today-label">Today</span>
@@ -180,7 +252,7 @@ export function OwnerDashboard() {
                 <li key={`${row.title}-${index}`}>
                   <span className="dash-when">{dateText(row.at)}</span>
                   <ItemTitle title={row.title} url={row.url} />
-                  <span className="dash-meta"><span className="dash-chip dash-chip-quiet">{row.category}</span></span>
+                  <span className="dash-meta"><span className="dash-chip dash-chip-quiet">{row.category}</span>{row.status ? <span>{row.status}</span> : null}</span>
                 </li>
               )) : <li className="dash-empty">Nothing scheduled in the configured sources.</li>}
             </ul>
@@ -193,6 +265,8 @@ export function OwnerDashboard() {
                 const repository = str(project.repository);
                 const delivery = str(project.deliveryStatus);
                 const stages = field(project, "stages");
+                const openPulls = num(project.openPulls);
+                const pullsUrl = safeUrl(`${str(project.githubUrl)}/pulls`);
                 const stageList = stages && typeof stages === "object" ? Object.entries(stages as Record<string, unknown>).filter(([, count]) => num(count) !== null) : [];
                 return (
                   <li key={str(project.id) || index}>
@@ -200,6 +274,8 @@ export function OwnerDashboard() {
                     <span className="dash-meta">
                       <span className="dash-chip">{str(project.status) || "In progress"}</span>
                       <span>{repository ? repository + (delivery ? ` · ${delivery}` : "") : "No repository mapped"}</span>
+                      {/* Open pull requests (#269); nothing is shown when the repository was not read. */}
+                      {openPulls !== null && pullsUrl ? <a href={pullsUrl} target="_blank" rel="noopener noreferrer">{openPulls >= 100 ? "100+" : openPulls} open pull request{openPulls === 1 ? "" : "s"}<span className="visually-hidden"> for {str(project.name)} (opens in a new tab)</span></a> : null}
                     </span>
                     {stageList.length ? <span className="dash-stages">{stageList.map(([name, count]) => <span key={name} className="dash-stage">{name} · {num(count)}</span>)}</span> : null}
                   </li>
@@ -212,6 +288,21 @@ export function OwnerDashboard() {
           <Panel id="dash-recent" title="Recent progress" wide summary={summaryFor(activity, `${recentCount} recent ${recentCount === 1 ? "item" : "items"}`)} summaryTone={activity.error || partial ? "warn" : undefined}
             part={activity} name="Activity">
             <p className="dash-muted">Last 14 days{partial ? " · some sources could not be read, so counts may be incomplete" : ""}</p>
+            {trend ? <p className="dash-trend">{trend.text}</p> : null}
+            {/* 13-week activity grid (#269): one column per week, Sunday first. The summary is its text equivalent. */}
+            {grid ? (
+              <figure className="dash-heat">
+                <div className="dash-heat-grid" role="img" aria-label={`Activity by day: ${grid.summary}`}>
+                  <div className="dash-heat-days" aria-hidden="true">{WEEKDAYS.map((day, index) => <span key={day}>{index % 2 ? day : ""}</span>)}</div>
+                  {grid.weeks.map((week) => (
+                    <div key={week[0].date} className="dash-heat-week" aria-hidden="true">
+                      {week.map((day) => <span key={day.date} className={day.count === null ? "dash-heat-cell dash-heat-future" : `dash-heat-cell dash-heat-${day.level}`} title={day.count === null ? undefined : `${dateText(day.date)} · ${day.count} ${day.count === 1 ? "item" : "items"}`} />)}
+                    </div>
+                  ))}
+                </div>
+                <figcaption className="dash-muted">{grid.summary}</figcaption>
+              </figure>
+            ) : null}
             {filters.length > 2 ? (
               <div className="dash-filters" role="group" aria-label="Filter Recent progress by project">
                 {filters.map((filter) => (
@@ -241,6 +332,25 @@ export function OwnerDashboard() {
         </div>
         {/* Status of the running sites and the work folders: reference panels beside the main lists. */}
         <div className="dash-aside">
+          {/* Leads (#269): open Messenger conversations, read live with every load. */}
+          <Panel id="dash-leads" title="Leads" summary={summaryFor(leads, leadsSummary(leads))} summaryTone={leads.error ? "warn" : num(field(leads.value, "newCount")) ? "warn" : undefined}
+            part={leads} name="Messenger">
+            <a className="dash-source" href={MESSENGER_URL}>Open the Messenger</a>
+            {waitingSince ? <p className="dash-muted">Oldest unanswered message: {dateText(field(leads.value, "waitingSince"))}</p> : null}
+            <ul className="dash-list">
+              {leadRows.length ? leadRows.map((row, index) => (
+                <li key={`${str(row.at)}-${index}`}>
+                  <span className="dash-item-title">{str(row.name) || "Unknown sender"}</span>
+                  <span className="dash-meta">
+                    <span className={str(row.status) === "New" ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-quiet"}>{str(row.status)}</span>
+                    {str(row.topic) ? <span>{str(row.topic)}</span> : null}
+                    <span>{dateText(row.at)}</span>
+                  </span>
+                </li>
+              )) : <li className="dash-empty">{leads.error ? "No lead data." : "No conversations are waiting on you."}</li>}
+            </ul>
+          </Panel>
+
           <Panel id="dash-sites" title="Site health" summaryTone={down ? "bad" : cloud.error || workerErrors ? "warn" : undefined}
             summary={summaryFor(cloud, down ? `${down} down` : workerErrors ? `${workerErrors} Worker error${workerErrors === 1 ? "" : "s"}` : siteHealthSummary(cloud))}
             part={cloud} name="Cloudflare" source={{ href: safeUrl(field(cloud.value, "sourceUrl")), label: "Open Cloudflare" }}>
@@ -255,6 +365,7 @@ export function OwnerDashboard() {
                     <span className="dash-meta">
                       <span className={`dash-chip ${health.tone}`}>{health.text}</span>
                       <span>{errors === null ? str(site.monitoring) || "Worker errors unavailable" : `${errors} Worker error${errors === 1 ? "" : "s"} in 24 h`}</span>
+                      {requestsText(site) ? <span>{requestsText(site)}</span> : null}
                       <span>{toDate(site.deployedAt) ? `Deployed ${dateText(site.deployedAt)}` : str(site.worker) ? "Deployment time unavailable" : "Hosted outside Cloudflare Workers"}</span>
                     </span>
                   </li>
@@ -267,11 +378,23 @@ export function OwnerDashboard() {
             part={documents} name="Drive" source={{ href: safeUrl(field(documents.value, "sourceUrl")), label: "Open Drive" }}>
             <ul className="dash-list dash-folders">
               {folders.length ? folders.map((folder, index) => {
-                const files = list(folder.files).length;
+                // Newest files in the folder (#269), up to the three the refresh saves; unnamed entries are counted only.
+                const files = list(folder.files);
+                const named = files.filter((file) => str(file.name));
                 return (
                   <li key={str(folder.label) || index}>
                     <ItemTitle title={str(folder.label)} url={safeUrl(folder.url)} />
-                    <span className="dash-meta"><span>{files} recent file{files === 1 ? "" : "s"}</span></span>
+                    <span className="dash-meta"><span>{files.length} recent file{files.length === 1 ? "" : "s"}</span></span>
+                    {named.length ? (
+                      <ul className="dash-files">
+                        {named.map((file, at) => (
+                          <li key={`${str(file.name)}-${at}`}>
+                            {safeUrl(file.url) ? <a href={safeUrl(file.url)!} target="_blank" rel="noopener noreferrer">{str(file.name)}</a> : <span>{str(file.name)}</span>}
+                            {toDate(file.modifiedAt) ? <span className="dash-muted"> · {dateText(file.modifiedAt)}</span> : null}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
                   </li>
                 );
               }) : <li className="dash-empty">No folders selected.</li>}

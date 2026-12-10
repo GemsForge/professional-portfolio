@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   OWNER_DASHBOARD_API, ageText, siteHealthSummary, dateText, freshness, friendlyError, kpiCards, nextUpRows, projectFilters, recentActivity,
+  activityGrid, leadsSection, leadsSummary, requestsText, weekTrend,
   mailProblem, refreshStatus, safeUrl, section, sectionNote, todayItems, validateSnapshot,
 } from '../lib/owner-dashboard.ts';
 import { SNAPSHOT_KEY, ownerDashboardRequest } from '../lib/owner-dashboard-server.ts';
@@ -81,7 +82,7 @@ test('the dashboard is an owner studio route and its API answers no data to anyo
 });
 
 test('before the first refresh the API says so, and an unreadable snapshot is an error, not zeros', async () => {
-  assert.deepEqual(await (await call({ BUCKET: new Bucket() })).json(), { snapshot: null });
+  assert.deepEqual(await (await call({ BUCKET: new Bucket() })).json(), { snapshot: null, leads: { value: null, updatedAt: null, error: 'Not configured' } });
   assert.equal((await call({})).status, 503);
   const broken = await call({ BUCKET: new Bucket({ [SNAPSHOT_KEY]: JSON.stringify({ refreshedAt: 'soon', sections: {} }) }) });
   assert.equal(broken.status, 502);
@@ -154,6 +155,7 @@ test('stale notes explain the failure in plain words and keep the raw error for 
   assert.equal(friendlyError('HTTP 404', 'Notion'), 'Notion isn’t shared with the dashboard yet.');
   assert.equal(friendlyError('Not configured', 'Drive'), 'Drive is not set up yet.');
   assert.equal(friendlyError('Create Gmail label Dashboard/Follow-up.', 'Gmail'), 'Create Gmail label Dashboard/Follow-up.');
+  assert.equal(friendlyError('Google access is not set up.', 'Gmail'), 'Google access is not set up.', 'a setup message is shown as written (#269)');
   assert.equal(friendlyError('timeout', 'Drive'), 'Couldn’t refresh Drive. Showing the last saved data.');
   // Status codes only: the same digits in a date, id, or count are not access errors (#220 review).
   assert.equal(friendlyError('Request failed for https://api.notion.com returned code 403', 'Notion'), 'Notion refused access. Check its token.');
@@ -161,7 +163,7 @@ test('stale notes explain the failure in plain words and keep the raw error for 
   assert.equal(friendlyError('Timed out after 1404 ms', 'Drive'), 'Couldn’t refresh Drive. Showing the last saved data.');
   assert.equal(friendlyError('Quota exceeded for 2026-04-03', 'Gmail'), 'Couldn’t refresh Gmail. Showing the last saved data.');
   assert.equal(freshness({ value: 1, updatedAt: null, error: null }), 'No saved data');
-  assert.deepEqual(refreshStatus(snapshot()), { text: 'Refreshed Mar 11, 9:58 AM · 1 source needs attention', failures: 1 });
+  assert.deepEqual(refreshStatus(snapshot()), { text: 'Refreshed Mar 11, 9:58 AM · 1 source needs attention · oldest data Mar 9, 4:15 AM', failures: 1, overdue: false });
   assert.equal(refreshStatus(null).text, 'No snapshot saved yet');
 });
 
@@ -267,4 +269,82 @@ test('the dashboard keeps its status in the top bar and reference panels in a si
   assert.match(aside, /id="dash-sites"[\s\S]*id="dash-folders"/, 'Site health and Work folders sit in the side panel');
   // The side-panel areas must come after the .ws-grid breakpoints, which would otherwise reorder them.
   assert.ok(css.indexOf('.ws-grid-aside{grid-template-columns') > css.lastIndexOf('.ws-grid-single{grid-template-areas'));
+});
+
+test('#269 sync: the header names the oldest source and flags a refresh nobody has run', () => {
+  // One source two days old: the header says so even though the last tick was two minutes ago.
+  assert.match(refreshStatus(snapshot(), now).text, /1 source needs attention · oldest data Mar 9, 4:15 AM$/);
+  assert.equal(refreshStatus(snapshot(), now).overdue, false, 'two minutes old is current');
+  const late = refreshStatus(snapshot(), new Date('2026-03-11T17:30:00Z'));
+  assert.equal(late.overdue, true);
+  assert.match(late.text, /^Refreshed Mar 11, 9:58 AM · no refresh since \(3 h old\)/);
+  const healthy = snapshot();
+  healthy.sections.mail = { value: { followUpCount: 0 }, updatedAt: '2026-03-11T13:57:00Z', error: null };
+  assert.equal(refreshStatus(healthy, now).text, 'Refreshed Mar 11, 9:58 AM · all sources current');
+  assert.doesNotMatch(refreshStatus(healthy, new Date('2026-03-12T14:00:00Z')).text, /all sources current/, 'an overdue snapshot is never called current');
+});
+
+test('#269 sync: the page reloads on a timer and on focus, offers Refresh now, and the cron logs incomplete runs', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  assert.match(component, /window\.setInterval\(\(\) => \{ if \(document\.visibilityState === "visible"\) load\(\); \}, RELOAD_MS\)/);
+  assert.match(component, /addEventListener\("visibilitychange", onVisible\)/);
+  assert.match(component, /removeEventListener\("visibilitychange", onVisible\)/, 'the listener is removed on unmount');
+  assert.match(component, />\{refreshing \? "Refreshing…" : "Refresh now"\}<\/button>/);
+  assert.match(component, /if \(loaded\.current\) setReloadError/, 'a failed reload keeps the data on screen');
+  const worker = await readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8');
+  assert.match(worker, /Owner dashboard: refresh incomplete/);
+  assert.match(worker, /Owner dashboard: refresh failed/);
+});
+
+test('#269 leads: open Messenger conversations are read live; a missing or failing database is never a zero', async () => {
+  const rows = [
+    { name: 'Riley Stone', topic: 'New website', created_at: '2026-03-11T12:00:00Z', conversation_status: 'new', waiting_since: '2026-03-11T12:00:00Z' },
+    { name: 'Jordan Vale', topic: 'Care plan', created_at: '2026-03-10T09:00:00Z', conversation_status: 'triaged', waiting_since: '2026-03-08T16:30:00Z' },
+  ];
+  const db = (results) => ({ prepare: (sql) => ({ all: async () => { assert.match(sql, /conversation_status IN \('new', 'triaged'\)/); if (!results) throw new Error('D1 down'); return { results }; } }) });
+  const env = { BUCKET: new Bucket({ [SNAPSHOT_KEY]: JSON.stringify(sample()) }), INQUIRIES_DB: db(rows) };
+  const { leads } = await (await ownerDashboardRequest(new Request(site + OWNER_DASHBOARD_API, { headers: owner }), env, now)).json();
+  assert.deepEqual(leads, { updatedAt: now.toISOString(), error: null, value: {
+    newCount: 1, waitingCount: 1, waitingSince: '2026-03-08T16:30:00Z', sourceUrl: '/admin/inbox',
+    conversations: [{ name: 'Riley Stone', topic: 'New website', at: '2026-03-11T12:00:00Z', status: 'New' }, { name: 'Jordan Vale', topic: 'Care plan', at: '2026-03-10T09:00:00Z', status: 'Needs reply' }],
+  } });
+  assert.equal(leadsSummary(leads), '1 new · 1 waiting');
+  assert.deepEqual(todayItems(snapshot(), now, leads).find((item) => /lead/.test(item.text)), { text: '1 new lead', tone: 'warn', url: '/admin/inbox' });
+
+  const failed = (await (await ownerDashboardRequest(new Request(site + OWNER_DASHBOARD_API, { headers: owner }), { ...env, INQUIRIES_DB: db(null) }, now)).json()).leads;
+  assert.deepEqual(failed, { value: null, updatedAt: null, error: 'The Messenger database could not be read.' });
+  assert.equal(leadsSummary(failed), 'Count unavailable');
+  assert.equal(leadsSummary(leadsSection(null)), 'Count unavailable', 'no database is not "None open"');
+  assert.equal(leadsSummary({ value: { newCount: 0, waitingCount: 0 }, updatedAt: null, error: null }), 'None open');
+  assert.ok(!todayItems(snapshot(), now, failed).some((item) => /lead/.test(item.text)));
+  assert.equal((await ownerDashboardRequest(new Request(site + OWNER_DASHBOARD_API, { headers: other }), env, now)).status, 403, 'leads stay owner-only');
+});
+
+test('#269 answers: the activity grid, week comparison, requests and task status come from saved data', () => {
+  const data = snapshot();
+  // Four weeks, Sunday 15 Feb to Saturday 14 Mar 2026; days after "today" (11 Mar) are null.
+  const start = Date.parse('2026-02-15T12:00:00Z');
+  const busy = { '2026-03-10': 4, '2026-03-09': 1, '2026-03-02': 2, '2026-02-20': 1 };
+  data.sections.activity.value.days = Array.from({ length: 28 }, (_, index) => {
+    const date = new Date(start + index * 86_400_000).toISOString().slice(0, 10);
+    return { date, count: date > '2026-03-11' ? null : busy[date] ?? 0 };
+  });
+  const grid = activityGrid(data);
+  assert.equal(grid.weeks.length, 4);
+  assert.ok(grid.weeks.every((week) => week.length === 7));
+  assert.deepEqual(grid.weeks[3].map((day) => day.level), [0, 1, 4, 0, 0, 0, 0], 'levels are relative to the busiest day');
+  assert.deepEqual(grid.weeks[3].slice(4).map((day) => day.count), [null, null, null], 'future days are not zeros');
+  assert.equal(grid.summary, '8 items on 4 of 25 days over 4 weeks; busiest day Mar 10 with 4');
+  assert.deepEqual(weekTrend(data, now), { thisWeek: 5, lastWeek: 2, text: '5 in the last 7 days · 2 the week before (up 3)' });
+  assert.equal(activityGrid(snapshot()), null, 'no saved daily counts shows no grid');
+  assert.equal(weekTrend(snapshot(), now), null);
+
+  assert.equal(requestsText({ requests: 5120 }), '5,120 requests in 24 h');
+  assert.equal(requestsText({ requests: 1 }), '1 request in 24 h');
+  assert.equal(requestsText({}), '', 'a site without Worker analytics shows no request count');
+
+  data.sections.tasks.value.tasks[0].status = 'In progress';
+  const [first, , event] = nextUpRows(data, now);
+  assert.equal(first.status, 'In progress');
+  assert.equal(event.status, '', 'calendar events carry no status');
 });
