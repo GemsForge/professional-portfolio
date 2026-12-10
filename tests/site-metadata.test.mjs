@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -35,6 +36,13 @@ test("sitemap lists public pages and omits legacy redirects", () => {
   assert.match(xml, new RegExp(`<loc>${SITE_ORIGIN}/</loc>`));
   assert.match(xml, new RegExp(`<loc>${SITE_ORIGIN}/contact/</loc>`));
   assert.doesNotMatch(xml, /\/contacts\/|\/admin\//);
+});
+
+test("sitemap is rendered by the Worker, not shipped as a static file that would be served first", () => {
+  assert.ok(!existsSync(new URL("../public/sitemap.xml", import.meta.url)));
+  const worker = readFileSync(new URL("../build/sites-worker.ts", import.meta.url), "utf8");
+  assert.match(worker, /url\.pathname === '\/sitemap\.xml'/);
+  assert.match(worker, /renderSitemap\(\[\.\.\.Object\.keys\(pages\), \.\.\.created\.map/);
 });
 
 test("robots.txt blocks owner routes and references the sitemap", () => {

@@ -24,18 +24,23 @@ export function ProjectsPage({ content, projects }: SitePageProps<ProjectsConten
             <h1 id="projects-heading">{intro.heading.before}<em>{intro.heading.emphasis}</em>{intro.heading.after}</h1>
             <p>{intro.text}</p>
           </div>
-          <dl className="rd-counts" aria-label={intro.countsLabel}>
-            {intro.counts.map((count) => <div key={count.label}><dt>{count.label}</dt><dd>{count.count}</dd></div>)}
-          </dl>
+          {/* Editable lists (#258) can be emptied in Studio; an empty one renders nothing rather than an empty box. */}
+          {intro.counts.length ? (
+            <dl className="rd-counts" aria-label={intro.countsLabel}>
+              {intro.counts.map((count) => <div key={count.label}><dt>{count.label}</dt><dd>{count.count}</dd></div>)}
+            </dl>
+          ) : null}
         </section>
         <section className="rd-featured" aria-labelledby="featured-heading">
           <div className="rd-featured-copy">
             <div className="rd-eyebrow">{featured.eyebrow}</div>
             <h2 id="featured-heading">{featured.heading}</h2>
             <p>{featured.text}</p>
-            <ul className="rd-chips" aria-label={featured.chipsLabel}>
-              {featured.chips.map((chip) => <li key={chip} className="rd-chip">{chip}</li>)}
-            </ul>
+            {featured.chips.length ? (
+              <ul className="rd-chips" aria-label={featured.chipsLabel}>
+                {featured.chips.map((chip) => <li key={chip} className="rd-chip">{chip}</li>)}
+              </ul>
+            ) : null}
             <div className="rd-cta">
               <a className="rd-btn rd-btn-gold" href={featured.primary.href}>{featured.primary.label}</a>
               <a className="rd-btn rd-btn-ghost" href={featured.secondary.href}>{featured.secondary.label}</a>
