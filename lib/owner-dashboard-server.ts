@@ -9,15 +9,19 @@
  * on-demand refresh below.
  *
  * Route (owner-only, `private, no-store`, `noindex`):
- * - `GET /api/owner-dashboard` → `{ snapshot }`, or `{ snapshot: null }` before
- *   the first refresh. A stored object that fails validation is reported as an
+ * - `GET /api/owner-dashboard` → `{ snapshot, leads }`, or `snapshot: null` before
+ *   the first refresh. `leads` (#269) is a section read live from the inquiries
+ *   database on every request (open Messenger conversations), so it is never
+ *   older than the page load; without the database it carries "Not configured". A stored object that fails validation is reported as an
  *   error instead of being shown, so a broken write never renders as zeros.
  *
  * Signed out answers 401 and a signed-in non-owner 403, with no data.
  * - `POST /api/owner-dashboard/refresh` (#211): owner-only, same-origin; runs one
  *   source group now instead of waiting for the cron.
  */
-import { OWNER_DASHBOARD_API, validateSnapshot } from "./owner-dashboard.ts";
+import { MESSENGER_URL, OWNER_DASHBOARD_API, validateSnapshot, type LeadsValue, type Section } from "./owner-dashboard.ts";
+import { STATUS_LABELS } from "./inquiry-content.ts";
+import { openConversations } from "./messenger-server.ts";
 import { isOwner } from "./media-server.ts";
 import { SNAPSHOT_KEY } from "./owner-dashboard-keys.ts";
 import { REFRESH_GROUPS, refreshGroup, type RefreshEnv } from "./owner-dashboard-refresh.ts";
@@ -26,6 +30,25 @@ export { SNAPSHOT_KEY };
 
 const PRIVATE_HEADERS = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" };
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: PRIVATE_HEADERS });
+
+/** Dashboard API settings: the refresh ones plus the inquiries database for Leads (#269). */
+export interface OwnerDashboardEnv extends RefreshEnv { INQUIRIES_DB?: D1Database }
+
+/**
+ * Live Leads section (#269). A missing database reads as "Not configured"
+ * and a failed query as an error with no value, so the page never shows a
+ * count it did not read.
+ */
+async function loadLeads(env: OwnerDashboardEnv, now: Date): Promise<Section> {
+  if (!env.INQUIRIES_DB) return { value: null, updatedAt: null, error: "Not configured" };
+  try {
+    const open = await openConversations(env.INQUIRIES_DB);
+    const value: LeadsValue = { ...open, conversations: open.conversations.map((row) => ({ ...row, status: STATUS_LABELS[row.status] ?? row.status })), sourceUrl: MESSENGER_URL };
+    return { value, updatedAt: now.toISOString(), error: null };
+  } catch {
+    return { value: null, updatedAt: null, error: "The Messenger database could not be read." };
+  }
+}
 
 /** Answers `/api/owner-dashboard`; every response is private and uncached. */
 /** Owner-only on-demand refresh of one source group (#211), for staging and for testing tokens. */
@@ -36,7 +59,7 @@ export const OWNER_DASHBOARD_REFRESH_API = `${OWNER_DASHBOARD_API}/refresh`;
  * Owner-only and same-origin; answers the run summary (request count and
  * per-section errors), never the data itself.
  */
-async function refreshRequest(request: Request, url: URL, env: RefreshEnv): Promise<Response> {
+async function refreshRequest(request: Request, url: URL, env: OwnerDashboardEnv): Promise<Response> {
   if (request.method !== "POST") return json({ error: "Start a refresh with POST." }, 405);
   if (request.headers.get("Origin") !== url.origin) return json({ error: "Please start the refresh from this website." }, 403);
   const body = await request.json().catch(() => null) as { group?: unknown } | null;
@@ -45,7 +68,7 @@ async function refreshRequest(request: Request, url: URL, env: RefreshEnv): Prom
   return json(await refreshGroup(group, env));
 }
 
-export async function ownerDashboardRequest(request: Request, env: RefreshEnv): Promise<Response> {
+export async function ownerDashboardRequest(request: Request, env: OwnerDashboardEnv, now = new Date()): Promise<Response> {
   if (!isOwner(request)) {
     return json({ error: "Only the portfolio owner can view the dashboard." }, request.headers.get("oai-authenticated-user-id") ? 403 : 401);
   }
@@ -55,9 +78,10 @@ export async function ownerDashboardRequest(request: Request, env: RefreshEnv): 
   if (request.method !== "GET") return json({ error: "The dashboard is read-only." }, 405);
   if (!env.BUCKET) return json({ error: "Dashboard storage is unavailable." }, 503);
   const object = await env.BUCKET.get(SNAPSHOT_KEY);
-  if (!object) return json({ snapshot: null });
+  const leads = await loadLeads(env, now);
+  if (!object) return json({ snapshot: null, leads });
   const raw = await object.json<unknown>().catch(() => undefined);
   const check = validateSnapshot(raw);
   if (!check.ok) return json({ error: `The stored dashboard snapshot is not readable: ${check.error}` }, 502);
-  return json({ snapshot: check.snapshot });
+  return json({ snapshot: check.snapshot, leads });
 }

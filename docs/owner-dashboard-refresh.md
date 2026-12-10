@@ -1,4 +1,4 @@
-# Owner dashboard Worker refresh (#211, #212)
+# Owner dashboard Worker refresh (#211, #212, #269)
 
 The studio dashboard (`/admin/dashboard`) shows one snapshot,
 `owner/dashboard/snapshot.json` in R2. The Worker is its only writer: it
@@ -19,6 +19,30 @@ endpoint is gone:
 If the switch is on but a Google secret is missing, each cron run logs
 "Google access is not set up" in Workers Logs, and calendar, mail and work
 folders show "Google access is not set up." instead of looking current.
+
+## Staying in sync (#269)
+
+- **The page reloads itself.** An open, visible tab re-reads the snapshot every
+  minute and again when it regains focus. A reload that fails keeps the data
+  on screen and says so in the top bar.
+- **Refresh now** (top bar) runs the Notion, GitHub and Cloudflare groups on
+  demand, then reloads. Any section that failed is named in the status line.
+  It is the button form of the console snippet below and works on staging.
+- **The header names the oldest source.** When a source needs attention it
+  reads, for example, "Refreshed Dec 9, 9:50 PM · 3 sources need attention ·
+  oldest data Dec 8, 11:09 PM". If no run has finished for 20 minutes it
+  says "no refresh since" with the age, and never "all sources current".
+  Staging has no cron, so it shows this until you press Refresh now.
+- **Incomplete cron runs are logged.** A skipped run or one with section
+  errors writes "Owner dashboard: refresh incomplete" with the run summary
+  to Workers Logs; a run that throws writes "Owner dashboard: refresh
+  failed". Summaries hold section names and error text, never data.
+- **Leads are live.** The Leads panel reads open Messenger conversations from
+  the inquiries database on every load, not from the snapshot. Without
+  `INQUIRIES_DB` it shows "Messenger is not set up yet."
+
+The GitHub tick also counts open pull requests: one extra request per mapped
+repository, inside the same 45-request budget.
 
 ## Retiring the Apps Script push (owner, once)
 
@@ -157,7 +181,8 @@ How it runs (`lib/owner-dashboard-google.ts`):
 - It also refreshes **mail** (two requests, as `loadMail_`): the number of
   threads under the Gmail label `Dashboard/Follow-up`. It reads label
   totals only, never messages. A missing label fails the section with
-  "Create Gmail label Dashboard/Follow-up." and keeps the last count.
+  "Create Gmail label Dashboard/Follow-up." and keeps the last count. An emoji
+  or symbol in front of the name is ignored, so "🏷️ Dashboard/Follow-up" counts (#269).
 - If the grant expires or is revoked, the run keeps the saved mappings,
   refreshes everything else, and Recent progress lists "Configuration Sheet"
   as a partial source. Calendar, mail and documents keep their last good values

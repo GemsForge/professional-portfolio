@@ -262,14 +262,23 @@ export async function loadDocuments(fetcher: Fetcher, budget: Budget, accessToke
 export const FOLLOW_UP_LABEL = "Dashboard/Follow-up";
 
 /**
- * Counts threads under {@link FOLLOW_UP_LABEL} (two requests: the label list,
+ * A Gmail label name without leading decoration: emoji, symbols and spaces
+ * before the first letter or digit are dropped, so "🏷️ Dashboard/Follow-up"
+ * reads as "Dashboard/Follow-up". Exported for tests.
+ */
+export const plainLabel = (name: string) => name.replace(/^[^\p{L}\p{N}]+/u, "").trim();
+
+/**
+ * Counts threads under {@link FOLLOW_UP_LABEL} (matched by {@link plainLabel} when no label has the exact name) (two requests: the label list,
  * then that label's totals). A missing label is an error, as in Apps Script,
  * so the section keeps its last good count with a note.
  */
 export async function loadMail(fetcher: Fetcher, budget: Budget, accessToken: string) {
   const base = "https://gmail.googleapis.com/gmail/v1/users/me/labels";
   const list = await googleGet(fetcher, budget, base, accessToken);
-  const label = ((list.labels as { id?: string; name?: string }[] | undefined) ?? []).find((item) => item.name === FOLLOW_UP_LABEL);
+  const labels = (list.labels as { id?: string; name?: string }[] | undefined) ?? [];
+  // An exact name wins; otherwise accept a decorated one such as "🏷️ Dashboard/Follow-up" (#269).
+  const label = labels.find((item) => item.name === FOLLOW_UP_LABEL) ?? labels.find((item) => plainLabel(item.name ?? "") === FOLLOW_UP_LABEL);
   if (!label?.id) throw new Error(`Create Gmail label ${FOLLOW_UP_LABEL}.`);
   const detail = await googleGet(fetcher, budget, `${base}/${encodeURIComponent(label.id)}`, accessToken);
   // A malformed total is an error, so the card keeps its last good count instead of showing "Clear".
@@ -277,6 +286,7 @@ export async function loadMail(fetcher: Fetcher, budget: Budget, accessToken: st
   if (!Number.isInteger(count) || count < 0) throw new Error("Gmail returned an unreadable follow-up count.");
   return {
     followUpCount: count,
-    sourceUrl: `https://mail.google.com/mail/u/0/#label/${encodeURIComponent(FOLLOW_UP_LABEL)}`,
+    // Link to the label under the name Gmail has for it, so a decorated label still opens.
+    sourceUrl: `https://mail.google.com/mail/u/0/#label/${encodeURIComponent(label.name ?? FOLLOW_UP_LABEL)}`,
   };
 }

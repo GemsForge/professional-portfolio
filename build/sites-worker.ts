@@ -274,7 +274,10 @@ export default {
       if (!workerRefreshOn(env)) return;
       const group = groupForTime(controller.scheduledTime);
       if (group === "cloudflare" && !googleConfigured(env)) console.error("Owner dashboard: Google access is not set up, so calendar, mail, work folders and the Sheet mappings are not refreshing. See docs/owner-dashboard-refresh.md.");
-      ctx.waitUntil(refreshGroup(group, env).then(() => undefined));
+      // Log anything short of a clean run (#269), so a skipped or failed refresh shows in Workers Logs instead of only as stale data.
+      ctx.waitUntil(refreshGroup(group, env)
+        .then((result) => { if (result.skipped || Object.keys(result.errors).length) console.error("Owner dashboard: refresh incomplete", JSON.stringify(result)); })
+        .catch((error) => console.error("Owner dashboard: refresh failed", group, error instanceof Error ? error.message : error)));
       return;
     }
     if (controller.cron === MESSENGER_CRON) {
