@@ -9,12 +9,21 @@ import {
   ITEM_ATTRIBUTE,
   PAGE_CONTENT_API,
   PAGE_LIST_MAX,
+  PAGE_NAME_MAX,
+  PAGE_SLUG_MAX,
+  PAGE_SLUG_PATTERN,
   PAGE_TEXT_MAX,
   SUB_ATTRIBUTE,
   cardArrangement,
   cardsHtml,
   fieldText,
+  IMAGE_ATTRIBUTE,
+  PAGE_IMAGE_ALT_MAX,
+  fillImageForEditing,
   fillListForEditing,
+  fillSectionsForEditing,
+  hiddenSectionPrefixes,
+  imageValue,
   itemErrorKey,
   itemFieldLabel,
   itemText,
@@ -22,16 +31,22 @@ import {
   listItems,
   listStartComment,
   sameArrangement,
+  sameImage,
   sameListItems,
+  sectionRegionKey,
   shownCardIds,
+  type Arrangeable,
   type EditablePage,
   type PageCardArrangement,
-  type PageCardSet,
   type PageField,
   type PageFieldError,
+  type PageImage,
+  type PageImageValue,
   type PageList,
   type PageListItem,
 } from "@/lib/page-content";
+import type { LibraryImage } from "@/hooks/use-page-text-editor";
+import { ASSETS_MANAGER_PATH } from "@/lib/studio-routes";
 import { requestJson } from "@/lib/homepage-content";
 
 /** A page as the picker lists it. */
@@ -39,7 +54,22 @@ interface PageSummary {
   route: string;
   name: string;
   fieldCount: number;
+  /** Layout id, on pages created in Studio. */
+  layout?: string;
 }
+
+/** A layout new pages can be made from, as the API lists it. */
+interface LayoutSummary {
+  id: string;
+  name: string;
+  /** Where its pages live, e.g. `/work/`. */
+  prefix: string;
+  /** A choice made once when the page is created, e.g. a case study's focus. */
+  choice?: { key: string; label: string; options: Record<string, string> };
+}
+
+/** How the editor names the index page a created page's card appears on. */
+const INDEX_NAMES: Record<string, string> = { "/work/": "the Work page", "/portfolio/projects/": "the Projects page" };
 
 const FORM_ID = "page-text-form";
 
@@ -77,7 +107,9 @@ body:hover [${EDITABLE_ATTRIBUTE}]{outline-color:rgba(127,127,127,.45)}
  * bullets, simple cards) can also gain, lose, and reorder items: from the bar
  * above the page for the selected item, or from the Lists panel beside it;
  * the page redraws the list in place. Card sets (the project cards on the
- * Projects page) can be reordered and hidden from the Cards panel. Same save draft → publish →
+ * Projects page) can be reordered and hidden from the Cards panel. **New
+ * page** makes a page from an existing layout at a new address; it is edited
+ * the same way, goes online when published, and can be unpublished or deleted. Same save draft → publish →
  * restore flow as the homepage header editor; links, images, and layout stay
  * in code. Actions portal into the studio top bar, so mount only one editor
  * that does so at a time.
@@ -85,14 +117,32 @@ body:hover [${EDITABLE_ATTRIBUTE}]{outline-color:rgba(127,127,127,.45)}
 export function PageTextEditor() {
   const [pages, setPages] = useState<PageSummary[] | null>(null);
   const [route, setRoute] = useState("/about/");
+  const [layouts, setLayouts] = useState<LayoutSummary[]>([]);
   const [loadError, setLoadError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  /** Loads the page list, then shows `select` (a page just created) or keeps the current page if it still exists. */
+  const loadPages = useCallback(async (select?: string) => {
+    const { data, error } = await requestJson<{ pages: PageSummary[]; layouts?: LayoutSummary[] }>(PAGE_CONTENT_API, { headers: { Accept: "application/json" }, cache: "no-store" });
+    if (!data) return setLoadError(error ?? "Could not load the site pages.");
+    setPages(data.pages);
+    setLayouts(data.layouts ?? []);
+    setRoute((current) => {
+      const wanted = select ?? current;
+      return data.pages.some((page) => page.route === wanted) ? wanted : data.pages.find((page) => page.route === "/about/")?.route ?? data.pages[0]?.route ?? wanted;
+    });
+  }, []);
 
   useEffect(() => {
-    void requestJson<{ pages: PageSummary[] }>(PAGE_CONTENT_API, { headers: { Accept: "application/json" }, cache: "no-store" }).then(({ data, error }) => {
+    let active = true;
+    void requestJson<{ pages: PageSummary[]; layouts?: LayoutSummary[] }>(PAGE_CONTENT_API, { headers: { Accept: "application/json" }, cache: "no-store" }).then(({ data, error }) => {
+      if (!active) return;
       if (!data) return setLoadError(error ?? "Could not load the site pages.");
       setPages(data.pages);
+      setLayouts(data.layouts ?? []);
       if (!data.pages.some((page) => page.route === "/about/") && data.pages[0]) setRoute(data.pages[0].route);
     });
+    return () => { active = false; };
   }, []);
 
   if (!pages) return <p className="home-status" role="status">{loadError || "Loading site pages…"}</p>;
@@ -102,11 +152,13 @@ export function PageTextEditor() {
       <div className="home-field page-text-picker">
         <label htmlFor="page-text-page">Page</label>
         <select id="page-text-page" value={route} onChange={(event) => setRoute(event.target.value)}>
-          {pages.map((page) => <option key={page.route} value={page.route}>{page.name} ({page.route})</option>)}
+          {pages.map((page) => <option key={page.route} value={page.route}>{page.name} ({page.route}){page.layout ? " · created in Studio" : ""}</option>)}
         </select>
       </div>
+      {layouts.length ? <NewPageForm layouts={layouts} onCreated={(created) => { setNotice(`Created ${created.name} at ${created.route}. It goes online when you publish it.`); void loadPages(created.route); }} /> : null}
+      <p className="home-status" role="status" aria-live="polite">{notice}</p>
       {/* Keyed by route so switching pages starts from that page's saved state. */}
-      <PageTextWorkspace key={route} route={route} />
+      <PageTextWorkspace key={route} route={route} onDeleted={(name) => { setNotice(`Deleted ${name}.`); void loadPages(); }} />
     </div>
   );
 }
@@ -128,6 +180,146 @@ function targetOf(span: Element): Target {
   const key = span.getAttribute(EDITABLE_ATTRIBUTE) ?? "";
   const index = span.getAttribute(ITEM_ATTRIBUTE);
   return index === null ? { key } : { key, index: Number(index), sub: span.getAttribute(SUB_ATTRIBUTE) ?? "" };
+}
+
+/**
+ * Picker for one replaceable image on a created page (#258): the layout's own
+ * picture or drawing, or any published image from the media library, as a
+ * radio group with thumbnails. Choosing a library image copies its description
+ * as the alt text, which can then be edited for this page. No address can be
+ * typed, so a page can never point at an image outside the library.
+ *
+ * @param library Published library images; null if the library could not be read, undefined while loading.
+ * @param onChange Receives the chosen image, or null for the layout's own.
+ */
+function ImageSlotEditor({ image, value, library, error, onChange }: {
+  image: PageImage;
+  value: PageImageValue | null;
+  library: LibraryImage[] | null | undefined;
+  error?: string;
+  onChange: (value: PageImageValue | null) => void;
+}) {
+  const id = inputId(image.key);
+  const usesLayout = sameImage(value, image.default) || !value;
+  // An image chosen earlier stays listed even if it has since left the published library, so the owner can see what is set.
+  const options = [...(library ?? [])];
+  if (value && !usesLayout && !options.some((option) => option.url === value.src)) options.unshift({ id: value.src, url: value.src, alt: value.alt, published: false });
+  return (
+    <fieldset className="home-group" id={id} tabIndex={-1} aria-describedby={error ? `${id}-error` : undefined}>
+      <legend>{image.label}</legend>
+      {error ? <p className="home-error" id={`${id}-error`}>{error}</p> : null}
+      <div className="home-images page-text-images">
+        <label className="home-image-option">
+          <input type="radio" name={id} checked={usesLayout} onChange={() => onChange(null)} />
+          {/* eslint-disable-next-line @next/next/no-img-element -- a built-in site image, shown as a small thumbnail */}
+          {image.default ? <img src={image.default.src} alt="" width={64} height={64} loading="lazy" /> : null}
+          <span>{image.default ? "The layout's picture" : "The layout's illustration"}</span>
+        </label>
+        {options.map((option) => (
+          <label key={option.url} className="home-image-option">
+            <input type="radio" name={id} checked={!usesLayout && value?.src === option.url} onChange={() => onChange({ src: option.url, alt: option.alt })} />
+            {/* eslint-disable-next-line @next/next/no-img-element -- owner thumbnails come from the media API */}
+            <img src={option.url} alt="" width={64} height={64} loading="lazy" />
+            <span>{option.alt}{option.published ? "" : " (not published)"}</span>
+          </label>
+        ))}
+      </div>
+      {library === undefined ? <p className="home-hint">Loading your media library…</p> : null}
+      {library === null ? <p className="home-error">The media library could not be loaded. Reload to choose a picture.</p> : null}
+      {library && !library.length ? <p className="home-hint">No published pictures yet. Upload and publish one in Project assets, then reload.</p> : null}
+      {value && !usesLayout ? (
+        <div className="home-field">
+          <label htmlFor={`${id}-alt`}>Description for people who cannot see it</label>
+          <input id={`${id}-alt`} type="text" value={value.alt} maxLength={PAGE_IMAGE_ALT_MAX} onChange={(event) => onChange({ src: value.src, alt: event.target.value })} />
+        </div>
+      ) : null}
+    </fieldset>
+  );
+}
+
+/**
+ * "New page" (#258): makes a page from an existing layout at a new address.
+ * The name is for Studio's page picker; the address is the last part of the
+ * page's URL, after the layout's prefix. The page starts as a draft with
+ * prompt text and is not online until it is published. Errors come back from
+ * the server tied to a field, and are announced.
+ *
+ * @param onCreated Called with the new page once it exists, so the editor can open it.
+ */
+function NewPageForm({ layouts, onCreated }: { layouts: LayoutSummary[]; onCreated: (page: { route: string; name: string }) => void }) {
+  const [layout, setLayout] = useState(layouts[0].id);
+  const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [errors, setErrors] = useState<PageFieldError[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [choice, setChoice] = useState("");
+  const picked = layouts.find((item) => item.id === layout);
+  const prefix = picked?.prefix ?? "/";
+  // A layout's choice starts on its first option, so the form never submits an empty one.
+  const choiceValue = picked?.choice ? (Object.hasOwn(picked.choice.options, choice) ? choice : Object.keys(picked.choice.options)[0]) : "";
+  const errorFor = (field: string) => errors.find((error) => error.field === field)?.message;
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    // The same address rule as the server, checked first so a typo is caught without a request.
+    if (!PAGE_SLUG_PATTERN.test(slug)) return setErrors([{ field: "slug", message: "Address: use lowercase letters, numbers, and single hyphens, for example “acme-platform”." }]);
+    if (!name.trim()) return setErrors([{ field: "name", message: "Name: enter a name for the page." }]);
+    setBusy(true);
+    const result = await requestJson<{ created: { route: string; name: string } }>(`${PAGE_CONTENT_API}/create`, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ layout, slug, name, ...(choiceValue ? { choice: choiceValue } : {}) }),
+    });
+    setBusy(false);
+    if (!result.data) return setErrors(result.errors?.length ? result.errors : [{ field: "form", message: result.error ?? "Could not create the page." }]);
+    setErrors([]);
+    setName("");
+    setSlug("");
+    setOpen(false);
+    onCreated(result.data.created);
+  };
+
+  return (
+    <details className="page-text-list page-text-new" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>New page</summary>
+      <form className="home-form" onSubmit={(event) => void submit(event)} noValidate>
+        <p className="home-hint">Make a page from an existing layout. It starts as a draft with prompt text and goes online when you publish it.</p>
+        <div className="home-field">
+          <label htmlFor="page-new-layout">Layout</label>
+          <select id="page-new-layout" value={layout} onChange={(event) => setLayout(event.target.value)}>
+            {layouts.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.prefix}…)</option>)}
+          </select>
+        </div>
+        {picked?.choice ? (
+          <div className="home-field">
+            <label htmlFor="page-new-choice">{picked.choice.label}</label>
+            <select id="page-new-choice" value={choiceValue} aria-describedby="page-new-choice-hint" onChange={(event) => setChoice(event.target.value)}>
+              {Object.entries(picked.choice.options).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            <p className="home-hint" id="page-new-choice-hint">The Projects page filter that the card for this page appears under. It cannot be changed later.</p>
+            {errorFor("choice") ? <p className="home-error">{errorFor("choice")}</p> : null}
+          </div>
+        ) : null}
+        <div className="home-field">
+          <label htmlFor="page-new-name">Name</label>
+          <input id="page-new-name" type="text" value={name} maxLength={PAGE_NAME_MAX} aria-invalid={errorFor("name") ? true : undefined} aria-describedby={errorFor("name") ? "page-new-name-error" : "page-new-name-hint"} onChange={(event) => setName(event.target.value)} />
+          <p className="home-hint" id="page-new-name-hint">Shown in the page list here, not on the page.</p>
+          {errorFor("name") ? <p className="home-error" id="page-new-name-error">{errorFor("name")}</p> : null}
+        </div>
+        <div className="home-field">
+          <label htmlFor="page-new-slug">Address</label>
+          <input id="page-new-slug" type="text" value={slug} maxLength={PAGE_SLUG_MAX} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-invalid={errorFor("slug") ? true : undefined} aria-describedby={`page-new-slug-hint${errorFor("slug") ? " page-new-slug-error" : ""}`} onChange={(event) => setSlug(event.target.value.toLowerCase().replace(/\s+/g, "-"))} />
+          <p className="home-hint" id="page-new-slug-hint">The page will be at <strong>{prefix}{slug || "your-address"}/</strong>. It cannot be changed later.</p>
+          {errorFor("slug") ? <p className="home-error" id="page-new-slug-error">{errorFor("slug")}</p> : null}
+        </div>
+        <div role="alert">{errorFor("layout") || errorFor("form") ? <p className="home-error">{errorFor("layout") ?? errorFor("form")}</p> : null}</div>
+        <div className="page-text-item-actions">
+          <button type="submit" className="studio-button" disabled={busy}>{busy ? "Creating…" : "Create page"}</button>
+        </div>
+      </form>
+    </details>
+  );
 }
 
 /** Editable text runs in the preview document, by marker. */
@@ -165,6 +357,20 @@ function listRegionsIn(doc: Document): Map<string, ListRegion[]> {
   return regions;
 }
 
+/**
+ * Keys of the text and lists that can be seen on the previewed page (the rest
+ * is edited in the side panel). A list with no items yet still counts when its
+ * place on the page is visible.
+ */
+function visibleKeys(doc: Document, regions: Map<string, ListRegion[]>): Set<string> {
+  const visible = new Set<string>();
+  doc.querySelectorAll<HTMLElement>(`[${EDITABLE_ATTRIBUTE}]`).forEach((span) => {
+    if (span.getClientRects().length) visible.add(targetOf(span).key);
+  });
+  for (const [key, list] of regions) if (list.some(({ start }) => start.parentElement?.getClientRects().length)) visible.add(key);
+  return visible;
+}
+
 /** Number of items drawn in a region, from the item positions on its text runs. */
 function drawnItemCount({ start, end }: ListRegion): number {
   let count = 0;
@@ -196,9 +402,9 @@ function moved<T>(items: readonly T[], from: number, to: number): T[] {
 }
 
 /** One page: the click-to-edit preview, the panel for text not on the page, actions, and history. */
-function PageTextWorkspace({ route }: { route: string }) {
+function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (name: string) => void }) {
   const editor = usePageTextEditor(route);
-  const { page, text, draft, published, versions, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, updateCards } = editor;
+  const { page, text, draft, published, versions, created, library, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, updateCards, updateImage } = editor;
   const frameRef = useRef<HTMLIFrameElement>(null);
   const historyRef = useRef<HTMLDialogElement>(null);
   const actionsSlot = useStudioActionsSlot();
@@ -303,13 +509,7 @@ function PageTextWorkspace({ route }: { route: string }) {
     regionsRef.current = regions;
     // Lists start from what the preview drew; card sets are left unset, so they are drawn once from the working state.
     for (const list of page.lists) for (const region of regions.get(list.key) ?? []) drawnRef.current.set(region.start, String(drawnItemCount(region)));
-    const visible = new Set<string>();
-    doc.querySelectorAll<HTMLElement>(`[${EDITABLE_ATTRIBUTE}]`).forEach((span) => {
-      if (span.getClientRects().length) visible.add(targetOf(span).key);
-    });
-    // A list with no items yet still counts as on the page when its place there is visible.
-    for (const [key, list] of regions) if (list.some(({ start }) => start.parentElement?.getClientRects().length)) visible.add(key);
-    setOnPage(visible);
+    setOnPage(visibleKeys(doc, regions));
   }, [page, prepare, update, updateItem]);
 
   // Mirror the working text into the preview: covers Reset, Discard, the side panel, restores, and list changes.
@@ -317,7 +517,30 @@ function PageTextWorkspace({ route }: { route: string }) {
     if (!page || !onPage) return;
     const doc = frameRef.current?.contentDocument;
     if (!doc) return;
-    // Lists first: a list whose number of items changed is drawn again in place (reordering only swaps text).
+    // Whole sections first: a set is drawn again in each place it appears (its links, the sections themselves)
+    // whenever the shown sections or their order change. That replaces the lists inside, so the regions are
+    // read again, and what counts as on the page is worked out again for the sections that came or went.
+    let sectionsDrawn = false;
+    for (const set of page.sectionSets ?? []) {
+      const signature = shownCardIds(set, text).join(",");
+      (set.cards[0]?.parts ?? []).forEach((_part, at) => {
+        for (const region of regionsRef.current.get(sectionRegionKey(set.key, at)) ?? []) {
+          if (drawnRef.current.get(region.start) === signature) continue;
+          drawList(region, fillSectionsForEditing(set, at, page, text));
+          drawnRef.current.set(region.start, signature);
+          if (region.start.parentElement) prepare(region.start.parentElement);
+          sectionsDrawn = true;
+        }
+      });
+    }
+    if (sectionsDrawn) {
+      regionsRef.current = listRegionsIn(doc);
+      // The lists inside were just drawn from the working text, so they need no second drawing.
+      for (const list of page.lists) for (const region of regionsRef.current.get(list.key) ?? []) if (!drawnRef.current.has(region.start)) drawnRef.current.set(region.start, String(listItems(list, text).length));
+      const visible = visibleKeys(doc, regionsRef.current);
+      if (visible.size !== onPage.size || [...visible].some((key) => !onPage.has(key))) setOnPage(visible);
+    }
+    // Lists: a list whose number of items changed is drawn again in place (reordering only swaps text).
     for (const list of page.lists) {
       const items = listItems(list, text);
       for (const region of regionsRef.current.get(list.key) ?? []) {
@@ -334,6 +557,22 @@ function PageTextWorkspace({ route }: { route: string }) {
         if (drawnRef.current.get(region.start) === ids.join(",")) continue;
         drawList(region, cardsHtml(set, ids));
         drawnRef.current.set(region.start, ids.join(","));
+      }
+    }
+    // Images: one that replaces other markup is drawn again in place; one the layout always shows is swapped on its <img>.
+    for (const image of page.images ?? []) {
+      const value = imageValue(image, text);
+      const signature = `${value?.src ?? ""}\n${value?.alt ?? ""}`;
+      for (const region of regionsRef.current.get(image.key) ?? []) {
+        if (drawnRef.current.get(region.start) === signature) continue;
+        drawList(region, fillImageForEditing(image, page, text));
+        drawnRef.current.set(region.start, signature);
+      }
+      if (image.filled === undefined && value) {
+        doc.querySelectorAll<HTMLImageElement>(`img[${IMAGE_ATTRIBUTE}="${CSS.escape(image.key)}"]`).forEach((element) => {
+          if (element.getAttribute("src") !== value.src) element.setAttribute("src", value.src);
+          if (element.alt !== value.alt) element.alt = value.alt;
+        });
       }
     }
     const byMarker = spansIn(doc);
@@ -381,7 +620,15 @@ function PageTextWorkspace({ route }: { route: string }) {
     (within ?? exact)?.focus();
   };
 
-  const besideFields = onPage ? page.fields.filter((field) => !onPage.has(field.key)) : [];
+  // Text that belongs to a hidden section is left out of the panels; it is kept and comes back with the section.
+  const hiddenPrefixes = hiddenSectionPrefixes(page, text);
+  const inHiddenSection = (key: string) => hiddenPrefixes.some((prefix) => key.startsWith(prefix));
+  const besideFields = onPage ? page.fields.filter((field) => !onPage.has(field.key) && !inHiddenSection(field.key)) : [];
+  const panelLists = page.lists.filter((list) => !inHiddenSection(list.key));
+  // A section set of cards (the Work index's) is shown in the Cards panel; the rest are page sections.
+  const sectionSets = (page.sectionSets ?? []).filter((set) => set.noun !== "card");
+  const cardSectionSets = (page.sectionSets ?? []).filter((set) => set.noun === "card");
+  const changedSections = sectionSets.some((set) => !sameArrangement(cardArrangement(set, text), cardArrangement(set, {})));
   const besideGroups = [...new Set(besideFields.map((field) => field.group))];
   const selectedField = selected && selected.index === undefined ? page.fields.find((field) => field.key === selected.key) : undefined;
   const selectedList = selected && selected.index !== undefined ? page.lists.find((list) => list.key === selected.key) : undefined;
@@ -391,6 +638,8 @@ function PageTextWorkspace({ route }: { route: string }) {
   const changedFields = page.fields.filter((field) => fieldText(field, text) !== field.default).length;
   const changedLists = page.lists.filter((list) => !sameListItems(listItems(list, text), list.default)).length;
   const cardSets = page.cardSets ?? [];
+  /** Images replaced with a media library picture (or given their own alt text). */
+  const changedImages = (page.images ?? []).filter((image) => !sameImage(imageValue(image, text), image.default)).length;
   const changedCards = cardSets.some((set) => !sameArrangement(cardArrangement(set, text), cardArrangement(set, {})));
 
   /** Changes the selected item's list from the bar above the page, then puts the cursor on `focusIndex` there. */
@@ -426,11 +675,29 @@ function PageTextWorkspace({ route }: { route: string }) {
 
       <div className="ws-status-row">
         <dl className="home-state">
-          <div><dt>Visitors see</dt><dd>{published ? `Version published ${when(published.publishedAt)}` : "The built-in text (nothing published yet)"}</dd></div>
-          <div><dt>Changed from built-in</dt><dd>{changedFields === 1 ? "1 piece of text" : `${changedFields} pieces of text`}{changedLists ? `, ${changedLists === 1 ? "1 list" : `${changedLists} lists`}` : ""}{changedCards ? ", card order or visibility" : ""}</dd></div>
+          <div><dt>Visitors see</dt><dd>{published ? `Version published ${when(published.publishedAt)}` : created ? "Nothing yet: this page is not online until you publish it" : "The built-in text (nothing published yet)"}</dd></div>
+          <div><dt>Changed from built-in</dt><dd>{changedFields === 1 ? "1 piece of text" : `${changedFields} pieces of text`}{changedLists ? `, ${changedLists === 1 ? "1 list" : `${changedLists} lists`}` : ""}{changedImages ? `, ${changedImages === 1 ? "1 image" : `${changedImages} images`}` : ""}{changedCards || cardSectionSets.some((set) => !sameArrangement(cardArrangement(set, text), cardArrangement(set, {}))) ? ", card order or visibility" : ""}{changedSections ? ", sections" : ""}</dd></div>
         </dl>
         <p className="home-status" role="status" aria-live="polite">{message}</p>
       </div>
+
+      {created ? (
+        <div className="page-text-created">
+          <p className="home-hint">Created in Studio at <strong>{created.route}</strong>. {published ? <>It is online and in the sitemap{created.index && INDEX_NAMES[created.index] ? `, with a card on ${INDEX_NAMES[created.index]}` : ""}. <a href={created.route} target="_blank" rel="noopener">Open the live page in a new tab</a></> : "Replace the prompt text, then publish to put it online."}</p>
+          <div className="page-text-item-actions">
+            {published ? (
+              <button type="button" className="home-remove" disabled={busy} onClick={() => {
+                if (window.confirm(`Take ${created.route} offline? Visitors will no longer see the page there. Your draft and history are kept, and you can publish it again.`)) void editor.unpublish();
+              }}>Unpublish</button>
+            ) : null}
+            <button type="button" className="home-remove" disabled={busy} onClick={() => {
+              // Deleting removes the draft and every published version, so it is confirmed and cannot be undone.
+              if (!window.confirm(`Delete “${created.name}” (${created.route})? This removes the page, its draft, and its history. It cannot be undone.`)) return;
+              void editor.remove().then((gone) => { if (gone) onDeleted(created.name); });
+            }}>Delete page</button>
+          </div>
+        </div>
+      ) : null}
 
       {errors.length ? <ErrorSummary errors={errors} onPick={focusField} /> : null}
 
@@ -485,20 +752,55 @@ function PageTextWorkspace({ route }: { route: string }) {
               ))}
             </fieldset>
           ))}
-          {cardSets.length ? (
+          {sectionSets.length ? (
+            <>
+              <h2 id="page-text-sections-heading">Sections</h2>
+              <p className="home-hint">Reorder sections, hide one you do not need, or show a spare one to add a section. A hidden section keeps its text, and its link leaves the page with it.</p>
+              {sectionSets.map((set) => (
+                <CardSetEditor
+                  key={set.key}
+                  // Each card or section is named by its current text (its title or navigation label).
+                  set={{ ...set, cards: set.cards.map((section) => ({ id: section.id, name: (section.nameField && typeof text[section.nameField] === "string" && (text[section.nameField] as string).trim()) || section.name })) }}
+                  arrangement={cardArrangement(set, text)}
+                  error={errors.find((error) => error.field === set.key)?.message}
+                  onChange={(arrangement) => updateCards(set.key, arrangement)}
+                />
+              ))}
+            </>
+          ) : null}
+          {page.images?.length ? (
+            <>
+              <h2 id="page-text-images-heading">Images</h2>
+              <p className="home-hint">Choose a picture from your media library. Only pictures published in <a href={ASSETS_MANAGER_PATH} target="_blank" rel="noopener">Project assets (opens in a new tab)</a> are listed, because visitors can see only those.</p>
+              {page.images.map((image) => (
+                <ImageSlotEditor key={image.key} image={image} value={imageValue(image, text)} library={library} error={errors.find((error) => error.field === image.key)?.message} onChange={(value) => updateImage(image.key, value)} />
+              ))}
+            </>
+          ) : null}
+          {cardSets.length || cardSectionSets.length ? (
             <>
               <h2 id="page-text-cards-heading">Cards</h2>
               <p className="home-hint">Reorder cards or hide them. A hidden card leaves this page only; what it links to stays online.</p>
+              {cardSectionSets.map((set) => (
+                <CardSetEditor
+                  key={set.key}
+                  // Each card or section is named by its current text (its title or navigation label).
+                  set={{ ...set, cards: set.cards.map((section) => ({ id: section.id, name: (section.nameField && typeof text[section.nameField] === "string" && (text[section.nameField] as string).trim()) || section.name })) }}
+                  arrangement={cardArrangement(set, text)}
+                  error={errors.find((error) => error.field === set.key)?.message}
+                  onChange={(arrangement) => updateCards(set.key, arrangement)}
+                />
+              ))}
               {cardSets.map((set) => (
                 <CardSetEditor key={set.key} set={set} arrangement={cardArrangement(set, text)} error={errors.find((error) => error.field === set.key)?.message} onChange={(arrangement) => updateCards(set.key, arrangement)} />
               ))}
             </>
           ) : null}
-          {onPage && page.lists.length ? (
+          {onPage && panelLists.length ? (
             <>
               <h2 id="page-text-lists-heading">Lists</h2>
               <p className="home-hint">Add, remove, or reorder items. Lists shown on the page update there as you go.</p>
-              {page.lists.map((list) => (
+              {panelLists.map((list) => (
                 <ListEditor key={list.key} list={list} items={listItems(list, text)} errors={errors} shownOnPage={onPage.has(list.key)}
                   onChange={(items) => updateList(list.key, items)} onItemText={(index, sub, value) => updateItem(list.key, index, sub, value)} />
               ))}
@@ -579,10 +881,14 @@ function accessibleName(page: EditablePage, target: Target): string {
  * their place. The last shown card cannot be hidden. Focus follows a moved
  * card and each change is announced.
  *
+ * Also used for a created page's sections (#258), which are arranged the same
+ * way: `set.noun` words the messages, and a set with spares resets to its
+ * starting sections rather than to all shown.
+ *
  * @param onChange Receives the full new arrangement.
  */
 function CardSetEditor({ set, arrangement, error, onChange }: {
-  set: PageCardSet;
+  set: Arrangeable;
   arrangement: PageCardArrangement;
   error?: string;
   onChange: (arrangement: PageCardArrangement) => void;
@@ -601,6 +907,9 @@ function CardSetEditor({ set, arrangement, error, onChange }: {
   const names = new Map(set.cards.map((card) => [card.id, card.name]));
   const shown = order.length - hidden.length;
   const changed = !sameArrangement(arrangement, cardArrangement(set, {}));
+  /** "card" for a card set, "section" for a section set. */
+  const noun = set.noun ?? "card";
+  const Nouns = `${noun[0].toUpperCase()}${noun.slice(1)}s`;
 
   const move = (from: number, to: number) => {
     // Keep focus on the same direction's button while it can still be used, so a card can be moved several places.
@@ -611,7 +920,7 @@ function CardSetEditor({ set, arrangement, error, onChange }: {
     onChange({ order: moved(order, from, to), hidden });
   };
   const setShown = (cardId: string, show: boolean) => {
-    setAnnouncement(`${names.get(cardId)} ${show ? "shown" : "hidden"}. ${shown + (show ? 1 : -1)} of ${order.length} cards shown.`);
+    setAnnouncement(`${names.get(cardId)} ${show ? "shown" : "hidden"}. ${shown + (show ? 1 : -1)} of ${order.length} ${noun}s shown.`);
     onChange({ order, hidden: show ? hidden.filter((other) => other !== cardId) : [...hidden, cardId] });
   };
 
@@ -630,7 +939,7 @@ function CardSetEditor({ set, arrangement, error, onChange }: {
                 <button type="button" className="home-remove" id={`${id}-up-${index}`} disabled={index === 0} aria-label={`Move ${name} up`} title="Move up" onClick={() => move(index, index - 1)}>↑</button>
                 <button type="button" className="home-remove" id={`${id}-down-${index}`} disabled={index === order.length - 1} aria-label={`Move ${name} down`} title="Move down" onClick={() => move(index, index + 1)}>↓</button>
                 <label className="page-text-card-show">
-                  {/* The last shown card stays shown, so the grid is never empty. */}
+                  {/* The last shown card or section stays shown, so its place on the page is never empty. */}
                   <input type="checkbox" checked={!isHidden} disabled={!isHidden && shown === 1} aria-label={`Show ${name} on the page`} onChange={(event) => setShown(cardId, event.target.checked)} />
                   Show
                 </label>
@@ -639,10 +948,10 @@ function CardSetEditor({ set, arrangement, error, onChange }: {
           );
         })}
       </ol>
-      {shown === 1 ? <p className="home-hint">At least one card stays shown.</p> : null}
+      {shown === 1 ? <p className="home-hint">At least one {noun} stays shown.</p> : null}
       {changed ? (
         <div className="page-text-item-actions">
-          <button type="button" className="home-remove" onClick={() => { setAnnouncement("Cards reset to the built-in order, all shown."); onChange(cardArrangement(set, {})); }}>Reset cards</button>
+          <button type="button" className="home-remove" onClick={() => { setAnnouncement(`${Nouns} reset to the built-in order${set.hiddenByDefault?.length ? " and starting set" : ", all shown"}.`); onChange(cardArrangement(set, {})); }}>Reset {noun}s</button>
         </div>
       ) : null}
       <p className="page-text-announce" role="status">{announcement}</p>

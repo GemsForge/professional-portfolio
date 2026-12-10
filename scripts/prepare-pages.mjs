@@ -1,11 +1,11 @@
-import { cp, writeFile } from "node:fs/promises";
+import { cp, readdir, writeFile } from "node:fs/promises";
 import { siApple, siDotnet, siMui, siMoq, siOpenjdk, siPostgresql, siSpotify, siTestinglibrary, siVitest } from "simple-icons";
 // Node 22.13+ strips the catalog's TypeScript types at import time; no runtime
 // transpiler or JSX dependency is needed for this build-time-only module.
 import { renderDependencyGroup } from "./auralogbook-dependencies.mts";
-import { LEGACY_REDIRECTS, SITE_ORIGIN, applySocialMetadata, renderRobots, renderSitemap } from "./site-metadata.mjs";
+import { LEGACY_REDIRECTS, SITE_ORIGIN, applySocialMetadata, renderRobots } from "./site-metadata.mjs";
 import { cardSetSentinel, fillTemplate } from "../lib/page-content.ts";
-import { HOME_PROJECT_SLUGS, PORTFOLIO_POSTS, PROJECTS, renderProjectCards } from "./project-catalog.mts";
+import { HOME_PROJECT_SLUGS, PORTFOLIO_POSTS, PROJECTS, PROJECT_FOCUS_LABELS, renderProjectCards } from "./project-catalog.mts";
 import { renderCaseStudyPages, renderProductMarkup, renderSitePages } from "./render-case-studies.mjs";
 import { applySiteRedesign } from "./site-redesign.mjs";
 import { SITE_CONFIG, assertValidSiteConfig } from "../lib/site-config.mjs";
@@ -218,7 +218,9 @@ function buildSitePage(route, html) {
     if (route === "/" || route === "/portfolio/") {
       text = text.replace(
         /<div id="creator-post-grid" class="creator-post-grid" aria-label="Portfolio posts"><\/div>/,
-        `<div id="creator-post-grid" class="creator-post-grid" aria-label="Portfolio posts">${renderCreatorGrid()}</div>`,
+        // The empty slot after the catalog tiles takes a tile for each published case study created in Studio
+        // (#258); the Worker fills it (homepageWithCreatedProjects in lib/page-content-server.ts).
+        `<div id="creator-post-grid" class="creator-post-grid" aria-label="Portfolio posts">${renderCreatorGrid()}<!--created-posts--><!--/created-posts--></div>`,
       );
       // Keep the full story catalog mounted separately so filtering and the dialog can move one story without losing the others.
       text = text.replace('<div id="post-stories"></div>', `<div id="post-stories">${renderPostViews()}</div>`);
@@ -316,12 +318,40 @@ function extractProjectCards(template) {
   return { template: template.slice(0, start) + cardSetSentinel(0) + template.slice(start + run.length), cardSets: [set] };
 }
 
+/** Choices a layout can ask for in Studio's "New page" form (#258), by the name used in `PAGE_LAYOUTS`. */
+const LAYOUT_CHOICES = {
+  // The Projects page filter a created case study belongs to; the same focus areas as catalog projects.
+  focus: { key: "focus", label: "Focus", options: PROJECT_FOCUS_LABELS },
+};
+/**
+ * First path segments a top-level created page may never use, whether or not
+ * a page is built there today: the Worker's own paths, the app's routes, and
+ * static folders.
+ */
+const RESERVED_SEGMENTS = ["api", "admin", "knowledge", "assets", "portfolio", "work", "_next", "cdn-cgi", "sitemap", "robots", "favicon", "index", "sign-in", "sign-out", "login", "logout"];
+
 const sitePages = await renderSitePages(PROJECTS);
 /** @type {import("../lib/page-content.ts").PageTemplates} */
-const pageTemplates = { pages: [], routes: {} };
+const pageTemplates = { pages: [], routes: {}, layouts: {}, builtRoutes: [], reservedSegments: [] };
 /** Card sets cut out of a page's template, by the page's base route. */
 const pageCardSets = new Map();
-for (const [baseRoute, { html, template, fields, lists }] of sitePages) {
+for (const [baseRoute, { html, template, fields, lists, images, sectionSets, layout }] of sitePages) {
+  // A layout for Studio-created pages (#258) is a template only: never a served page or a sitemap entry.
+  if (layout) {
+    const built = buildSitePage(baseRoute, template);
+    if (fillTemplate(built, { fields, lists, images, sectionSets }) !== buildSitePage(baseRoute, html)) throw new Error(`The ${layout.id} layout template changed during the build transforms.`);
+    if (layout.card?.imageSlot && !images?.some((image) => image.key === layout.card.imageSlot)) throw new Error(`The ${layout.id} layout's card uses an unknown image "${layout.card.imageSlot}".`);
+    // The Worker swaps the stand-in route for the new page's own, so the stand-in must only ever appear as that whole route.
+    const slug = baseRoute.split("/").at(-2);
+    if (built.split(slug).length !== built.split(baseRoute).length) throw new Error(`The ${layout.id} layout uses its stand-in slug outside its route.`);
+    // A card's text comes from the layout's own fields, so a renamed field fails here rather than leaving a card blank.
+    const missing = Object.values(layout.card?.fields ?? {}).filter((key) => !fields.some((field) => field.key === key));
+    if (missing.length) throw new Error(`The ${layout.id} layout's card uses unknown field(s): ${missing.join(", ")}.`);
+    const choice = layout.choice ? LAYOUT_CHOICES[layout.choice] : undefined;
+    if (layout.choice && !choice) throw new Error(`The ${layout.id} layout asks for an unknown choice "${layout.choice}".`);
+    pageTemplates.layouts[layout.id] = { name: layout.name, route: baseRoute, template: built, fields, lists, ...(images ? { images } : {}), ...(sectionSets ? { sectionSets } : {}), ...(layout.card ? { card: layout.card } : {}), ...(choice ? { choice } : {}) };
+    continue;
+  }
   // The alias points search engines at the homepage, so the two URLs are not indexed as duplicates.
   const routes = baseRoute === "/" ? { "/": "", "/portfolio/": `<link rel="canonical" href="${SITE_ORIGIN}/">` } : { [baseRoute]: "" };
   for (const [route, extraHead] of Object.entries(routes)) {
@@ -333,13 +363,13 @@ for (const [baseRoute, { html, template, fields, lists }] of sitePages) {
     const { template: built, cardSets } = baseRoute === "/portfolio/projects/"
       ? extractProjectCards(buildSitePage(route, withHead(template)))
       : { template: buildSitePage(route, withHead(template)), cardSets: undefined };
-    if (fillTemplate(built, { fields, lists, cardSets }) !== pages[route]) throw new Error(`The editable template for ${route} changed during the build transforms.`);
+    if (fillTemplate(built, { fields, lists, cardSets, sectionSets }) !== pages[route]) throw new Error(`The editable template for ${route} changed during the build transforms.`);
     pageTemplates.routes[route] = { page: baseRoute, template: built };
     if (cardSets) pageCardSets.set(baseRoute, cardSets);
   }
   if ((fields.length || lists.length) && !LEGACY_REDIRECTS[baseRoute]) {
     const title = /<title>([^<]*)<\/title>/.exec(html)?.[1] ?? baseRoute;
-    pageTemplates.pages.push({ route: baseRoute, name: baseRoute === "/" ? "Homepage" : title.replace(/ · Diamond Brown$/, "").replace(/&amp;/g, "&"), fields, lists, ...(pageCardSets.has(baseRoute) ? { cardSets: pageCardSets.get(baseRoute) } : {}) });
+    pageTemplates.pages.push({ route: baseRoute, name: baseRoute === "/" ? "Homepage" : title.replace(/ · Diamond Brown$/, "").replace(/&amp;/g, "&"), fields, lists, ...(pageCardSets.has(baseRoute) ? { cardSets: pageCardSets.get(baseRoute) } : {}), ...(sectionSets ? { sectionSets } : {}) });
   }
 }
 // Case studies are React components (components/case-studies/, #132), rendered to static HTML here.
@@ -348,6 +378,10 @@ for (const [route, html] of await renderCaseStudyPages(PROJECTS)) {
   pages[route] = finalizePage(route, html);
 }
 await writeFile("lib/static-pages.json", JSON.stringify(pages));
+// Every address the build serves or redirects, so a Studio-created page can never take one (#258).
+pageTemplates.builtRoutes = Object.keys(pages).sort();
+const appFolders = (await readdir("app", { withFileTypes: true })).filter((entry) => entry.isDirectory() && /^[a-z0-9-]+$/.test(entry.name)).map((entry) => entry.name);
+pageTemplates.reservedSegments = [...new Set([...RESERVED_SEGMENTS, ...appFolders, ...Object.keys(pages).map((route) => route.split("/")[1]).filter(Boolean)])].sort();
 await writeFile("lib/page-templates.json", JSON.stringify(pageTemplates));
 // The owner asset manager lists these step titles so an upload can target a walkthrough step.
 const walkthroughSteps = Object.fromEntries(GRID_POSTS.filter((post) => post.walkthrough?.length).map((post) => [post.slug, post.walkthrough.map((step) => step.title)]));
@@ -355,5 +389,6 @@ await writeFile("lib/walkthrough-steps.json", `${JSON.stringify(walkthroughSteps
 await cp("static-source/assets", "public/assets", { recursive: true });
 // Static crawler files are served from public/ ahead of the page fallback.
 await writeFile("public/robots.txt", renderRobots());
-await writeFile("public/sitemap.xml", renderSitemap(Object.keys(pages)));
+// sitemap.xml is no longer a static file: the Worker renders it from these routes plus the pages
+// created and published in Studio (#258). A static file would be served before the Worker runs.
 console.log(`Prepared ${Object.keys(pages).length} portfolio pages.`);

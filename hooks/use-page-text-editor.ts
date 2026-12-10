@@ -7,9 +7,11 @@ import {
   PAGE_LIST_MAX,
   cardArrangement,
   fieldText,
+  imageValue,
   itemText,
   listItems,
   sameArrangement,
+  sameImage,
   sameListItems,
   samePageValues,
   validatePageValues,
@@ -17,6 +19,7 @@ import {
   type PageCardArrangement,
   type PageDraft,
   type PageFieldError,
+  type PageImageValue,
   type PageList,
   type PageListItem,
   type PageValues,
@@ -31,7 +34,17 @@ export interface PageHistoryItem {
 }
 
 /** What the editor is doing; drives button states and the status message. */
-export type PageEditorStatus = "loading" | "ready" | "saving" | "publishing" | "restoring" | "error";
+export type PageEditorStatus = "loading" | "ready" | "saving" | "publishing" | "restoring" | "removing" | "error";
+
+/** Set on a page created in Studio (#258); such a page is online only while a version is published. */
+export interface CreatedPage {
+  route: string;
+  layout: string;
+  name: string;
+  createdAt: string;
+  /** Route of the index page that shows its card while it is published; null for a layout with no index. */
+  index?: string | null;
+}
 
 const JSON_HEADERS = { Accept: "application/json", "Content-Type": "application/json" };
 
@@ -45,7 +58,7 @@ type PageState = Awaited<ReturnType<typeof fetchPageState>>;
 
 /** Loads a page's fields, draft, published version, and history. Never throws. */
 function fetchPageState(route: string) {
-  return requestJson<{ page: EditablePage; draft: PageDraft | null; published: PageVersion | null; versions: PageHistoryItem[] }>(
+  return requestJson<{ page: EditablePage; draft: PageDraft | null; published: PageVersion | null; versions: PageHistoryItem[]; created?: CreatedPage | null }>(
     pageApi(route), { headers: { Accept: "application/json" }, cache: "no-store" });
 }
 
@@ -75,7 +88,9 @@ function textFor(page: EditablePage, values: PageValues): PageValues {
   return Object.fromEntries([
     ...page.fields.map((field) => [field.key, fieldText(field, values)]),
     ...page.lists.map((list) => [list.key, shapedItems(list, listItems(list, values))]),
-    ...(page.cardSets ?? []).map((set) => [set.key, cardArrangement(set, values)]),
+    ...[...(page.cardSets ?? []), ...(page.sectionSets ?? [])].map((set) => [set.key, cardArrangement(set, values)]),
+    // An image slot with nothing chosen and no image of its own (a drawing) has no entry.
+    ...(page.images ?? []).flatMap((image) => { const value = imageValue(image, values); return value ? [[image.key, value]] : []; }),
   ]);
 }
 
@@ -84,8 +99,19 @@ function editsIn(page: EditablePage, text: PageValues): PageValues {
   return Object.fromEntries([
     ...page.fields.filter((field) => fieldText(field, text) !== field.default).map((field) => [field.key, fieldText(field, text)]),
     ...page.lists.filter((list) => !sameListItems(listItems(list, text), list.default)).map((list) => [list.key, listItems(list, text)]),
-    ...(page.cardSets ?? []).filter((set) => !sameArrangement(cardArrangement(set, text), cardArrangement(set, {}))).map((set) => [set.key, cardArrangement(set, text)]),
+    // Card sets and section sets are both stored as an arrangement, and only when it differs from the built-in one.
+    ...[...(page.cardSets ?? []), ...(page.sectionSets ?? [])].filter((set) => !sameArrangement(cardArrangement(set, text), cardArrangement(set, {}))).map((set) => [set.key, cardArrangement(set, text)]),
+    ...(page.images ?? []).filter((image) => !sameImage(imageValue(image, text), image.default)).map((image) => [image.key, imageValue(image, text)]),
   ]);
+}
+
+/** A published image in the owner's media library, as the image picker lists it. */
+export interface LibraryImage {
+  id: string;
+  /** `/api/media/<id>`: the only kind of address a chosen image may have. */
+  url: string;
+  alt: string;
+  published: boolean;
 }
 
 /**
@@ -112,6 +138,9 @@ export function usePageTextEditor(route: string) {
   const [draft, setDraft] = useState<PageDraft | null>(null);
   const [published, setPublished] = useState<PageVersion | null>(null);
   const [versions, setVersions] = useState<PageHistoryItem[]>([]);
+  const [created, setCreated] = useState<CreatedPage | null>(null);
+  /** Published media library images for the image picker; null if the library could not be read, undefined until asked for. */
+  const [library, setLibrary] = useState<LibraryImage[] | null | undefined>(undefined);
   const [status, setStatus] = useState<PageEditorStatus>("loading");
   const [message, setMessage] = useState("Loading this page's text…");
   const [errors, setErrors] = useState<PageFieldError[]>([]);
@@ -127,6 +156,7 @@ export function usePageTextEditor(route: string) {
     setDraft(data.draft);
     setPublished(data.published);
     setVersions(data.versions);
+    setCreated(data.created ?? null);
     setText(textFor(data.page, data.draft?.values ?? data.published?.values ?? {}));
     setErrors([]);
     setStatus("ready");
@@ -157,7 +187,27 @@ export function usePageTextEditor(route: string) {
     setText((current) => (items.length > PAGE_LIST_MAX ? current : { ...current, [key]: items }));
   }, []);
 
-  /** Replaces a card set's arrangement (reorder, hide, show, reset). */
+  /** Chooses an image for an image slot; null goes back to what the layout shows on its own. */
+  const updateImage = useCallback((key: string, value: PageImageValue | null) => setText((current) => {
+    if (value) return { ...current, [key]: value };
+    const rest = { ...current };
+    delete rest[key];
+    return rest;
+  }), []);
+
+  // The media library is read only for a page that has images to choose. Drafts there are left out:
+  // an image must be published in Project assets before a page can show it to visitors.
+  const hasImages = !!page?.images?.length;
+  useEffect(() => {
+    if (!hasImages) return;
+    let active = true;
+    void requestJson<{ images: LibraryImage[] }>("/api/media?admin=1", { headers: { Accept: "application/json" }, cache: "no-store" }).then(({ data }) => {
+      if (active) setLibrary(data ? data.images.filter((image) => image.published) : null);
+    });
+    return () => { active = false; };
+  }, [hasImages]);
+
+  /** Replaces a card set's or section set's arrangement (reorder, hide, show, reset). */
   const updateCards = useCallback((key: string, arrangement: PageCardArrangement) => setText((current) => ({ ...current, [key]: arrangement })), []);
 
   /** Sets one item's text; `sub` is the card field, or "" in a list of plain strings. */
@@ -205,7 +255,7 @@ export function usePageTextEditor(route: string) {
     const saved = dirty || !draft ? await save() : draft;
     if (!saved) return;
     setStatus("publishing");
-    const result = await requestJson<{ published: PageVersion; unchanged?: boolean }>(pageApi(route, "publish"), {
+    const result = await requestJson<{ published: PageVersion; unchanged?: boolean; warning?: string }>(pageApi(route, "publish"), {
       method: "POST",
       headers: JSON_HEADERS,
       body: JSON.stringify({ savedAt: saved.savedAt }),
@@ -217,7 +267,8 @@ export function usePageTextEditor(route: string) {
       return;
     }
     await load();
-    setMessage(result.data.unchanged ? "That text is already live. Nothing new was published." : "Published. Visitors now see this text.");
+    // A warning means the page is online but a follow-up step (listing a created page) did not finish.
+    setMessage(result.data.warning ?? (result.data.unchanged ? "That text is already live. Nothing new was published." : "Published. Visitors now see this text."));
   }, [dirty, draft, load, route, save]);
 
   /** Publishes an earlier version again and makes it the draft. */
@@ -237,11 +288,34 @@ export function usePageTextEditor(route: string) {
     setMessage(result.data.warning ?? "Restored and published. Visitors now see that version.");
   }, [draft, load, route]);
 
+  /** Takes a page created in Studio offline; its draft and history stay. */
+  const unpublish = useCallback(async () => {
+    setStatus("removing");
+    const result = await requestJson<{ unpublished: boolean }>(pageApi(route, "unpublish"), { method: "POST", headers: JSON_HEADERS });
+    if (!result.data) {
+      setStatus("ready");
+      setMessage(result.error ?? "Could not unpublish this page.");
+      return;
+    }
+    await load();
+    setMessage("Unpublished. Visitors can no longer open this page. Your draft and history are kept.");
+  }, [load, route]);
+
+  /** Deletes a page created in Studio with its draft and history; resolves true once it is gone. */
+  const remove = useCallback(async (): Promise<boolean> => {
+    setStatus("removing");
+    const result = await requestJson<{ deleted: boolean }>(pageApi(route, "delete"), { method: "POST", headers: JSON_HEADERS });
+    if (result.data) return true;
+    setStatus("ready");
+    setMessage(result.error ?? "Could not delete this page.");
+    return false;
+  }, [route]);
+
   /** Puts the working text back to the saved draft (or live text). */
   const discard = useCallback(() => {
     if (page) setText(textFor(page, baseline));
     setErrors([]);
   }, [baseline, page]);
 
-  return { page, text, draft, published, versions, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, updateCards, save, publish, restore, discard, reload: load };
+  return { page, text, draft, published, versions, created, library, updateImage, unpublish, remove, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, updateCards, save, publish, restore, discard, reload: load };
 }

@@ -38,7 +38,7 @@ export const PAGE_CONTENT_API = "/api/site-content/pages";
  *   the item's sub-field, or empty for a list of plain strings).
  * - `\uE006N\uE007`: card set N, where its cards go.
  */
-const TOKEN_PATTERN = /\uE000(\d+)\uE001|\uE002(\d+)\uE003|\uE004([^\uE005]*)\uE005|\uE006(\d+)\uE007/g;
+const TOKEN_PATTERN = /\uE000(\d+)\uE001|\uE002(\d+)\uE003|\uE004([^\uE005]*)\uE005|\uE006(\d+)\uE007|\uE008(\d+)\uE009|\uE00A(\d+)\uE00B|\uE00C(\d+)\uE00D|\uE00E(\d+):(\d+)\uE00F/g;
 /** Any placeholder character; refused in page text. */
 const PLACEHOLDER_CHARS = /[\uE000-\uE01F]/;
 
@@ -60,6 +60,29 @@ export function itemSentinel(sub: string): string {
 /** The placeholder for card set `index` in a template. */
 export function cardSetSentinel(index: number): string {
   return `\uE006${index}\uE007`;
+}
+
+/**
+ * The placeholder for image `index` where choosing an image replaces other
+ * markup (a drawing): the whole region is `PageImage.filled` or `.empty`.
+ */
+export function imageSentinel(index: number): string {
+  return `\uE008${index}\uE009`;
+}
+
+/** The placeholder for image `index`'s address, always the whole value of an `<img src>`. */
+export function imageSrcSentinel(index: number): string {
+  return `\uE00A${index}\uE00B`;
+}
+
+/** The placeholder for image `index`'s alt text. */
+export function imageAltSentinel(index: number): string {
+  return `\uE00C${index}\uE00D`;
+}
+
+/** The placeholder for section set `index`'s region `region` (e.g. the navigation links, then the sections themselves). */
+export function sectionSentinel(index: number, region: number): string {
+  return `\uE00E${index}:${region}\uE00F`;
 }
 
 /**
@@ -152,10 +175,139 @@ export interface EditablePage {
   lists: PageList[];
   /** Arrangeable card sets, in card-set-placeholder order; left out on pages with none. */
   cardSets?: PageCardSet[];
+  /** Replaceable images, in image-placeholder order; only pages created from a layout have any. */
+  images?: PageImage[];
+  /** Sets of whole sections that can be shown, hidden, and reordered, in placeholder order; only layouts have any. */
+  sectionSets?: PageSectionSet[];
 }
 
 /** The parts of a page that filling and validation need. */
-export type PageShape = Pick<EditablePage, "fields" | "lists" | "cardSets">;
+export type PageShape = Pick<EditablePage, "fields" | "lists" | "cardSets" | "images" | "sectionSets">;
+
+/**
+ * One whole section of a created page (#258), e.g. a case study section with
+ * its navigation link, heading, and paragraphs. Its text stays ordinary fields
+ * and lists (keys starting with `prefix`), so it is edited like any other text
+ * and kept while the section is hidden.
+ */
+export interface PageSection {
+  /** Stable id stored in arrangements; also the section's anchor on the page. */
+  id: string;
+  /** Built-in name, used when `nameField` has no text. */
+  name: string;
+  /** Key of the field whose current text names the section in the editor (its navigation label). */
+  nameField?: string;
+  /** Key prefix of the section's own fields and lists, e.g. `sections.4.`. */
+  prefix: string;
+  /** The section's template in each of the set's regions, holding ordinary placeholders. */
+  parts: string[];
+}
+
+/**
+ * The sections of a created page that the owner can show, hide, and reorder
+ * (#258). A layout ships a fixed number of them, some hidden until wanted
+ * (`hiddenByDefault`), so "adding a section" shows a spare one and "removing"
+ * hides it with its text kept. Arranged and stored exactly like a card set
+ * (`PageCardArrangement` under `key`). Built by scripts/render-case-studies.mjs.
+ */
+export interface PageSectionSet {
+  key: string;
+  group: string;
+  label: string;
+  /** Every section, in built-in order (named `cards` so the arrangement helpers serve both). */
+  cards: PageSection[];
+  /** Ids of the spare sections, hidden until the owner shows them. */
+  hiddenByDefault: string[];
+  /** Word for one of these in messages and the editor, e.g. "section" or "card". */
+  noun: string;
+}
+
+/** What the arrangement helpers need: a card set, or a section set. */
+export interface Arrangeable {
+  key: string;
+  group: string;
+  label: string;
+  cards: { id: string; name: string }[];
+  hiddenByDefault?: string[];
+  noun?: string;
+}
+
+/** An image as stored for a page: its address and the text read in its place. */
+export interface PageImageValue {
+  /** The layout's own image, or a media library image (`/api/media/<id>`). Never any other address. */
+  src: string;
+  alt: string;
+}
+
+/**
+ * An image on a created page that the owner can replace with one from the
+ * media library (#258). Built by scripts/render-case-studies.mjs from the
+ * layout's `images` in `PAGE_LAYOUTS`.
+ */
+export interface PageImage {
+  /** Key the chosen image is stored under, e.g. `project.image`. */
+  key: string;
+  group: string;
+  label: string;
+  /** What the layout shows until an image is chosen; null where it shows a drawing instead of an image. */
+  default: PageImageValue | null;
+  /**
+   * Set where choosing an image replaces other markup: the region with an
+   * image (holding this image's address and alt placeholders) and without.
+   */
+  filled?: string;
+  empty?: string;
+}
+
+/** Matches a media library image address; the same shape as `MEDIA_IMAGE_PATTERN` in lib/homepage-content.ts. */
+export const PAGE_MEDIA_IMAGE_PATTERN = /^\/api\/media\/[a-f0-9-]{36}$/;
+/** Longest alt text for a page image; the media library's own limit. */
+export const PAGE_IMAGE_ALT_MAX = 500;
+/** Marks an `<img>` the editor can swap in place; added only in the owner's edit preview. */
+export const IMAGE_ATTRIBUTE = "data-page-image";
+
+/**
+ * A layout new pages can be made from in Studio (#258): a page template built
+ * from `PAGE_LAYOUTS` (components/pages/index.ts) whose every string is a
+ * field or list item with prompt text as its default.
+ */
+export interface PageLayout {
+  /** Name shown in the "New page" form. */
+  name: string;
+  /** Stand-in route in `template`; replaced by the new page's route with `layoutTemplate`. */
+  route: string;
+  template: string;
+  fields: PageField[];
+  lists: PageList[];
+  /** Whole sections a page of this layout can show, hide, and reorder. */
+  sectionSets?: PageSectionSet[];
+  /** Images a page of this layout can replace from the media library. */
+  images?: PageImage[];
+  /** Set when published pages of this layout get a card on an index page. */
+  card?: PageLayoutCard;
+  /** A choice made once when a page is created, e.g. a case study's focus. */
+  choice?: PageLayoutChoice;
+}
+
+/** Where and from which fields a layout's published pages get their index card. */
+export interface PageLayoutCard {
+  /** Route of the index page: `/work/` or `/portfolio/projects/`. */
+  index: string;
+  /** Field keys the card's text is read from. */
+  fields: { meta: string; title: string; text: string; tags: string };
+  /** Image shown on an image card (the Projects page) when the page has not chosen one. */
+  image?: string;
+  /** Key of the page image (`PageLayout.images`) the card shows once one is chosen. */
+  imageSlot?: string;
+}
+
+/** A choice the "New page" form asks for; the picked option's value is stored with the page. */
+export interface PageLayoutChoice {
+  key: string;
+  label: string;
+  /** Option value to its visible label. */
+  options: Record<string, string>;
+}
 
 /** Generated by scripts/prepare-pages.mjs into lib/page-templates.json. */
 export interface PageTemplates {
@@ -166,10 +318,36 @@ export interface PageTemplates {
    * the `/portfolio/` alias uses the homepage's text.
    */
   routes: Record<string, { page: string; template: string }>;
+  /** Layouts for Studio-created pages, by layout id. */
+  layouts: Record<string, PageLayout>;
+  /** Every route the build serves or redirects; a created page may not use one. */
+  builtRoutes: string[];
+  /** First path segments a top-level created page may not use (app routes, API, static folders). */
+  reservedSegments: string[];
+}
+
+/** Lowercase letters, digits, and single hyphens: the last part of a created page's address. */
+export const PAGE_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const PAGE_SLUG_MAX = 60;
+export const PAGE_NAME_MAX = 80;
+
+/** Where a layout's pages live, e.g. `/work/` for a layout built at `/work/<stand-in>/`. */
+export function layoutPrefix(layout: PageLayout): string {
+  return layout.route.replace(/[^/]+\/$/, "");
+}
+
+/**
+ * A layout's template for a page at `route`: the stand-in route replaced
+ * everywhere (canonical link, social tags, navigation). `route` must be the
+ * layout's prefix plus a `PAGE_SLUG_PATTERN` slug, which is safe to place in
+ * HTML and URLs as it is.
+ */
+export function layoutTemplate(layout: PageLayout, route: string): string {
+  return layout.template.replaceAll(layout.route, route);
 }
 
 /** Edited values keyed by field, list, or card-set key; anything left out shows its default. */
-export type PageValues = Record<string, string | PageListItem[] | PageCardArrangement>;
+export type PageValues = Record<string, string | PageListItem[] | PageCardArrangement | PageImageValue>;
 
 /** A saved private draft of one page's text. */
 export interface PageDraft {
@@ -248,6 +426,23 @@ export const listItems = (list: PageList, values: PageValues): PageListItem[] =>
   return Array.isArray(value) ? value : list.default;
 };
 
+/** True for a value shaped like a page image (where its address points is not checked). */
+export function isImageValue(value: unknown): value is PageImageValue {
+  const candidate = value as PageImageValue | null;
+  return typeof candidate === "object" && candidate !== null && !Array.isArray(candidate) && typeof candidate.src === "string" && typeof candidate.alt === "string";
+}
+
+/** The image shown for an image slot: the chosen one, otherwise the layout's own (null where that is a drawing). */
+export function imageValue(image: PageImage, values: PageValues): PageImageValue | null {
+  const value = values[image.key];
+  return isImageValue(value) && value.src ? value : image.default;
+}
+
+/** True when two image choices show the same image with the same alt text. */
+export function sameImage(a: PageImageValue | null, b: PageImageValue | null): boolean {
+  return a?.src === b?.src && a?.alt === b?.alt;
+}
+
 /** True for a value shaped like a card arrangement (its ids are not checked). */
 function isArrangement(value: unknown): value is PageCardArrangement {
   const candidate = value as PageCardArrangement | null;
@@ -256,23 +451,25 @@ function isArrangement(value: unknown): value is PageCardArrangement {
 }
 
 /**
- * The arrangement used for a card set: the stored one fitted to today's cards,
- * or the built-in order with nothing hidden. Fitting is forgiving, because the
- * cards come from code and change between releases: ids that no longer exist
- * are dropped, and cards added since (missing from `order`) are shown at the
- * end rather than staying hidden.
+ * The arrangement used for a card set or section set: the stored one fitted
+ * to today's cards, or the built-in order with only the set's spares
+ * (`hiddenByDefault`) hidden. Fitting is forgiving, because the cards come
+ * from code and change between releases: ids that no longer exist are
+ * dropped, and cards added since (missing from `order`) go at the end, shown
+ * unless they are spares.
  */
-export function cardArrangement(set: PageCardSet, values: PageValues): PageCardArrangement {
+export function cardArrangement(set: Arrangeable, values: PageValues): PageCardArrangement {
   const ids = set.cards.map((card) => card.id);
+  const spare = set.hiddenByDefault ?? [];
   const value = values[set.key];
-  if (!isArrangement(value)) return { order: ids, hidden: [] };
+  if (!isArrangement(value)) return { order: ids, hidden: ids.filter((id) => spare.includes(id)) };
   const order = [...new Set(value.order)].filter((id) => ids.includes(id));
   const complete = [...order, ...ids.filter((id) => !order.includes(id))];
-  return { order: complete, hidden: complete.filter((id) => value.hidden.includes(id)) };
+  return { order: complete, hidden: complete.filter((id) => value.hidden.includes(id) || (!order.includes(id) && spare.includes(id))) };
 }
 
 /** Ids of the cards a card set shows, in display order. */
-export function shownCardIds(set: PageCardSet, values: PageValues): string[] {
+export function shownCardIds(set: Arrangeable, values: PageValues): string[] {
   const { order, hidden } = cardArrangement(set, values);
   return order.filter((id) => !hidden.includes(id));
 }
@@ -326,6 +523,28 @@ function fillPart(template: string, context: FillContext, scope: FillScope): str
       // Cards are finished markup from the build, placed as they are and not scanned for placeholders.
       const cards = cardsHtml(set, shownCardIds(set, scope.values));
       out += markupAllowed ? `<!--${listStartComment(set.key)}-->${cards}<!--${listEndComment(set.key)}-->` : cards;
+    } else if (match[8] !== undefined) {
+      const set = scope.page.sectionSets?.[Number(match[8])];
+      if (!set) continue;
+      const region = Number(match[9]);
+      // Each shown section's part is a template of its own, filled like the rest of the page.
+      const byId = new Map(set.cards.map((section) => [section.id, section.parts[region] ?? ""]));
+      const sections = shownCardIds(set, scope.values).map((id) => fillPart(byId.get(id) ?? "", context, { ...scope, item: undefined })).join("");
+      const key = sectionRegionKey(set.key, region);
+      out += markupAllowed ? `<!--${listStartComment(key)}-->${sections}<!--${listEndComment(key)}-->` : sections;
+    } else if (match[5] !== undefined) {
+      const image = scope.page.images?.[Number(match[5])];
+      if (!image) continue;
+      // The region holds an image or the layout's drawing; either part is filled like the rest of the page.
+      const region = fillPart((imageValue(image, scope.values) ? image.filled : image.empty) ?? "", context, { ...scope, item: undefined });
+      out += markupAllowed ? `<!--${listStartComment(image.key)}-->${region}<!--${listEndComment(image.key)}-->` : region;
+    } else if (match[6] !== undefined || match[7] !== undefined) {
+      const image = scope.page.images?.[Number(match[6] ?? match[7])];
+      if (!image) continue;
+      const value = imageValue(image, scope.values);
+      if (match[7] !== undefined) out += escapeHtml(value?.alt ?? "");
+      // The address is the whole of a quoted `src`, so in the edit preview a marker attribute can follow it.
+      else out += escapeHtml(value?.src ?? "") + (scope.editing && context.insideTag ? `" ${IMAGE_ATTRIBUTE}="${escapeHtml(image.key)}` : "");
     } else if (scope.item) {
       const { list, index, value } = scope.item;
       const sub = match[3];
@@ -367,7 +586,7 @@ export function fillTemplate(template: string, page: PageShape, values: PageValu
  * Like `fillTemplate`, but marks what the Site content editor can edit in
  * place (#257, #258): each text run becomes
  * `<span data-page-field="KEY">…</span>` (list items also carry
- * `data-page-item` and `data-page-sub`), and each list and card set is wrapped
+ * `data-page-item` and `data-page-sub`), and each list, card set, and section-set region is wrapped
  * in `<!--page-list:KEY-->` … `<!--/page-list:KEY-->` comments. Text inside a tag
  * (attributes such as `alt`, `content`, `aria-label`) or inside a raw-text
  * element (`<title>`, `<script>`, `<style>`, `<textarea>`) is filled as plain
@@ -386,6 +605,40 @@ export function fillTemplateForEditing(template: string, page: PageShape, values
  */
 export function fillListForEditing(list: PageList, items: readonly PageListItem[], page: PageShape, values: PageValues): string {
   return fillList(list, items, { insideTag: false, insideRawText: false }, { page, values, editing: true });
+}
+
+/**
+ * The edit-mode markup for an image that replaces other markup, as
+ * `fillTemplateForEditing` puts between its comments. The editor uses it to
+ * redraw the region when an image is chosen or removed.
+ */
+export function fillImageForEditing(image: PageImage, page: PageShape, values: PageValues): string {
+  return fillPart((imageValue(image, values) ? image.filled : image.empty) ?? "", { insideTag: false, insideRawText: false }, { page, values, editing: true });
+}
+
+/** The name of a section set's region in the edit preview's comments, e.g. `sections#1`. */
+export const sectionRegionKey = (key: string, region: number) => `${key}#${region}`;
+
+/**
+ * The edit-mode markup for one region of a section set, as
+ * `fillTemplateForEditing` puts between its comments. The editor uses it to
+ * redraw the region when a section is shown, hidden, or moved.
+ */
+export function fillSectionsForEditing(set: PageSectionSet, region: number, page: PageShape, values: PageValues): string {
+  const byId = new Map(set.cards.map((section) => [section.id, section.parts[region] ?? ""]));
+  const context = { insideTag: false, insideRawText: false };
+  return shownCardIds(set, values).map((id) => fillPart(byId.get(id) ?? "", context, { page, values, editing: true })).join("");
+}
+
+/**
+ * Key prefixes of the fields and lists that belong to sections currently
+ * hidden, so the editor can leave their text out of its panels.
+ */
+export function hiddenSectionPrefixes(page: PageShape, values: PageValues): string[] {
+  return (page.sectionSets ?? []).flatMap((set) => {
+    const { hidden } = cardArrangement(set, values);
+    return set.cards.filter((section) => hidden.includes(section.id)).map((section) => section.prefix);
+  });
 }
 
 /** Control characters, including line breaks: page text is single-line. */
@@ -446,6 +699,21 @@ function checkList(list: PageList, raw: unknown): { items: PageListItem[] } | { 
   return errors.length ? { errors } : { items };
 }
 
+/**
+ * Checks one chosen image. Its address must be the layout's own image or a
+ * media library image, never any other URL; whether that library image exists
+ * and is published is checked by the server, which can read the library.
+ */
+function checkImage(image: PageImage, raw: unknown): { value: PageImageValue } | { error: string } {
+  const name = `${image.group}: ${image.label}`;
+  if (!isImageValue(raw)) return { error: `${name} must be an image from the media library.` };
+  if (raw.src !== image.default?.src && !PAGE_MEDIA_IMAGE_PATTERN.test(raw.src)) return { error: `${name}: choose an image from the media library.` };
+  if (!raw.alt.trim()) return { error: `${name}: describe the image for people who cannot see it.` };
+  if (CONTROL.test(raw.alt) || PLACEHOLDER_CHARS.test(raw.alt)) return { error: `${name}: the description must be one line without special characters.` };
+  if (raw.alt.length > PAGE_IMAGE_ALT_MAX) return { error: `${name}: the description must be ${PAGE_IMAGE_ALT_MAX} characters or fewer.` };
+  return { value: { src: raw.src, alt: raw.alt } };
+}
+
 /** True when two arrangements show the same cards in the same order with the same ones hidden. */
 export function sameArrangement(a: PageCardArrangement, b: PageCardArrangement): boolean {
   return JSON.stringify([a.order, [...a.hidden].sort()]) === JSON.stringify([b.order, [...b.hidden].sort()]);
@@ -457,17 +725,18 @@ export function sameArrangement(a: PageCardArrangement, b: PageCardArrangement):
  * project added or removed in code never blocks publishing. At least one card
  * must stay shown either way.
  */
-function checkArrangement(set: PageCardSet, raw: unknown, stored: boolean): { value: PageCardArrangement } | { error: string } {
+function checkArrangement(set: Arrangeable, raw: unknown, stored: boolean): { value: PageCardArrangement } | { error: string } {
   const name = `${set.group}: ${set.label}`;
-  if (!isArrangement(raw)) return { error: `${name} must list the cards in order and the hidden ones.` };
+  const noun = set.noun ?? "card";
+  if (!isArrangement(raw)) return { error: `${name} must list the ${noun}s in order and the hidden ones.` };
   const ids = set.cards.map((card) => card.id);
   if (!stored) {
     const unknown = [...raw.order, ...raw.hidden].find((id) => !ids.includes(id));
-    if (unknown !== undefined) return { error: `${name}: “${unknown}” is not one of these cards. Reload the editor.` };
-    if (raw.order.length !== ids.length || new Set(raw.order).size !== ids.length) return { error: `${name} must list every card once. Reload the editor.` };
+    if (unknown !== undefined) return { error: `${name}: “${unknown}” is not one of these ${noun}s. Reload the editor.` };
+    if (raw.order.length !== ids.length || new Set(raw.order).size !== ids.length) return { error: `${name} must list every ${noun} once. Reload the editor.` };
   }
   const value = cardArrangement(set, { [set.key]: raw });
-  if (value.hidden.length >= value.order.length) return { error: `${name}: keep at least one card shown.` };
+  if (value.hidden.length >= value.order.length) return { error: `${name}: keep at least one ${noun} shown.` };
   return { value };
 }
 
@@ -500,14 +769,20 @@ export function validatePageValues(
   }
   const fields = new Map(page.fields.map((field) => [field.key, field]));
   const lists = new Map(page.lists.map((list) => [list.key, list]));
-  const cardSets = new Map((page.cardSets ?? []).map((set) => [set.key, set]));
+  const cardSets = new Map<string, Arrangeable>([...(page.cardSets ?? []), ...(page.sectionSets ?? [])].map((set) => [set.key, set]));
+  const images = new Map((page.images ?? []).map((image) => [image.key, image]));
   const values: PageValues = {};
   const errors: PageFieldError[] = [];
   for (const [key, raw] of Object.entries(input)) {
     const field = fields.get(key);
     const list = lists.get(key);
     const cardSet = cardSets.get(key);
-    if (field) {
+    const image = images.get(key);
+    if (image) {
+      const result = checkImage(image, raw);
+      if ("error" in result) errors.push({ field: key, message: result.error });
+      else if (!sameImage(result.value, image.default)) values[key] = result.value;
+    } else if (field) {
       const problem = textProblem(raw, `${field.group}: ${field.label}`);
       if (problem) errors.push({ field: key, message: problem });
       else if (raw !== field.default) values[key] = raw as string;
@@ -555,6 +830,7 @@ export function samePageValues(a: PageValues, b: PageValues): boolean {
   const normal = (values: PageValues) => JSON.stringify(Object.keys(values).sort().map((key) => {
     const value = values[key];
     if (Array.isArray(value)) return [key, value.map(normalItem)];
+    if (isImageValue(value)) return [key, [value.src, value.alt]];
     return [key, typeof value === "string" ? value : [value.order, [...value.hidden].sort()]];
   }));
   return normal(a) === normal(b);
