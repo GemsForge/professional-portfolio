@@ -244,6 +244,10 @@ test('the Gmail sync is off without the grant, names a missing label, and report
   await assert.rejects(syncMessengerGmail(configured(fakeD1(), grant), new Date(), fakeGmail({ tokenError: 'invalid_grant' }).fetcher), /expired or was revoked/);
   const custom = fakeGmail({ labelName: 'Clients' });
   assert.equal((await syncMessengerGmail(configured(fakeD1(), { ...grant, MESSENGER_GMAIL_LABEL: 'clients' }), new Date(), custom.fetcher)).stored, 0);
+  // A label decorated in Gmail ("💬 Messenger") is still the Messenger label (#212).
+  const decorated = fakeGmail({ labelName: '\u{1F4AC} Messenger' });
+  assert.equal((await syncMessengerGmail(configured(fakeD1(), grant), new Date(), decorated.fetcher)).stored, 0);
+  assert.ok(decorated.calls.some((c) => c.url.includes('labelIds=Label_9')), 'searches the decorated label');
 });
 
 test('large Gmail messages keep only sender and subject', async () => {

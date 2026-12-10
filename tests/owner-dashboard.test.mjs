@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   OWNER_DASHBOARD_API, ageText, siteHealthSummary, dateText, freshness, friendlyError, kpiCards, nextUpRows, projectFilters, recentActivity,
-  refreshStatus, safeUrl, section, sectionNote, todayItems, validateSnapshot,
+  mailProblem, refreshStatus, safeUrl, section, sectionNote, todayItems, validateSnapshot,
 } from '../lib/owner-dashboard.ts';
 import { SNAPSHOT_KEY, ownerDashboardRequest } from '../lib/owner-dashboard-server.ts';
 import { isStudioAppRoute } from '../lib/studio-routes.ts';
@@ -101,6 +101,12 @@ test('validation keeps known sections, drops unknown ones, and rejects malformed
   assert.equal(validateSnapshot({ refreshedAt: null, sections: { mail: { value: 1, updatedAt: null, error: 7 } } }).ok, false);
   assert.deepEqual(section(checked.snapshot, 'activity').error, null);
   assert.deepEqual(section({ refreshedAt: null, sections: {} }, 'mail'), { value: null, updatedAt: null, error: 'Not configured' });
+});
+
+test('a failed mail refresh names its real cause on the Today line (#212)', () => {
+  assert.deepEqual(mailProblem('Create Gmail label Dashboard/Follow-up.'), { text: 'Gmail follow-up label not found', tone: 'quiet', url: 'https://mail.google.com/mail/u/0/#settings/labels' });
+  assert.equal(mailProblem('Google access has expired or was revoked. Run the consent helper again.').text, 'Google access expired');
+  assert.equal(mailProblem('Google access is not set up.').text, 'Gmail not connected');
 });
 
 test('the Today line lists at most five items, most urgent first', () => {
