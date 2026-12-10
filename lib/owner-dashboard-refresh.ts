@@ -8,7 +8,7 @@
  * | Minute of the hour (÷5, mod 3) | Group      | Sections it refreshes          |
  * | ------------------------------ | ---------- | ------------------------------ |
  * | 0                              | notion     | projects, tasks                |
- * | 1                              | github     | projects (stage counts)        |
+ * | 1                              | github     | projects (stages, open PRs)    |
  * | 2                              | cloudflare | cloudflare (site health)       |
  *
  * When the Google secrets are set (#212), the Cloudflare tick also reads the
@@ -65,14 +65,16 @@ const readJson = async <T>(bucket: R2Bucket, key: string): Promise<T | null> => 
   return object ? (await object.json<T>().catch(() => null)) : null;
 };
 
-/** Projects section value: Notion identity joined with GitHub stage counts, as `loadProjects_` builds it. */
+/** Projects section value: Notion identity joined with GitHub stage counts and open pull requests (#269), as `loadProjects_` builds it. */
 export function composeProjects(config: DashboardConfig, notion: NotionProject[], github: WorkerState["github"]) {
   const projects = notion.map((row) => {
     const map = config.projects.find((item) => item.NotionPageId.replace(/-/g, "") === row.id.replace(/-/g, ""));
     const repository = map?.GitHubRepo ?? "";
     const stages = (repository && github?.counts[repository]) || {};
+    // Open pull requests (#269): null when the repository was not read, so the page shows no count.
+    const openPulls = repository && !github?.error ? github?.open?.[repository] ?? null : null;
     return {
-      ...row, repository, githubUrl: repository ? `https://github.com/${repository}` : "", stages,
+      ...row, repository, githubUrl: repository ? `https://github.com/${repository}` : "", stages, openPulls,
       // Counts kept from before a failed GitHub refresh are shown, but flagged as out of date.
       deliveryStatus: !repository ? ""
         : (github?.error || github?.staleRepos?.includes(repository)) && Object.keys(stages).length ? "GitHub progress is out of date: the last refresh failed"
@@ -207,7 +209,7 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
       }
       state.github = { ...github.value, staleRepos, error: null };
     }
-    else { state.github = { ...(state.github ?? { counts: {}, unreadable: {}, merges: [], partialRepos: [] }), error: github.error }; result.errors.github = github.error; }
+    else { state.github = { ...(state.github ?? { counts: {}, unreadable: {}, merges: [], partialRepos: [], open: {} }), error: github.error }; result.errors.github = github.error; }
   } else {
     updates.cloudflare = await attempt(() => loadCloudflare(fetcher, budget, env, config, now));
     // Google sections ride on the Cloudflare tick (D20); a failed token exchange marks them all stale.

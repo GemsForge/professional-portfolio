@@ -73,6 +73,7 @@ function upstream(overrides = {}) {
         { fieldValues: { nodes: [{ name: 'Done', field: { name: 'Status' } }] }, content: { repository: { nameWithOwner: 'example-org/lantern' } } },
       ] } } } });
     }
+    if (url.includes('/repos/example-org/lantern/pulls?state=open')) return Response.json([{ title: 'Add waitlist' }, { title: 'Fix time zones' }, { title: 'Draft: pricing' }]);
     if (url.includes('/repos/example-org/lantern/pulls')) return Response.json([
       { merged_at: '2026-12-05T15:02:11Z', title: 'Add date picker', html_url: 'https://github.com/example-org/lantern/pull/42', updated_at: '2026-12-05T15:02:11Z' },
       { merged_at: null, title: 'Closed unmerged', html_url: 'https://github.com/example-org/lantern/pull/41', updated_at: '2026-12-04T00:00:00Z' },
@@ -168,6 +169,10 @@ test('GitHub: stage counts join projects, merged PRs reach activity, one unreada
   assert.deepEqual(lantern.stages, { Todo: 1, Done: 2 });
   assert.equal(lantern.deliveryStatus, '');
   assert.equal(harbor.deliveryStatus, 'GitHub repo not readable by the dashboard token');
+  // Open pull requests (#269): counted per repository; an unreadable repository has no count, never 0.
+  assert.equal(lantern.openPulls, 3);
+  assert.equal(harbor.openPulls, null);
+  assert.ok(result.requests <= 45, `used ${result.requests}`);
   const merged = sections.activity.value.items.find((i) => i.category === 'Merged PR');
   assert.deepEqual(merged, { at: '2026-12-05T15:02:11Z', title: 'Add date picker', category: 'Merged PR', url: 'https://github.com/example-org/lantern/pull/42', project: 'Lantern Booking App' });
   assert.ok(sections.activity.value.partialSources.includes('GitHub other-org/harbor'));

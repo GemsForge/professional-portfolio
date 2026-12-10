@@ -78,6 +78,27 @@ const CONVERSATIONS_SQL = (scope: string) => `WITH ranked AS (
   SELECT *, CASE WHEN new_count > 0 THEN 'new' ELSE status END AS conversation_status FROM ranked WHERE rn = 1
 )`;
 
+/**
+ * Open conversations for the owner dashboard's Leads panel (#269): how many
+ * have an unread message (`new`), how many are marked "Needs reply"
+ * (`triaged`), the oldest unanswered message, and the three latest. Spam,
+ * replied and closed conversations are left out. Read-only.
+ *
+ * @param db - The inquiries database.
+ * @returns Counts and the latest three open conversations (name, topic, time, status).
+ */
+export async function openConversations(db: D1Database): Promise<{ newCount: number; waitingCount: number; waitingSince: string | null; conversations: { name: string; topic: string; at: string; status: InquiryStatus }[] }> {
+  const { results } = await db.prepare(`${CONVERSATIONS_SQL("")} SELECT name, topic, created_at, conversation_status, waiting_since FROM latest
+    WHERE conversation_status IN ('new', 'triaged') ORDER BY created_at DESC, id DESC LIMIT 500`).all<Row>();
+  const waiting = results.map((row) => (row.waiting_since ? String(row.waiting_since) : "")).filter(Boolean).sort();
+  return {
+    newCount: results.filter((row) => row.conversation_status === "new").length,
+    waitingCount: results.filter((row) => row.conversation_status === "triaged").length,
+    waitingSince: waiting[0] ?? null,
+    conversations: results.slice(0, 3).map((row) => ({ name: String(row.name), topic: String(row.topic), at: String(row.created_at), status: row.conversation_status as InquiryStatus })),
+  };
+}
+
 const toConversation = (row: Row): Conversation => ({
   email: String(row.email),
   name: String(row.name),

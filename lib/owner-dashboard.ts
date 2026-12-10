@@ -130,7 +130,8 @@ export function friendlyError(error: string, name: string): string {
   if (/\b(?:HTTP|status|code)\s*:?\s*404\b|\b404 Not Found\b/i.test(error)) return `${name} isn’t shared with the dashboard yet.`;
   if (/\b(?:HTTP|status|code)\s*:?\s*40[13]\b|\b40[13] (?:Unauthorized|Forbidden)\b/i.test(error)) return `${name} refused access. Check its token.`;
   if (/Not configured/i.test(error)) return `${name} is not set up yet.`;
-  if (/label/i.test(error)) return error;
+  // Setup messages already say what to do (#269): "Google access is not set up." reads better than "Couldn’t refresh Gmail".
+  if (/label|is not set up/i.test(error)) return error;
   return `Couldn’t refresh ${name}. Showing the last saved data.`;
 }
 
@@ -148,17 +149,57 @@ export function sectionNote(part: Section, name: string): { text: string; stale:
   return { text: part.updatedAt ? `Updated ${dateText(part.updatedAt)}` : "No source data yet", stale: false };
 }
 
+/** A refresh older than this is overdue: the cron ticks every 5 minutes, so 20 allows three missed ticks. */
+export const REFRESH_OVERDUE_MS = 20 * 60_000;
+
 /**
- * Header status: when the snapshot refreshed and how many sources need
- * attention. A section the snapshot omits counts as needing attention (it
- * reads as "Not configured"), so "all sources current" is only claimed when
- * every expected section is present and error-free.
+ * Header status: when the snapshot refreshed, how many sources need
+ * attention, and (#269) how old the oldest source is, so a recent cron tick
+ * never reads as "everything is current" while one source is a day old. A
+ * section the snapshot omits counts as needing attention (it reads as "Not
+ * configured"), so "all sources current" is only claimed when every expected
+ * section is present and error-free.
+ *
+ * With `now`, a snapshot nobody has refreshed for {@link REFRESH_OVERDUE_MS}
+ * is `overdue` and the text says so. `activity` is rebuilt from the other
+ * sections on every run, so it is left out of the oldest-source check.
  */
-export function refreshStatus(snapshot: DashboardSnapshot | null): { text: string; failures: number } {
+export function refreshStatus(snapshot: DashboardSnapshot | null, now?: Date): { text: string; failures: number; overdue: boolean } {
   const failures = snapshot ? SECTION_NAMES.filter((name) => section(snapshot, name).error).length : 0;
+  const refreshed = snapshot?.refreshedAt ? Date.parse(snapshot.refreshedAt) : NaN;
+  const overdue = Boolean(now) && !Number.isNaN(refreshed) && now!.getTime() - refreshed > REFRESH_OVERDUE_MS;
   const label = snapshot?.refreshedAt ? `Refreshed ${dateText(snapshot.refreshedAt)}` : "No snapshot saved yet";
-  const suffix = failures ? ` · ${failures} ${failures === 1 ? "source needs" : "sources need"} attention` : snapshot?.refreshedAt ? " · all sources current" : "";
-  return { text: label + suffix, failures };
+  const times = snapshot ? SECTION_NAMES.filter((name) => name !== "activity").map((name) => snapshot.sections[name]?.updatedAt).filter((at): at is string => Boolean(at)).sort() : [];
+  const oldest = failures && times.length ? ` · oldest data ${dateText(times[0])}` : "";
+  const suffix = failures ? ` · ${failures} ${failures === 1 ? "source needs" : "sources need"} attention${oldest}` : snapshot?.refreshedAt && !overdue ? " · all sources current" : "";
+  return { text: label + (overdue ? ` · no refresh since (${ageText(snapshot!.refreshedAt, now!)})` : "") + suffix, failures, overdue };
+}
+
+/* ---------- Leads (#269) ---------- */
+
+/** One Messenger conversation that is new or waiting for a reply. */
+export interface LeadRow { name: string; topic: string; at: string; status: string }
+
+/**
+ * Open Messenger conversations as the dashboard API returns them, read live
+ * from the inquiries database on every load (never from the snapshot).
+ * `newCount` is conversations with an unread message, `waitingCount` those
+ * marked "Needs reply", and `waitingSince` the oldest unanswered message.
+ */
+export interface LeadsValue { newCount: number; waitingCount: number; waitingSince: string | null; conversations: LeadRow[]; sourceUrl: string }
+
+/** Studio page the Leads panel links to. */
+export const MESSENGER_URL = "/admin/inbox";
+
+/** The leads section, or the "Not configured" stand-in when the API sent none. */
+export const leadsSection = (leads: Section | null | undefined): Section => leads ?? { value: null, updatedAt: null, error: "Not configured" };
+
+/** Chip text for the Leads panel: "2 new · 1 waiting", or "None open" when both are a confirmed zero. */
+export function leadsSummary(leads: Section): string {
+  const fresh = num(field(leads.value, "newCount"));
+  const waiting = num(field(leads.value, "waitingCount"));
+  if (fresh === null || waiting === null) return "Count unavailable";
+  return fresh + waiting === 0 ? "None open" : [fresh ? `${fresh} new` : "", waiting ? `${waiting} waiting` : ""].filter(Boolean).join(" · ");
 }
 
 /* ---------- Today line ---------- */
@@ -169,10 +210,12 @@ export interface TodayItem { text: string; tone: Tone; url: string | null }
 /**
  * Up to five things that need the owner today, most urgent first: sites down,
  * overdue tasks, tasks due today, the next timed event today or tomorrow,
- * emails to answer, then Worker errors. A failed source shows a grey
- * "not connected" item rather than disappearing.
+ * new leads, emails to answer, then Worker errors. A failed source shows a
+ * grey "not connected" item rather than disappearing. `leads` (#269) is the
+ * live Messenger read; when it is absent or failed, no lead item is shown
+ * (the Leads panel carries the note), so it never takes a slot from a known item.
  */
-export function todayItems(snapshot: DashboardSnapshot | null, now: Date): TodayItem[] {
+export function todayItems(snapshot: DashboardSnapshot | null, now: Date, leads?: Section | null): TodayItem[] {
   const items: TodayItem[] = [];
   const tasks = section(snapshot, "tasks");
   const calendar = section(snapshot, "calendar");
@@ -212,6 +255,9 @@ export function todayItems(snapshot: DashboardSnapshot | null, now: Date): Today
       items.push({ text: `${isToday ? "" : "Tomorrow "}${timeText(next.at!.date)} · ${str(next.event.title)}`, tone: "ok", url: safeUrl(next.event.url) });
     }
   }
+
+  const newLeads = leads && !leads.error ? num(field(leads.value, "newCount")) ?? 0 : 0;
+  if (newLeads > 0) items.push({ text: newLeads === 1 ? "1 new lead" : `${newLeads} new leads`, tone: "warn", url: MESSENGER_URL });
 
   if (mail.error) items.push({ text: "Gmail not connected", tone: "quiet", url: "https://mail.google.com/" });
   else {
@@ -324,7 +370,8 @@ export function siteHealthSummary(cloud: Section): string {
   return unchecked ? `${up} up · ${unchecked} not checked` : `${up} up`;
 }
 
-export interface NextUpRow { title: string; url: string | null; at: string; category: string }
+/** `status` is the Notion status of a task (#269); empty for calendar events. */
+export interface NextUpRow { title: string; url: string | null; at: string; category: string; status: string }
 
 /**
  * Tasks due and upcoming events together, soonest first (overdue tasks lead),
@@ -337,8 +384,8 @@ export function nextUpRows(snapshot: DashboardSnapshot | null, now: Date): NextU
     const date = toDate(at);
     return Boolean(date) && (date!.dateOnly ? dayKey(date!.date) >= today : date!.date > now);
   };
-  const tasks = list(field(section(snapshot, "tasks").value, "tasks")).map((task) => ({ title: str(task.title), url: safeUrl(task.url), at: str(task.due), category: str(task.source) || "Task" }));
-  const events = list(field(section(snapshot, "calendar").value, "events")).map((event) => ({ title: str(event.title), url: safeUrl(event.url), at: str(event.at), category: str(event.category) || "Event" })).filter((event) => upcoming(event.at));
+  const tasks = list(field(section(snapshot, "tasks").value, "tasks")).map((task) => ({ title: str(task.title), url: safeUrl(task.url), at: str(task.due), category: str(task.source) || "Task", status: str(task.status) }));
+  const events = list(field(section(snapshot, "calendar").value, "events")).map((event) => ({ title: str(event.title), url: safeUrl(event.url), at: str(event.at), category: str(event.category) || "Event", status: "" })).filter((event) => upcoming(event.at));
   return [...tasks, ...events]
     .filter((row) => toDate(row.at))
     .sort((a, b) => toDate(a.at)!.date.getTime() - toDate(b.at)!.date.getTime())
@@ -361,4 +408,57 @@ export function projectFilters(rows: ActivityRow[]): { value: string; label: str
   for (const row of rows) counts.set(row.project, (counts.get(row.project) ?? 0) + 1);
   const projects = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name, count]) => ({ value: name, label: name, count }));
   return [{ value: "", label: "All", count: rows.length }, ...projects];
+}
+
+/* ---------- Activity grid and week comparison (#269) ---------- */
+
+/** One day of the activity grid; `count` is null for days that have not happened yet. */
+export interface GridDay { date: string; count: number | null; level: 0 | 1 | 2 | 3 | 4 }
+
+/**
+ * The saved 13 weeks of daily activity counts as Sunday-to-Saturday columns,
+ * for the grid in Recent progress. `level` shades a day relative to the
+ * busiest one (0 is none, 4 the busiest quarter). `summary` is the text
+ * equivalent read to screen readers. Null when the snapshot has no daily
+ * counts, so the page shows nothing rather than an empty grid.
+ */
+export function activityGrid(snapshot: DashboardSnapshot | null): { weeks: GridDay[][]; total: number; activeDays: number; summary: string } | null {
+  const days = list(field(section(snapshot, "activity").value, "days")).filter((day) => DATE_ONLY.test(str(day.date)));
+  if (!days.length) return null;
+  const max = Math.max(1, ...days.map((day) => num(day.count) ?? 0));
+  const cells: GridDay[] = days.map((day) => {
+    const count = num(day.count);
+    return { date: str(day.date), count, level: (!count ? 0 : Math.min(4, Math.ceil((count / max) * 4))) as GridDay["level"] };
+  });
+  const weeks: GridDay[][] = [];
+  for (let index = 0; index < cells.length; index += 7) weeks.push(cells.slice(index, index + 7));
+  const past = cells.filter((day) => day.count !== null);
+  const total = past.reduce((sum, day) => sum + (day.count ?? 0), 0);
+  const activeDays = past.filter((day) => (day.count ?? 0) > 0).length;
+  const busiest = past.reduce<GridDay | null>((best, day) => ((day.count ?? 0) > (best?.count ?? 0) ? day : best), null);
+  const summary = `${total} ${total === 1 ? "item" : "items"} on ${activeDays} of ${past.length} days over ${weeks.length} weeks`
+    + (busiest ? `; busiest day ${dateText(busiest.date)} with ${busiest.count}` : "");
+  return { weeks, total, activeDays, summary };
+}
+
+/**
+ * Activity in the last 7 days against the 7 before, from the saved daily
+ * counts, in the owner's time zone. Null when the counts are missing.
+ */
+export function weekTrend(snapshot: DashboardSnapshot | null, now: Date): { thisWeek: number; lastWeek: number; text: string } | null {
+  const days = list(field(section(snapshot, "activity").value, "days"));
+  if (!days.length) return null;
+  const counts = new Map(days.map((day) => [str(day.date), num(day.count) ?? 0]));
+  const noon = new Date(`${dayKey(now)}T12:00:00Z`).getTime();
+  const sum = (from: number) => Array.from({ length: 7 }, (_, index) => counts.get(new Date(noon - (from + index) * DAY_MS).toISOString().slice(0, 10)) ?? 0).reduce((a, b) => a + b, 0);
+  const thisWeek = sum(0);
+  const lastWeek = sum(7);
+  const change = thisWeek - lastWeek;
+  return { thisWeek, lastWeek, text: `${thisWeek} in the last 7 days · ${lastWeek} the week before${change ? ` (${change > 0 ? "up" : "down"} ${Math.abs(change)})` : " (no change)"}` };
+}
+
+/** "5,120 requests in 24 h", or "" when the site has no Worker analytics. */
+export function requestsText(site: Record<string, unknown>): string {
+  const requests = num(site.requests);
+  return requests === null ? "" : `${requests.toLocaleString("en-US")} request${requests === 1 ? "" : "s"} in 24 h`;
 }
