@@ -156,7 +156,23 @@ test("portfolio cards and actions use the shared glass and focus treatments", ()
   assert.match(css, /--glass:rgba\(/);
   assert.match(css, /\.project\{[^}]*linear-gradient/);
   assert.match(css, /\.project:hover\{[^}]*translateY\(-5px\)/);
-  assert.match(css, /\.button\{[^}]*border-radius:999px/);
+  // Buttons are pills through the shared shape scale (#280).
+  assert.match(css, /--radius-pill:999px/);
+  assert.match(css, /\.button\{[^}]*border-radius:var\(--radius-pill\)/);
   assert.match(css, /prefers-reduced-motion:reduce/);
   assert.match(css, /a:focus-visible,button:focus-visible,summary:focus-visible/);
+});
+
+/** The approved shape scale and heading font (#280): one radius per role, Georgia for headings. */
+test('the shape scale and Georgia headings come from shared variables (#280)', async () => {
+  const css = await readFile(new URL('../static-source/assets/site.css', import.meta.url), 'utf8');
+  const redesign = await readFile(new URL('../static-source/assets/redesign.css', import.meta.url), 'utf8');
+  for (const token of ['--radius-ctl:8px', '--radius-card:20px', '--radius-pill:999px']) assert.ok(css.includes(token), token);
+  assert.match(css, /--serif:Georgia/);
+  assert.doesNotMatch(css, /--serif:var\(--font\)/, 'nothing resets the serif to Avenir');
+  for (const h of ['h1', 'h2', 'h3']) assert.match(css, new RegExp(`(^|[}\\s])${h}\\{font-family:var\\(--serif\\)`), `${h} uses the serif`);
+  assert.match(redesign, /--rd-display:Georgia/);
+  for (const sel of ['\\.sp-button', '\\.inquiry-field input,\\.inquiry-field select,\\.inquiry-field textarea', '\\.creator-page \\.post-dialog']) {
+    assert.match(css, new RegExp(`${sel}\\{[^}]*border-radius:var\\(--radius-(pill|ctl|card)\\)`), sel);
+  }
 });

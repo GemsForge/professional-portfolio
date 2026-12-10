@@ -34,7 +34,7 @@ html:has(.studio-app){scroll-padding-top:72px}
 /* Portfolio links (lib/site-nav.ts): the owner's way back to the public site, before the theme toggle.
    Below 1280px they take their own slim row; on phones that row scrolls sideways instead of wrapping. */
 .studio-site-links ul{display:flex;align-items:center;gap:2px;margin:0;padding:0;list-style:none}
-.studio-site-links a{display:inline-flex;align-items:center;min-height:40px;padding:0 10px;border-radius:6px;color:var(--studio-on-muted);font-size:14px;font-weight:600;text-decoration:none;white-space:nowrap}
+.studio-site-links a{display:inline-flex;align-items:center;min-height:40px;padding:0 10px;border-radius:var(--radius-ctl);color:var(--studio-on-muted);font-size:14px;font-weight:600;text-decoration:none;white-space:nowrap}
 .studio-site-links a:hover{background:rgba(255,255,255,.08);color:var(--studio-on)}
 /* Static pages: theme.js puts its toggle in this slot (React pages render <ThemeToggle /> in its place). */
 .studio-topbar-theme{display:flex;align-items:center}
