@@ -33,6 +33,7 @@ import {
   statusTone,
 } from "@/lib/owner-dashboard";
 import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
+import { timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
 import { requestJson } from "@/lib/homepage-content";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 
@@ -128,16 +129,18 @@ function HostCell({ host, platform, kind }: { host: string; platform: string; ki
 /**
  * Device ↔ cloud sync (#300): what the Mac's reporter last saw: git repositories
  * with uncommitted, unpushed or behind work, each sync client's pending and
- * failed files, and configured workbooks whose local copy differs from the cloud.
- * Only items that need attention are listed. A report over an hour old is stale.
+ * failed files, and (cloud-side, from the Google tick) whether the GemsForge Time Log
+ * is behind. Repositories are listed only when they need attention. A Mac report
+ * over an hour old is stale.
  */
-function DeviceSyncPanel({ part, now }: { part: Section; now: Date }) {
+function DeviceSyncPanel({ part, timeLog, now }: { part: Section; timeLog: Section; now: Date }) {
   const report = part.value as DeviceReport | null;
   const stale = devicesStale(part, now);
   const repos = (report?.repos ?? []).filter((repo) => repo.error || repo.uncommitted || repo.unpushed || repo.behind);
   const providers = report?.providers ?? [];
-  const books = (report?.workbooks ?? []).filter((book) => book.status !== "same");
-  const issues = repos.length + providers.filter((p) => p.failed || p.pending).length + books.length;
+  const log = timeLog.value as TimeLogValue | null;
+  const logTone = log ? timeLogTone(log, now) : null;
+  const issues = repos.length + providers.filter((p) => p.failed || p.pending).length + (logTone && logTone !== "ok" ? 1 : 0);
   const summary = !report ? (part.error === "Not set up" ? "Not set up" : "Unavailable") : stale ? "Stale" : issues ? `${issues} to sync` : "All synced";
   const age = part.updatedAt ? `Reported by ${report?.device ?? "the Mac"} · ${ageText(part.updatedAt, now)}` : "";
   return (
@@ -145,6 +148,14 @@ function DeviceSyncPanel({ part, now }: { part: Section; now: Date }) {
       <div className="dash-panel-head">
         <h2 id="dash-devices-heading">Device ↔ cloud sync</h2>
         <span className={!report || stale ? "dash-chip dash-chip-quiet" : issues ? "dash-chip dash-chip-warn" : "dash-chip"}>{summary}</span>
+      </div>
+      {/* Time Log behind (#300): read from the Sheet by the Worker, so it shows without the Mac reporter. */}
+      <div className="dash-timelog">
+        <span className="dash-item-title">{log?.sheetUrl ? <a href={log.sheetUrl} target="_blank" rel="noopener noreferrer">GemsForge Time Log<span className="visually-hidden"> (opens in a new tab)</span></a> : "GemsForge Time Log"}</span>
+        <span className="dash-meta">
+          {log ? <span className={`dash-tag dash-status-${logTone === "bad" ? "blocked" : logTone === "warn" ? "active" : "other"}`}>{logTone === "ok" ? "Up to date" : logTone === "bad" ? "Over a week behind" : "Behind"}</span> : <span className="dash-tag dash-status-other">{timeLog.error ? "Unavailable" : "Not read yet"}</span>}
+          {log ? <span className="dash-muted">Last logged {log.lastLogged ? dateText(log.lastLogged) : "never"}{log.lastCommitDay ? ` · last commit ${dateText(log.lastCommitDay)}` : ""}{log.weeklyNote ? ` · Weekly: ${log.weeklyNote}` : ""}</span> : null}
+        </span>
       </div>
       {!report ? <p className="dash-empty">{part.error === "Not set up" ? "The Mac reporter has not sent a report yet. See Device sync setup in the refresh docs." : "The last device report could not be read."}</p> : (
         <>
@@ -171,15 +182,6 @@ function DeviceSyncPanel({ part, now }: { part: Section; now: Date }) {
                   {provider.failed === 0 && provider.pending === 0 ? <span className="dash-tag dash-status-other">Synced</span> : null}
                   {provider.failed === null && provider.pending === null ? <span className="dash-tag dash-status-other">Unknown</span> : null}
                   {provider.note ? <span className="dash-muted">{provider.note}</span> : null}
-                </span>
-              </li>
-            ))}
-            {books.map((book) => (
-              <li key={book.name}>
-                <span className="dash-item-title">{book.name}</span>
-                <span className="dash-meta">
-                  <span className={book.status === "differs" ? "dash-tag dash-status-active" : "dash-tag dash-status-blocked"}>{book.status === "differs" ? "Differs from cloud" : book.status === "missing" ? "Missing" : "Unknown"}</span>
-                  {book.note ? <span className="dash-muted">{book.note}</span> : null}
                 </span>
               </li>
             ))}
@@ -607,7 +609,7 @@ export function OwnerDashboard() {
         </div>
         {/* Status of the running sites and the work folders: reference panels beside the main lists. */}
         <div className="dash-aside">
-          <DeviceSyncPanel part={devicesData ?? { value: null, updatedAt: null, error: "Not set up" }} now={now} />
+          <DeviceSyncPanel part={devicesData ?? { value: null, updatedAt: null, error: "Not set up" }} timeLog={section(snapshot, "timeLog")} now={now} />
           {/* Leads (#269): open Messenger conversations, read live with every load. */}
           <Panel id="dash-leads" title="Leads" summary={summaryFor(leads, leadsSummary(leads))} summaryTone={leads.error ? "warn" : num(field(leads.value, "newCount")) ? "warn" : undefined}
             part={leads} name="Messenger">

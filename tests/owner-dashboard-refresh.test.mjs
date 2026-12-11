@@ -781,7 +781,7 @@ test('#300 device sync: the ingest route takes only the device token, validates 
   const report = { device: 'Test Mac', generatedAt: '2026-12-07T14:50:00Z', extra: 'dropped',
     repos: [{ name: 'lantern', branch: 'main', uncommitted: 2, unpushed: 1, behind: 0, error: '' }],
     providers: [{ name: 'OneDrive', pending: 3, failed: 1, note: '' }, { name: 'iCloud Drive', pending: null, failed: null, note: 'Folder not found on this Mac' }],
-    workbooks: [{ name: 'Budget', status: 'differs', note: 'Local copy is newer' }, { name: 'Odd', status: 'weird', note: '' }] };
+    workbooks: [{ name: 'Budget', status: 'differs', note: '' }] };
   const post = (headers, body = report) => ownerDashboardRequest(new Request(site + DEVICE_SYNC_API, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) }), env, NOW);
 
   assert.equal((await post({})).status, 401, 'no token');
@@ -797,7 +797,7 @@ test('#300 device sync: the ingest route takes only the device token, validates 
   const saved = env.BUCKET.json(DEVICES_KEY);
   assert.equal(saved.receivedAt, NOW.toISOString());
   assert.equal(saved.report.extra, undefined, 'unknown fields are dropped');
-  assert.deepEqual(saved.report.workbooks.map((b) => b.status), ['differs', 'unknown']);
+  assert.equal(saved.report.workbooks, undefined, 'the dropped Excel check is not stored');
 
   const view = await (await ownerDashboardRequest(new Request(site + '/api/owner-dashboard', { headers: owner }), env, NOW)).json();
   assert.equal(view.devices.value.repos[0].unpushed, 1);
@@ -806,16 +806,34 @@ test('#300 device sync: the ingest route takes only the device token, validates 
   assert.equal((await ownerDashboardRequest(new Request(site + DEVICE_SYNC_API, { method: 'POST', body: '{}', headers: { Authorization: `Bearer ${TOKEN}` } }), envWith(), NOW)).status, 503, 'no Worker token: not set up');
 });
 
-test('#300 device sync reporter: workbooks compare local and cloud copies by content', async () => {
-  const { workbookStatus } = await import('../scripts/device-sync-reporter.mjs');
-  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const dir = mkdtempSync(join(tmpdir(), 'wb-'));
-  try {
-    writeFileSync(join(dir, 'a.xlsx'), 'one'); writeFileSync(join(dir, 'b.xlsx'), 'one'); writeFileSync(join(dir, 'c.xlsx'), 'two');
-    assert.equal(workbookStatus({ name: 'Same', local: join(dir, 'a.xlsx'), cloud: join(dir, 'b.xlsx') }).status, 'same');
-    assert.equal(workbookStatus({ name: 'Diff', local: join(dir, 'a.xlsx'), cloud: join(dir, 'c.xlsx') }).status, 'differs');
-    assert.deepEqual(workbookStatus({ name: 'Gone', local: join(dir, 'a.xlsx'), cloud: join(dir, 'none.xlsx') }), { name: 'Gone', status: 'missing', note: 'Cloud copy not found' });
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+test('#300 Time Log behind: newest logged day from Blocks and Manual log, the Weekly note, and the tone against the newest commit', async () => {
+  const { newestLogDate, sheetDay, timeLogTone } = await import('../lib/owner-dashboard-status.ts');
+  assert.equal(sheetDay('12/9/2026'), '2026-12-09');
+  assert.equal(newestLogDate([['GemsForge Time Log'], ['Date', 'Project', 'Est. hours'], ['2026-12-03', 'Lantern', '2'], ['2026-12-05', 'Lantern', '1'], ['', '', '']]), '2026-12-05');
+  assert.equal(newestLogDate([['No dates here']]), '');
+  const now = new Date('2026-12-10T17:00:00Z');
+  assert.equal(timeLogTone({ lastLogged: '2026-12-09', lastCommitDay: '2026-12-09' }, now), 'ok');
+  assert.equal(timeLogTone({ lastLogged: '2026-12-09', lastCommitDay: '2026-12-10' }, now), 'warn', 'older than the newest commit');
+  assert.equal(timeLogTone({ lastLogged: '2026-12-07', lastCommitDay: '' }, now), 'warn', 'over 2 days');
+  assert.equal(timeLogTone({ lastLogged: '2026-12-02', lastCommitDay: '' }, now), 'bad', 'over 7 days');
+  assert.equal(timeLogTone({ lastLogged: '', lastCommitDay: '' }, now), 'bad');
+});
+
+test('#300 Time Log behind: the Google tick reads the three tabs in one request and joins the GitHub tick\'s newest commit day', async () => {
+  const { loadTimeLogStatus, loadLastCommitDay } = await import('../lib/owner-dashboard-status.ts');
+  const { Budget } = await import('../lib/owner-dashboard-sources.ts');
+  const urls = [];
+  const fetcher = async (url) => {
+    urls.push(url);
+    if (url.includes('values:batchGet')) return Response.json({ valueRanges: [
+      { values: [['Date', 'Est. hours'], ['2026-12-04', '1']] },
+      { values: [['Manual log'], ['Date', 'Note'], ['12/8/2026', 'call']] },
+      { values: [['Weekly'], ['Updated Dec 8, 2026']] },
+    ] });
+    return Response.json([{ commit: { author: { date: '2026-12-10T03:00:00Z' } } }]);
+  };
+  const log = await loadTimeLogStatus(fetcher, new Budget(10), 'token', 'sheet-id');
+  assert.deepEqual([log.lastBlocks, log.lastManual, log.lastLogged, log.weeklyNote], ['2026-12-04', '2026-12-08', '2026-12-08', 'Updated Dec 8, 2026']);
+  assert.equal(urls.length, 1);
+  assert.equal(await loadLastCommitDay(fetcher, new Budget(10), { GITHUB_TOKEN: 'g-test' }, ['example-org/lantern']), '2026-12-09', 'commit day in New York time');
 });

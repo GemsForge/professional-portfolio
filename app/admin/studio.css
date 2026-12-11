@@ -901,3 +901,5 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-cal-free{margin:0;font-size:12px}
 /* Device sync rows (#300): repository, sync client or workbook name. */
 .dash-item-title{font-size:15px;font-weight:700;overflow-wrap:anywhere}
+/* Time Log behind row (#300), above the Mac report. */
+.dash-timelog{display:grid;gap:2px;padding-bottom:6px;border-bottom:1px solid var(--line)}

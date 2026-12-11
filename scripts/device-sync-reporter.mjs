@@ -7,15 +7,13 @@
  * dashboard's owner-only ingest route, `POST /api/owner-dashboard/devices`,
  * with `Authorization: Bearer <token>`. It only reads; it never commits,
  * pushes, pulls or changes a sync client. File names and paths stay on the
- * Mac: the report carries repository folder names, counts, and the workbook
- * names from the config file.
+ * Mac: the report carries repository folder names, branches and counts.
  *
  * Config: ~/.config/gemsforge/device-sync.json (override with DEVICE_SYNC_CONFIG)
  *   {
  *     "endpoint": "https://<site>/api/owner-dashboard/devices",
  *     "reposRoot": "~/GitRepositories",          // optional, this is the default
- *     "fetch": true,                              // `git fetch` before counting "behind"
- *     "workbooks": [{ "name": "Budget", "local": "~/Documents/Budget.xlsx", "cloud": "~/Library/CloudStorage/OneDrive-Personal/Budget.xlsx" }]
+ *     "fetch": true                               // `git fetch` before counting "behind"
  *   }
  * Token: DEVICE_SYNC_TOKEN, else the macOS Keychain item "gemsforge-device-sync"
  * (`security add-generic-password -s gemsforge-device-sync -a "$USER" -w`).
@@ -23,8 +21,7 @@
  * `--dry-run` prints the report instead of sending it.
  */
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -138,25 +135,6 @@ function parseCounts(name, text, checked) {
   return { name, pending, failed, note: `${checked} recent file${checked === 1 ? '' : 's'} checked` };
 }
 
-/** SHA-256 of a file, or null when it cannot be read (for example a cloud placeholder not downloaded). */
-const hashOf = (path) => { try { return createHash('sha256').update(readFileSync(path)).digest('hex'); } catch { return null; } };
-
-/**
- * A configured workbook: `same` when the local and cloud copies have the same
- * bytes, `differs` when they do not (the note says which is newer), `missing`
- * when either file is absent, `unknown` when one cannot be read.
- */
-export function workbookStatus({ name, local, cloud }) {
-  const label = name || basename(local || cloud || 'Workbook');
-  const [a, b] = [expand(local ?? ''), expand(cloud ?? '')];
-  if (!local || !cloud || !existsSync(a) || !existsSync(b)) return { name: label, status: 'missing', note: !local || !existsSync(a) ? 'Local copy not found' : 'Cloud copy not found' };
-  const [ha, hb] = [hashOf(a), hashOf(b)];
-  if (!ha || !hb) return { name: label, status: 'unknown', note: 'A copy could not be read (not downloaded?)' };
-  if (ha === hb) return { name: label, status: 'same', note: '' };
-  const newer = statSync(a).mtimeMs >= statSync(b).mtimeMs ? 'Local copy is newer' : 'Cloud copy is newer';
-  return { name: label, status: 'differs', note: newer };
-}
-
 /** Builds the full report. */
 export async function buildReport(config, now = new Date()) {
   const repos = [];
@@ -167,7 +145,6 @@ export async function buildReport(config, now = new Date()) {
     device: (config.device ?? hostname().replace(/\.local$/, '')).slice(0, 80),
     generatedAt: now.toISOString(),
     repos, providers,
-    workbooks: (config.workbooks ?? []).map(workbookStatus),
   };
 }
 
@@ -187,7 +164,7 @@ async function main() {
   if (!secret) throw new Error('No device sync token: set DEVICE_SYNC_TOKEN or the Keychain item gemsforge-device-sync.');
   const response = await fetch(config.endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` }, body: JSON.stringify(report) });
   if (!response.ok) throw new Error(`The dashboard answered ${response.status}: ${(await response.text()).slice(0, 200)}`);
-  console.log(`Sent at ${report.generatedAt}: ${report.repos.length} repositories, ${report.providers.length} sync clients, ${report.workbooks.length} workbooks.`);
+  console.log(`Sent at ${report.generatedAt}: ${report.repos.length} repositories, ${report.providers.length} sync clients.`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main().catch((error) => { console.error(error.message); process.exit(1); });

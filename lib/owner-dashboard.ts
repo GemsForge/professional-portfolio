@@ -20,8 +20,8 @@ export const OWNER_DASHBOARD_API = "/api/owner-dashboard";
 /** Dates and "today" use the owner's time zone, as the Apps Script page did. */
 export const DASHBOARD_TIME_ZONE = "America/New_York";
 
-/** `goals`, `devtime`, `hosted`, `drive`, `notionPages` and `recaps` are the status panels (#300). */
-export const SECTION_NAMES = ["projects", "tasks", "calendar", "mail", "cloudflare", "documents", "activity", "goals", "devtime", "hosted", "drive", "notionPages", "recaps"] as const;
+/** `goals`, `devtime`, `hosted`, `drive`, `notionPages` `recaps` and `timeLog` (Time Log behind) are the status panels (#300). */
+export const SECTION_NAMES = ["projects", "tasks", "calendar", "mail", "cloudflare", "documents", "activity", "goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog"] as const;
 export type SectionName = (typeof SECTION_NAMES)[number];
 /**
  * Status panels (#300). Until their first refresh they are absent from older
@@ -29,7 +29,7 @@ export type SectionName = (typeof SECTION_NAMES)[number];
  * them does not report six "sources need attention" on every existing snapshot.
  * Their panels still show "not set up" while absent.
  */
-export const STATUS_SECTIONS: readonly SectionName[] = ["goals", "devtime", "hosted", "drive", "notionPages", "recaps"];
+export const STATUS_SECTIONS: readonly SectionName[] = ["goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog"];
 
 export interface Section {
   value: unknown;

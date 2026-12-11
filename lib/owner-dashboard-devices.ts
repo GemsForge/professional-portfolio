@@ -27,10 +27,8 @@ const MAX_BODY = 64 * 1024;
 export interface RepoStatus { name: string; branch: string; uncommitted: number; unpushed: number; behind: number; error: string }
 /** One sync client (Google Drive for desktop, iCloud Drive, OneDrive). Counts are null when unknown. */
 export interface SyncProvider { name: string; pending: number | null; failed: number | null; note: string }
-/** One configured Excel workbook: whether the local copy matches its cloud copy. */
-export interface WorkbookStatus { name: string; status: "same" | "differs" | "missing" | "unknown"; note: string }
 /** A validated report from the Mac. */
-export interface DeviceReport { device: string; generatedAt: string; repos: RepoStatus[]; providers: SyncProvider[]; workbooks: WorkbookStatus[] }
+export interface DeviceReport { device: string; generatedAt: string; repos: RepoStatus[]; providers: SyncProvider[] }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown, max = 200) => (typeof value === "string" ? value.trim().slice(0, max) : "");
@@ -50,11 +48,6 @@ export function validateDeviceReport(raw: unknown): { ok: true; report: DeviceRe
       generatedAt: new Date(generatedAt).toISOString(),
       repos: rows(raw.repos, 200).map((repo) => ({ name: text(repo.name, 120), branch: text(repo.branch, 120), uncommitted: count(repo.uncommitted), unpushed: count(repo.unpushed), behind: count(repo.behind), error: text(repo.error) })).filter((repo) => repo.name),
       providers: rows(raw.providers, 10).map((provider) => ({ name: text(provider.name, 60), pending: maybeCount(provider.pending), failed: maybeCount(provider.failed), note: text(provider.note) })).filter((provider) => provider.name),
-      workbooks: rows(raw.workbooks, 50).map((book) => ({
-        name: text(book.name, 120),
-        status: (["same", "differs", "missing", "unknown"] as const).find((value) => value === book.status) ?? "unknown",
-        note: text(book.note),
-      })).filter((book) => book.name),
     },
   };
 }

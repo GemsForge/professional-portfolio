@@ -525,3 +525,73 @@ export async function loadRecaps(fetcher: Fetcher, budget: Budget, token: string
   }
   return { recaps: latestRecaps(messages, now), scanned: ids.length, sourceUrl: "https://mail.google.com/mail/u/0/#sent" };
 }
+
+/* ---------- Time Log behind (#300) ---------- */
+
+/** What the "GemsForge Time Log" Sheet says about how current the business log is. */
+export interface TimeLogValue {
+  /** Newest `YYYY-MM-DD` in the Blocks and Manual log tabs ("" when none). */
+  lastBlocks: string; lastManual: string; lastLogged: string;
+  /** The "Updated …" note on the Weekly tab, as written ("" when missing). */
+  weeklyNote: string;
+  /** Newest day with a commit in a mapped repository, saved by the GitHub tick ("" before the first read). */
+  lastCommitDay: string;
+  sheetUrl: string;
+}
+
+/** A Sheet date cell as `YYYY-MM-DD`: ISO dates and US `M/D/YYYY` are read; anything else is "". */
+export function sheetDay(cell: string): string {
+  const text = cell.trim();
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+  return us ? `${us[3]}-${us[1].padStart(2, "0")}-${us[2].padStart(2, "0")}` : "";
+}
+
+/** Newest date in a tab's "Date" column; the header is the first of the top 5 rows that has one. */
+export function newestLogDate(rows: unknown[][]): string {
+  const headerAt = rows.slice(0, 5).findIndex((row) => row.some((cell) => String(cell ?? "").trim() === "Date"));
+  if (headerAt < 0) return "";
+  const column = rows[headerAt].findIndex((cell) => String(cell ?? "").trim() === "Date");
+  return rows.slice(headerAt + 1).map((row) => sheetDay(String(row[column] ?? ""))).filter(Boolean).sort().at(-1) ?? "";
+}
+
+/**
+ * Reads the Blocks, Manual log and Weekly tabs in one batch request and
+ * returns the newest logged dates and the Weekly "Updated …" note.
+ * `lastCommitDay` is filled in by the refresh from the GitHub tick.
+ */
+export async function loadTimeLogStatus(fetcher: Fetcher, budget: Budget, token: string, sheetId: string): Promise<Omit<TimeLogValue, "lastCommitDay">> {
+  const ranges = ["'Blocks'!A1:J5000", "'Manual log'!A1:J5000", "'Weekly'!A1:J40"].map((range) => `ranges=${encodeURIComponent(range)}`).join("&");
+  const result = await googleJson(fetcher, budget, `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sheetId)}/values:batchGet?${ranges}&valueRenderOption=FORMATTED_VALUE`, token);
+  const tabs = (Array.isArray(result.valueRanges) ? result.valueRanges : []).map((range) => (Array.isArray(pick(range, "values")) ? pick(range, "values") as unknown[][] : []));
+  const [blocks = [], manual = [], weekly = []] = tabs;
+  const lastBlocks = newestLogDate(blocks);
+  const lastManual = newestLogDate(manual);
+  const weeklyNote = weekly.flat().map((cell) => String(cell ?? "").trim()).find((cell) => /^updated\b/i.test(cell)) ?? "";
+  return { lastBlocks, lastManual, lastLogged: [lastBlocks, lastManual].sort().at(-1) ?? "", weeklyNote: weeklyNote.slice(0, 120), sheetUrl: `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/edit` };
+}
+
+/** Newest commit day (owner time zone) across the mapped repositories: one request each, newest commit only. */
+export async function loadLastCommitDay(fetcher: Fetcher, budget: Budget, env: SourceEnv, repos: string[]): Promise<string> {
+  let newest = "";
+  for (const repo of repos) {
+    const list = await request(fetcher, budget, `https://api.github.com/repos/${repo}/commits?per_page=1`, githubToken(env, repo.split("/")[0]), { headers: { Accept: "application/vnd.github+json" } });
+    const at = Array.isArray(list) ? pick(list[0], "commit", "author", "date") : undefined;
+    if (typeof at === "string" && !Number.isNaN(Date.parse(at))) { const day = dayKey(new Date(at)); if (day > newest) newest = day; }
+  }
+  return newest;
+}
+
+/**
+ * How far behind the business log is: `bad` (red) when the newest logged day
+ * is more than 7 days old or there is none, `warn` (amber) when it is older than
+ * the newest commit day or more than 2 days old, else `ok`.
+ */
+export function timeLogTone(value: Pick<TimeLogValue, "lastLogged" | "lastCommitDay">, now: Date): "ok" | "warn" | "bad" {
+  if (!value.lastLogged) return "bad";
+  const age = Math.round((Date.parse(`${dayKey(now)}T12:00:00Z`) - Date.parse(`${value.lastLogged}T12:00:00Z`)) / DAY_MS);
+  if (age > 7) return "bad";
+  if (age > 2 || (value.lastCommitDay && value.lastLogged < value.lastCommitDay)) return "warn";
+  return "ok";
+}

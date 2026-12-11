@@ -37,7 +37,7 @@ import {
   type CompletedTask, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
 } from "./owner-dashboard-sources.ts";
 import {
-  composeGoals, loadCommitDevTime, loadGoalRows, loadHosted, loadMilestones, loadNotionPages, loadRecaps, loadRecentDrive, loadTimeLog, parseMilestone, writeBackGoals,
+  composeGoals, loadCommitDevTime, loadGoalRows, loadHosted, loadMilestones, loadNotionPages, loadRecaps, loadRecentDrive, loadLastCommitDay, loadTimeLog, loadTimeLogStatus, parseMilestone, writeBackGoals,
   type GoalRow, type MilestoneProgress,
 } from "./owner-dashboard-status.ts";
 
@@ -55,6 +55,8 @@ interface WorkerState {
   notion?: { projects: NotionProject[]; completed: CompletedTask[]; goals?: GoalRow[]; goalsNote?: string | null };
   /** Milestone progress for goals (#300), read on the GitHub tick, keyed by milestone URL. */
   milestones?: Record<string, MilestoneProgress>;
+  /** Newest commit day across mapped repositories (#300), for the Time Log behind check. */
+  lastCommitDay?: string;
   /** `staleRepos`: repositories showing counts kept from an earlier run because this one could not read them. */
   github?: GitHubProgress & { error: string | null; staleRepos?: string[] };
   /** Last read of the configuration Sheet (#212): when it last succeeded and the latest error, if any. */
@@ -238,6 +240,12 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     // A failed milestone read still recomposes the goals but keeps the error on the section, so the panel warns (#300).
     if (state.notion?.goals) updates.goals = { value: composeGoals(state.notion.goals, state.milestones ?? {}, now, config.status.goalsBoard, state.notion.goalsNote ?? null), ...(milestoneError ? { error: milestoneError } : {}) };
     else if (milestoneError) updates.goals = { error: milestoneError };
+    // Time Log behind (#300): the newest commit day, compared with the business log on the Google tick.
+    if (config.status.timeLogSheetId) {
+      const repos = [...new Set(config.projects.map((row) => row.GitHubRepo).filter(Boolean))];
+      const newest = await attempt(() => loadLastCommitDay(fetcher, budget, env, repos));
+      if ("value" in newest && newest.value) state.lastCommitDay = newest.value;
+    }
     // Dev time (#300) from commits, only when no Time Log Sheet is set (the Google tick reads that instead).
     if (!config.status.timeLogSheetId) {
       updates.devtime = await attempt(() => loadCommitDevTime(fetcher, budget, env, [...new Set(config.projects.map((row) => row.GitHubRepo).filter(Boolean))], now));
@@ -264,7 +272,12 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
       // Status panels (#300): recent Drive files, sent recaps, and the Time Log Sheet when one is set.
       updates.drive = await withToken([null], (token) => loadRecentDrive(fetcher, budget, token));
       updates.recaps = await withToken([null], (token) => loadRecaps(fetcher, budget, token, now));
-      if (config.status.timeLogSheetId) updates.devtime = await withToken([null], (token) => loadTimeLog(fetcher, budget, token, config.status.timeLogSheetId, now));
+      if (config.status.timeLogSheetId) {
+        updates.devtime = await withToken([null], (token) => loadTimeLog(fetcher, budget, token, config.status.timeLogSheetId, now));
+        // Time Log behind (#300): newest logged days and the Weekly note, joined with the GitHub tick's newest commit day.
+        const log = await withToken([null], (token) => loadTimeLogStatus(fetcher, budget, token, config.status.timeLogSheetId));
+        updates.timeLog = "value" in log ? { value: { ...log.value, lastCommitDay: state.lastCommitDay ?? "" } } : log;
+      }
     } else if (!googleConfigured(env)) {
       // Nothing else writes these sections now, so flag them as stale instead of showing old values as fresh.
       for (const name of ["calendar", "mail", "documents", "drive", "recaps"] as const) updates[name] = { error: GOOGLE_NOT_SET };

@@ -300,11 +300,11 @@ its database, status, due date and link (up to 50).
 
 ## Device sync setup (#300)
 
-The **Device ↔ cloud sync** panel shows what the Mac last reported: git repositories under `~/GitRepositories` with uncommitted files, unpushed commits or commits behind origin; pending or failed uploads in Google Drive for desktop, iCloud Drive and OneDrive; and configured Excel workbooks whose local copy differs from the cloud copy. The Worker can't see the Mac, so `scripts/device-sync-reporter.mjs` sends a report every 15 minutes. A report older than an hour shows as stale.
+The **Device ↔ cloud sync** panel shows what the Mac last reported: git repositories under `~/GitRepositories` with uncommitted files, unpushed commits or commits behind origin; and pending or failed uploads in Google Drive for desktop, iCloud Drive and OneDrive. The Worker can't see the Mac, so `scripts/device-sync-reporter.mjs` sends a report every 15 minutes. A report older than an hour shows as stale.
 
 How it works:
-- The reporter only reads. It runs `git status`, `git fetch --quiet` (turn off with `"fetch": false`) and `git rev-list` per repository. For each cloud folder it finds files changed in the last 7 days (Spotlight) and asks macOS for their upload state (a short Swift check; needs the Xcode command line tools). Workbooks are compared by SHA-256.
-- The report carries repository folder names, branch names, counts and the workbook names you configure. It carries no file names, paths or contents.
+- The reporter only reads. It runs `git status`, `git fetch --quiet` (turn off with `"fetch": false`) and `git rev-list` per repository. For each cloud folder it finds files changed in the last 7 days (Spotlight) and asks macOS for their upload state (a short Swift check; needs the Xcode command line tools).
+- The report carries repository folder names, branch names and counts. It carries no file names, paths or contents.
 - It POSTs to `POST /api/owner-dashboard/devices` with `Authorization: Bearer <token>`. The Worker compares the token with its `DEVICE_SYNC_TOKEN` secret (at least 32 characters) in constant time. It validates the report and saves it to `owner/dashboard/devices.json`. Without the secret the route answers 503 and stores nothing.
 
 Setup (owner, one time):
@@ -314,12 +314,10 @@ Setup (owner, one time):
    ```json
    {
      "endpoint": "https://www.gemsforge.com/api/owner-dashboard/devices",
-     "reposRoot": "~/GitRepositories",
-     "workbooks": [
-       { "name": "Budget", "local": "~/Documents/Budget.xlsx", "cloud": "~/Library/CloudStorage/OneDrive-Personal/Budget.xlsx" }
-     ]
+     "reposRoot": "~/GitRepositories"
    }
    ```
-   What "local copy that differs from the cloud version" should mean for each workbook is still to be confirmed. For now each entry pairs a local file with its copy in the cloud folder.
 4. Try it: `node scripts/device-sync-reporter.mjs --dry-run` prints the report without sending it.
 5. Schedule it: copy `scripts/com.gemsforge.device-sync.plist` to `~/Library/LaunchAgents/`. Replace `NODE_PATH` (from `which node`) and `REPO_PATH`, then run `launchctl load ~/Library/LaunchAgents/com.gemsforge.device-sync.plist`. Logs go to `/tmp/gemsforge-device-sync.log`.
+
+**Time Log behind (#300).** The same panel shows whether the business log, the "GemsForge Time Log" Sheet (the Settings tab's Time Log Sheet ID), is behind. The Worker checks it from the cloud, so it shows without the Mac reporter. On each Cloudflare tick it reads the Blocks, Manual log and Weekly tabs in one Sheets request. It takes the newest Date in Blocks and in Manual log, and the "Updated …" note on Weekly. On each GitHub tick it reads the newest commit of each mapped repository (one request each). The row is amber when the newest logged day is older than the newest commit day or more than 2 days old, and red after 7 days. It shows the last logged date, the last commit day and the Weekly note, and links the Sheet. This replaced the Excel workbook check.
