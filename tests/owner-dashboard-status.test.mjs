@@ -204,3 +204,13 @@ test('not set up, never zero: a missing section says "Not set up" and its chip n
   assert.equal(panelSummary({ value: {}, updatedAt: '2026-12-10T12:00:00Z', error: 'HTTP 500' }, '3 hosted'), 'Last good data');
   assert.equal(panelSummary({ value: { projects: [] }, updatedAt: '2026-12-10T12:00:00Z', error: null }, '0 hosted'), '0 hosted', 'a real, read zero still shows');
 });
+
+test('estimateHours edges: the 2 h gap boundary, chained sessions, duplicates and a lead-in per session', () => {
+  const at = (minutes) => new Date(Date.parse('2026-12-10T10:00:00Z') + minutes * 60_000).toISOString();
+  assert.equal(estimateHours([at(0), at(119)]), 2.48, '1 min under 2 h: one session (119 min + 30 min lead-in)');
+  assert.equal(estimateHours([at(0), at(120)]), 1, 'exactly 2 h: two sessions, each only its lead-in');
+  assert.equal(estimateHours([at(0), at(100), at(200), at(300)]), 5.5, 'gaps under 2 h chain into one 300 min session');
+  assert.equal(estimateHours([at(0), at(0), at(0)]), 0.5, 'duplicate times are one commit');
+  assert.equal(estimateHours([at(0), at(30), at(300), at(330)]), 2, 'two sessions: 30 min + lead-in each');
+  assert.equal(estimateHours(['', 'nope']), 0, 'no valid times: no hours');
+});
