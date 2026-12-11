@@ -355,3 +355,17 @@ test('the handbook reader uses the GemsForge Studio frame and panel layout for t
   assert.match(ownerView, /\{download\}Markdown/);
   assert.match(studioCss, /\.ws-bar-optional\{position:absolute/);
 });
+
+test('phones get readable top-bar labels and the portfolio links inside the Studio menu (#284)', async () => {
+  const nav = renderStudioNav('site-content');
+  const group = nav.match(/<ul class="studio-nav-list studio-nav-portfolio" aria-labelledby="studio-nav-portfolio">(.*?)<\/ul>/)?.[1] ?? '';
+  for (const label of ['Home', 'Projects', 'About', 'Contact', 'Dev Wiki']) assert.match(group, new RegExp(`>${label}</span></a>`), label);
+  assert.ok(nav.indexOf('studio-nav-portfolio') > nav.indexOf('<details class="studio-menu" open>'), 'the group sits inside the phone menu');
+  const shell = await readFile(new URL('../components/studio-shell.css', import.meta.url), 'utf8');
+  const phone = shell.slice(shell.lastIndexOf('@media (max-width:700px)'));
+  assert.match(phone, /\.studio-topbar \.studio-site-links\{display:none\}/);
+  assert.match(phone, /\.studio-topbar-brand span\{position:absolute;width:1px/);
+  assert.match(phone, /\.studio-topbar-actions:empty\{display:none\}/);
+  const menuCss = await readFile(new URL('../components/studio-nav.css', import.meta.url), 'utf8');
+  assert.match(menuCss, /\.studio-nav \.studio-nav-portfolio\{display:none\}/, 'hidden on wider screens, where the top bar shows the links');
+});

@@ -12,6 +12,8 @@
  * - Available and planned tools are separate labelled lists; every planned link
  *   carries a visible "Planned" text chip.
  * - The current page's link has `aria-current="page"`.
+ * - A "Portfolio site" group repeats the top bar's portfolio links; studio-nav.css shows it only
+ *   under 700px, where the top bar drops its links row (#284).
  * - Links for steps of the asset manager carry `data-workspace-step` so that
  *   page can switch panels in place.
  */
@@ -63,6 +65,9 @@ export function renderStudioNavInner(activeId: string): string {
     // The Planned group only appears while some tool is still planned.
     PLANNED_STUDIO_TOOLS.length ? `<p class="studio-nav-heading" id="studio-nav-planned">Planned</p>` : "",
     PLANNED_STUDIO_TOOLS.length ? `<ul class="studio-nav-list" aria-labelledby="studio-nav-planned">${PLANNED_STUDIO_TOOLS.map((tool) => toolLink(tool, activeId)).join("")}</ul>` : "",
+    // Phone copy of the top bar's portfolio links (#284): under 700px the top bar hides its links row, so they live here, two taps away.
+    `<p class="studio-nav-heading studio-nav-portfolio" id="studio-nav-portfolio">Portfolio site</p>`,
+    `<ul class="studio-nav-list studio-nav-portfolio" aria-labelledby="studio-nav-portfolio">${[...SITE_NAV_LINKS, DEV_WIKI_LINK].map(([href, label]) => `<li><a class="studio-nav-link" href="${escapeHtml(href)}"><span class="studio-nav-label">${escapeHtml(label)}</span></a></li>`).join("")}</ul>`,
     `<ul class="studio-nav-list studio-nav-footer">${link("/", "View portfolio", "portfolio", false)}${link("/signout-with-chatgpt?return_to=%2F", "Sign out", "signout", false)}</ul>`,
     `</details>`,
   ].join("");
