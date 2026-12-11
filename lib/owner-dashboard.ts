@@ -502,7 +502,7 @@ export function weekTrend(snapshot: DashboardSnapshot | null, now: Date): { this
 }
 
 /** One day of the Calendar panel (#300). `time` is "9:00 AM – 10:00 AM" or "All day". */
-export interface CalendarDay { day: string; label: string; events: { title: string; time: string; calendar: string; url: string | null; kind: "event" | "task"; status: string }[] }
+export interface CalendarDay { day: string; label: string; events: { title: string; time: string; calendar: string; category: string; url: string | null; kind: "event" | "task"; status: string }[] }
 
 /**
  * The combined Next up and Calendar agenda (#300): the next 7 days grouped by
@@ -525,7 +525,7 @@ export function calendarDays(snapshot: DashboardSnapshot | null, now: Date): Cal
     const time = event.allDay === true ? "All day" : `${timeText(start.date)}${end ? ` – ${timeText(end.date)}` : ""}`;
     const label = key === today ? "Today" : format(new Date(`${key}T12:00:00Z`), { weekday: "long", month: "short", day: "numeric" });
     const day = days.get(key) ?? { day: key, label, events: [] };
-    day.events.push({ title: str(event.title) || "Untitled event", time, calendar: str(event.calendar), url: safeUrl(event.url), kind: "event", status: "" });
+    day.events.push({ title: str(event.title) || "Untitled event", time, calendar: str(event.calendar), category: str(event.category) || "Meeting", url: safeUrl(event.url), kind: "event", status: "" });
     days.set(key, day);
   }
   const taskValue = section(snapshot, "tasks").value;
@@ -537,7 +537,7 @@ export function calendarDays(snapshot: DashboardSnapshot | null, now: Date): Cal
     if (key < today || key > last) continue;
     const label = key === today ? "Today" : format(new Date(`${key}T12:00:00Z`), { weekday: "long", month: "short", day: "numeric" });
     const day = days.get(key) ?? { day: key, label, events: [] };
-    day.events.push({ title: str(task.title) || "Untitled task", time: date.dateOnly ? "Due" : `Due ${timeText(date.date)}`, calendar: str(task.source) || "Task", url: safeUrl(task.url), kind: "task", status: str(task.status) });
+    day.events.push({ title: str(task.title) || "Untitled task", time: date.dateOnly ? "Due" : `Due ${timeText(date.date)}`, calendar: str(task.source) || "Task", category: "Task", url: safeUrl(task.url), kind: "task", status: str(task.status) });
     days.set(key, day);
   }
   return [...days.values()].sort((a, b) => a.day.localeCompare(b.day));
@@ -547,4 +547,17 @@ export function calendarDays(snapshot: DashboardSnapshot | null, now: Date): Cal
 export function requestsText(site: Record<string, unknown>): string {
   const requests = num(site.requests);
   return requests === null ? "" : `${requests.toLocaleString("en-US")} request${requests === 1 ? "" : "s"} in 24 h`;
+}
+
+/**
+ * Colour group for a Notion status (#300), so statuses read apart at a glance:
+ * `done`, `blocked`, `active` (in progress or review), `todo` (not started), or `other`.
+ */
+export function statusTone(status: string): "done" | "blocked" | "active" | "todo" | "other" {
+  const text = status.toLowerCase();
+  if (/done|complete|shipped|closed/.test(text)) return "done";
+  if (/block|stuck|wait|hold/.test(text)) return "blocked";
+  if (/progress|doing|review|active|started/.test(text) && !/not started/.test(text)) return "active";
+  if (/not started|to ?do|backlog|next|planned|ready/.test(text)) return "todo";
+  return "other";
 }

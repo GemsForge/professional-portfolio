@@ -28,6 +28,7 @@ import {
   weekTrend,
   type DashboardSnapshot,
   type Section,
+  statusTone,
 } from "@/lib/owner-dashboard";
 import { requestJson } from "@/lib/homepage-content";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
@@ -74,7 +75,8 @@ function CappedList({ max, label, children }: { max: number; label: string; chil
 }
 
 /**
- * One panel: heading, a summary chip, an optional source link, its stale or updated note, then its list.
+ * One panel: heading, a summary chip, an optional source link, then its list. A stale warning stays at the top;
+ * the routine "updated" note sits in small text at the card's base.
  * `wide` spans both grid columns; `tall` keeps one column and spans two rows (#300).
  */
 function Panel({ id, title, summary, summaryTone, part, name, source, wide, tall, children }: {
@@ -89,8 +91,9 @@ function Panel({ id, title, summary, summaryTone, part, name, source, wide, tall
         <span className={summaryTone ? `dash-chip dash-chip-${summaryTone}` : "dash-chip"}>{summary}</span>
       </div>
       {source?.href ? <a className="dash-source" href={source.href} target="_blank" rel="noopener noreferrer">{source.label}<span className="visually-hidden"> (opens in a new tab)</span></a> : null}
-      <p className={note.stale ? "dash-note dash-note-stale" : "dash-note"} title={note.title}>{note.text}</p>
+      {note.stale ? <p className="dash-note dash-note-stale" title={note.title}>{note.text}</p> : null}
       {children}
+      {note.stale ? null : <p className="dash-note dash-updated" title={note.title}>{note.text}</p>}
     </section>
   );
 }
@@ -339,7 +342,7 @@ export function OwnerDashboard() {
             </CappedList>
             {goals.value ? (
               <p className="dash-muted">
-                {safeUrl(field(goals.value, "sourceUrl")) ? <a className="dash-source" href={safeUrl(field(goals.value, "sourceUrl"))!} target="_blank" rel="noopener noreferrer">{num(field(goals.value, "nextCount")) ?? 0} next · {num(field(goals.value, "blockedCount")) ?? 0} blocked<span className="visually-hidden"> on the goals board (opens in a new tab)</span></a> : null}
+                {safeUrl(field(goals.value, "sourceUrl")) ? <a className="dash-source" href={safeUrl(field(goals.value, "sourceUrl"))!} target="_blank" rel="noopener noreferrer">Next steps queued: {num(field(goals.value, "nextCount")) ?? 0} · Blocked: {num(field(goals.value, "blockedCount")) ?? 0}<span className="visually-hidden"> on the goals board (opens in a new tab)</span></a> : null}
               </p>
             ) : null}
           </Panel>
@@ -363,7 +366,10 @@ export function OwnerDashboard() {
                         <li key={`${event.title}-${index}`} className={event.kind === "task" ? "dash-cal-event dash-cal-task" : "dash-cal-event"}>
                           <span className="dash-cal-time">{event.time}</span>
                           <ItemTitle title={event.title} url={event.url} />
-                          <span className="dash-cal-name">{[event.calendar, event.status].filter(Boolean).join(" · ")}</span>
+                          <span className="dash-meta">
+                            <span className={event.kind === "task" ? "dash-tag dash-tag-task" : "dash-tag dash-tag-event"}>{event.category}</span>
+                            {event.status ? <span className={`dash-tag dash-status-${statusTone(event.status)}`}>{event.status}</span> : null}
+                          </span>
                         </li>
                       ))}
                     </ul>

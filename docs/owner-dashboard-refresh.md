@@ -289,3 +289,5 @@ status); overdue tasks stay in the Tasks due card.
 from those due this week (today to seven days ahead), names the Notion task
 databases in its detail line, and opens a list of every counted task with
 its database, status, due date and link (up to 50).
+
+**Card footers and tags (#300).** Each card's routine "Updated …" note is small text at the card's base; a stale-data warning still shows at the top. In Next up, every item carries a kind tag (Meeting, or the event's category, versus a dashed-outline Task), and Notion statuses are colour-grouped: blocked in red, in progress in amber, not started outlined, done struck through. The Goals footer reads "Next steps queued: N · Blocked: N".

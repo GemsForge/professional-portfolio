@@ -874,3 +874,15 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .studio-main .dash-cal-date strong{font-size:18px}
 .studio-main .dash-cal-events ul{gap:4px}
 .studio-main .dash-cal-event{padding:2px 0 2px 8px}
+/* Card footers and status tags (#300): the routine "updated" note is small text at the card's base;
+   event kinds and Notion statuses get distinct colours so they read apart at a glance. */
+.studio-main .dash-updated{margin-top:auto;padding-top:6px;font-size:11px;opacity:.8}
+.dash-tag{display:inline-block;padding:0 7px;border-radius:999px;font-size:11px;font-weight:700;line-height:18px;white-space:nowrap;border:1px solid transparent}
+.dash-tag-event{background:var(--surface-3);color:var(--accent-text)}
+.dash-tag-task{background:transparent;border-color:var(--dash-warn);color:var(--dash-warn)}
+.dash-status-done{background:var(--dash-quiet-bg);color:var(--muted);text-decoration:line-through}
+.dash-status-blocked{background:var(--dash-bad-bg);color:var(--dash-bad)}
+.dash-status-active{background:var(--dash-warn-bg);color:var(--dash-warn)}
+.dash-status-todo{background:transparent;border-color:var(--line);color:var(--ink)}
+.dash-status-other{background:var(--dash-quiet-bg);color:var(--muted)}
+.studio-main .dash-panel{display:flex;flex-direction:column}
