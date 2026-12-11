@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   MESSENGER_URL,
@@ -43,6 +43,12 @@ const REFRESH_GROUPS = ["notion", "github", "cloudflare"] as const;
 /** Weekday labels for the activity grid rows (Sunday first, as the saved weeks are). */
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+/** Fit-to-viewport mode needs a desktop-width window and enough height for two rows of panels. */
+const FIT_MIN_WIDTH = 1280;
+const FIT_MIN_HEIGHT = 320;
+/** Space kept below the panels: the page's own bottom padding plus a small margin. */
+const FIT_BOTTOM_GAP = 32;
+
 /** One panel: heading, a summary chip, an optional source link, its stale or updated note, then its list. */
 function Panel({ id, title, summary, summaryTone, part, name, source, wide, children }: {
   id: string; title: string; summary: string; summaryTone?: "warn" | "bad"; part: Section; name: string;
@@ -50,13 +56,17 @@ function Panel({ id, title, summary, summaryTone, part, name, source, wide, chil
 }) {
   const note = sectionNote(part, name);
   return (
-    <section className={wide ? "dash-panel dash-wide" : "dash-panel"} aria-labelledby={`${id}-heading`}>
+    // tabIndex: on screens where the dashboard fits the viewport a long panel scrolls inside itself, so it must take keyboard focus.
+    <section className={wide ? "dash-panel dash-wide" : "dash-panel"} aria-labelledby={`${id}-heading`} tabIndex={0}>
       <div className="dash-panel-head">
         <h2 id={`${id}-heading`}>{title}</h2>
         <span className={summaryTone ? `dash-chip dash-chip-${summaryTone}` : "dash-chip"}>{summary}</span>
       </div>
-      {source?.href ? <a className="dash-source" href={source.href} target="_blank" rel="noopener noreferrer">{source.label}<span className="visually-hidden"> (opens in a new tab)</span></a> : null}
-      <p className={note.stale ? "dash-note dash-note-stale" : "dash-note"} title={note.title}>{note.text}</p>
+      {/* Source link and freshness share one line to keep panels short. */}
+      <div className="dash-panel-sub">
+        {source?.href ? <a className="dash-source" href={source.href} target="_blank" rel="noopener noreferrer">{source.label}<span className="visually-hidden"> (opens in a new tab)</span></a> : null}
+        <p className={note.stale ? "dash-note dash-note-stale" : "dash-note"} title={note.title}>{note.text}</p>
+      </div>
       {children}
     </section>
   );
@@ -104,6 +114,21 @@ export function OwnerDashboard() {
   /** Outcome of the last "Refresh now", announced above the Today line; `problems` lists sections that failed. */
   const [refreshNote, setRefreshNote] = useState<{ text: string; problems: string[] } | null>(null);
   const loaded = useRef(false);
+  // Fit to the viewport (owner, 10 Dec 2026): on wide, tall-enough screens the panel area gets exactly the height left
+  // below the summary cards, and long panels scroll inside themselves (see .dash-fit in studio.css).
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const [fitHeight, setFitHeight] = useState<number | null>(null);
+  useEffect(() => {
+    const fit = () => {
+      const layout = layoutRef.current;
+      if (!layout) return;
+      const height = Math.floor(window.innerHeight - (layout.getBoundingClientRect().top + window.scrollY) - FIT_BOTTOM_GAP);
+      setFitHeight(window.innerWidth >= FIT_MIN_WIDTH && height >= FIT_MIN_HEIGHT ? height : null);
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  });
   const [state, setState] = useState<"loading" | "ready" | "empty" | "error">("loading");
   const [message, setMessage] = useState("");
   const [now, setNow] = useState<Date | null>(null);
@@ -249,49 +274,39 @@ export function OwnerDashboard() {
         ))}
       </ul>
 
-      <div className="ws-grid ws-grid-aside dash-layout">
+      <div className={fitHeight ? "ws-grid ws-grid-aside dash-layout dash-fit" : "ws-grid ws-grid-aside dash-layout"} ref={layoutRef}
+        style={fitHeight ? ({ "--dash-fit-h": `${fitHeight}px` } as CSSProperties) : undefined}>
         <div className="dash-grid ws-pane">
-          {/* Hours (#298): weekly hours from the Time Log, full width at the top of the main column, above Next up (owner, 10 Dec 2026). Estimated and hand-logged hours are never added together. */}
-          <Panel id="dash-hours" title="Hours" wide part={hoursPart} name="The Time Log"
+          {/* Hours (#298): weekly hours from the Time Log, first in the main column's top row, beside Next up and Projects (owner, 10 Dec 2026). Estimated and hand-logged hours are never added together. */}
+          <Panel id="dash-hours" title="Hours" part={hoursPart} name="The Time Log"
             summary={!hoursSetUp ? "Not set up" : summaryFor(hoursPart, hours ? `${hoursText(hours.thisWeek.estimated)} this week` : "No hours yet")} summaryTone={hoursSetUp && hoursPart.error ? "warn" : undefined}
             source={{ href: hours?.sourceUrl ?? null, label: "Open the Time Log" }}>
             {!hoursSetUp ? <p className="dash-muted">Add <code>TimeLogSheetId</code> to the Settings tab of the configuration Sheet to show weekly hours here.</p> : hours ? (
               <>
                 <p className="dash-muted">
-                  Estimated from activity{hours.lastWeek ? ` · last week ${hoursText(hours.lastWeek.estimated)}` : ""}
-                  {hours.thisWeek.logged || hours.lastWeek?.logged ? ` · logged by hand: ${hoursText(hours.thisWeek.logged)} this week` : ""}
+                  {hours.lastWeek ? `Last week ${hoursText(hours.lastWeek.estimated)}` : "Estimated from activity"}
+                  {hours.thisWeek.logged ? ` · ${hoursText(hours.thisWeek.logged)} logged by hand` : ""}
                   {hours.billable ? ` (${hoursText(hours.billable)} billable)` : ""}
                 </p>
-                {/* Weekly totals lead (owner, 10 Dec 2026), then this week's projects; side by side when wide, stacked on phones. */}
-                <div className="dash-hours-body">
-                  <div className="dash-hours-part">
-                    <h3 id="dash-hours-weeks-heading" className="dash-hours-subhead">By week</h3>
-                    {/* Last 8 weeks, oldest first; each row's text carries the numbers, so the bars are decoration. */}
-                    <ul className="dash-hours-weeks" aria-labelledby="dash-hours-weeks-heading">
-                      {hours.weeks.map((row) => (
-                        <li key={row.week}>
-                          <span className="dash-hours-week">{dateText(row.week)}</span>
-                          <span className="dash-hours-bar" aria-hidden="true"><span style={{ width: `${Math.round(row.share * 100)}%` }} /></span>
-                          <span className="dash-hours-value">{hoursText(row.estimated)}{row.logged ? ` · ${hoursText(row.logged)} logged` : ""}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                  <div className="dash-hours-part">
-                    <h3 id="dash-hours-projects-heading" className="dash-hours-subhead">This week by project</h3>
-                    <ul className="dash-list" aria-labelledby="dash-hours-projects-heading">
-                      {hours.projects.length ? hours.projects.map((row) => (
-                        <li key={row.project}>
-                          <span className="dash-item-title">{row.project}</span>
-                          <span className="dash-meta">
-                            <span className="dash-chip">{hoursText(row.estimated)} estimated</span>
-                            {row.logged ? <span className="dash-chip dash-chip-quiet">{hoursText(row.logged)} logged</span> : null}
-                          </span>
-                        </li>
-                      )) : <li className="dash-empty">No hours this week yet.</li>}
-                    </ul>
-                  </div>
-                </div>
+                {/* Compact so the whole dashboard fits one screen (owner, 10 Dec 2026): an 8-week column chart, then this week's projects as one line of chips. */}
+                <h3 id="dash-hours-weeks-heading" className="visually-hidden">Hours by week, last 8 weeks</h3>
+                <ul className="dash-hours-cols" aria-labelledby="dash-hours-weeks-heading">
+                  {hours.weeks.map((row, index) => (
+                    <li key={row.week} title={`Week of ${dateText(row.week)}: ${hoursText(row.estimated)}${row.logged ? `, ${hoursText(row.logged)} logged` : ""}`}>
+                      <span className="dash-hours-col" aria-hidden="true"><span style={{ height: `${Math.max(row.share ? 4 : 0, Math.round(row.share * 100))}%` }} /></span>
+                      <span className={index === 0 || index === hours.weeks.length - 1 ? "dash-hours-label" : "dash-hours-label visually-hidden"}>{dateText(row.week)}</span>
+                      <span className="visually-hidden">: {hoursText(row.estimated)}{row.logged ? `, ${hoursText(row.logged)} logged` : ""}</span>
+                    </li>
+                  ))}
+                </ul>
+                <h3 id="dash-hours-projects-heading" className="visually-hidden">This week by project</h3>
+                <ul className="dash-hours-projects" aria-labelledby="dash-hours-projects-heading">
+                  {hours.projects.length ? hours.projects.map((row) => (
+                    <li key={row.project} className="dash-chip dash-chip-quiet">
+                      {row.project} {hoursText(row.estimated)}{row.logged ? ` · ${hoursText(row.logged)} logged` : ""}
+                    </li>
+                  )) : <li className="dash-empty">No hours this week yet.</li>}
+                </ul>
               </>
             ) : <p className="dash-empty">No hours saved yet.</p>}
           </Panel>

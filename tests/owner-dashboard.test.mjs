@@ -264,7 +264,7 @@ test('the dashboard keeps its status in the top bar and reference panels in a si
   const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
   const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
   assert.match(component, /actionsSlot \? createPortal\(statusLine, actionsSlot\) : statusLine/);
-  assert.match(component, /className="ws-grid ws-grid-aside dash-layout"/);
+  assert.match(component, /"ws-grid ws-grid-aside dash-layout"/, "the layout keeps its grid classes (plus dash-fit when it fits the viewport)");
   const aside = component.slice(component.indexOf('className="dash-aside"'));
   assert.match(aside, /id="dash-sites"[\s\S]*id="dash-folders"/, 'Site health and Work folders sit in the side panel');
   // The side-panel areas must come after the .ws-grid breakpoints, which would otherwise reorder them.

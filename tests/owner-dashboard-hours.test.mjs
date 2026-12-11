@@ -73,12 +73,15 @@ test('#298 hours are opt-in: an absent section never counts as a source needing 
   assert.equal(failing.failures, 1);
 });
 
-test('#298: Hours sits full width at the top of the main column, weekly bars before the project list', async () => {
+test('#298: Hours leads the main column, weekly chart before the project chips, and the page can fit the viewport', async () => {
   const { readFile } = await import('node:fs/promises');
   const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
   const main = component.slice(component.indexOf('className="dash-grid ws-pane"'), component.indexOf('className="dash-aside"'));
-  assert.match(main, /^[^]*?<Panel id="dash-hours" title="Hours" wide[\s\S]*id="dash-next"/, 'Hours comes first in the main column, before Next up');
-  const hours = main.slice(main.indexOf('id="dash-hours"'));
-  assert.ok(hours.indexOf('dash-hours-weeks') < hours.indexOf('dash-hours-projects-heading'), 'weeks lead, projects follow');
+  assert.match(main, /^[^]*?<Panel id="dash-hours" title="Hours" part[\s\S]*id="dash-next"[\s\S]*id="dash-projects"/, 'Hours, then Next up, then Projects');
+  const hours = main.slice(main.indexOf('id="dash-hours"'), main.indexOf('id="dash-next"'));
+  assert.ok(hours.indexOf('dash-hours-cols') < hours.indexOf('dash-hours-projects'), 'weekly chart leads, projects follow');
   assert.ok(!component.slice(component.indexOf('className="dash-aside"')).includes('id="dash-hours"'), 'not in the side panel');
+  assert.match(css, /\.dash-fit\{height:var\(--dash-fit-h\)/, 'fit-to-viewport height comes from the measured space');
+  assert.match(css, /\.dash-fit \.dash-panel\{min-height:0;overflow:auto/, 'panels scroll inside themselves when fitted');
 });

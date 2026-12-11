@@ -197,9 +197,13 @@ How it runs (`lib/owner-dashboard-google.ts`):
 The Hours panel shows weekly work hours from the GemsForge Time Log Sheet
 (Drive › Development Utility). It is off until you name the Sheet.
 
-It sits full width at the top of the main column, above Next up. The 8 weekly bars
-come first, then this week's hours by project (side by side on wide screens,
-stacked on phones).
+It leads the main column's top row, beside Next up and Projects in motion: an
+8-week column chart first, then this week's hours by project as chips.
+
+The whole dashboard fits the screen on desktops (at least 1280 px wide): the
+panel area takes the height left under the summary cards and each panel scrolls
+inside itself, heading pinned. Narrower or shorter screens scroll the page as
+before.
 
 Turning it on (owner, once):
 
