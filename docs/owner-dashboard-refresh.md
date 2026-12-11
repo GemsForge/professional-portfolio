@@ -242,7 +242,7 @@ from each mapped repository's newest 100 commits in 30 days: commits under
 The panel, titled **Hours per project**, names which source it used. It sits
 directly above Recent progress (whose activity grid is unchanged) and
 follows its project filter: picking a project highlights that project's
-hours row. On wider screens it sits beside Recent progress rather than above it.
+hours row. On wider screens Projects in motion fills the left column and Hours sits above Recent progress on the right.
 
 **Scrolling.** Goals and Next up show their first two items (goals, or
 days) and scroll the rest inside the card, so every card keeps a steady
@@ -250,9 +250,9 @@ height. A scrolling list is focusable so it can be scrolled by keyboard.
 
 **Layout.** The main column is a two-column grid with no gaps: Goals
 beside Next up (the combined agenda); Hosted projects (full width);
-Projects in motion above Hours per project in the left column, with Recent
-progress beside them in the right column spanning both rows (full width only
-on phones).
+Projects in motion in the left column spanning two rows, with Hours per
+project directly above Recent progress in the right column (one column on
+phones).
 Cards in a row stretch to the tallest one.
 
 **Hosted projects.** Every Worker script and Pages project on each mapped

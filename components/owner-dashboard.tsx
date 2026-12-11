@@ -562,7 +562,7 @@ export function OwnerDashboard() {
           </Panel>
 
           {/* Recent progress takes one column beside Projects in motion and Hours per project, spanning both their rows; full width only on phones. */}
-          <Panel id="dash-recent" title="Recent progress" tall summary={summaryFor(activity, `${recentCount} recent ${recentCount === 1 ? "item" : "items"}`)} summaryTone={activity.error || partial ? "warn" : undefined}
+          <Panel id="dash-recent" title="Recent progress" summary={summaryFor(activity, `${recentCount} recent ${recentCount === 1 ? "item" : "items"}`)} summaryTone={activity.error || partial ? "warn" : undefined}
             part={activity} name="Activity">
             <p className="dash-muted">Last 14 days{partial ? " · some sources could not be read, so counts may be incomplete" : ""}</p>
             {trend ? <p className="dash-trend">{trend.text}</p> : null}
