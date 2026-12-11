@@ -197,7 +197,10 @@ How it runs (`lib/owner-dashboard-google.ts`):
 Six more sections ride on the existing ticks, inside the same 45-request
 budget. A section that runs over the budget keeps its last good value with
 "Refresh stopped at the Workers subrequest limit." A section that has never
-been written shows "not set up" on its panel. The header counts it only once
+been written shows "not set up" on its panel, never a zero: its chip reads
+"Not set up" (not "0 hosted", "0 projects" or "0 recent") and its note "…is
+not set up yet". A failed section with no saved value reads "Unavailable";
+a zero count shows only when the source was read and really has none. The header counts it only once
 it has failed, so older snapshots don't report six sources needing attention.
 
 | Section | Tick | Requests | Source |

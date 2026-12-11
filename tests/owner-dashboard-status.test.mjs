@@ -192,3 +192,15 @@ test('milestone issues carry the milestone due date as YYYY-MM-DD', () => {
   const progress = milestoneProgress([issue(1, '2026-12-20T08:00:00Z'), issue(2, null)], new Date('2026-12-10T17:00:00Z'), 'o/r');
   assert.deepEqual(progress.open.map((s) => [s.ref, s.due]), [['o/r#1', '2026-12-20'], ['o/r#2', '']]);
 });
+
+test('not set up, never zero: a missing section says "Not set up" and its chip never shows a zero count', async () => {
+  const { panelSummary, section, sectionNote } = await import('../lib/owner-dashboard.ts');
+  const missing = section({ refreshedAt: null, sections: {} }, 'hosted');
+  assert.equal(panelSummary(missing, '0 hosted'), 'Not set up');
+  assert.match(sectionNote(missing, 'Cloudflare').text, /not set up/i);
+  assert.equal(panelSummary({ value: null, updatedAt: null, error: null }, '0 recent'), 'Not set up');
+  assert.equal(sectionNote({ value: null, updatedAt: null, error: null }, 'Drive').text, 'Not set up yet');
+  assert.equal(panelSummary({ value: null, updatedAt: null, error: 'HTTP 500' }, '0 projects'), 'Unavailable');
+  assert.equal(panelSummary({ value: {}, updatedAt: '2026-12-10T12:00:00Z', error: 'HTTP 500' }, '3 hosted'), 'Last good data');
+  assert.equal(panelSummary({ value: { projects: [] }, updatedAt: '2026-12-10T12:00:00Z', error: null }, '0 hosted'), '0 hosted', 'a real, read zero still shows');
+});

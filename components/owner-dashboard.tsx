@@ -7,6 +7,7 @@ import {
   OWNER_DASHBOARD_API,
   activityGrid,
   calendarWeek,
+  panelSummary,
   ageText,
   CALENDAR_WEEKS_AROUND,
   dateText,
@@ -200,7 +201,8 @@ function ItemTitle({ title, url }: { title: string; url: string | null }) {
   return url ? <a className="dash-item-title" href={url} target="_blank" rel="noopener noreferrer">{text}</a> : <span className="dash-item-title">{text}</span>;
 }
 
-const summaryFor = (part: Section, healthy: string) => (part.error ? (part.updatedAt ? "Last good data" : "Unavailable") : healthy);
+/** Panel chips use {@link panelSummary}: "Not set up" or "Unavailable" instead of a zero count. */
+const summaryFor = panelSummary;
 /** Count summary such as "3 active"; an unreadable count says so instead of showing 0. */
 const countText = (value: number | null, words: string) => (value === null ? "Count unavailable" : `${value} ${words}`);
 

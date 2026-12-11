@@ -154,7 +154,21 @@ export function sectionNote(part: Section, name: string): { text: string; stale:
   if (part.error) {
     return { text: friendlyError(part.error, name) + (part.updatedAt ? ` Last good data: ${dateText(part.updatedAt)}.` : ""), stale: true, title: `Needs refresh: ${part.error}` };
   }
-  return { text: part.updatedAt ? `Updated ${dateText(part.updatedAt)}` : "No source data yet", stale: false };
+  return { text: part.updatedAt ? `Updated ${dateText(part.updatedAt)}` : "Not set up yet", stale: false };
+}
+
+/** True when a section has never been written (missing from the snapshot, or saved with no value and no date). */
+export const notSetUp = (part: Section) => part.value === null && !part.updatedAt && (!part.error || /Not configured/i.test(part.error));
+
+/**
+ * A panel's summary chip (#300): "Not set up" for a section never written,
+ * "Last good data" or "Unavailable" for a failed one, and `healthy` (a count)
+ * only when there is a value, so a missing source never reads as "0 hosted".
+ */
+export function panelSummary(part: Section, healthy: string): string {
+  if (notSetUp(part)) return "Not set up";
+  if (part.error) return part.updatedAt ? "Last good data" : "Unavailable";
+  return part.value === null ? "Not set up" : healthy;
 }
 
 /** A refresh older than this is overdue: the cron ticks every 5 minutes, so 20 allows three missed ticks. */
