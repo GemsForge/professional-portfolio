@@ -160,3 +160,10 @@ test("portfolio cards and actions use the shared glass and focus treatments", ()
   assert.match(css, /prefers-reduced-motion:reduce/);
   assert.match(css, /a:focus-visible,button:focus-visible,summary:focus-visible/);
 });
+
+test("phone headings scale with the viewport so long words never split mid-word (#283)", async () => {
+  const css = await readFile("static-source/assets/site.css", "utf8");
+  const phoneRules = [...css.matchAll(/@media\(max-width:650px\)\{([^@]*?)\}\s*$/gm)].map((m) => m[1]).join("");
+  assert.match(phoneRules, /h1\{font-size:clamp\(34px,10\.5vw,54px\)/);
+  assert.ok(css.lastIndexOf("h1{font-size:clamp(34px,10.5vw,54px)") > css.indexOf("h1{font-size:clamp(54px,6vw,86px)"), "the phone rule comes after the 54px base");
+});
