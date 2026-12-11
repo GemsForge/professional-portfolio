@@ -147,7 +147,7 @@
 .knowledge-reader-layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:28px;align-items:start}
 .knowledge-reader-sidebar{position:sticky;top:98px;min-width:0;min-height:calc(100vh - 98px);padding:18px;border:1px solid color-mix(in srgb,var(--forest) 13%,transparent);border-radius:10px;background:color-mix(in srgb,var(--surface-3) 48%,transparent)}
 .knowledge-reader-sidebar h2{font-size:18px;margin:0 0 12px}
-.knowledge-page-tabs-header{position:sticky;top:98px;z-index:3;margin-bottom:12px;padding:6px;border:1px solid var(--band);border-radius:12px;background:var(--band);overflow-x:auto;box-shadow:0 4px 12px #1d29251f;scrollbar-width:thin;scrollbar-color:var(--on-band-muted) transparent}
+.knowledge-page-tabs-header{position:sticky;top:98px;z-index:3;margin-bottom:12px;padding:6px;border:1px solid color-mix(in srgb,var(--on-band) 30%,var(--band));border-radius:12px;background:var(--band);overflow-x:auto;box-shadow:0 4px 12px #1d29251f;scrollbar-width:thin;scrollbar-color:var(--on-band-muted) transparent}
 .knowledge-page-tabs-header::-webkit-scrollbar{height:6px}
 .knowledge-page-tabs-header::-webkit-scrollbar-track{background:transparent}
 .knowledge-page-tabs-header::-webkit-scrollbar-thumb{border-radius:99px;background:var(--on-band-muted)}
