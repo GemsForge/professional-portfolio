@@ -363,7 +363,13 @@ test('the old standalone uploader URL opens the Wiki uploader step inside the St
   assert.deepEqual(at('/admin/knowledge/uploader?folder=developer-notes&x=1'), { kind: 'redirect', location: 'https://www.gemsforge.com/admin/assets/?step=wiki-uploader&folder=developer-notes' });
   // The destination is the gated asset manager, which the worker renders with the Wiki uploader marked current.
   assert.equal(at('/admin/assets/?step=wiki-uploader').kind, 'assets');
-  assert.equal(adminPageRequest(new Request('https://www.gemsforge.com/admin/assets/?step=wiki-uploader'), '<html></html>', '/admin/assets/?step=wiki-uploader').status === 200, false, 'signed-out visits are still refused');
+  // Follow the redirect the way the worker does (ownerWorkspaceRequest): resolve the new location, then gate it.
+  const hop = at('/admin/knowledge/uploader?folder=developer-notes');
+  const landing = resolveStudioRoute(new URL(hop.location));
+  assert.equal(landing.kind, 'assets');
+  const signedOut = adminPageRequest(new Request(hop.location), '<html></html>', landing.returnTo);
+  assert.equal(signedOut.status, 302, 'signed-out visits are sent to sign-in, not shown the uploader');
+  assert.equal(new URL(signedOut.headers.get('location')).searchParams.get('return_to'), '/admin/assets/?step=wiki-uploader&folder=developer-notes', 'sign-in returns to the Wiki uploader step');
   // Other knowledge modules still render normally.
   assert.equal(at('/admin/knowledge/handbooks').kind, 'app');
 });
