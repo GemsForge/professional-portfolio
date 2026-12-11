@@ -13,7 +13,6 @@ import {
   leadsSection,
   leadsSummary,
   list,
-  nextUpRows,
   num,
   projectFilters,
   recentActivity,
@@ -211,7 +210,6 @@ export function OwnerDashboard() {
   const workerErrors = num(field(cloud.value, "errorCount"));
   const folders = list(field(documents.value, "folders"));
   const active = list(field(projects.value, "projects"));
-  const nextUp = nextUpRows(snapshot, now);
   const week = calendarDays(snapshot, now);
 
   // Refresh status, portalled into the studio top bar so it stays in view while scrolling.
@@ -281,7 +279,7 @@ export function OwnerDashboard() {
       <div className="ws-grid ws-grid-aside dash-layout">
         <div className="dash-grid ws-pane">
           {/* Goals (#300): every In progress goal from "GemsForge Goals", with milestone or checklist progress. */}
-          <Panel id="dash-goals" title="Goals" wide summary={summaryFor(goals, countText(num(field(goals.value, "activeCount")), "in progress") + (stalled ? ` · ${stalled} stalled` : ""))} summaryTone={goals.error || stalled ? "warn" : undefined}
+          <Panel id="dash-goals" title="Goals" summary={summaryFor(goals, countText(num(field(goals.value, "activeCount")), "in progress") + (stalled ? ` · ${stalled} stalled` : ""))} summaryTone={goals.error || stalled ? "warn" : undefined}
             part={goals} name="The Notion goals board" source={{ href: safeUrl(field(goals.value, "sourceUrl")), label: "Open the goals board" }}>
             {str(field(goals.value, "writeNote")) ? <p className="dash-note dash-note-stale">{str(field(goals.value, "writeNote"))}</p> : null}
             <ul className="dash-list">
@@ -312,21 +310,8 @@ export function OwnerDashboard() {
             ) : null}
           </Panel>
 
-          <Panel id="dash-next" title="Next up" summary={summaryFor(tasks.error ? tasks : calendar, `${nextUp.length} soon`)} summaryTone={tasks.error || calendar.error ? "warn" : undefined}
-            part={tasks.error ? tasks : calendar} name={tasks.error ? "The Notion task list" : "Calendar"} source={{ href: safeUrl(field(calendar.value, "sourceUrl")), label: "Open calendar" }}>
-            <ul className="dash-list">
-              {nextUp.length ? nextUp.map((row, index) => (
-                <li key={`${row.title}-${index}`}>
-                  <span className="dash-when">{dateText(row.at)}</span>
-                  <ItemTitle title={row.title} url={row.url} />
-                  <span className="dash-meta"><span className="dash-chip dash-chip-quiet">{row.category}</span>{row.status ? <span>{row.status}</span> : null}</span>
-                </li>
-              )) : <li className="dash-empty">Nothing scheduled in the configured sources.</li>}
-            </ul>
-          </Panel>
-
-          {/* Calendar (#300): an agenda of the next 7 days, a date tile per day and each event with its time and its own link. Next up is unchanged. */}
-          <Panel id="dash-calendar" title="Calendar" summary={summaryFor(calendar, `${week.reduce((sum, day) => sum + day.events.length, 0)} in 7 days`)} summaryTone={calendar.error ? "warn" : undefined}
+          {/* Next up (#300): Next up and Calendar combined into one 7-day agenda, a date tile per day, then its events and the tasks due, each with its own link. */}
+          <Panel id="dash-calendar" title="Next up" summary={summaryFor(calendar, `${week.reduce((sum, day) => sum + day.events.length, 0)} in 7 days`)} summaryTone={calendar.error || tasks.error ? "warn" : undefined}
             part={calendar} name="Calendar" source={{ href: safeUrl(field(calendar.value, "sourceUrl")), label: "Open calendar" }}>
             {week.length ? <ol className="dash-cal">{week.map((day) => {
               /* Date tile parts come from the day key (YYYY-MM-DD) read at noon UTC, so they never shift a day. */
@@ -341,17 +326,17 @@ export function OwnerDashboard() {
                     <h3 id={`dash-cal-${day.day}`} className="visually-hidden">{day.label === "Today" ? `Today, ${part({ weekday: "long", month: "long", day: "numeric" })}` : day.label}</h3>
                     <ul>
                       {day.events.map((event, index) => (
-                        <li key={`${event.title}-${index}`} className="dash-cal-event">
+                        <li key={`${event.title}-${index}`} className={event.kind === "task" ? "dash-cal-event dash-cal-task" : "dash-cal-event"}>
                           <span className="dash-cal-time">{event.time}</span>
                           <ItemTitle title={event.title} url={event.url} />
-                          {event.calendar ? <span className="dash-cal-name">{event.calendar}</span> : null}
+                          <span className="dash-cal-name">{[event.calendar, event.status].filter(Boolean).join(" · ")}</span>
                         </li>
                       ))}
                     </ul>
                   </div>
                 </li>
               );
-            })}</ol> : <p className="dash-empty">{calendar.error ? "No calendar data." : Array.isArray(field(calendar.value, "week")) ? "Nothing on the calendar in the next 7 days." : "Upcoming events appear after the next calendar refresh."}</p>}
+            })}</ol> : <p className="dash-empty">{calendar.error ? "No calendar data." : Array.isArray(field(calendar.value, "week")) ? "Nothing scheduled or due in the next 7 days." : "Upcoming events appear after the next calendar refresh."}</p>}
           </Panel>
 
           {/* Hosted projects (#300): every Worker and Pages project on the Cloudflare accounts. */}

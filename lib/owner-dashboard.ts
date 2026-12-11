@@ -502,13 +502,15 @@ export function weekTrend(snapshot: DashboardSnapshot | null, now: Date): { this
 }
 
 /** One day of the Calendar panel (#300). `time` is "9:00 AM – 10:00 AM" or "All day". */
-export interface CalendarDay { day: string; label: string; events: { title: string; time: string; calendar: string; url: string | null }[] }
+export interface CalendarDay { day: string; label: string; events: { title: string; time: string; calendar: string; url: string | null; kind: "event" | "task"; status: string }[] }
 
 /**
- * Upcoming events for the next 7 days grouped by day in the owner's time
- * zone (#300), from the calendar section's `week` list. An event already
- * under way today is kept. Snapshots from before #300 have no `week` and
- * give an empty list.
+ * The combined Next up and Calendar agenda (#300): the next 7 days grouped by
+ * day in the owner's time zone. Each day lists its calendar events (from the
+ * calendar section's `week` list, in start order) and then the Notion tasks
+ * due that day (`dueTasks`, falling back to `tasks`). An event already under
+ * way today is kept; overdue tasks stay in the Tasks due card, not here.
+ * Snapshots from before #300 have no `week`; their tasks still show.
  */
 export function calendarDays(snapshot: DashboardSnapshot | null, now: Date): CalendarDay[] {
   const today = dayKey(now);
@@ -523,7 +525,19 @@ export function calendarDays(snapshot: DashboardSnapshot | null, now: Date): Cal
     const time = event.allDay === true ? "All day" : `${timeText(start.date)}${end ? ` – ${timeText(end.date)}` : ""}`;
     const label = key === today ? "Today" : format(new Date(`${key}T12:00:00Z`), { weekday: "long", month: "short", day: "numeric" });
     const day = days.get(key) ?? { day: key, label, events: [] };
-    day.events.push({ title: str(event.title) || "Untitled event", time, calendar: str(event.calendar), url: safeUrl(event.url) });
+    day.events.push({ title: str(event.title) || "Untitled event", time, calendar: str(event.calendar), url: safeUrl(event.url), kind: "event", status: "" });
+    days.set(key, day);
+  }
+  const taskValue = section(snapshot, "tasks").value;
+  const due = Array.isArray(field(taskValue, "dueTasks")) ? list(field(taskValue, "dueTasks")) : list(field(taskValue, "tasks"));
+  for (const task of due) {
+    const date = toDate(task.due);
+    if (!date) continue;
+    const key = date.dateOnly ? str(task.due).slice(0, 10) : dayKey(date.date);
+    if (key < today || key > last) continue;
+    const label = key === today ? "Today" : format(new Date(`${key}T12:00:00Z`), { weekday: "long", month: "short", day: "numeric" });
+    const day = days.get(key) ?? { day: key, label, events: [] };
+    day.events.push({ title: str(task.title) || "Untitled task", time: date.dateOnly ? "Due" : `Due ${timeText(date.date)}`, calendar: str(task.source) || "Task", url: safeUrl(task.url), kind: "task", status: str(task.status) });
     days.set(key, day);
   }
   return [...days.values()].sort((a, b) => a.day.localeCompare(b.day));

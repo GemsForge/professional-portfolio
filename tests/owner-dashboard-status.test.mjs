@@ -131,3 +131,17 @@ test('Calendar panel: next 7 days grouped by day, with times and each event link
   ]);
   assert.deepEqual(calendarDays(snap(undefined), NOW), [], 'snapshots from before #300 show no days');
 });
+
+test('Next up agenda: tasks due in the next 7 days join the calendar days; overdue and later tasks stay out', () => {
+  const days = calendarDays({ refreshedAt: NOW.toISOString(), sections: {
+    calendar: { updatedAt: NOW.toISOString(), error: null, value: { events: [], week: [
+      { title: 'Client call', at: '2026-12-11T19:00:00Z', end: '2026-12-11T19:30:00Z', allDay: false, calendar: 'Studio', url: '' }] } },
+    tasks: { updatedAt: NOW.toISOString(), error: null, value: { dueTasks: [
+      { title: 'Old task', due: '2026-12-01', status: 'Not started', source: 'My Tasks', url: '' },
+      { title: 'Send invoice', due: '2026-12-11', status: 'In progress', source: 'Client work', url: 'https://www.notion.so/t' },
+      { title: 'Far task', due: '2026-12-30', status: 'Not started', source: 'My Tasks', url: '' }] } },
+  } }, NOW);
+  assert.deepEqual(days.map((d) => [d.label, d.events.map((e) => [e.title, e.kind, e.time, e.status])]), [
+    ['Friday, Dec 11', [['Client call', 'event', '2:00 PM – 2:30 PM', ''], ['Send invoice', 'task', 'Due', 'In progress']]],
+  ]);
+});
