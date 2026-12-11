@@ -1,0 +1,489 @@
+/**
+ * Status panels for the owner dashboard (#300): goals, dev time, hosted
+ * projects, recent Drive files, recent Notion pages and client recaps.
+ *
+ * Pure rules (session estimation, recap subject parsing, goal progress,
+ * checklist progress, task due split) are exported for `node --test`. The
+ * loaders follow the rest of the refresh: every request goes through the
+ * run's {@link Budget}, a failure throws so the section keeps its last good
+ * value, and nothing is shown as zero when the source never answered.
+ *
+ * The only write is the Goals write-back: Progress and Next step on a goal's
+ * Notion row, sent only when the value changed. A write that fails is noted on
+ * the Goals section; it never fails the read.
+ */
+import { dayKey } from "./owner-dashboard.ts";
+import { Budget, BudgetExceeded, githubToken, notionText, pick, type Fetcher, type SourceEnv } from "./owner-dashboard-sources.ts";
+
+const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+const NOTION_VERSION = "2025-09-03";
+
+/** The "GemsForge Goals" data source and its board, used when the Sheet's Settings tab names none. */
+export const DEFAULT_GOALS_SOURCE = "44e4b010-fc9d-4cd0-870f-469f0b92afde";
+export const DEFAULT_GOALS_BOARD = "https://www.notion.so/11aaeadaba7780629e36f04e9043352c";
+/** A goal with no edit for this many days is marked stalled. */
+export const STALLED_DAYS = 14;
+
+/** JSON request with the same error wording as the source readers; `method` may be PATCH for the goal write-back. */
+async function request(fetcher: Fetcher, budget: Budget, url: string, token: string | undefined, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<unknown> {
+  if (!token) throw new Error("Read-only API token is not configured.");
+  budget.take();
+  const response = await fetcher(url, {
+    method: init.method ?? "GET",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "User-Agent": "GemsForge-Owner-Dashboard", ...init.headers },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+  });
+  if (response.status < 200 || response.status >= 300) throw new Error(`Source API returned HTTP ${response.status}`);
+  return response.json();
+}
+const notion = (fetcher: Fetcher, budget: Budget, env: SourceEnv, path: string, init: { method?: string; body?: unknown } = {}) =>
+  request(fetcher, budget, `https://api.notion.com/v1/${path}`, env.NOTION_TOKEN, { ...init, headers: { "Notion-Version": NOTION_VERSION } });
+
+/* ---------- Tasks due split ---------- */
+
+/** One counted task, as the Tasks due card lists it. */
+export interface DueTask { id: string; title: string; status: string; due: string; url: string; source: string }
+
+/**
+ * Splits open tasks into overdue (due before today) and this week (today to
+ * seven days ahead), in the owner's time zone. Tasks without a due date or
+ * due later are left out. Both lists are sorted soonest first.
+ */
+export function splitDue(tasks: DueTask[], now: Date): { overdue: DueTask[]; week: DueTask[] } {
+  const today = dayKey(now);
+  const end = dayKey(new Date(now.getTime() + 7 * DAY_MS));
+  const day = (due: string) => (/^\d{4}-\d{2}-\d{2}$/.test(due) ? due : Number.isNaN(Date.parse(due)) ? "" : dayKey(new Date(due)));
+  const sorted = [...tasks].filter((task) => day(task.due)).sort((a, b) => day(a.due).localeCompare(day(b.due)));
+  return { overdue: sorted.filter((task) => day(task.due) < today), week: sorted.filter((task) => day(task.due) >= today && day(task.due) <= end) };
+}
+
+/* ---------- Dev time ---------- */
+
+/** Commits less than this apart belong to one working session. */
+export const SESSION_GAP_MS = 2 * HOUR_MS;
+/** Time added before each session's first commit, for the work that led to it. */
+export const SESSION_LEAD_IN_MS = 30 * 60_000;
+
+/**
+ * Estimated hours from commit times: commits under two hours apart form one
+ * session, and each session counts from 30 minutes before its first commit
+ * to its last commit. A single commit is therefore half an hour.
+ */
+export function estimateHours(times: string[]): number {
+  const stamps = times.map((time) => Date.parse(time)).filter((time) => !Number.isNaN(time)).sort((a, b) => a - b);
+  let total = 0;
+  let start = NaN;
+  let last = NaN;
+  for (const stamp of stamps) {
+    if (Number.isNaN(last) || stamp - last >= SESSION_GAP_MS) {
+      if (!Number.isNaN(start)) total += last - start + SESSION_LEAD_IN_MS;
+      start = stamp;
+    }
+    last = stamp;
+  }
+  if (!Number.isNaN(start)) total += last - start + SESSION_LEAD_IN_MS;
+  return Math.round((total / HOUR_MS) * 100) / 100;
+}
+
+/** Start of this week (Monday 00:00 in the owner's zone, as a `YYYY-MM-DD` day). */
+export function weekStart(now: Date): string {
+  const today = new Date(`${dayKey(now)}T12:00:00Z`);
+  const back = (today.getUTCDay() + 6) % 7;
+  return new Date(today.getTime() - back * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** Hours per repository or project for this week and the last 30 days. */
+export interface DevTimeRow { name: string; week: number; month: number }
+export interface DevTimeValue { rows: DevTimeRow[]; weekTotal: number; monthTotal: number; source: string; sourceUrl: string }
+
+const round = (hours: number) => Math.round(hours * 100) / 100;
+function devTimeValue(rows: DevTimeRow[], source: string, sourceUrl: string): DevTimeValue {
+  const kept = rows.filter((row) => row.month > 0).sort((a, b) => b.week - a.week || b.month - a.month || a.name.localeCompare(b.name));
+  return { rows: kept, weekTotal: round(kept.reduce((sum, row) => sum + row.week, 0)), monthTotal: round(kept.reduce((sum, row) => sum + row.month, 0)), source, sourceUrl };
+}
+
+/** Dev time from commit timestamps per repository (fallback when no Time Log Sheet is set). */
+export function devTimeFromCommits(commits: Record<string, string[]>, now: Date): DevTimeValue {
+  const monday = weekStart(now);
+  const since = now.getTime() - 30 * DAY_MS;
+  const rows = Object.entries(commits).map(([repo, times]) => {
+    const recent = times.filter((time) => Date.parse(time) >= since);
+    return { name: repo.split("/")[1] ?? repo, week: estimateHours(recent.filter((time) => dayKey(new Date(time)) >= monday)), month: estimateHours(recent) };
+  });
+  return devTimeValue(rows, "GitHub commits (2 h gap, 30 min lead-in)", "https://github.com/");
+}
+
+/**
+ * Dev time from the "GemsForge Time Log" Sheet's Blocks tab: rows of
+ * `Date`, `Est. hours` and `Project`, already estimated from commits, Claude
+ * sessions and sent mail. Rows with no readable date or hours are skipped.
+ */
+export function devTimeFromLog(rows: Record<string, string>[], now: Date, sheetId: string): DevTimeValue {
+  const monday = weekStart(now);
+  const today = dayKey(now);
+  const first = dayKey(new Date(now.getTime() - 30 * DAY_MS));
+  const totals = new Map<string, DevTimeRow>();
+  for (const row of rows) {
+    const date = (row.Date ?? "").trim();
+    const hours = Number(row["Est. hours"]);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(hours) || hours <= 0 || date < first || date > today) continue;
+    const name = (row.Project ?? "").trim() || "Unassigned";
+    const total = totals.get(name) ?? { name, week: 0, month: 0 };
+    total.month = round(total.month + hours);
+    if (date >= monday) total.week = round(total.week + hours);
+    totals.set(name, total);
+  }
+  return devTimeValue([...totals.values()], "GemsForge Time Log Sheet", `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/edit`);
+}
+
+/** Reads each mapped repository's commits for the last 30 days (one request per repository, newest 100). */
+export async function loadCommitDevTime(fetcher: Fetcher, budget: Budget, env: SourceEnv, repos: string[], now: Date): Promise<DevTimeValue> {
+  if (!repos.length) throw new Error("Map at least one GitHub repository.");
+  const since = new Date(now.getTime() - 30 * DAY_MS).toISOString();
+  const commits: Record<string, string[]> = {};
+  for (const repo of repos) {
+    const list = await request(fetcher, budget, `https://api.github.com/repos/${repo}/commits?since=${encodeURIComponent(since)}&per_page=100`, githubToken(env, repo.split("/")[0]), { headers: { Accept: "application/vnd.github+json" } });
+    commits[repo] = (Array.isArray(list) ? list : []).map((item) => pick(item, "commit", "author", "date")).filter((value): value is string => typeof value === "string");
+  }
+  return devTimeFromCommits(commits, now);
+}
+
+/* ---------- Goals ---------- */
+
+/** A goal row as read from Notion, before progress is joined. */
+export interface GoalRow {
+  id: string; name: string; status: string; scope: string; url: string; editedAt: string;
+  milestone: string; progress: number | null; nextStep: string; checklist: { done: number; total: number } | null;
+}
+/** Milestone counts read on the GitHub tick, keyed by milestone URL. */
+export interface MilestoneProgress { closed: number; total: number; next: string; nextUrl: string; readAt: string }
+
+/** `owner/repo` and number of a GitHub milestone URL, or null (a Project link or anything else). */
+export function parseMilestone(url: string): { repo: string; number: number } | null {
+  const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/milestone\/(\d+)\/?(?:[?#].*)?$/i.exec(url.trim());
+  return match ? { repo: match[1], number: Number(match[2]) } : null;
+}
+
+/** Done and total to-do blocks on a goal page (the non-dev checklist). */
+export function checklistProgress(blocks: unknown[]): { done: number; total: number } {
+  const todos = blocks.filter((block) => pick(block, "type") === "to_do");
+  return { done: todos.filter((block) => pick(block, "to_do", "checked") === true).length, total: todos.length };
+}
+
+/** One goal as the Goals panel shows it. */
+export interface GoalView {
+  id: string; name: string; scope: string; url: string; progress: number | null; progressSource: string;
+  nextStep: string; nextUrl: string; idleDays: number | null; stalled: boolean;
+}
+
+/**
+ * Joins a goal with its progress: closed ÷ total issues of its GitHub
+ * milestone when the milestone was read, else the page's to-do checklist,
+ * else no progress (never 0). Next step is the milestone's oldest open issue,
+ * or the row's own Next step. Idle days count from the row's last edit.
+ */
+export function goalView(goal: GoalRow, milestones: Record<string, MilestoneProgress>, now: Date): GoalView {
+  const milestone = parseMilestone(goal.milestone) ? milestones[goal.milestone] : undefined;
+  let progress: number | null = null;
+  let progressSource = "No milestone or checklist";
+  if (milestone && milestone.total > 0) { progress = milestone.closed / milestone.total; progressSource = `${milestone.closed} of ${milestone.total} issues closed`; }
+  else if (milestone) progressSource = "Milestone has no issues";
+  else if (parseMilestone(goal.milestone)) progressSource = "Milestone not read yet";
+  else if (goal.checklist && goal.checklist.total > 0) { progress = goal.checklist.done / goal.checklist.total; progressSource = `${goal.checklist.done} of ${goal.checklist.total} checklist items done`; }
+  const edited = Date.parse(goal.editedAt);
+  const idleDays = Number.isNaN(edited) ? null : Math.max(0, Math.floor((now.getTime() - edited) / DAY_MS));
+  return {
+    id: goal.id, name: goal.name, scope: goal.scope, url: goal.url,
+    progress: progress === null ? null : Math.round(progress * 100) / 100, progressSource,
+    nextStep: milestone ? milestone.next || (milestone.total ? "All issues closed" : "") : goal.nextStep,
+    nextUrl: milestone?.nextUrl ?? "", idleDays, stalled: idleDays !== null && idleDays >= STALLED_DAYS,
+  };
+}
+
+/** Goals section value: every In progress goal, and counts of Next and Blocked goals for the footer. */
+export function composeGoals(goals: GoalRow[], milestones: Record<string, MilestoneProgress>, now: Date, boardUrl: string, writeNote: string | null) {
+  const active = goals.filter((goal) => goal.status === "In progress").map((goal) => goalView(goal, milestones, now));
+  return {
+    goals: active, activeCount: active.length,
+    nextCount: goals.filter((goal) => goal.status === "Next").length,
+    blockedCount: goals.filter((goal) => goal.status === "Blocked").length,
+    stalledCount: active.filter((goal) => goal.stalled).length,
+    writeNote, sourceUrl: boardUrl,
+  };
+}
+
+const propertyOfType = (properties: Record<string, Record<string, unknown>>, type: string) => Object.values(properties).find((property) => property.type === type);
+
+/**
+ * Reads the Goals data source (one request per 100 rows) and, for each In
+ * progress goal without a milestone URL, its page's to-do blocks (one request
+ * each). Status, Scope, "GitHub milestone", Progress and "Next step" are read
+ * by name; the title is whichever property is the title.
+ */
+export async function loadGoalRows(fetcher: Fetcher, budget: Budget, env: SourceEnv, source: string): Promise<GoalRow[]> {
+  const rows: Record<string, unknown>[] = [];
+  let cursor: string | null = null;
+  do {
+    const result = await notion(fetcher, budget, env, `data_sources/${encodeURIComponent(source)}/query`, { method: "POST", body: cursor ? { page_size: 100, start_cursor: cursor } : { page_size: 100 } });
+    rows.push(...(((pick(result, "results") as Record<string, unknown>[] | undefined) ?? [])));
+    cursor = pick(result, "has_more") ? (pick(result, "next_cursor") as string) : null;
+  } while (cursor && rows.length < 300);
+  const goals: GoalRow[] = rows.map((row) => {
+    const props = (row.properties as Record<string, Record<string, unknown>> | undefined) ?? {};
+    const progress = props.Progress?.number;
+    return {
+      id: String(row.id ?? ""), name: notionText(propertyOfType(props, "title")), status: notionText(props.Status), scope: notionText(props.Scope),
+      url: String(row.url ?? ""), editedAt: String(row.last_edited_time ?? ""), milestone: typeof props["GitHub milestone"]?.url === "string" ? props["GitHub milestone"].url as string : "",
+      progress: typeof progress === "number" ? progress : null, nextStep: notionText(props["Next step"]), checklist: null,
+    };
+  }).filter((goal) => goal.name);
+  for (const goal of goals) {
+    if (goal.status !== "In progress" || parseMilestone(goal.milestone)) continue;
+    try {
+      const blocks = await notion(fetcher, budget, env, `blocks/${encodeURIComponent(goal.id)}/children?page_size=100`);
+      goal.checklist = checklistProgress((pick(blocks, "results") as unknown[] | undefined) ?? []);
+    } catch (error) {
+      if (error instanceof BudgetExceeded) throw error;
+    }
+  }
+  return goals;
+}
+
+/**
+ * Writes Progress and Next step back to each In progress goal whose shown
+ * values differ from the row (one PATCH per changed goal). Returns a note
+ * when a write failed (for example a read-only token), else null.
+ */
+export async function writeBackGoals(fetcher: Fetcher, budget: Budget, env: SourceEnv, goals: GoalRow[], views: GoalView[]): Promise<string | null> {
+  let failed = 0;
+  for (const view of views) {
+    const goal = goals.find((row) => row.id === view.id);
+    if (!goal) continue;
+    const properties: Record<string, unknown> = {};
+    if (view.progress !== null && (goal.progress === null || Math.abs(goal.progress - view.progress) >= 0.005)) properties.Progress = { number: view.progress };
+    if (view.nextStep && view.nextStep !== goal.nextStep) properties["Next step"] = { rich_text: [{ type: "text", text: { content: view.nextStep.slice(0, 300) } }] };
+    if (!Object.keys(properties).length) continue;
+    try {
+      await notion(fetcher, budget, env, `pages/${encodeURIComponent(goal.id)}`, { method: "PATCH", body: { properties } });
+      if (properties.Progress) goal.progress = view.progress;
+      if (properties["Next step"]) goal.nextStep = view.nextStep;
+    } catch (error) {
+      if (error instanceof BudgetExceeded) return "Some goals were not written back: the run reached its request limit.";
+      failed += 1;
+    }
+  }
+  return failed ? `Couldn’t write Progress and Next step to ${failed} goal${failed === 1 ? "" : "s"}. The Notion token may be read-only.` : null;
+}
+
+/**
+ * Reads each milestone's issues (one request per milestone, oldest first,
+ * up to 100; pull requests are left out) for closed ÷ total and the oldest
+ * open issue. An unreadable milestone is skipped, so its goal says so.
+ */
+export async function loadMilestones(fetcher: Fetcher, budget: Budget, env: SourceEnv, urls: string[], now: Date): Promise<Record<string, MilestoneProgress>> {
+  const result: Record<string, MilestoneProgress> = {};
+  for (const url of new Set(urls)) {
+    const milestone = parseMilestone(url);
+    if (!milestone) continue;
+    try {
+      const issues = await request(fetcher, budget, `https://api.github.com/repos/${milestone.repo}/issues?milestone=${milestone.number}&state=all&sort=created&direction=asc&per_page=100`, githubToken(env, milestone.repo.split("/")[0]), { headers: { Accept: "application/vnd.github+json" } });
+      result[url] = milestoneProgress(Array.isArray(issues) ? issues : [], now);
+    } catch (error) {
+      if (error instanceof BudgetExceeded) throw error;
+    }
+  }
+  return result;
+}
+
+/** Closed and total issues (pull requests excluded) and the oldest open one, from issues sorted oldest first. */
+export function milestoneProgress(issues: unknown[], now: Date): MilestoneProgress {
+  const real = issues.filter((issue) => !pick(issue, "pull_request"));
+  const open = real.filter((issue) => pick(issue, "state") === "open");
+  const next = open[0];
+  return {
+    closed: real.length - open.length, total: real.length,
+    next: next ? `#${pick(next, "number")} ${String(pick(next, "title") ?? "")}`.trim() : "",
+    nextUrl: next ? String(pick(next, "html_url") ?? "") : "", readAt: now.toISOString(),
+  };
+}
+
+/* ---------- Recent Notion pages ---------- */
+
+/** The last ten pages the owner edited, from Notion search (one request over the 100 most recently edited pages). */
+export async function loadNotionPages(fetcher: Fetcher, budget: Budget, env: SourceEnv) {
+  const userId = env.NOTION_USER_ID;
+  if (!userId) throw new Error("Set NOTION_USER_ID for recent Notion pages.");
+  const result = await notion(fetcher, budget, env, "search", { method: "POST", body: { filter: { property: "object", value: "page" }, sort: { timestamp: "last_edited_time", direction: "descending" }, page_size: 100 } });
+  const pages = ((pick(result, "results") as Record<string, unknown>[] | undefined) ?? [])
+    .filter((page) => pick(page, "last_edited_by", "id") === userId)
+    .slice(0, 10)
+    .map((page) => ({
+      title: notionText(propertyOfType((page.properties as Record<string, Record<string, unknown>> | undefined) ?? {}, "title")) || "Untitled",
+      url: String(page.url ?? ""), editedAt: String(page.last_edited_time ?? ""),
+    }));
+  return { pages, sourceUrl: "https://www.notion.so/" };
+}
+
+/* ---------- Hosted projects (Cloudflare) ---------- */
+
+/** One Worker or Pages project on a Cloudflare account. */
+export interface HostedRow { name: string; platform: "Worker" | "Pages"; kind: "UI" | "API"; url: string; deployedAt: string | null; errors: number | null; up: boolean | null }
+
+/** "API" when the name says so (api, worker-api, …), else "UI". Pages projects are always UI. */
+export const hostedKind = (name: string): "UI" | "API" => (/(^|[-_.])api($|[-_.])/i.test(name) ? "API" : "UI");
+
+/**
+ * Lists every Worker script and Pages project on each account (two requests
+ * per account) and joins the site checks the same tick already made, so a
+ * mapped project shows its 24-hour errors and up or down. Unmapped projects
+ * show no errors or status rather than a guessed one.
+ */
+export async function loadHosted(fetcher: Fetcher, budget: Budget, env: SourceEnv, accounts: string[], sites: { hostname: string; worker: string; up: boolean; errors: number | null; deployedAt?: string | null }[]) {
+  if (!accounts.length) throw new Error("Map a Cloudflare account in the Projects tab or set CLOUDFLARE_ACCOUNT_ID.");
+  const rows: HostedRow[] = [];
+  for (const account of new Set(accounts)) {
+    const base = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}`;
+    const scripts = await request(fetcher, budget, `${base}/workers/scripts`, env.CLOUDFLARE_TOKEN);
+    for (const script of (pick(scripts, "result") as Record<string, unknown>[] | undefined) ?? []) {
+      const name = String(script.id ?? "");
+      const site = sites.find((item) => item.worker === name);
+      rows.push({ name, platform: "Worker", kind: hostedKind(name), url: site ? `https://${site.hostname}` : "", deployedAt: site?.deployedAt ?? (typeof script.modified_on === "string" ? script.modified_on : null), errors: site?.errors ?? null, up: site ? site.up : null });
+    }
+    const pages = await request(fetcher, budget, `${base}/pages/projects`, env.CLOUDFLARE_TOKEN);
+    for (const project of (pick(pages, "result") as Record<string, unknown>[] | undefined) ?? []) {
+      const domains = (Array.isArray(project.domains) ? project.domains : []).filter((domain): domain is string => typeof domain === "string");
+      const custom = domains.find((domain) => !domain.endsWith(".pages.dev")) ?? domains[0] ?? (typeof project.subdomain === "string" ? project.subdomain : "");
+      const site = sites.find((item) => domains.includes(item.hostname));
+      const deployed = pick(project, "latest_deployment", "created_on");
+      rows.push({ name: String(project.name ?? ""), platform: "Pages", kind: "UI", url: custom ? `https://${custom}` : "", deployedAt: typeof deployed === "string" ? deployed : null, errors: null, up: site ? site.up : null });
+    }
+  }
+  rows.sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+  return { projects: rows, sourceUrl: "https://dash.cloudflare.com/" };
+}
+
+/* ---------- Google: recent Drive files, recaps, Time Log ---------- */
+
+/** Authenticated Google GET with the grant-expired wording of the Google readers. */
+async function googleJson(fetcher: Fetcher, budget: Budget, url: string, token: string): Promise<Record<string, unknown>> {
+  budget.take();
+  const response = await fetcher(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (response.status === 401) throw new Error("Google access has expired or was revoked. Run the consent helper again.");
+  if (!response.ok) throw new Error(`Google API returned HTTP ${response.status}`);
+  return await response.json() as Record<string, unknown>;
+}
+
+/** The ten Drive files the owner edited most recently (one request, metadata only). */
+export async function loadRecentDrive(fetcher: Fetcher, budget: Budget, token: string) {
+  const query = new URLSearchParams({
+    q: "trashed = false and mimeType != 'application/vnd.google-apps.folder'", orderBy: "modifiedByMeTime desc", pageSize: "20",
+    fields: "files(name,webViewLink,modifiedByMeTime)", includeItemsFromAllDrives: "true", supportsAllDrives: "true", corpora: "allDrives",
+  });
+  const result = await googleJson(fetcher, budget, `https://www.googleapis.com/drive/v3/files?${query}`, token);
+  const files = ((result.files as { name?: string; webViewLink?: string; modifiedByMeTime?: string }[] | undefined) ?? [])
+    .filter((file) => file.modifiedByMeTime).slice(0, 10)
+    .map((file) => ({ name: file.name ?? "Untitled", url: file.webViewLink ?? "", editedAt: file.modifiedByMeTime ?? "" }));
+  return { files, sourceUrl: "https://drive.google.com/drive/recent" };
+}
+
+/** Reads the Time Log Sheet's Blocks tab (one request); its header is the third row. */
+export async function loadTimeLog(fetcher: Fetcher, budget: Budget, token: string, sheetId: string, now: Date): Promise<DevTimeValue> {
+  const result = await googleJson(fetcher, budget, `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sheetId)}/values/${encodeURIComponent("'Blocks'!A3:J5000")}?valueRenderOption=FORMATTED_VALUE`, token);
+  const [header, ...body] = (Array.isArray(result.values) ? result.values : []) as unknown[][];
+  if (!Array.isArray(header) || !header.includes("Est. hours")) throw new Error("The Time Log Sheet has no Blocks tab with an Est. hours column.");
+  const names = header.map((cell) => String(cell ?? "").trim());
+  const rows = body.map((row) => Object.fromEntries(names.map((name, index) => [name, String((Array.isArray(row) ? row[index] : "") ?? "").trim()])));
+  return devTimeFromLog(rows, now, sheetId);
+}
+
+const RECAP_WORDS = /\b(?:weekly|daily|monthly|project|status|client|sprint)\b|\brecap\b/gi;
+const tidy = (text: string) => text.replace(RECAP_WORDS, " ").replace(/^[\s:–—|\-·]+|[\s:–—|\-·]+$/g, "").replace(/\s+/g, " ").trim();
+
+/**
+ * Project and one-line summary from a recap subject. Reply and forward
+ * prefixes are dropped. With a separator (`:`, `—`, `–`, `|` or ` - `), the
+ * side holding "Recap" names the project once "Recap" and words such as
+ * "weekly" are removed ("Aura Logbook recap: shipped sync" → Aura Logbook);
+ * if nothing is left, the other side is the project ("Weekly recap — Harbor").
+ * Without a separator the subject minus those words is the project, and
+ * `fallback` (the recipient) is used when nothing is left. Null when the
+ * subject has no "recap".
+ */
+export function parseRecapSubject(subject: string, fallback = ""): { project: string; summary: string } | null {
+  const clean = subject.replace(/^(?:\s*(?:re|fwd?|fw)\s*:\s*)+/i, "").trim();
+  if (!/\brecap\b/i.test(clean)) return null;
+  const split = /\s*(?::|—|–|\||\s-\s)\s*/.exec(clean);
+  if (split) {
+    const left = clean.slice(0, split.index);
+    const right = clean.slice(split.index + split[0].length);
+    const [recapSide, other] = /\brecap\b/i.test(left) ? [left, right] : [right, left];
+    const project = tidy(recapSide);
+    return project ? { project, summary: other.trim() || clean } : { project: tidy(other) || fallback || "Other", summary: other.trim() || clean };
+  }
+  return { project: tidy(clean) || fallback || "Other", summary: clean };
+}
+
+/** Recipient name or domain from a To header ("Ana <ana@harbor.test>" → Ana; "ops@harbor.test" → harbor.test). */
+export function recipientLabel(to: string): string {
+  const first = to.split(",")[0]?.trim() ?? "";
+  const name = /^"?([^"<]+?)"?\s*</.exec(first)?.[1]?.trim();
+  if (name) return name;
+  return /@([^>\s]+)/.exec(first)?.[1] ?? "";
+}
+
+/** One project's latest recap. */
+export interface RecapRow { project: string; summary: string; sentAt: string; daysSince: number }
+
+/** Latest sent recap per project, newest first, from message headers. */
+export function latestRecaps(messages: { subject: string; to: string; date: string }[], now: Date): RecapRow[] {
+  const latest = new Map<string, RecapRow>();
+  for (const message of messages) {
+    const sent = Date.parse(message.date);
+    const parsed = parseRecapSubject(message.subject, recipientLabel(message.to));
+    if (!parsed || Number.isNaN(sent)) continue;
+    const key = parsed.project.toLowerCase();
+    const prior = latest.get(key);
+    if (prior && Date.parse(prior.sentAt) >= sent) continue;
+    latest.set(key, { project: parsed.project, summary: parsed.summary.slice(0, 160), sentAt: new Date(sent).toISOString(), daysSince: Math.max(0, Math.floor((now.getTime() - sent) / DAY_MS)) });
+  }
+  return [...latest.values()].sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt));
+}
+
+/** Subject, To and Date headers from a Gmail batch response (multipart/mixed of JSON message bodies). */
+export function parseGmailBatch(text: string): { subject: string; to: string; date: string }[] {
+  const out: { subject: string; to: string; date: string }[] = [];
+  for (const match of text.matchAll(/\{[\s\S]*?\n\}\s*(?=\r?\n--|$)/g)) {
+    try {
+      const message = JSON.parse(match[0]) as { payload?: { headers?: { name?: string; value?: string }[] }; internalDate?: string };
+      const headers = message.payload?.headers ?? [];
+      const header = (name: string) => headers.find((item) => item.name?.toLowerCase() === name)?.value ?? "";
+      const internal = Number(message.internalDate);
+      out.push({ subject: header("subject"), to: header("to"), date: Number.isFinite(internal) && internal > 0 ? new Date(internal).toISOString() : header("date") });
+    } catch { /* a part that is not a message is skipped */ }
+  }
+  return out;
+}
+
+/**
+ * Latest sent recap per project (two requests): the newest 100 sent
+ * messages, then their Subject, To and Date headers in one Gmail batch call.
+ * The `gmail.metadata` grant reads headers only and cannot search, so recaps
+ * older than the last 100 sent messages are not seen, and the summary is the
+ * subject's text, not the body.
+ */
+export async function loadRecaps(fetcher: Fetcher, budget: Budget, token: string, now: Date) {
+  const list = await googleJson(fetcher, budget, "https://gmail.googleapis.com/gmail/v1/users/me/messages?labelIds=SENT&maxResults=100", token);
+  const ids = ((list.messages as { id?: string }[] | undefined) ?? []).map((message) => message.id).filter((id): id is string => Boolean(id));
+  let messages: { subject: string; to: string; date: string }[] = [];
+  if (ids.length) {
+    const boundary = "dashboard_batch";
+    const body = ids.map((id) => `--${boundary}\r\nContent-Type: application/http\r\n\r\nGET /gmail/v1/users/me/messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=Subject&metadataHeaders=To&metadataHeaders=Date\r\n`).join("") + `--${boundary}--`;
+    budget.take();
+    const response = await fetcher("https://www.googleapis.com/batch/gmail/v1", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": `multipart/mixed; boundary=${boundary}` }, body });
+    if (response.status === 401) throw new Error("Google access has expired or was revoked. Run the consent helper again.");
+    if (!response.ok) throw new Error(`Google API returned HTTP ${response.status}`);
+    messages = parseGmailBatch(await response.text());
+  }
+  return { recaps: latestRecaps(messages, now), scanned: ids.length, sourceUrl: "https://mail.google.com/mail/u/0/#sent" };
+}

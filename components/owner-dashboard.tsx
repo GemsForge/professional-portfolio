@@ -92,6 +92,10 @@ const fetchView = () => requestJson<{ snapshot: DashboardSnapshot | null; leads?
  * KPI cards span the page; below them the main column holds Next up, Projects
  * in motion and Recent progress (with the 13-week activity grid), and a side
  * panel holds Leads, Site health and Work folders. Below 1280px the side panel moves under the main column.
+ *
+ * Status panels (#300): Goals leads the main column, followed by Dev time and
+ * Hosted projects; Recaps, Recent Drive files and Recent Notion pages join
+ * the side panel. The Tasks due card opens the tasks it counted.
  */
 export function OwnerDashboard() {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
@@ -175,6 +179,18 @@ export function OwnerDashboard() {
   const cloud = section(snapshot, "cloudflare");
   const documents = section(snapshot, "documents");
   const activity = section(snapshot, "activity");
+  // Status panels (#300).
+  const goals = section(snapshot, "goals");
+  const devtime = section(snapshot, "devtime");
+  const hosted = section(snapshot, "hosted");
+  const drive = section(snapshot, "drive");
+  const notionPages = section(snapshot, "notionPages");
+  const recaps = section(snapshot, "recaps");
+  const goalRows = list(field(goals.value, "goals"));
+  const stalled = num(field(goals.value, "stalledCount")) ?? 0;
+  const devRows = list(field(devtime.value, "rows"));
+  const hostedRows = list(field(hosted.value, "projects"));
+  const recapRows = list(field(recaps.value, "recaps"));
 
   const recent = recentActivity(snapshot, now);
   const filters = projectFilters(recent);
@@ -238,6 +254,20 @@ export function OwnerDashboard() {
             <span className="dash-kpi-detail">{kpi.detail}</span>
             {/* The banner already says when everything refreshed; a stale card says why and how old its data is. */}
             {kpi.staleNote ? <span className="dash-kpi-stale-note" title={kpi.freshness}>{kpi.staleNote}</span> : null}
+            {/* Tasks due (#300): the card opens the tasks it counted. */}
+            {kpi.items?.length ? (
+              <details className="dash-kpi-items">
+                <summary>Show {kpi.items.length} task{kpi.items.length === 1 ? "" : "s"}</summary>
+                <ul className="dash-files">
+                  {kpi.items.map((item, index) => (
+                    <li key={`${item.title}-${index}`}>
+                      {item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a> : <span>{item.title}</span>}
+                      <span className="dash-muted"> · {item.source}{item.status ? ` · ${item.status}` : ""} · {item.overdue ? "overdue, " : ""}due {dateText(item.due)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
             {kpi.sourceUrl ? <a className="dash-source" href={kpi.sourceUrl} target="_blank" rel="noopener noreferrer">Open source<span className="visually-hidden"> for {kpi.label.toLowerCase()} (opens in a new tab)</span></a> : null}
           </li>
         ))}
@@ -245,6 +275,38 @@ export function OwnerDashboard() {
 
       <div className="ws-grid ws-grid-aside dash-layout">
         <div className="dash-grid ws-pane">
+          {/* Goals (#300): every In progress goal from "GemsForge Goals", with milestone or checklist progress. */}
+          <Panel id="dash-goals" title="Goals" wide summary={summaryFor(goals, countText(num(field(goals.value, "activeCount")), "in progress") + (stalled ? ` · ${stalled} stalled` : ""))} summaryTone={goals.error || stalled ? "warn" : undefined}
+            part={goals} name="The Notion goals board" source={{ href: safeUrl(field(goals.value, "sourceUrl")), label: "Open the goals board" }}>
+            {str(field(goals.value, "writeNote")) ? <p className="dash-note dash-note-stale">{str(field(goals.value, "writeNote"))}</p> : null}
+            <ul className="dash-list">
+              {goalRows.length ? goalRows.map((goal, index) => {
+                const progress = num(goal.progress);
+                const idle = num(goal.idleDays);
+                return (
+                  <li key={str(goal.id) || index}>
+                    <ItemTitle title={str(goal.name)} url={safeUrl(goal.url)} />
+                    <span className="dash-meta">
+                      {str(goal.scope) ? <span className="dash-chip">{str(goal.scope)}</span> : null}
+                      {goal.stalled === true ? <span className="dash-chip dash-chip-warn">Stalled</span> : null}
+                      <span>{idle === null ? "Last edit unknown" : idle === 0 ? "Edited today" : `${idle} day${idle === 1 ? "" : "s"} since last edit`}</span>
+                    </span>
+                    <span className="dash-goal-progress">
+                      {progress === null ? null : <progress max={1} value={progress} aria-label={`${str(goal.name)} progress`}>{Math.round(progress * 100)}%</progress>}
+                      <span className="dash-muted">{progress === null ? "" : `${Math.round(progress * 100)}% · `}{str(goal.progressSource)}</span>
+                    </span>
+                    {str(goal.nextStep) ? <span className="dash-meta"><span>Next: {safeUrl(goal.nextUrl) ? <a href={safeUrl(goal.nextUrl)!} target="_blank" rel="noopener noreferrer">{str(goal.nextStep)}</a> : str(goal.nextStep)}</span></span> : null}
+                  </li>
+                );
+              }) : <li className="dash-empty">{goals.error ? "No goal data." : "No goals are in progress."}</li>}
+            </ul>
+            {goals.value ? (
+              <p className="dash-muted">
+                {safeUrl(field(goals.value, "sourceUrl")) ? <a className="dash-source" href={safeUrl(field(goals.value, "sourceUrl"))!} target="_blank" rel="noopener noreferrer">{num(field(goals.value, "nextCount")) ?? 0} next · {num(field(goals.value, "blockedCount")) ?? 0} blocked<span className="visually-hidden"> on the goals board (opens in a new tab)</span></a> : null}
+              </p>
+            ) : null}
+          </Panel>
+
           <Panel id="dash-next" title="Next up" summary={summaryFor(tasks.error ? tasks : calendar, `${nextUp.length} soon`)} summaryTone={tasks.error || calendar.error ? "warn" : undefined}
             part={tasks.error ? tasks : calendar} name={tasks.error ? "The Notion task list" : "Calendar"} source={{ href: safeUrl(field(calendar.value, "sourceUrl")), label: "Open calendar" }}>
             <ul className="dash-list">
@@ -282,6 +344,46 @@ export function OwnerDashboard() {
                 );
               }) : <li className="dash-empty">No active projects in the current snapshot.</li>}
             </ul>
+          </Panel>
+
+          {/* Dev time (#300): hours this week and in 30 days, from the Time Log Sheet or estimated from commits. */}
+          <Panel id="dash-devtime" title="Dev time" summary={summaryFor(devtime, num(field(devtime.value, "weekTotal")) === null ? "Hours unavailable" : `${num(field(devtime.value, "weekTotal"))} h this week`)} summaryTone={devtime.error ? "warn" : undefined}
+            part={devtime} name="Dev time" source={{ href: safeUrl(field(devtime.value, "sourceUrl")), label: "Open source" }}>
+            {str(field(devtime.value, "source")) ? <p className="dash-muted">From {str(field(devtime.value, "source"))} · 30 days: {num(field(devtime.value, "monthTotal")) ?? "—"} h</p> : null}
+            <table className="dash-table">
+              <caption className="visually-hidden">Hours per project</caption>
+              <thead><tr><th scope="col">Project</th><th scope="col">This week</th><th scope="col">30 days</th></tr></thead>
+              <tbody>
+                {devRows.length ? devRows.map((row) => <tr key={str(row.name)}><th scope="row">{str(row.name)}</th><td>{num(row.week) ?? "—"} h</td><td>{num(row.month) ?? "—"} h</td></tr>)
+                  : <tr><td colSpan={3} className="dash-empty">{devtime.error ? "No dev time data." : "No time logged in 30 days."}</td></tr>}
+              </tbody>
+            </table>
+          </Panel>
+
+          {/* Hosted projects (#300): every Worker and Pages project on the Cloudflare accounts. */}
+          <Panel id="dash-hosted" title="Hosted projects" wide summary={summaryFor(hosted, `${hostedRows.length} on Cloudflare`)} summaryTone={hosted.error || hostedRows.some((row) => row.up === false) ? "warn" : undefined}
+            part={hosted} name="Cloudflare" source={{ href: safeUrl(field(hosted.value, "sourceUrl")), label: "Open Cloudflare" }}>
+            <div className="dash-table-wrap">
+              <table className="dash-table">
+                <caption className="visually-hidden">Hosted projects</caption>
+                <thead><tr><th scope="col">Project</th><th scope="col">Type</th><th scope="col">Last deploy</th><th scope="col">Errors 24 h</th><th scope="col">Status</th></tr></thead>
+                <tbody>
+                  {hostedRows.length ? hostedRows.map((row) => {
+                    const url = safeUrl(row.url);
+                    const errors = num(row.errors);
+                    return (
+                      <tr key={`${str(row.platform)}-${str(row.name)}`}>
+                        <th scope="row">{url ? <a href={url} target="_blank" rel="noopener noreferrer">{str(row.name)}</a> : str(row.name)}</th>
+                        <td>{str(row.kind)} · {str(row.platform)}</td>
+                        <td>{toDate(row.deployedAt) ? dateText(row.deployedAt) : "—"}</td>
+                        <td>{errors === null ? "—" : errors}</td>
+                        <td>{row.up === true ? "Up" : row.up === false ? <span className="dash-chip dash-chip-bad">Down</span> : "Not checked"}</td>
+                      </tr>
+                    );
+                  }) : <tr><td colSpan={5} className="dash-empty">{hosted.error ? "No hosting data." : "No Workers or Pages projects found."}</td></tr>}
+                </tbody>
+              </table>
+            </div>
           </Panel>
 
           {/* Recent progress is the longest list, so it goes last at full width under Next up and Projects. */}
@@ -348,6 +450,50 @@ export function OwnerDashboard() {
                   </span>
                 </li>
               )) : <li className="dash-empty">{leads.error ? "No lead data." : "No conversations are waiting on you."}</li>}
+            </ul>
+          </Panel>
+
+          {/* Recaps (#300): the latest sent "Recap" email per project or client. */}
+          <Panel id="dash-recaps" title="Recaps" summary={summaryFor(recaps, `${recapRows.length} ${recapRows.length === 1 ? "project" : "projects"}`)} summaryTone={recaps.error ? "warn" : undefined}
+            part={recaps} name="Gmail" source={{ href: safeUrl(field(recaps.value, "sourceUrl")), label: "Open sent mail" }}>
+            <ul className="dash-list">
+              {recapRows.length ? recapRows.map((row, index) => {
+                const days = num(row.daysSince);
+                return (
+                  <li key={`${str(row.project)}-${index}`}>
+                    <span className="dash-item-title">{str(row.project)}</span>
+                    <span className="dash-meta">
+                      <span className={days !== null && days >= 14 ? "dash-chip dash-chip-warn" : "dash-chip"}>{days === null ? "—" : days === 0 ? "Today" : `${days} day${days === 1 ? "" : "s"} ago`}</span>
+                      <span>{dateText(row.sentAt)}</span>
+                    </span>
+                    <span className="dash-muted">{str(row.summary)}</span>
+                  </li>
+                );
+              }) : <li className="dash-empty">{recaps.error ? "No recap data." : "No recaps in the last 100 sent emails."}</li>}
+            </ul>
+          </Panel>
+
+          <Panel id="dash-drive" title="Recent Drive files" summary={summaryFor(drive, `${list(field(drive.value, "files")).length} recent`)} summaryTone={drive.error ? "warn" : undefined}
+            part={drive} name="Drive" source={{ href: safeUrl(field(drive.value, "sourceUrl")), label: "Open Drive" }}>
+            <ul className="dash-files">
+              {list(field(drive.value, "files")).length ? list(field(drive.value, "files")).map((item, index) => (
+                <li key={`${str(item.name)}-${index}`}>
+                  {safeUrl(item.url) ? <a href={safeUrl(item.url)!} target="_blank" rel="noopener noreferrer">{str(item.name) || "Untitled"}</a> : <span>{str(item.name) || "Untitled"}</span>}
+                  {toDate(item.editedAt) ? <span className="dash-muted"> · {dateText(item.editedAt)}</span> : null}
+                </li>
+              )) : <li className="dash-empty">{drive.error ? "No data." : "No files edited recently."}</li>}
+            </ul>
+          </Panel>
+
+          <Panel id="dash-notion-pages" title="Recent Notion pages" summary={summaryFor(notionPages, `${list(field(notionPages.value, "pages")).length} recent`)} summaryTone={notionPages.error ? "warn" : undefined}
+            part={notionPages} name="Notion" source={{ href: safeUrl(field(notionPages.value, "sourceUrl")), label: "Open Notion" }}>
+            <ul className="dash-files">
+              {list(field(notionPages.value, "pages")).length ? list(field(notionPages.value, "pages")).map((item, index) => (
+                <li key={`${str(item.title)}-${index}`}>
+                  {safeUrl(item.url) ? <a href={safeUrl(item.url)!} target="_blank" rel="noopener noreferrer">{str(item.title) || "Untitled"}</a> : <span>{str(item.title) || "Untitled"}</span>}
+                  {toDate(item.editedAt) ? <span className="dash-muted"> · {dateText(item.editedAt)}</span> : null}
+                </li>
+              )) : <li className="dash-empty">{notionPages.error ? "No data." : "No pages edited recently."}</li>}
             </ul>
           </Panel>
 

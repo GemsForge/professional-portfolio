@@ -36,6 +36,10 @@ import {
   Budget, BudgetExceeded, loadCloudflare, loadGitHub, loadNotionProjects, loadTasks, validateConfig,
   type CompletedTask, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
 } from "./owner-dashboard-sources.ts";
+import {
+  composeGoals, loadCommitDevTime, loadGoalRows, loadHosted, loadMilestones, loadNotionPages, loadRecaps, loadRecentDrive, loadTimeLog, parseMilestone, writeBackGoals,
+  type GoalRow, type MilestoneProgress,
+} from "./owner-dashboard-status.ts";
 
 /** The one production cron. */
 export const REFRESH_CRON = "*/5 * * * *";
@@ -48,7 +52,9 @@ export function groupForTime(scheduledTime: number): RefreshGroup {
 }
 
 interface WorkerState {
-  notion?: { projects: NotionProject[]; completed: CompletedTask[] };
+  notion?: { projects: NotionProject[]; completed: CompletedTask[]; goals?: GoalRow[]; goalsNote?: string | null };
+  /** Milestone progress for goals (#300), read on the GitHub tick, keyed by milestone URL. */
+  milestones?: Record<string, MilestoneProgress>;
   /** `staleRepos`: repositories showing counts kept from an earlier run because this one could not read them. */
   github?: GitHubProgress & { error: string | null; staleRepos?: string[] };
   /** Last read of the configuration Sheet (#212): when it last succeeded and the latest error, if any. */
@@ -195,9 +201,20 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     state.notion = {
       projects: "value" in projects ? projects.value : state.notion?.projects ?? [],
       completed: "value" in tasks ? tasks.value.completed : state.notion?.completed ?? [],
+      goals: state.notion?.goals, goalsNote: state.notion?.goalsNote,
     };
     updates.projects = "value" in projects ? { value: composeProjects(config, projects.value, state.github) } : projects;
     updates.tasks = "value" in tasks ? { value: tasks.value.value } : tasks;
+    // Goals (#300): read every goal, join saved milestone progress, write Progress and Next step back when they changed.
+    const goals = await attempt(async () => {
+      const rows = await loadGoalRows(fetcher, budget, env, config.status.goalsSource);
+      const view = composeGoals(rows, state.milestones ?? {}, now, config.status.goalsBoard, null);
+      const note = await writeBackGoals(fetcher, budget, env, rows, view.goals);
+      return { rows, note };
+    });
+    if ("value" in goals) { state.notion.goals = goals.value.rows; state.notion.goalsNote = goals.value.note; }
+    updates.goals = "value" in goals ? { value: composeGoals(goals.value.rows, state.milestones ?? {}, now, config.status.goalsBoard, goals.value.note) } : goals;
+    updates.notionPages = await attempt(() => loadNotionPages(fetcher, budget, env));
   } else if (group === "github") {
     const github = await attempt(() => loadGitHub(fetcher, budget, env, config, activityDates(now).dates[0]));
     if ("value" in github) {
@@ -210,8 +227,24 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
       state.github = { ...github.value, staleRepos, error: null };
     }
     else { state.github = { ...(state.github ?? { counts: {}, unreadable: {}, merges: [], partialRepos: [], open: {} }), error: github.error }; result.errors.github = github.error; }
+    // Goal milestones (#300): one request each, for the goals saved on the last Notion tick.
+    const urls = (state.notion?.goals ?? []).filter((goal) => goal.status === "In progress" && parseMilestone(goal.milestone)).map((goal) => goal.milestone);
+    if (urls.length) {
+      const milestones = await attempt(() => loadMilestones(fetcher, budget, env, urls, now));
+      if ("value" in milestones) state.milestones = { ...(state.milestones ?? {}), ...milestones.value };
+      else result.errors.goals = milestones.error;
+    }
+    if (state.notion?.goals) updates.goals = { value: composeGoals(state.notion.goals, state.milestones ?? {}, now, config.status.goalsBoard, state.notion.goalsNote ?? null) };
+    // Dev time (#300) from commits, only when no Time Log Sheet is set (the Google tick reads that instead).
+    if (!config.status.timeLogSheetId) {
+      updates.devtime = await attempt(() => loadCommitDevTime(fetcher, budget, env, [...new Set(config.projects.map((row) => row.GitHubRepo).filter(Boolean))], now));
+    }
   } else {
     updates.cloudflare = await attempt(() => loadCloudflare(fetcher, budget, env, config, now));
+    // Hosted projects (#300): every Worker and Pages project per account, joined with this tick's site checks.
+    const checked = "value" in updates.cloudflare ? (updates.cloudflare.value as { sites: { hostname: string; worker: string; up: boolean; errors: number | null; deployedAt?: string | null }[] }).sites : [];
+    const accounts = [...config.projects.map((row) => row.CloudflareAccountId), env.CLOUDFLARE_ACCOUNT_ID ?? ""].filter(Boolean);
+    updates.hosted = await attempt(() => loadHosted(fetcher, budget, env, accounts, checked));
     // Google sections ride on the Cloudflare tick (D20); a failed token exchange marks them all stale.
     if (google) {
       const access = google;
@@ -225,9 +258,13 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
       updates.mail = await withToken([null], (token) => loadMail(fetcher, budget, token));
       updates.calendar = await withToken(config.calendars, (token) => loadCalendar(fetcher, budget, token, config, now));
       updates.documents = await withToken(config.folders, (token) => loadDocuments(fetcher, budget, token, config));
+      // Status panels (#300): recent Drive files, sent recaps, and the Time Log Sheet when one is set.
+      updates.drive = await withToken([null], (token) => loadRecentDrive(fetcher, budget, token));
+      updates.recaps = await withToken([null], (token) => loadRecaps(fetcher, budget, token, now));
+      if (config.status.timeLogSheetId) updates.devtime = await withToken([null], (token) => loadTimeLog(fetcher, budget, token, config.status.timeLogSheetId, now));
     } else if (!googleConfigured(env)) {
       // Nothing else writes these sections now, so flag them as stale instead of showing old values as fresh.
-      for (const name of ["calendar", "mail", "documents"] as const) updates[name] = { error: GOOGLE_NOT_SET };
+      for (const name of ["calendar", "mail", "documents", "drive", "recaps"] as const) updates[name] = { error: GOOGLE_NOT_SET };
     }
   }
   result.requests = budget.used;

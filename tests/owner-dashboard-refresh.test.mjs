@@ -52,6 +52,25 @@ const notionTasks = [
   task('t6', 'Dropped', 'Cancelled', '2026-12-08'),
 ];
 
+const GOALS_DS = '44e4b010-fc9d-4cd0-870f-469f0b92afde';
+const goal = (id, name, state, milestone, edited = '2026-12-05T12:00:00Z', extra = {}) => ({
+  id, url: `https://www.notion.so/${id}`, last_edited_time: edited,
+  properties: { Name: title(name), Status: status(state), Scope: { type: 'select', select: { name: 'Studio' } }, 'GitHub milestone': { type: 'url', url: milestone }, Progress: { type: 'number', number: null }, 'Next step': { type: 'rich_text', rich_text: [] }, ...extra },
+});
+const notionGoals = [
+  goal('g1', 'Launch the Studio', 'In progress', 'https://github.com/example-org/lantern/milestone/2'),
+  goal('g2', 'Register the trademark', 'In progress', null, '2026-11-01T12:00:00Z'),
+  goal('g3', 'Write a book', 'Next', null),
+  goal('g4', 'Old plan', 'Blocked', null),
+];
+const gmailBatch = [
+  '--batch_x', 'Content-Type: application/http', '', 'HTTP/1.1 200 OK', 'Content-Type: application/json; charset=UTF-8', '',
+  '{\n  "id": "m1",\n  "internalDate": "1764943200000",\n  "payload": {\n    "headers": [\n      { "name": "Subject", "value": "Harbor recap: newsletter shipped" },\n      { "name": "To", "value": "Ana <ana@example-harbor.test>" }\n    ]\n  }\n}',
+  '--batch_x', 'Content-Type: application/http', '', 'HTTP/1.1 200 OK', 'Content-Type: application/json; charset=UTF-8', '',
+  '{\n  "id": "m2",\n  "internalDate": "1764943200000",\n  "payload": {\n    "headers": [\n      { "name": "Subject", "value": "Invoice 12" }\n    ]\n  }\n}',
+  '--batch_x--',
+].join('\r\n');
+
 /**
  * Fake upstream APIs. `overrides` maps a URL substring to a status code, so a
  * test can revoke one token. Every call is recorded.
@@ -61,7 +80,7 @@ function upstream(overrides = {}) {
   const fetcher = async (url, init = {}) => {
     calls.push({ url, init });
     for (const [part, code] of Object.entries(overrides)) if (url.includes(part)) return new Response('{}', { status: code });
-    const body = init.body ? JSON.parse(init.body) : {};
+    const body = (() => { try { return init.body ? JSON.parse(init.body) : {}; } catch { return {}; } })();
     if (url.includes(`/data_sources/${PROJECTS_DS}/query`)) return Response.json({ results: notionProjects, has_more: false });
     if (url.includes(`/data_sources/${TASKS_DS}/query`)) return Response.json({ results: notionTasks, has_more: false });
     if (url === 'https://api.github.com/graphql') {
@@ -83,6 +102,25 @@ function upstream(overrides = {}) {
     if (url === 'https://api.cloudflare.com/client/v4/graphql') return Response.json({ data: { viewer: { accounts: [{ workersInvocationsAdaptive: [{ sum: { errors: 4, requests: 5120 } }] }] } } });
     if (url === 'https://www.example-lantern.test') return new Response('ok', { status: 200 });
     if (url === 'https://app.example-legacy.test') return new Response('down', { status: 503 });
+    // Status panels (#300): fictional goals, pages, commits, milestones, hosted projects, Drive files and sent mail.
+    if (url.includes(`/data_sources/${GOALS_DS}/query`)) return Response.json({ results: notionGoals, has_more: false });
+    if (url.includes('/v1/blocks/')) return Response.json({ results: [{ type: 'to_do', to_do: { checked: true } }, { type: 'to_do', to_do: { checked: false } }, { type: 'paragraph' }] });
+    if (url.includes('/v1/pages/') && init.method === 'PATCH') return Response.json({ object: 'page' });
+    if (url === 'https://api.notion.com/v1/search') return Response.json({ results: [
+      { object: 'page', url: 'https://www.notion.so/pg1', last_edited_time: '2026-12-07T14:00:00Z', last_edited_by: { id: USER }, properties: { title: title('Kickoff notes') } },
+      { object: 'page', url: 'https://www.notion.so/pg2', last_edited_time: '2026-12-07T13:00:00Z', last_edited_by: { id: 'user-2' }, properties: { title: title('Not mine') } },
+    ] });
+    if (url.includes('/commits?since=')) return Response.json([{ commit: { author: { date: '2026-12-07T13:00:00Z' } } }, { commit: { author: { date: '2026-12-07T14:00:00Z' } } }]);
+    if (url.includes('/issues?milestone=')) return Response.json([
+      { number: 7, title: 'Closed one', state: 'closed', html_url: 'https://github.com/example-org/lantern/issues/7' },
+      { number: 8, title: 'Write the pricing page', state: 'open', html_url: 'https://github.com/example-org/lantern/issues/8' },
+      { number: 9, title: 'A pull request', state: 'open', pull_request: {}, html_url: 'https://github.com/example-org/lantern/pull/9' },
+    ]);
+    if (url.endsWith('/workers/scripts')) return Response.json({ success: true, result: [{ id: 'lantern-site', modified_on: '2026-12-01T00:00:00Z' }, { id: 'lantern-api', modified_on: '2026-12-02T00:00:00Z' }] });
+    if (url.endsWith('/pages/projects')) return Response.json({ success: true, result: [{ name: 'harbor-docs', subdomain: 'harbor-docs.pages.dev', domains: ['harbor-docs.pages.dev', 'docs.example-harbor.test'], latest_deployment: { created_on: '2026-12-03T00:00:00Z' } }] });
+    if (url.startsWith('https://www.googleapis.com/drive/v3/files') && url.includes('modifiedByMeTime')) return Response.json({ files: [{ name: 'Proposal draft', webViewLink: 'https://docs.google.com/document/d/x', modifiedByMeTime: '2026-12-06T12:00:00Z' }, { name: 'Shared to me', webViewLink: 'https://docs.google.com/document/d/y' }] });
+    if (url.includes('/messages?labelIds=SENT')) return Response.json({ messages: [{ id: 'm1' }, { id: 'm2' }] });
+    if (url === 'https://www.googleapis.com/batch/gmail/v1') return new Response(gmailBatch, { status: 200 });
     throw new Error(`unexpected request ${url}`);
   };
   return { fetcher, calls };
@@ -145,7 +183,8 @@ test('Notion: projects and My Tasks match the Apps Script rules, and activity is
   const { fetcher } = upstream();
   const result = await run('notion', env, fetcher);
   assert.deepEqual(result.errors, {});
-  assert.equal(result.requests, 2);
+  // Projects and tasks (2), then #300: goals query, one checklist page, one write-back, recent pages search.
+  assert.equal(result.requests, 6);
   const { sections, refreshedAt } = env.BUCKET.json(SNAPSHOT_KEY);
   assert.equal(refreshedAt, NOW.toISOString());
   assert.equal(sections.projects.value.activeCount, 2);
@@ -339,7 +378,7 @@ function googleUpstream({ grant = 'ok', tabs = sheetTabs, status = {}, labels = 
       base.calls.push({ url, init });
       for (const [part, code] of Object.entries(status)) if (url.includes(part)) return new Response('{}', { status: code });
       if (url.includes('/calendar/v3/calendars/work%40example.test/events')) return Response.json({ items: calendarItems });
-      if (url.includes('/drive/v3/files')) return Response.json({ files: driveFiles });
+      if (url.includes('/drive/v3/files') && !url.includes('modifiedByMeTime')) return Response.json({ files: driveFiles });
     }
     if (url.startsWith('https://gmail.googleapis.com/gmail/v1/users/me/labels')) {
       base.calls.push({ url, init });
@@ -529,7 +568,8 @@ test('Google: the Cloudflare tick counts follow-up threads from label totals onl
   const result = await run('cloudflare', env, fetcher);
   assert.deepEqual(result.errors, {});
   assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.mail.value, { followUpCount: 4, sourceUrl: 'https://mail.google.com/mail/u/0/#label/Dashboard%2FFollow-up' });
-  const gmail = calls.filter((call) => call.url.includes('gmail.googleapis.com')).map((call) => new URL(call.url).pathname);
+  // The recap reader (#300) lists sent message IDs separately; the follow-up count itself uses label totals only.
+  const gmail = calls.filter((call) => call.url.includes('gmail.googleapis.com/gmail/v1/users/me/labels')).map((call) => new URL(call.url).pathname);
   assert.deepEqual(gmail, ['/gmail/v1/users/me/labels', '/gmail/v1/users/me/labels/Label_7'], 'labels only, never messages');
 });
 
@@ -607,7 +647,7 @@ test('Google: mail is read before calendars, so calendar paging cannot starve it
   const env = envWith(undefined, google);
   const { fetcher, calls } = googleUpstream();
   await run('cloudflare', env, fetcher);
-  const order = calls.map((call) => call.url).filter((url) => /gmail\.googleapis|calendar\/v3/.test(url)).map((url) => (url.includes('gmail') ? 'mail' : 'calendar'));
+  const order = calls.map((call) => call.url).filter((url) => /gmail\.googleapis\.com\/gmail\/v1\/users\/me\/labels|calendar\/v3/.test(url)).map((url) => (url.includes('gmail') ? 'mail' : 'calendar'));
   assert.deepEqual(order, ['mail', 'mail', 'calendar']);
 });
 
@@ -621,3 +661,74 @@ test('Google: a revoked grant marks mail stale too, and a failed Sheet read does
   assert.equal(sheetDown.errors.mail, undefined);
 });
 
+
+/* ---------- Status panels (#300) ---------- */
+
+test('#300 goals: Notion reads goals, GitHub reads the milestone, the next Notion tick writes Progress and Next step back', async () => {
+  const env = envWith();
+  const first = upstream();
+  await run('notion', env, first.fetcher);
+  let goals = env.BUCKET.json(SNAPSHOT_KEY).sections.goals.value;
+  assert.deepEqual(goals.goals.map((g) => [g.name, g.progress, g.progressSource]), [
+    ['Launch the Studio', null, 'Milestone not read yet'],
+    ['Register the trademark', 0.5, '1 of 2 checklist items done'],
+  ], 'every In progress goal, no cap; an unread milestone is not shown as 0');
+  assert.deepEqual([goals.nextCount, goals.blockedCount, goals.stalledCount], [1, 1, 1]);
+  assert.equal(goals.goals[1].stalled, true, 'idle for 36 days');
+  const patch = first.calls.filter((call) => call.init.method === 'PATCH');
+  assert.deepEqual(patch.map((call) => [call.url, JSON.parse(call.init.body).properties]), [['https://api.notion.com/v1/pages/g2', { Progress: { number: 0.5 } }]]);
+
+  await run('github', env, upstream().fetcher);
+  goals = env.BUCKET.json(SNAPSHOT_KEY).sections.goals.value;
+  assert.deepEqual([goals.goals[0].progress, goals.goals[0].nextStep, goals.goals[0].nextUrl], [0.5, '#8 Write the pricing page', 'https://github.com/example-org/lantern/issues/8'], 'pull requests are not counted');
+
+  const second = upstream();
+  await run('notion', env, second.fetcher);
+  const writes = second.calls.filter((call) => call.init.method === 'PATCH').map((call) => [call.url, JSON.parse(call.init.body).properties]);
+  assert.deepEqual(writes[0], ['https://api.notion.com/v1/pages/g1', { Progress: { number: 0.5 }, 'Next step': { rich_text: [{ type: 'text', text: { content: '#8 Write the pricing page' } }] } }]);
+});
+
+test('#300 goals: a read-only Notion token keeps the goals and says the write-back failed', async () => {
+  const env = envWith();
+  const { fetcher } = upstream({ '/v1/pages/': 403 });
+  const result = await run('notion', env, fetcher);
+  assert.equal(result.errors.goals, undefined);
+  assert.match(env.BUCKET.json(SNAPSHOT_KEY).sections.goals.value.writeNote, /write Progress and Next step to 1 goal/);
+});
+
+test('#300 Notion pages: only pages the owner last edited are listed', async () => {
+  const env = envWith();
+  await run('notion', env, upstream().fetcher);
+  assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.notionPages.value.pages.map((p) => p.title), ['Kickoff notes']);
+});
+
+test('#300 dev time: without a Time Log Sheet the GitHub tick estimates hours from commits', async () => {
+  const env = envWith();
+  await run('github', env, upstream().fetcher);
+  const devtime = env.BUCKET.json(SNAPSHOT_KEY).sections.devtime.value;
+  assert.match(devtime.source, /GitHub commits/);
+  assert.deepEqual(devtime.rows.find((row) => row.name === 'lantern'), { name: 'lantern', week: 1.5, month: 1.5 }, 'two commits an hour apart: one session plus 30 min lead-in');
+});
+
+test('#300 hosted, Drive and recaps ride on the Cloudflare tick', async () => {
+  const env = envWith(undefined, google);
+  const { fetcher } = googleUpstream();
+  const result = await run('cloudflare', env, fetcher);
+  assert.deepEqual(result.errors, {});
+  const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
+  assert.deepEqual(sections.hosted.value.projects.map((p) => [p.name, p.platform, p.kind, p.url, p.errors, p.up]), [
+    ['lantern-api', 'Worker', 'API', '', null, null],
+    ['harbor-docs', 'Pages', 'UI', 'https://docs.example-harbor.test', null, null],
+    ['lantern-site', 'Worker', 'UI', 'https://www.example-lantern.test', 4, true],
+  ]);
+  assert.deepEqual(sections.drive.value.files.map((f) => f.name), ['Proposal draft'], 'files never edited by the owner are left out');
+  assert.deepEqual(sections.recaps.value.recaps.map((r) => [r.project, r.summary]), [['Harbor', 'newsletter shipped']]);
+});
+
+test('#300 without Google access, Drive and recaps say so instead of looking current', async () => {
+  const env = envWith();
+  await run('cloudflare', env, upstream().fetcher);
+  const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
+  assert.equal(sections.drive.error, 'Google access is not set up.');
+  assert.equal(sections.recaps.error, 'Google access is not set up.');
+});

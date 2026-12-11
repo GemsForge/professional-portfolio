@@ -138,6 +138,12 @@ export function configFromTabs(tabs: Record<string, Row[]>, prior: DashboardConf
     calendars: enabled(tabs.Calendars ?? []),
     folders: enabled(tabs.DriveFolders ?? []),
     highlights: tabs.Highlights ?? [],
+    // Status panels (#300): GoalsSource, GoalsBoardLink, TimeLogSheetId.
+    status: {
+      goalsSource: settings.GoalsSource || prior?.status?.goalsSource || "",
+      goalsBoard: settings.GoalsBoardLink || prior?.status?.goalsBoard || "",
+      timeLogSheetId: settings.TimeLogSheetId || prior?.status?.timeLogSheetId || "",
+    },
   });
 }
 

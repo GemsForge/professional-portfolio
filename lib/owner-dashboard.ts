@@ -20,8 +20,16 @@ export const OWNER_DASHBOARD_API = "/api/owner-dashboard";
 /** Dates and "today" use the owner's time zone, as the Apps Script page did. */
 export const DASHBOARD_TIME_ZONE = "America/New_York";
 
-export const SECTION_NAMES = ["projects", "tasks", "calendar", "mail", "cloudflare", "documents", "activity"] as const;
+/** `goals`, `devtime`, `hosted`, `drive`, `notionPages` and `recaps` are the status panels (#300). */
+export const SECTION_NAMES = ["projects", "tasks", "calendar", "mail", "cloudflare", "documents", "activity", "goals", "devtime", "hosted", "drive", "notionPages", "recaps"] as const;
 export type SectionName = (typeof SECTION_NAMES)[number];
+/**
+ * Status panels (#300). Until their first refresh they are absent from older
+ * snapshots; the header counts them only once they have failed, so adding
+ * them does not report six "sources need attention" on every existing snapshot.
+ * Their panels still show "not set up" while absent.
+ */
+export const STATUS_SECTIONS: readonly SectionName[] = ["goals", "devtime", "hosted", "drive", "notionPages", "recaps"];
 
 export interface Section {
   value: unknown;
@@ -165,7 +173,7 @@ export const REFRESH_OVERDUE_MS = 20 * 60_000;
  * sections on every run, so it is left out of the oldest-source check.
  */
 export function refreshStatus(snapshot: DashboardSnapshot | null, now?: Date): { text: string; failures: number; overdue: boolean } {
-  const failures = snapshot ? SECTION_NAMES.filter((name) => section(snapshot, name).error).length : 0;
+  const failures = snapshot ? SECTION_NAMES.filter((name) => (STATUS_SECTIONS.includes(name) ? snapshot.sections[name]?.error : section(snapshot, name).error)).length : 0;
   const refreshed = snapshot?.refreshedAt ? Date.parse(snapshot.refreshedAt) : NaN;
   const overdue = Boolean(now) && !Number.isNaN(refreshed) && now!.getTime() - refreshed > REFRESH_OVERDUE_MS;
   const label = snapshot?.refreshedAt ? `Refreshed ${dateText(snapshot.refreshedAt)}` : "No snapshot saved yet";
@@ -304,6 +312,30 @@ export interface KpiCard {
    */
   staleNote: string | null;
   sourceUrl: string | null;
+  /** Tasks the card counted (#300), so it can open them: title, database, status, due and link. */
+  items?: DueItem[];
+}
+
+/** One counted task on the Tasks due card (#300). */
+export interface DueItem { title: string; source: string; status: string; due: string; url: string | null; overdue: boolean }
+
+/**
+ * Tasks due card detail and list (#300): "2 overdue · 3 this week · from My
+ * Tasks, Client work". Snapshots saved before #300 have no split, so the
+ * detail falls back to the old wording and the list is built from `tasks`.
+ */
+export function tasksDue(tasks: Section, now: Date): { detail: string; items: DueItem[] } {
+  const overdue = num(field(tasks.value, "overdueCount"));
+  const week = num(field(tasks.value, "weekCount"));
+  const sources = (Array.isArray(field(tasks.value, "sources")) ? field(tasks.value, "sources") as unknown[] : []).map(str).filter(Boolean);
+  const today = dayKey(now);
+  const rows = list(field(tasks.value, "dueTasks"));
+  const items = (rows.length ? rows : list(field(tasks.value, "tasks"))).map((task) => {
+    const at = toDate(task.due);
+    return { title: str(task.title) || "Untitled", source: str(task.source) || "Notion", status: str(task.status), due: str(task.due), url: safeUrl(task.url), overdue: Boolean(at) && dayKey(at!.date) < today };
+  });
+  const split = overdue === null || week === null ? "Assigned to me" : `${overdue} overdue · ${week} this week`;
+  return { detail: sources.length ? `${split} · from ${sources.join(", ")}` : split, items };
 }
 
 /** How old saved data is, in plain words ("2 days old"), or "no saved data". */
@@ -353,9 +385,10 @@ export function kpiCards(snapshot: DashboardSnapshot | null, now: Date = new Dat
   const partial = errors === null || down === null;
   const siteProblems = errors === null && down === null ? null : partial && known === 0 ? null : known;
   const siteDetail = !partial ? "Worker errors in 24 h plus sites down" : errors === null ? "Sites down · Worker errors unavailable" : "Worker errors in 24 h · sites down unavailable";
+  const due = tasksDue(tasks, now);
   return [
     card("projects", "Active projects", projects, num(field(projects.value, "activeCount")), "In progress", "Current", null, safeUrl(field(projects.value, "sourceUrl")), "Notion", now),
-    card("tasks", "Tasks due · 7 days", tasks, num(field(tasks.value, "dueCount")), "Assigned to me", "Clear", "Needs attention", safeUrl(field(tasks.value, "sourceUrl")), "Notion", now),
+    { ...card("tasks", "Tasks due · 7 days", tasks, num(field(tasks.value, "dueCount")), due.detail, "Clear", (num(field(tasks.value, "overdueCount")) ?? 0) > 0 ? "Overdue" : "Needs attention", safeUrl(field(tasks.value, "sourceUrl")), "Notion", now), items: due.items },
     card("mail", "Mail follow-ups", mail, num(field(mail.value, "followUpCount")), "Labeled for action", "Clear", "Needs reply", safeUrl(field(mail.value, "sourceUrl")), "Gmail", now),
     card("sites", "Hosted sites", cloud, num(field(cloud.value, "hostedCount")), "Production hostnames", "Tracked", null, cloudUrl, "Cloudflare", now),
     card("site-errors", "Site errors", cloud, siteProblems, siteDetail, "Healthy", "Needs a look", cloudUrl, "Cloudflare", now),

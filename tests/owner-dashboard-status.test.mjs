@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  checklistProgress, composeGoals, devTimeFromLog, estimateHours, goalView, hostedKind, latestRecaps, milestoneProgress,
+  parseGmailBatch, parseMilestone, parseRecapSubject, recipientLabel, splitDue, weekStart,
+} from '../lib/owner-dashboard-status.ts';
+import { kpiCards, refreshStatus } from '../lib/owner-dashboard.ts';
+
+/** Pure rules of the status panels (#300). All names and IDs are fictional. */
+
+const NOW = new Date('2026-12-10T17:00:00Z'); // Thursday noon in New York
+
+test('session estimation: commits under 2 h apart are one session, each with a 30 min lead-in', () => {
+  assert.equal(estimateHours([]), 0);
+  assert.equal(estimateHours(['2026-12-10T10:00:00Z']), 0.5, 'one commit is the lead-in only');
+  assert.equal(estimateHours(['2026-12-10T10:00:00Z', '2026-12-10T11:30:00Z']), 2, '90 min apart: one session');
+  assert.equal(estimateHours(['2026-12-10T10:00:00Z', '2026-12-10T12:00:00Z']), 1, 'exactly 2 h apart: two sessions');
+  assert.equal(estimateHours(['2026-12-10T11:30:00Z', 'not a date', '2026-12-10T10:00:00Z']), 2, 'order and bad values do not matter');
+});
+
+test('weekStart is Monday in the owner time zone', () => {
+  assert.equal(weekStart(NOW), '2026-12-07');
+  assert.equal(weekStart(new Date('2026-12-07T04:00:00Z')), '2026-11-30', 'Sunday 11 PM in New York belongs to the week before');
+});
+
+test('Time Log rows add up per project for this week and 30 days', () => {
+  const rows = [
+    { Date: '2026-12-08', 'Est. hours': '0.33', Project: 'Aura Logbook' },
+    { Date: '2026-12-01', 'Est. hours': '1.5', Project: 'Aura Logbook' },
+    { Date: '2026-12-09', 'Est. hours': '0.27', Project: 'Dev Wiki' },
+    { Date: '2026-10-01', 'Est. hours': '9', Project: 'Dev Wiki' },
+    { Date: 'Total', 'Est. hours': '99', Project: '' },
+  ];
+  const value = devTimeFromLog(rows, NOW, 'sheet-id-0000000000000000');
+  assert.deepEqual(value.rows, [{ name: 'Aura Logbook', week: 0.33, month: 1.83 }, { name: 'Dev Wiki', week: 0.27, month: 0.27 }]);
+  assert.deepEqual([value.weekTotal, value.monthTotal], [0.6, 2.1]);
+});
+
+test('recap subjects: project and summary', () => {
+  assert.deepEqual(parseRecapSubject('Aura Logbook recap: sync shipped'), { project: 'Aura Logbook', summary: 'sync shipped' });
+  assert.deepEqual(parseRecapSubject('Re: Weekly recap — Harbor'), { project: 'Harbor', summary: 'Harbor' });
+  assert.deepEqual(parseRecapSubject('Weekly recap', 'Ana'), { project: 'Ana', summary: 'Weekly recap' });
+  assert.deepEqual(parseRecapSubject('Lantern | Project recap'), { project: 'Lantern', summary: 'Lantern' });
+  assert.equal(parseRecapSubject('Recapitulate the invoice'), null, '"recap" must be a word');
+  assert.equal(parseRecapSubject('Invoice 12'), null);
+  assert.equal(recipientLabel('"Ana Diaz" <ana@harbor.test>, bo@x.test'), 'Ana Diaz');
+  assert.equal(recipientLabel('ops@harbor.test'), 'harbor.test');
+});
+
+test('latest recap per project wins, with days since', () => {
+  const rows = latestRecaps([
+    { subject: 'Harbor recap: week 1', to: '', date: '2026-12-01T15:00:00Z' },
+    { subject: 'Harbor recap: week 2', to: '', date: '2026-12-08T15:00:00Z' },
+    { subject: 'Lantern recap: kickoff', to: '', date: 'Mon, 23 Nov 2026 10:00:00 -0500' },
+    { subject: 'No match', to: '', date: '2026-12-09T15:00:00Z' },
+  ], NOW);
+  assert.deepEqual(rows.map((r) => [r.project, r.summary, r.daysSince]), [['Harbor', 'week 2', 2], ['Lantern', 'kickoff', 17]]);
+});
+
+test('Gmail batch responses are read part by part', () => {
+  const text = ['--b', 'Content-Type: application/http', '', 'HTTP/1.1 200 OK', '',
+    '{\n  "internalDate": "1796919600000",\n  "payload": {\n    "headers": [\n      { "name": "Subject", "value": "Harbor recap: done" }\n    ]\n  }\n}',
+    '--b', '', 'HTTP/1.1 404 Not Found', '', '{\n  "error": {\n    "code": 404\n  }\n}', '--b--'].join('\r\n');
+  const parsed = parseGmailBatch(text);
+  assert.equal(parsed[0].subject, 'Harbor recap: done');
+  assert.equal(parsed[0].date, '2026-12-10T16:20:00.000Z');
+});
+
+test('tasks due split: overdue versus this week, in the owner time zone', () => {
+  const task = (id, due) => ({ id, title: id, status: 'Not started', due, url: '', source: 'My Tasks' });
+  const { overdue, week } = splitDue([task('late', '2026-12-09'), task('today', '2026-12-10'), task('edge', '2026-12-17'), task('far', '2026-12-18'), task('none', '')], NOW);
+  assert.deepEqual(overdue.map((t) => t.id), ['late']);
+  assert.deepEqual(week.map((t) => t.id), ['today', 'edge']);
+});
+
+test('Tasks due card names the split and its databases, and lists the counted tasks', () => {
+  const snapshot = { refreshedAt: NOW.toISOString(), sections: { tasks: { updatedAt: NOW.toISOString(), error: null, value: {
+    dueCount: 2, overdueCount: 1, weekCount: 1, sources: ['My Tasks', 'Client work'], sourceUrl: 'https://www.notion.so/tasks',
+    dueTasks: [{ title: 'Send agenda', due: '2026-12-08', status: 'Not started', source: 'Client work', url: 'https://www.notion.so/t1' }, { title: 'Review', due: '2026-12-11', status: 'In progress', source: 'My Tasks', url: 'javascript:x' }],
+  } } } };
+  const card = kpiCards(snapshot, NOW).find((kpi) => kpi.id === 'tasks');
+  assert.equal(card.detail, '1 overdue · 1 this week · from My Tasks, Client work');
+  assert.equal(card.chip.text, 'Overdue');
+  assert.deepEqual(card.items.map((item) => [item.title, item.source, item.overdue, item.url]), [['Send agenda', 'Client work', true, 'https://www.notion.so/t1'], ['Review', 'My Tasks', false, null]]);
+  const old = { ...snapshot, sections: { tasks: { ...snapshot.sections.tasks, value: { dueCount: 0, tasks: [] } } } };
+  assert.equal(kpiCards(old, NOW).find((kpi) => kpi.id === 'tasks').detail, 'Assigned to me', 'snapshots from before #300 keep the old detail');
+});
+
+test('goal progress: milestone first, else checklist, else none (never 0)', () => {
+  const base = { id: 'g', name: 'Goal', status: 'In progress', scope: 'Studio', url: '', editedAt: '2026-11-20T17:00:00Z', milestone: '', progress: null, nextStep: 'Call the lawyer', checklist: null };
+  const url = 'https://github.com/example-org/lantern/milestone/2';
+  assert.deepEqual(parseMilestone(url), { repo: 'example-org/lantern', number: 2 });
+  assert.equal(parseMilestone('https://github.com/orgs/example-org/projects/3'), null, 'a Project link falls back to the checklist');
+  const milestone = milestoneProgress([{ state: 'closed' }, { state: 'open', number: 4, title: 'Oldest open', html_url: 'https://github.com/x/y/issues/4' }, { state: 'open', number: 5, title: 'Newer' }, { state: 'open', pull_request: {} }], NOW);
+  assert.deepEqual([milestone.closed, milestone.total, milestone.next], [1, 3, '#4 Oldest open']);
+  const fromMilestone = goalView({ ...base, milestone: url }, { [url]: milestone }, NOW);
+  assert.deepEqual([fromMilestone.progress, fromMilestone.nextStep, fromMilestone.idleDays, fromMilestone.stalled], [0.33, '#4 Oldest open', 20, true]);
+  const fromChecklist = goalView({ ...base, checklist: checklistProgress([{ type: 'to_do', to_do: { checked: true } }, { type: 'to_do', to_do: { checked: false } }, { type: 'heading_1' }]) }, {}, NOW);
+  assert.deepEqual([fromChecklist.progress, fromChecklist.nextStep], [0.5, 'Call the lawyer']);
+  assert.equal(goalView({ ...base, editedAt: '2026-12-01T17:00:00Z' }, {}, NOW).progress, null);
+  assert.equal(goalView({ ...base, editedAt: '2026-12-01T17:00:00Z' }, {}, NOW).stalled, false, '9 days idle is not stalled');
+  const value = composeGoals([base, { ...base, id: 'n', status: 'Next' }, { ...base, id: 'b', status: 'Blocked' }, { ...base, id: 'd', status: 'Done' }], {}, NOW, 'https://www.notion.so/board', null);
+  assert.deepEqual([value.activeCount, value.nextCount, value.blockedCount], [1, 1, 1]);
+});
+
+test('hosted kind: names with "api" are APIs', () => {
+  assert.equal(hostedKind('aura-logbook-api'), 'API');
+  assert.equal(hostedKind('api'), 'API');
+  assert.equal(hostedKind('rapid-site'), 'UI');
+});
+
+test('status sections missing from an older snapshot do not count as sources needing attention', () => {
+  const ok = { value: {}, updatedAt: NOW.toISOString(), error: null };
+  const sections = Object.fromEntries(['projects', 'tasks', 'calendar', 'mail', 'cloudflare', 'documents', 'activity'].map((name) => [name, ok]));
+  assert.match(refreshStatus({ refreshedAt: NOW.toISOString(), sections }, NOW).text, /all sources current/);
+  assert.match(refreshStatus({ refreshedAt: NOW.toISOString(), sections: { ...sections, goals: { value: null, updatedAt: null, error: 'boom' } } }, NOW).text, /1 source needs attention/);
+});

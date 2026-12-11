@@ -1,4 +1,4 @@
-# Owner dashboard Worker refresh (#211, #212, #269)
+# Owner dashboard Worker refresh (#211, #212, #269, #300)
 
 The studio dashboard (`/admin/dashboard`) shows one snapshot,
 `owner/dashboard/snapshot.json` in R2. The Worker is its only writer: it
@@ -191,3 +191,77 @@ How it runs (`lib/owner-dashboard-google.ts`):
   refresh token only.
 - To revoke access: myaccount.google.com › Security › Third-party
   connections › GemsForge Owner Dashboard › Delete all connections.
+
+## Status panels (#300)
+
+Six more sections ride on the existing ticks, inside the same 45-request
+budget. A section that runs over the budget keeps its last good value with
+"Refresh stopped at the Workers subrequest limit." A section that has never
+been written shows "not set up" on its panel. The header counts it only once
+it has failed, so older snapshots don't report six sources needing attention.
+
+| Section | Tick | Requests | Source |
+| --- | --- | --- | --- |
+| `goals` | Notion, then GitHub | Notion: 1 per 100 goals + 1 per In progress goal without a milestone + 1 write per changed goal. GitHub: 1 per milestone | Notion "GemsForge Goals" and GitHub milestones |
+| `notionPages` | Notion | 1 | Notion search (100 most recently edited pages; kept if the owner edited them last) |
+| `devtime` | Google (Cloudflare tick) when `TimeLogSheetId` is set, else GitHub | 1, or 1 per mapped repository | Time Log Sheet, or commit timestamps |
+| `hosted` | Cloudflare | 2 per account | Workers scripts and Pages projects |
+| `drive` | Google (Cloudflare tick) | 1 | Drive files ordered by "modified by me" |
+| `recaps` | Google (Cloudflare tick) | 2 | Sent Gmail headers |
+
+Settings tab keys (all optional):
+
+- `GoalsSource`: the goals data source ID. Default: "GemsForge Goals"
+  (`44e4b010-fc9d-4cd0-870f-469f0b92afde`).
+- `GoalsBoardLink`: the board the panel footer links to.
+- `TimeLogSheetId`: the "GemsForge Time Log" Sheet ID (the part of its URL
+  after `/d/`). Without it, dev time is estimated from commits.
+
+**Goals.** Every goal with Status "In progress" is shown, with no cap. For
+each one the panel shows its name, Scope, a progress bar, Next step and the
+days since its row was last edited. A goal idle for 14 days or more is
+marked Stalled. Progress is closed ÷ total issues in the goal's
+"GitHub milestone" (pull requests excluded, up to 100 issues), read on the
+GitHub tick. When that field is empty or links to a GitHub Project instead
+of a milestone, progress comes from the page's to-do checklist. With neither,
+no progress is shown (never 0%). Next step is the milestone's oldest open
+issue. The Notion tick writes Progress and Next step back to the row, only
+when they changed. **This needs a Notion token with update access to the
+Goals database**; with a read-only token the panel still loads and says the
+write-back failed. A write-back counts as an edit in Notion, so it resets
+the idle days. That only happens when progress or the next step really
+moved. The footer counts goals in Next and Blocked and links to the board.
+
+**Dev time.** The owner's "GemsForge Time Log" Sheet already estimates hours
+from commits, Claude sessions and sent mail (30-minute gap, 15-minute
+lead-in). When `TimeLogSheetId` is set, the panel sums its `Blocks` tab
+(`Date`, `Est. hours`, `Project`) per project for this week (from Monday,
+New York time) and the last 30 days. Without it, the GitHub tick estimates
+from each mapped repository's newest 100 commits in 30 days: commits under
+2 hours apart are one session, and each session gets a 30-minute lead-in.
+The panel names which source it used.
+
+**Hosted projects.** Every Worker script and Pages project on each mapped
+Cloudflare account (`CloudflareAccountId` in the Projects tab, else
+`CLOUDFLARE_ACCOUNT_ID`). Type is API when the name contains `api` as a
+word, else UI. Errors in 24 hours and up or down come from the same tick's
+site checks, so only projects mapped in the Projects tab have them; the rest
+show "—" and "Not checked" rather than a guess. The read-only token needs
+**Workers Scripts: Read** and **Cloudflare Pages: Read**.
+
+**Recent Drive files.** The ten files the owner modified most recently
+(metadata only).
+
+**Recaps.** The latest sent email per project or client with "Recap" in the
+subject. The `gmail.metadata` grant reads headers only and cannot search,
+so the Worker lists the newest 100 sent messages and reads their Subject, To
+and Date headers in one Gmail batch request. A recap older than the last 100
+sent emails is not found. The one-line summary is the subject's text, not
+the body. The project is taken from the subject: in "Aura Logbook recap:
+sync shipped" it is Aura Logbook, with "sync shipped" as the summary. A
+subject such as "Weekly recap" alone uses the recipient's name.
+
+**Tasks due card.** The card now splits overdue tasks (due before today)
+from those due this week (today to seven days ahead), names the Notion task
+databases in its detail line, and opens a list of every counted task with
+its database, status, due date and link (up to 50).

@@ -17,6 +17,7 @@
  */
 
 import { dayKey } from "./owner-dashboard.ts";
+import { splitDue } from "./owner-dashboard-status.ts";
 
 /* ---------- Configuration from the Sheet ---------- */
 
@@ -52,6 +53,12 @@ export interface DashboardConfig {
   /** Calendars and Drive folders; empty in mappings saved by the former Apps Script push (#210) until the next Sheet read. */
   calendars: CalendarRow[];
   folders: FolderRow[];
+  /**
+   * Status panels (#300), from the Sheet's Settings tab: the Goals data
+   * source and board link (defaulting to "GemsForge Goals"), and the
+   * "GemsForge Time Log" Sheet ID (empty: dev time is estimated from commits).
+   */
+  status: { goalsSource: string; goalsBoard: string; timeLogSheetId: string };
 }
 
 const LIMITS = { rows: 200, text: 300 } as const;
@@ -72,6 +79,19 @@ function rowsOf<T>(raw: unknown, fields: readonly string[], name: string): T[] {
 
 const safeLink = (value: unknown) => (typeof value === "string" && /^https:\/\//.test(value) ? value.slice(0, LIMITS.text) : "");
 
+/** Status panel settings (#300); a malformed ID is dropped so the default or the commit fallback applies. */
+function statusSettings(raw: unknown): DashboardConfig["status"] {
+  const value = isRecord(raw) ? raw : {};
+  const text = (key: string) => (typeof value[key] === "string" ? (value[key] as string).trim() : "");
+  const goals = text("goalsSource");
+  const sheet = text("timeLogSheetId");
+  return {
+    goalsSource: /^[0-9a-f-]{32,36}$/i.test(goals) ? goals : "44e4b010-fc9d-4cd0-870f-469f0b92afde",
+    goalsBoard: safeLink(value.goalsBoard) || "https://www.notion.so/11aaeadaba7780629e36f04e9043352c",
+    timeLogSheetId: /^[\w-]{20,100}$/.test(sheet) ? sheet : "",
+  };
+}
+
 /** Validates saved or freshly read mappings; unknown fields are dropped and links must be https. */
 export function validateConfig(raw: unknown): { ok: true; config: DashboardConfig } | { ok: false; error: string } {
   try {
@@ -89,6 +109,7 @@ export function validateConfig(raw: unknown): { ok: true; config: DashboardConfi
         highlights: rowsOf<HighlightRow>(raw.highlights, ["Date", "Title", "Category", "URL", "Pinned"], "highlights"),
         calendars: rowsOf<CalendarRow>(raw.calendars, ["CalendarId", "Label"], "calendars"),
         folders: rowsOf<FolderRow>(raw.folders, ["FolderId", "Label"], "folders"),
+        status: statusSettings(raw.status),
       },
     };
   } catch (error) {
@@ -190,7 +211,6 @@ export async function loadTasks(fetcher: Fetcher, budget: Budget, env: SourceEnv
   if (!config.taskSources.length) throw new Error("Configure the Notion My Tasks source databases.");
   const userId = env.NOTION_USER_ID;
   if (!userId) throw new Error("Set NOTION_USER_ID for the My Tasks assignee.");
-  const nextWeek = now.getTime() + 7 * 86_400_000;
   const found: { id: string; title: string; status: string; due: string; url: string; source: string }[] = [];
   const completed: CompletedTask[] = [];
   for (const source of config.taskSources) {
@@ -207,10 +227,16 @@ export async function loadTasks(fetcher: Fetcher, budget: Budget, env: SourceEnv
       found.push({ id: row.id, title, status, due, url: row.url, source: source.Label || "Notion" });
     }
   }
-  found.sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999"));
-  const soon = found.filter((task) => task.due && Date.parse(task.due) <= nextWeek);
+  // #300: overdue and this week are counted apart, every counted task is kept for the card's list, and the sources are named.
+  const { overdue, week } = splitDue(found, now);
+  const counted = [...overdue, ...week];
   return {
-    value: { dueCount: soon.length, tasks: soon.slice(0, 8), completed: completed.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 10), sourceUrl: config.sourceLinks.tasks },
+    value: {
+      dueCount: counted.length, overdueCount: overdue.length, weekCount: week.length,
+      sources: config.taskSources.map((source) => source.Label || "Notion"),
+      tasks: counted.slice(0, 8), dueTasks: counted.slice(0, 50),
+      completed: completed.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 10), sourceUrl: config.sourceLinks.tasks,
+    },
     completed: completed.slice(0, 100),
   };
 }
