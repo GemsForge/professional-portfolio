@@ -473,7 +473,7 @@ test('Google: the Cloudflare tick fills calendar and work folders the way Apps S
   assert.deepEqual(calendar.recentMilestones.map((event) => event.title), ['\u{1F4BC} Shipped Lantern v2'], 'only owner-marked past events');
   assert.ok(sections.activity.value.items.some((item) => item.title === '\u{1F4BC} Shipped Lantern v2'), 'milestones reach Recent progress');
   const query = new URL(calls.find((call) => call.url.includes('/calendar/v3/')).url).searchParams;
-  assert.deepEqual([query.get('singleEvents'), query.get('timeMin'), query.get('timeMax')], ['true', '2026-09-07T15:00:00.000Z', '2026-12-14T15:00:00.000Z']);
+  assert.deepEqual([query.get('singleEvents'), query.get('timeMin'), query.get('timeMax')], ['true', '2026-09-07T15:00:00.000Z', '2026-12-21T05:00:00.000Z'], 'timeMax is the end of next week (Sunday midnight New York) for the Calendar panel');
   assert.deepEqual(sections.documents.value.folders, [{ label: 'Dev Wiki', url: 'https://drive.google.com/drive/folders/folder-1', files: [
     { name: 'Roadmap', url: 'https://docs.google.com/document/d/doc1', modifiedAt: '2026-12-06T18:00:00Z' },
     { name: 'Notes', url: 'https://docs.google.com/document/d/doc2', modifiedAt: '2026-12-05T18:00:00Z' },

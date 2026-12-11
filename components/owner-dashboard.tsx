@@ -6,7 +6,8 @@ import {
   MESSENGER_URL,
   OWNER_DASHBOARD_API,
   activityGrid,
-  calendarDays,
+  calendarWeek,
+  CALENDAR_WEEKS_AROUND,
   dateText,
   field,
   kpiCards,
@@ -161,6 +162,8 @@ const fetchView = () => requestJson<{ snapshot: DashboardSnapshot | null; leads?
  */
 export function OwnerDashboard() {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
+  /** Calendar week shown (#300): 0 is this week; Previous and Next move one week within the saved range. */
+  const [weekOffset, setWeekOffset] = useState(0);
   const [leadsData, setLeadsData] = useState<Section | null>(null);
   /** Set when a background reload fails; the last loaded data stays on screen. */
   const [reloadError, setReloadError] = useState("");
@@ -269,7 +272,9 @@ export function OwnerDashboard() {
   const workerErrors = num(field(cloud.value, "errorCount"));
   const folders = list(field(documents.value, "folders"));
   const active = list(field(projects.value, "projects"));
-  const week = calendarDays(snapshot, now);
+  const shownWeek = calendarWeek(snapshot, now, weekOffset);
+  const week = shownWeek.days;
+  const weekCount = week.reduce((sum, day) => sum + day.events.length, 0);
 
   // Refresh status, portalled into the studio top bar so it stays in view while scrolling.
   const statusText = !snapshot ? "No snapshot saved yet · the dashboard fills in after the first refresh" : reloadError ? `${status.text} · couldn’t reload just now, showing the view loaded earlier` : status.text;
@@ -377,10 +382,15 @@ export function OwnerDashboard() {
             ) : null}
           </Panel>
 
-          {/* Next up (#300): Next up and Calendar combined into one 7-day agenda, a date tile per day, then its events and the tasks due, each with its own link. */}
-          <Panel id="dash-calendar" title="Next up" summary={summaryFor(calendar, `${week.reduce((sum, day) => sum + day.events.length, 0)} in 7 days`)} summaryTone={calendar.error || tasks.error ? "warn" : undefined}
+          {/* Next up (#300): a Monday-to-Sunday calendar week with Previous and Next, a date tile per day, then its events (start and end times) and the tasks due. */}
+          <Panel id="dash-calendar" title="Next up" summary={summaryFor(calendar, `${weekCount} this week`)} summaryTone={calendar.error || tasks.error ? "warn" : undefined}
             part={calendar} name="Calendar" source={{ href: safeUrl(field(calendar.value, "sourceUrl")), label: "Open calendar" }}>
-            {week.length ? <CappedList max={2} label="Next up, scrollable"><ol className="dash-cal">{week.map((day) => {
+            <div className="dash-week-nav">
+              <button type="button" className="dash-week-button" disabled={weekOffset <= -CALENDAR_WEEKS_AROUND} onClick={() => setWeekOffset(weekOffset - 1)} aria-label="Previous week">‹ Prev</button>
+              <p className="dash-week-label" aria-live="polite">{weekOffset === 0 ? "This week" : weekOffset < 0 ? "Last week" : "Next week"} · {shownWeek.label}</p>
+              <button type="button" className="dash-week-button" disabled={weekOffset >= CALENDAR_WEEKS_AROUND} onClick={() => setWeekOffset(weekOffset + 1)} aria-label="Next week">Next ›</button>
+            </div>
+            {Array.isArray(field(calendar.value, "week")) || weekCount ? <CappedList max={2} label="Next up, scrollable"><ol className="dash-cal">{week.map((day) => {
               /* Date tile parts come from the day key (YYYY-MM-DD) read at noon UTC, so they never shift a day. */
               const date = new Date(`${day.day}T12:00:00Z`);
               const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(date);
@@ -391,7 +401,7 @@ export function OwnerDashboard() {
                   </div>
                   <div className="dash-cal-events">
                     <h3 id={`dash-cal-${day.day}`} className="visually-hidden">{day.label === "Today" ? `Today, ${part({ weekday: "long", month: "long", day: "numeric" })}` : day.label}</h3>
-                    <ul>
+                    {day.events.length ? <ul>
                       {day.events.map((event, index) => (
                         <li key={`${event.title}-${index}`} className={event.kind === "task" ? "dash-cal-event dash-cal-task" : "dash-cal-event"}>
                           <span className="dash-cal-time">{event.time}</span>
@@ -402,11 +412,11 @@ export function OwnerDashboard() {
                           </span>
                         </li>
                       ))}
-                    </ul>
+                    </ul> : <p className="dash-muted dash-cal-free">Nothing scheduled</p>}
                   </div>
                 </li>
               );
-            })}</ol></CappedList> : <p className="dash-empty">{calendar.error ? "No calendar data." : Array.isArray(field(calendar.value, "week")) ? "Nothing scheduled or due in the next 7 days." : "Upcoming events appear after the next calendar refresh."}</p>}
+            })}</ol></CappedList> : <p className="dash-empty">{calendar.error ? "No calendar data." : "Upcoming events appear after the next calendar refresh."}</p>}
           </Panel>
 
           {/* Hosted projects (#300): every Worker and Pages project on the Cloudflare accounts. */}

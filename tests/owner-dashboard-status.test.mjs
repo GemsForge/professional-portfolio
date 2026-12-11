@@ -4,7 +4,7 @@ import {
   checklistProgress, composeGoals, devTimeFromLog, estimateHours, goalView, hostedKind, latestRecaps, milestoneProgress,
   parseGmailBatch, parseMilestone, parseRecapSubject, recipientLabel, splitDue, weekStart,
 } from '../lib/owner-dashboard-status.ts';
-import { calendarDays, kpiCards, refreshStatus } from '../lib/owner-dashboard.ts';
+import { calendarWeek, kpiCards, refreshStatus } from '../lib/owner-dashboard.ts';
 
 /** Pure rules of the status panels (#300). All names and IDs are fictional. */
 
@@ -116,24 +116,35 @@ test('status sections missing from an older snapshot do not count as sources nee
   assert.match(refreshStatus({ refreshedAt: NOW.toISOString(), sections: { ...sections, goals: { value: null, updatedAt: null, error: 'boom' } } }, NOW).text, /1 source needs attention/);
 });
 
-test('Calendar panel: next 7 days grouped by day, with times and each event link', () => {
+test('Calendar panel: a Monday-to-Sunday week, every day listed, with start and end times and each event link', () => {
   const snap = (week) => ({ refreshedAt: NOW.toISOString(), sections: { calendar: { updatedAt: NOW.toISOString(), error: null, value: { events: [], week } } } });
-  const days = calendarDays(snap([
+  const data = snap([
+    { title: 'Kickoff', at: '2026-12-07T15:00:00Z', end: '2026-12-07T16:00:00Z', allDay: false, calendar: 'Studio', url: '' },
     { title: 'Standup', at: '2026-12-10T16:00:00Z', end: '2026-12-10T18:00:00Z', allDay: false, calendar: 'Studio', url: 'https://calendar.google.com/event?eid=a' },
     { title: 'Client call', at: '2026-12-11T19:00:00Z', end: '2026-12-11T19:30:00Z', allDay: false, calendar: 'Studio', url: 'javascript:x' },
     { title: 'Holiday', at: '2026-12-12T05:00:00Z', end: '2026-12-13T05:00:00Z', allDay: true, calendar: 'Personal', url: 'https://calendar.google.com/event?eid=b' },
-    { title: 'Too far', at: '2026-12-20T15:00:00Z', end: '2026-12-20T16:00:00Z', allDay: false, calendar: 'Studio', url: '' },
-  ]), NOW);
-  assert.deepEqual(days.map((d) => [d.label, d.events.map((e) => [e.title, e.time, e.url])]), [
+    { title: 'Next week', at: '2026-12-15T15:00:00Z', end: '2026-12-15T16:00:00Z', allDay: false, calendar: 'Studio', url: '' },
+  ]);
+  const week = calendarWeek(data, NOW);
+  assert.deepEqual([week.start, week.end, week.label], ['2026-12-07', '2026-12-13', 'Dec 7 – 13']);
+  assert.deepEqual(week.days.map((d) => [d.label, d.events.map((e) => [e.title, e.time, e.url])]), [
+    ['Monday, Dec 7', [['Kickoff', '10:00 AM – 11:00 AM', null]]],
+    ['Tuesday, Dec 8', []],
+    ['Wednesday, Dec 9', []],
     ['Today', [['Standup', '11:00 AM – 1:00 PM', 'https://calendar.google.com/event?eid=a']]],
     ['Friday, Dec 11', [['Client call', '2:00 PM – 2:30 PM', null]]],
     ['Saturday, Dec 12', [['Holiday', 'All day', 'https://calendar.google.com/event?eid=b']]],
+    ['Sunday, Dec 13', []],
   ]);
-  assert.deepEqual(calendarDays(snap(undefined), NOW), [], 'snapshots from before #300 show no days');
+  const next = calendarWeek(data, NOW, 1);
+  assert.deepEqual([next.start, next.label, next.days[1].events.map((e) => e.title)], ['2026-12-14', 'Dec 14 – 20', ['Next week']]);
+  assert.equal(calendarWeek(data, NOW, -1).start, '2026-11-30');
+  assert.equal(calendarWeek(data, NOW, -1).label, 'Nov 30 – Dec 6', 'a week across months names both');
+  assert.equal(calendarWeek(snap(undefined), NOW).days.every((d) => !d.events.length), true, 'snapshots from before #300 show empty days');
 });
 
-test('Next up agenda: tasks due in the next 7 days join the calendar days; overdue and later tasks stay out', () => {
-  const days = calendarDays({ refreshedAt: NOW.toISOString(), sections: {
+test('Calendar week: tasks due that week join their day; tasks in other weeks stay out', () => {
+  const { days } = calendarWeek({ refreshedAt: NOW.toISOString(), sections: {
     calendar: { updatedAt: NOW.toISOString(), error: null, value: { events: [], week: [
       { title: 'Client call', at: '2026-12-11T19:00:00Z', end: '2026-12-11T19:30:00Z', allDay: false, calendar: 'Studio', url: '' }] } },
     tasks: { updatedAt: NOW.toISOString(), error: null, value: { dueTasks: [
@@ -141,7 +152,7 @@ test('Next up agenda: tasks due in the next 7 days join the calendar days; overd
       { title: 'Send invoice', due: '2026-12-11', status: 'In progress', source: 'Client work', url: 'https://www.notion.so/t' },
       { title: 'Far task', due: '2026-12-30', status: 'Not started', source: 'My Tasks', url: '' }] } },
   } }, NOW);
-  assert.deepEqual(days.map((d) => [d.label, d.events.map((e) => [e.title, e.kind, e.time, e.status])]), [
+  assert.deepEqual(days.filter((d) => d.events.length).map((d) => [d.label, d.events.map((e) => [e.title, e.kind, e.time, e.status])]), [
     ['Friday, Dec 11', [['Client call', 'event', '2:00 PM – 2:30 PM', ''], ['Send invoice', 'task', 'Due', 'In progress']]],
   ]);
 });

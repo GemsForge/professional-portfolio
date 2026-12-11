@@ -512,43 +512,51 @@ export function weekTrend(snapshot: DashboardSnapshot | null, now: Date): { this
 /** One day of the Calendar panel (#300). `time` is "9:00 AM – 10:00 AM" or "All day". */
 export interface CalendarDay { day: string; label: string; events: { title: string; time: string; calendar: string; category: string; url: string | null; kind: "event" | "task"; status: string }[] }
 
+/** The week shown on the Calendar panel (#300): its Monday, Sunday, a label and all seven days. */
+export interface CalendarWeek { start: string; end: string; label: string; days: CalendarDay[] }
+
+/** How many weeks either side of this one the refresh reads, so Previous and Next stay inside the saved data. */
+export const CALENDAR_WEEKS_AROUND = 1;
+
+/** A `YYYY-MM-DD` key moved by whole days (read at noon UTC, so it never slips a day). */
+const shiftDay = (key: string, days: number) => new Date(Date.parse(`${key}T12:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+
 /**
- * The combined Next up and Calendar agenda (#300): the next 7 days grouped by
- * day in the owner's time zone. Each day lists its calendar events (from the
- * calendar section's `week` list, in start order) and then the Notion tasks
- * due that day (`dueTasks`, falling back to `tasks`). An event already under
- * way today is kept; overdue tasks stay in the Tasks due card, not here.
- * Snapshots from before #300 have no `week`; their tasks still show.
+ * The Calendar panel's week (#300): Monday to Sunday in the owner's time zone,
+ * `offset` weeks from this one. Every day is listed, empty or not. Each day
+ * has its calendar events (from the calendar section's `week` list, in start
+ * order, with start and end times) and then the Notion tasks due that day
+ * (`dueTasks`, falling back to `tasks`).
  */
-export function calendarDays(snapshot: DashboardSnapshot | null, now: Date): CalendarDay[] {
+export function calendarWeek(snapshot: DashboardSnapshot | null, now: Date, offset = 0): CalendarWeek {
   const today = dayKey(now);
-  const last = dayKey(new Date(now.getTime() + 7 * DAY_MS));
-  const days = new Map<string, CalendarDay>();
+  const back = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7;
+  const start = shiftDay(today, offset * 7 - back);
+  const keys = Array.from({ length: 7 }, (_, index) => shiftDay(start, index));
+  const label = (key: string) => (key === today ? "Today" : format(new Date(`${key}T12:00:00Z`), { weekday: "long", month: "short", day: "numeric" }));
+  const days = new Map<string, CalendarDay>(keys.map((key) => [key, { day: key, label: label(key), events: [] }]));
   for (const event of list(field(section(snapshot, "calendar").value, "week"))) {
-    const start = toDate(event.at);
+    const at = toDate(event.at);
     const end = toDate(event.end);
-    if (!start) continue;
-    const key = dayKey(start.date) < today ? today : dayKey(start.date);
-    if (key > last) continue;
-    const time = event.allDay === true ? "All day" : `${timeText(start.date)}${end ? ` – ${timeText(end.date)}` : ""}`;
-    const label = key === today ? "Today" : format(new Date(`${key}T12:00:00Z`), { weekday: "long", month: "short", day: "numeric" });
-    const day = days.get(key) ?? { day: key, label, events: [] };
+    if (!at) continue;
+    const day = days.get(dayKey(at.date));
+    if (!day) continue;
+    const time = event.allDay === true ? "All day" : `${timeText(at.date)}${end ? ` – ${timeText(end.date)}` : ""}`;
     day.events.push({ title: str(event.title) || "Untitled event", time, calendar: str(event.calendar), category: str(event.category) || "Meeting", url: safeUrl(event.url), kind: "event", status: "" });
-    days.set(key, day);
   }
   const taskValue = section(snapshot, "tasks").value;
   const due = Array.isArray(field(taskValue, "dueTasks")) ? list(field(taskValue, "dueTasks")) : list(field(taskValue, "tasks"));
   for (const task of due) {
     const date = toDate(task.due);
     if (!date) continue;
-    const key = date.dateOnly ? str(task.due).slice(0, 10) : dayKey(date.date);
-    if (key < today || key > last) continue;
-    const label = key === today ? "Today" : format(new Date(`${key}T12:00:00Z`), { weekday: "long", month: "short", day: "numeric" });
-    const day = days.get(key) ?? { day: key, label, events: [] };
+    const day = days.get(date.dateOnly ? str(task.due).slice(0, 10) : dayKey(date.date));
+    if (!day) continue;
     day.events.push({ title: str(task.title) || "Untitled task", time: date.dateOnly ? "Due" : `Due ${timeText(date.date)}`, calendar: str(task.source) || "Task", category: "Task", url: safeUrl(task.url), kind: "task", status: str(task.status) });
-    days.set(key, day);
   }
-  return [...days.values()].sort((a, b) => a.day.localeCompare(b.day));
+  const short = (key: string, options: Intl.DateTimeFormatOptions) => format(new Date(`${key}T12:00:00Z`), options);
+  const end = keys[6];
+  const sameMonth = start.slice(0, 7) === end.slice(0, 7);
+  return { start, end, label: `${short(start, { month: "short", day: "numeric" })} – ${sameMonth ? short(end, { day: "numeric" }) : short(end, { month: "short", day: "numeric" })}`, days: [...days.values()] };
 }
 
 /** "5,120 requests in 24 h", or "" when the site has no Worker analytics. */
