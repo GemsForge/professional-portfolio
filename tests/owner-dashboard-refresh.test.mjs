@@ -771,3 +771,51 @@ test('#300 hosted: the host comes from the Worker mapping, else the HostProvider
     { CloudflareWorker: '', HostProvider: '' },
   ].map(hostOf), ['cloudflare', 'azure', 'azure', 'google-sites', 'google-sites', 'other']);
 });
+
+/* ---------- Device ↔ cloud sync (#300) ---------- */
+
+test('#300 device sync: the ingest route takes only the device token, validates the report, and the dashboard returns it', async () => {
+  const { DEVICE_SYNC_API, DEVICES_KEY, devicesStale } = await import('../lib/owner-dashboard-devices.ts');
+  const TOKEN = 'synthetic-device-token-0123456789abcdef';
+  const env = envWith(undefined, { DEVICE_SYNC_TOKEN: TOKEN });
+  const report = { device: 'Test Mac', generatedAt: '2026-12-07T14:50:00Z', extra: 'dropped',
+    repos: [{ name: 'lantern', branch: 'main', uncommitted: 2, unpushed: 1, behind: 0, error: '' }],
+    providers: [{ name: 'OneDrive', pending: 3, failed: 1, note: '' }, { name: 'iCloud Drive', pending: null, failed: null, note: 'Folder not found on this Mac' }],
+    workbooks: [{ name: 'Budget', status: 'differs', note: 'Local copy is newer' }, { name: 'Odd', status: 'weird', note: '' }] };
+  const post = (headers, body = report) => ownerDashboardRequest(new Request(site + DEVICE_SYNC_API, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) }), env, NOW);
+
+  assert.equal((await post({})).status, 401, 'no token');
+  assert.equal((await post({ Authorization: 'Bearer wrong-token' })).status, 401, 'wrong token');
+  assert.equal((await post({ ...owner })).status, 401, 'a browser sign-in is not enough');
+  assert.equal((await post({ Authorization: `Bearer ${TOKEN}` }, '{bad')).status, 400);
+  assert.equal((await post({ Authorization: `Bearer ${TOKEN}` }, { ...report, generatedAt: 'never' })).status, 400);
+  assert.equal((await post({ Authorization: `Bearer ${TOKEN}` }, 'x'.repeat(70_000))).status, 413);
+  assert.equal(env.BUCKET.json(DEVICES_KEY), undefined, 'nothing stored by a refused report');
+
+  const ok = await post({ Authorization: `Bearer ${TOKEN}` });
+  assert.equal(ok.status, 200);
+  const saved = env.BUCKET.json(DEVICES_KEY);
+  assert.equal(saved.receivedAt, NOW.toISOString());
+  assert.equal(saved.report.extra, undefined, 'unknown fields are dropped');
+  assert.deepEqual(saved.report.workbooks.map((b) => b.status), ['differs', 'unknown']);
+
+  const view = await (await ownerDashboardRequest(new Request(site + '/api/owner-dashboard', { headers: owner }), env, NOW)).json();
+  assert.equal(view.devices.value.repos[0].unpushed, 1);
+  assert.equal(devicesStale(view.devices, NOW), false);
+  assert.equal(devicesStale(view.devices, new Date(NOW.getTime() + 61 * 60_000)), true, 'stale after an hour');
+  assert.equal((await ownerDashboardRequest(new Request(site + DEVICE_SYNC_API, { method: 'POST', body: '{}', headers: { Authorization: `Bearer ${TOKEN}` } }), envWith(), NOW)).status, 503, 'no Worker token: not set up');
+});
+
+test('#300 device sync reporter: workbooks compare local and cloud copies by content', async () => {
+  const { workbookStatus } = await import('../scripts/device-sync-reporter.mjs');
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'wb-'));
+  try {
+    writeFileSync(join(dir, 'a.xlsx'), 'one'); writeFileSync(join(dir, 'b.xlsx'), 'one'); writeFileSync(join(dir, 'c.xlsx'), 'two');
+    assert.equal(workbookStatus({ name: 'Same', local: join(dir, 'a.xlsx'), cloud: join(dir, 'b.xlsx') }).status, 'same');
+    assert.equal(workbookStatus({ name: 'Diff', local: join(dir, 'a.xlsx'), cloud: join(dir, 'c.xlsx') }).status, 'differs');
+    assert.deepEqual(workbookStatus({ name: 'Gone', local: join(dir, 'a.xlsx'), cloud: join(dir, 'none.xlsx') }), { name: 'Gone', status: 'missing', note: 'Cloud copy not found' });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

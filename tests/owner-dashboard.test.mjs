@@ -82,7 +82,7 @@ test('the dashboard is an owner studio route and its API answers no data to anyo
 });
 
 test('before the first refresh the API says so, and an unreadable snapshot is an error, not zeros', async () => {
-  assert.deepEqual(await (await call({ BUCKET: new Bucket() })).json(), { snapshot: null, leads: { value: null, updatedAt: null, error: 'Not configured' } });
+  assert.deepEqual(await (await call({ BUCKET: new Bucket() })).json(), { snapshot: null, leads: { value: null, updatedAt: null, error: 'Not configured' }, devices: { value: null, updatedAt: null, error: 'Not set up' } });
   assert.equal((await call({})).status, 503);
   const broken = await call({ BUCKET: new Bucket({ [SNAPSHOT_KEY]: JSON.stringify({ refreshedAt: 'soon', sections: {} }) }) });
   assert.equal(broken.status, 502);

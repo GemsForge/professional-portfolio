@@ -297,3 +297,29 @@ its database, status, due date and link (up to 50).
 **Hosted projects hosts (#300).** Each row shows its host's logo and name (16px SVGs in `public/assets/hosts/`). A Projects row with a `CloudflareWorker` is Cloudflare; otherwise the optional **HostProvider** column on the Projects tab names the host, either by name (`Azure Static Web Apps`, `Google Sites`) or by the CNAME target the hostname points at (`*.azurestaticapps.net`, `ghs.googlehosted.com`). For aura.gemsforge.com set HostProvider to `Azure Static Web Apps`; for dashboard.gemsforge.com set it to `Google Sites`. Those sites get a row with this tick's uptime check; deploys and error counts stay Cloudflare-only.
 
 **Calendar week (#300).** Next up shows a Monday-to-Sunday week in New York time, every day listed (empty days say "Nothing scheduled"), with **Prev** and **Next** buttons. The Cloudflare tick reads last, this and next week's events into `calendar.week`, so the buttons move one week either side of this one. Timed events show start and end times; tasks due that week sit on their day.
+
+## Device sync setup (#300)
+
+The **Device ↔ cloud sync** panel shows what the Mac last reported: git repositories under `~/GitRepositories` with uncommitted files, unpushed commits or commits behind origin; pending or failed uploads in Google Drive for desktop, iCloud Drive and OneDrive; and configured Excel workbooks whose local copy differs from the cloud copy. The Worker can't see the Mac, so `scripts/device-sync-reporter.mjs` sends a report every 15 minutes. A report older than an hour shows as stale.
+
+How it works:
+- The reporter only reads. It runs `git status`, `git fetch --quiet` (turn off with `"fetch": false`) and `git rev-list` per repository. For each cloud folder it finds files changed in the last 7 days (Spotlight) and asks macOS for their upload state (a short Swift check; needs the Xcode command line tools). Workbooks are compared by SHA-256.
+- The report carries repository folder names, branch names, counts and the workbook names you configure. It carries no file names, paths or contents.
+- It POSTs to `POST /api/owner-dashboard/devices` with `Authorization: Bearer <token>`. The Worker compares the token with its `DEVICE_SYNC_TOKEN` secret (at least 32 characters) in constant time. It validates the report and saves it to `owner/dashboard/devices.json`. Without the secret the route answers 503 and stores nothing.
+
+Setup (owner, one time):
+1. Generate a token: `openssl rand -hex 32`. Add it as the Worker secret `DEVICE_SYNC_TOKEN` in staging and production.
+2. Store the same token in the Mac's Keychain: `security add-generic-password -s gemsforge-device-sync -a "$USER" -w`, then paste the token when asked.
+3. Create `~/.config/gemsforge/device-sync.json`:
+   ```json
+   {
+     "endpoint": "https://www.gemsforge.com/api/owner-dashboard/devices",
+     "reposRoot": "~/GitRepositories",
+     "workbooks": [
+       { "name": "Budget", "local": "~/Documents/Budget.xlsx", "cloud": "~/Library/CloudStorage/OneDrive-Personal/Budget.xlsx" }
+     ]
+   }
+   ```
+   What "local copy that differs from the cloud version" should mean for each workbook is still to be confirmed. For now each entry pairs a local file with its copy in the cloud folder.
+4. Try it: `node scripts/device-sync-reporter.mjs --dry-run` prints the report without sending it.
+5. Schedule it: copy `scripts/com.gemsforge.device-sync.plist` to `~/Library/LaunchAgents/`. Replace `NODE_PATH` (from `which node`) and `REPO_PATH`, then run `launchctl load ~/Library/LaunchAgents/com.gemsforge.device-sync.plist`. Logs go to `/tmp/gemsforge-device-sync.log`.

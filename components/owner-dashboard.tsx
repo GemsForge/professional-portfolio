@@ -7,6 +7,7 @@ import {
   OWNER_DASHBOARD_API,
   activityGrid,
   calendarWeek,
+  ageText,
   CALENDAR_WEEKS_AROUND,
   dateText,
   field,
@@ -31,6 +32,7 @@ import {
   type Section,
   statusTone,
 } from "@/lib/owner-dashboard";
+import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
 import { requestJson } from "@/lib/homepage-content";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 
@@ -123,6 +125,73 @@ function HostCell({ host, platform, kind }: { host: string; platform: string; ki
   );
 }
 
+/**
+ * Device ↔ cloud sync (#300): what the Mac's reporter last saw: git repositories
+ * with uncommitted, unpushed or behind work, each sync client's pending and
+ * failed files, and configured workbooks whose local copy differs from the cloud.
+ * Only items that need attention are listed. A report over an hour old is stale.
+ */
+function DeviceSyncPanel({ part, now }: { part: Section; now: Date }) {
+  const report = part.value as DeviceReport | null;
+  const stale = devicesStale(part, now);
+  const repos = (report?.repos ?? []).filter((repo) => repo.error || repo.uncommitted || repo.unpushed || repo.behind);
+  const providers = report?.providers ?? [];
+  const books = (report?.workbooks ?? []).filter((book) => book.status !== "same");
+  const issues = repos.length + providers.filter((p) => p.failed || p.pending).length + books.length;
+  const summary = !report ? (part.error === "Not set up" ? "Not set up" : "Unavailable") : stale ? "Stale" : issues ? `${issues} to sync` : "All synced";
+  const age = part.updatedAt ? `Reported by ${report?.device ?? "the Mac"} · ${ageText(part.updatedAt, now)}` : "";
+  return (
+    <section className="dash-panel" aria-labelledby="dash-devices-heading">
+      <div className="dash-panel-head">
+        <h2 id="dash-devices-heading">Device ↔ cloud sync</h2>
+        <span className={!report || stale ? "dash-chip dash-chip-quiet" : issues ? "dash-chip dash-chip-warn" : "dash-chip"}>{summary}</span>
+      </div>
+      {!report ? <p className="dash-empty">{part.error === "Not set up" ? "The Mac reporter has not sent a report yet. See Device sync setup in the refresh docs." : "The last device report could not be read."}</p> : (
+        <>
+          {stale ? <p className="dash-note dash-note-stale">No report for over an hour; the Mac may be asleep or the reporter stopped.</p> : null}
+          <ul className="dash-list">
+            {repos.map((repo) => (
+              <li key={repo.name}>
+                <span className="dash-item-title">{repo.name}</span>
+                <span className="dash-meta">
+                  {repo.error ? <span className="dash-tag dash-status-blocked">{repo.error}</span> : null}
+                  {repo.uncommitted ? <span className="dash-tag dash-status-active">{repo.uncommitted} uncommitted</span> : null}
+                  {repo.unpushed ? <span className="dash-tag dash-status-active">{repo.unpushed} unpushed</span> : null}
+                  {repo.behind ? <span className="dash-tag dash-status-todo">{repo.behind} behind</span> : null}
+                  {repo.branch ? <span className="dash-muted">{repo.branch}</span> : null}
+                </span>
+              </li>
+            ))}
+            {providers.map((provider) => (
+              <li key={provider.name}>
+                <span className="dash-item-title">{provider.name}</span>
+                <span className="dash-meta">
+                  {provider.failed ? <span className="dash-tag dash-status-blocked">{provider.failed} failed</span> : null}
+                  {provider.pending ? <span className="dash-tag dash-status-active">{provider.pending} pending</span> : null}
+                  {provider.failed === 0 && provider.pending === 0 ? <span className="dash-tag dash-status-other">Synced</span> : null}
+                  {provider.failed === null && provider.pending === null ? <span className="dash-tag dash-status-other">Unknown</span> : null}
+                  {provider.note ? <span className="dash-muted">{provider.note}</span> : null}
+                </span>
+              </li>
+            ))}
+            {books.map((book) => (
+              <li key={book.name}>
+                <span className="dash-item-title">{book.name}</span>
+                <span className="dash-meta">
+                  <span className={book.status === "differs" ? "dash-tag dash-status-active" : "dash-tag dash-status-blocked"}>{book.status === "differs" ? "Differs from cloud" : book.status === "missing" ? "Missing" : "Unknown"}</span>
+                  {book.note ? <span className="dash-muted">{book.note}</span> : null}
+                </span>
+              </li>
+            ))}
+            {repos.length ? null : <li className="dash-empty">{report.repos.length} repositories committed, pushed and current.</li>}
+          </ul>
+          <p className="dash-note dash-updated">{age}</p>
+        </>
+      )}
+    </section>
+  );
+}
+
 /** Title that links out when the source gave an https link, plain text otherwise. */
 function ItemTitle({ title, url }: { title: string; url: string | null }) {
   const text = title || "Untitled";
@@ -134,7 +203,7 @@ const summaryFor = (part: Section, healthy: string) => (part.error ? (part.updat
 const countText = (value: number | null, words: string) => (value === null ? "Count unavailable" : `${value} ${words}`);
 
 /** Reads the saved view and the live leads from the owner-only API; never cached. */
-const fetchView = () => requestJson<{ snapshot: DashboardSnapshot | null; leads?: Section | null }>(OWNER_DASHBOARD_API, { headers: { Accept: "application/json" }, cache: "no-store" });
+const fetchView = () => requestJson<{ snapshot: DashboardSnapshot | null; leads?: Section | null; devices?: Section | null }>(OWNER_DASHBOARD_API, { headers: { Accept: "application/json" }, cache: "no-store" });
 
 /**
  * Owner dashboard (#209): the scan-first review page ported from the Apps
@@ -165,6 +234,8 @@ export function OwnerDashboard() {
   /** Calendar week shown (#300): 0 is this week; Previous and Next move one week within the saved range. */
   const [weekOffset, setWeekOffset] = useState(0);
   const [leadsData, setLeadsData] = useState<Section | null>(null);
+  /** Device ↔ cloud sync (#300): the Mac's last report, read with every load. */
+  const [devicesData, setDevicesData] = useState<Section | null>(null);
   /** Set when a background reload fails; the last loaded data stays on screen. */
   const [reloadError, setReloadError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -190,6 +261,7 @@ export function OwnerDashboard() {
     setReloadError("");
     setSnapshot(data.snapshot);
     setLeadsData(data.leads ?? null);
+    setDevicesData(data.devices ?? null);
     setState(data.snapshot ? "ready" : "empty");
   }, []);
 
@@ -535,6 +607,7 @@ export function OwnerDashboard() {
         </div>
         {/* Status of the running sites and the work folders: reference panels beside the main lists. */}
         <div className="dash-aside">
+          <DeviceSyncPanel part={devicesData ?? { value: null, updatedAt: null, error: "Not set up" }} now={now} />
           {/* Leads (#269): open Messenger conversations, read live with every load. */}
           <Panel id="dash-leads" title="Leads" summary={summaryFor(leads, leadsSummary(leads))} summaryTone={leads.error ? "warn" : num(field(leads.value, "newCount")) ? "warn" : undefined}
             part={leads} name="Messenger">

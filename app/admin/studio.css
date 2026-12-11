@@ -899,3 +899,5 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-week-button:disabled{opacity:.45;cursor:default}
 .dash-week-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .dash-cal-free{margin:0;font-size:12px}
+/* Device sync rows (#300): repository, sync client or workbook name. */
+.dash-item-title{font-size:15px;font-weight:700;overflow-wrap:anywhere}
