@@ -182,3 +182,10 @@ test('the shape scale and Georgia headings come from shared variables (#280)', a
     assert.match(css, new RegExp(`${sel}\\{[^}]*border-radius:var\\(--radius-(pill|ctl|card)\\)`), sel);
   }
 });
+
+test("phone headings scale with the viewport so long words never split mid-word (#283)", async () => {
+  const css = await readFile("static-source/assets/site.css", "utf8");
+  // The h1 rule must sit inside a phone media block: match the whole block, from its opening brace to the brace that closes it.
+  assert.match(css, /@media\(max-width:650px\)\{h1\{font-size:clamp\(34px,10\.5vw,54px\);letter-spacing:-1\.5px\}\}/);
+  assert.ok(css.lastIndexOf("h1{font-size:clamp(34px,10.5vw,54px)") > css.indexOf("h1{font-size:clamp(54px,6vw,86px)"), "the phone rule comes after the 54px base");
+});
