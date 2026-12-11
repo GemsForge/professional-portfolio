@@ -83,3 +83,14 @@ html:has(.studio-app){scroll-padding-top:72px}
   .studio-crumbs li:not([aria-current]){display:none}
   .studio-crumbs li+li::before{content:none}
 }
+/* Phones (#284): the top bar keeps one readable row. The brand shows only its crest (its name stays as the
+   link's accessible name), so the current tool's name fits without an ellipsis, and the portfolio links row
+   moves into the Studio menu ("Portfolio site" group, see lib/studio-nav.ts). Page actions keep their own row. */
+@media (max-width:700px){
+  .studio-app{--studio-topbar-h:56px}
+  html:has(.studio-app){scroll-padding-top:72px}
+  .studio-topbar-brand span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .studio-topbar .studio-site-links{display:none}
+  /* An empty actions slot would otherwise share the row with the breadcrumb and squeeze the tool name. */
+  .studio-topbar-actions:empty{display:none}
+}

@@ -56,3 +56,6 @@
   .studio-nav-footer{margin-top:10px}
 }
 @media (prefers-reduced-motion:no-preference){.studio-nav-link{transition:background .15s,color .15s}}
+/* The "Portfolio site" group only appears on phones, where the top bar hides its portfolio links (#284). */
+.studio-nav .studio-nav-portfolio{display:none}
+@media (max-width:700px){.studio-nav p.studio-nav-portfolio{display:block}.studio-nav ul.studio-nav-portfolio{display:grid}}
