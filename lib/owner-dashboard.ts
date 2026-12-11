@@ -324,7 +324,7 @@ export interface DueItem { title: string; source: string; status: string; due: s
  * Tasks, Client work". Snapshots saved before #300 have no split, so the
  * detail falls back to the old wording and the list is built from `tasks`.
  */
-export function tasksDue(tasks: Section, now: Date, goals: Section = { value: null, updatedAt: null, error: null }): { detail: string; items: DueItem[]; count: number | null } {
+export function tasksDue(tasks: Section, now: Date, goals: Section = { value: null, updatedAt: null, error: null }): { detail: string; items: DueItem[]; count: number | null; storyOverdue: number } {
   const overdue = num(field(tasks.value, "overdueCount"));
   const week = num(field(tasks.value, "weekCount"));
   const sources = (Array.isArray(field(tasks.value, "sources")) ? field(tasks.value, "sources") as unknown[] : []).map(str).filter(Boolean);
@@ -336,14 +336,20 @@ export function tasksDue(tasks: Section, now: Date, goals: Section = { value: nu
     return { title: str(task.title) || "Untitled", source, status: str(task.status), due: str(task.due), url: safeUrl(task.url), overdue: Boolean(at) && dayKey(at!.date) < today, group: source };
   });
   // GitHub stories (#300): open issues in each goal's milestone, grouped under the goal and named by repo#n.
-  const stories: DueItem[] = list(field(goals.value, "goals")).flatMap((goal) => list(goal.stories).map((story) => ({
-    title: str(story.title) || "Untitled", source: str(story.ref) || "GitHub", status: "Open", due: "", url: safeUrl(story.url), overdue: false, group: str(goal.name) || "Goal",
-  })));
+  // Each takes its milestone's due date, so it splits into overdue or this week like a Notion task.
+  const weekEnd = dayKey(new Date(now.getTime() + 7 * DAY_MS));
+  const stories: DueItem[] = list(field(goals.value, "goals")).flatMap((goal) => list(goal.stories).map((story) => {
+    const due = /^\d{4}-\d{2}-\d{2}$/.test(str(story.due)) ? str(story.due) : "";
+    return { title: str(story.title) || "Untitled", source: str(story.ref) || "GitHub", status: "Open", due, url: safeUrl(story.url), overdue: Boolean(due) && due < today, group: str(goal.name) || "Goal" };
+  }));
+  const storyOverdue = stories.filter((story) => story.overdue).length;
+  const storyWeek = stories.filter((story) => story.due && story.due >= today && story.due <= weekEnd).length;
+  const undated = stories.filter((story) => !story.due).length;
   const notionCount = num(field(tasks.value, "dueCount"));
   const count = notionCount === null && !stories.length ? null : (notionCount ?? 0) + stories.length;
-  const split = overdue === null || week === null ? "Assigned to me" : `${overdue} overdue · ${week} this week`;
+  const split = (overdue === null || week === null ? "Assigned to me" : `${overdue + storyOverdue} overdue · ${week + storyWeek} this week`) + (undated ? ` · ${undated} no due date` : "");
   const from = [...(stories.length ? [`${stories.length} GitHub stor${stories.length === 1 ? "y" : "ies"}`] : []), ...sources];
-  return { detail: from.length ? `${split} · from ${from.join(", ")}` : split, items: [...stories, ...items], count };
+  return { detail: from.length ? `${split} · from ${from.join(", ")}` : split, items: [...stories, ...items], count, storyOverdue };
 }
 
 /** How old saved data is, in plain words ("2 days old"), or "no saved data". */
@@ -396,7 +402,7 @@ export function kpiCards(snapshot: DashboardSnapshot | null, now: Date = new Dat
   const due = tasksDue(tasks, now, section(snapshot, "goals"));
   return [
     card("projects", "Active projects", projects, num(field(projects.value, "activeCount")), "In progress", "Current", null, safeUrl(field(projects.value, "sourceUrl")), "Notion", now),
-    { ...card("tasks", "Tasks due", tasks, due.count, due.detail, "Clear", (num(field(tasks.value, "overdueCount")) ?? 0) > 0 ? "Overdue" : "Needs attention", safeUrl(field(tasks.value, "sourceUrl")), "Notion", now), items: due.items },
+    { ...card("tasks", "Tasks due", tasks, due.count, due.detail, "Clear", (num(field(tasks.value, "overdueCount")) ?? 0) > 0 || due.storyOverdue > 0 ? "Overdue" : "Needs attention", safeUrl(field(tasks.value, "sourceUrl")), "Notion", now), items: due.items },
     card("mail", "Mail follow-ups", mail, num(field(mail.value, "followUpCount")), "Labeled for action", "Clear", "Needs reply", safeUrl(field(mail.value, "sourceUrl")), "Gmail", now),
     card("sites", "Hosted sites", cloud, num(field(cloud.value, "hostedCount")), "Production hostnames", "Tracked", null, cloudUrl, "Cloudflare", now),
     card("site-errors", "Site errors", cloud, siteProblems, siteDetail, "Healthy", "Needs a look", cloudUrl, "Cloudflare", now),

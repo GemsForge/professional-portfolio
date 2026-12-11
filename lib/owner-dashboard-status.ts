@@ -158,8 +158,8 @@ export interface GoalRow {
 }
 /** Milestone counts read on the GitHub tick, keyed by milestone URL. */
 export interface MilestoneProgress { closed: number; total: number; next: string; nextUrl: string; readAt: string; open?: Story[] }
-/** One open GitHub issue in a goal's milestone (#300): title, `owner/repo#n` and link. */
-export interface Story { title: string; ref: string; url: string }
+/** One open GitHub issue in a goal's milestone (#300): title, `owner/repo#n`, link, and the milestone's due date (`YYYY-MM-DD`, "" when it has none). */
+export interface Story { title: string; ref: string; url: string; due: string }
 
 /** `owner/repo` and number of a GitHub milestone URL, or null (a Project link or anything else). */
 export function parseMilestone(url: string): { repo: string; number: number } | null {
@@ -306,6 +306,9 @@ export async function loadMilestones(fetcher: Fetcher, budget: Budget, env: Sour
 }
 
 /** Closed and total issues (pull requests excluded) and the oldest open one, from issues sorted oldest first. */
+/** A milestone `due_on` (GitHub sends a UTC time on the due day) as `YYYY-MM-DD`, or "". */
+export const milestoneDue = (value: unknown) => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : "");
+
 export function milestoneProgress(issues: unknown[], now: Date, repo = ""): MilestoneProgress {
   const real = issues.filter((issue) => !pick(issue, "pull_request"));
   const open = real.filter((issue) => pick(issue, "state") === "open");
@@ -315,7 +318,8 @@ export function milestoneProgress(issues: unknown[], now: Date, repo = ""): Mile
     next: next ? `#${pick(next, "number")} ${String(pick(next, "title") ?? "")}`.trim() : "",
     nextUrl: next ? String(pick(next, "html_url") ?? "") : "", readAt: now.toISOString(),
     // Open stories for the Tasks due card (#300), oldest first, capped so the snapshot stays small.
-    open: open.slice(0, 25).map((issue) => ({ title: String(pick(issue, "title") ?? ""), ref: `${repo}#${pick(issue, "number")}`, url: String(pick(issue, "html_url") ?? "") })),
+    // Each issue carries its milestone, so the due date needs no extra request.
+    open: open.slice(0, 25).map((issue) => ({ title: String(pick(issue, "title") ?? ""), ref: `${repo}#${pick(issue, "number")}`, url: String(pick(issue, "html_url") ?? ""), due: milestoneDue(pick(issue, "milestone", "due_on")) })),
   };
 }
 

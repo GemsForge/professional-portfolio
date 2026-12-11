@@ -407,7 +407,7 @@ export function OwnerDashboard() {
                       {kpi.items!.filter((item) => item.group === group).map((item, index) => (
                         <li key={`${item.title}-${index}`}>
                           {item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a> : <span>{item.title}</span>}
-                          <span className="dash-muted"> · {item.source}{item.status ? ` · ${item.status}` : ""}{item.due ? ` · ${item.overdue ? "overdue, " : ""}due ${dateText(item.due)}` : ""}</span>
+                          <span className="dash-muted"> · {item.source}{item.status ? ` · ${item.status}` : ""}{item.due ? ` · ${item.overdue ? "overdue, " : ""}due ${dateText(item.due)}` : " · No due date"}</span>
                         </li>
                       ))}
                     </ul>

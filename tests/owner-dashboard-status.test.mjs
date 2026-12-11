@@ -172,3 +172,23 @@ test('Tasks due card: GitHub stories are counted and grouped under their goal, N
   ]);
   assert.match(card.detail, /1 GitHub story, Content Calendar/);
 });
+
+test('Tasks due card: a GitHub story takes its milestone due date and splits into overdue, this week, or no due date', () => {
+  const now = new Date('2026-12-10T17:00:00Z');
+  const at = now.toISOString();
+  const story = (title, due) => ({ title, ref: `example-org/lantern#${title.length}`, url: '', due });
+  const snapshot = { refreshedAt: at, sections: {
+    tasks: { value: { dueCount: 0, overdueCount: 0, weekCount: 0, sources: [], dueTasks: [] }, updatedAt: at, error: null },
+    goals: { value: { goals: [{ name: 'Launch', stories: [story('Late', '2026-12-08'), story('Soon', '2026-12-12'), story('Open', '')] }] }, updatedAt: at, error: null },
+  } };
+  const card = kpiCards(snapshot, now).find((c) => c.id === 'tasks');
+  assert.deepEqual(card.items.map((i) => [i.title, i.due, i.overdue]), [['Late', '2026-12-08', true], ['Soon', '2026-12-12', false], ['Open', '', false]]);
+  assert.match(card.detail, /^1 overdue · 1 this week · 1 no due date/);
+  assert.equal(card.chip.text, 'Overdue');
+});
+
+test('milestone issues carry the milestone due date as YYYY-MM-DD', () => {
+  const issue = (n, due) => ({ number: n, title: `Issue ${n}`, state: 'open', html_url: `https://github.com/o/r/issues/${n}`, milestone: { due_on: due } });
+  const progress = milestoneProgress([issue(1, '2026-12-20T08:00:00Z'), issue(2, null)], new Date('2026-12-10T17:00:00Z'), 'o/r');
+  assert.deepEqual(progress.open.map((s) => [s.ref, s.due]), [['o/r#1', '2026-12-20'], ['o/r#2', '']]);
+});
