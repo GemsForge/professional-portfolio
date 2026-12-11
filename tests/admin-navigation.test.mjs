@@ -355,3 +355,15 @@ test('the handbook reader uses the GemsForge Studio frame and panel layout for t
   assert.match(ownerView, /\{download\}Markdown/);
   assert.match(studioCss, /\.ws-bar-optional\{position:absolute/);
 });
+
+test('the old standalone uploader URL opens the Wiki uploader step inside the Studio shell (#285)', () => {
+  const at = (path) => resolveStudioRoute(new URL(`https://www.gemsforge.com${path}`));
+  assert.deepEqual(at('/admin/knowledge/uploader'), { kind: 'redirect', location: 'https://www.gemsforge.com/admin/assets/?step=wiki-uploader' });
+  assert.deepEqual(at('/admin/knowledge/uploader/'), { kind: 'redirect', location: 'https://www.gemsforge.com/admin/assets/?step=wiki-uploader' });
+  assert.deepEqual(at('/admin/knowledge/uploader?folder=developer-notes&x=1'), { kind: 'redirect', location: 'https://www.gemsforge.com/admin/assets/?step=wiki-uploader&folder=developer-notes' });
+  // The destination is the gated asset manager, which the worker renders with the Wiki uploader marked current.
+  assert.equal(at('/admin/assets/?step=wiki-uploader').kind, 'assets');
+  assert.equal(adminPageRequest(new Request('https://www.gemsforge.com/admin/assets/?step=wiki-uploader'), '<html></html>', '/admin/assets/?step=wiki-uploader').status === 200, false, 'signed-out visits are still refused');
+  // Other knowledge modules still render normally.
+  assert.equal(at('/admin/knowledge/handbooks').kind, 'app');
+});

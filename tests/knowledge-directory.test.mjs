@@ -328,7 +328,9 @@ test('public and owner directories share the existing reader while keeping owner
   assert.match(directory, /if \(uploaderOnly\)/);
   assert.doesNotMatch(directory, /initialModule && !publicMode/);
   assert.match(directory, /href="\/admin\/assets\/\?step=wiki-uploader"/);
-  assert.match(uploaderPage, /<KnowledgeDirectory initialFolder=\{folder\} uploaderOnly \/>/);
+  // #285: the old standalone uploader URL now opens the shelled Wiki uploader step instead.
+  assert.match(uploaderPage, /redirect\(location\.pathname \+ location\.search\)/);
+  assert.doesNotMatch(uploaderPage, /<KnowledgeDirectory/);
   assert.equal(isStudioPath('/admin/knowledge/handbooks'), true);
   assert.match(worker, /if\(isStudioPath\(url\.pathname\)\)/);
   assert.match(directory, /aria-label="Saved reference documents table"/);
