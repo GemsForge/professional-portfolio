@@ -42,14 +42,17 @@ const REFRESH_GROUPS = ["notion", "github", "cloudflare"] as const;
 /** Weekday labels for the activity grid rows (Sunday first, as the saved weeks are). */
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/** One panel: heading, a summary chip, an optional source link, its stale or updated note, then its list. */
-function Panel({ id, title, summary, summaryTone, part, name, source, wide, children }: {
+/**
+ * One panel: heading, a summary chip, an optional source link, its stale or updated note, then its list.
+ * `wide` spans both grid columns; `tall` keeps one column and spans two rows (#300).
+ */
+function Panel({ id, title, summary, summaryTone, part, name, source, wide, tall, children }: {
   id: string; title: string; summary: string; summaryTone?: "warn" | "bad"; part: Section; name: string;
-  source?: { href: string | null; label: string }; wide?: boolean; children: ReactNode;
+  source?: { href: string | null; label: string }; wide?: boolean; tall?: boolean; children: ReactNode;
 }) {
   const note = sectionNote(part, name);
   return (
-    <section className={wide ? "dash-panel dash-wide" : "dash-panel"} aria-labelledby={`${id}-heading`}>
+    <section className={wide ? "dash-panel dash-wide" : tall ? "dash-panel dash-tall" : "dash-panel"} aria-labelledby={`${id}-heading`}>
       <div className="dash-panel-head">
         <h2 id={`${id}-heading`}>{title}</h2>
         <span className={summaryTone ? `dash-chip dash-chip-${summaryTone}` : "dash-chip"}>{summary}</span>
@@ -408,8 +411,8 @@ export function OwnerDashboard() {
             </table>
           </Panel>
 
-          {/* Recent progress is the longest list, so it goes last at full width under Projects in motion and Hours per project. */}
-          <Panel id="dash-recent" title="Recent progress" wide summary={summaryFor(activity, `${recentCount} recent ${recentCount === 1 ? "item" : "items"}`)} summaryTone={activity.error || partial ? "warn" : undefined}
+          {/* Recent progress takes one column beside Projects in motion and Hours per project, spanning both their rows; full width only on phones. */}
+          <Panel id="dash-recent" title="Recent progress" tall summary={summaryFor(activity, `${recentCount} recent ${recentCount === 1 ? "item" : "items"}`)} summaryTone={activity.error || partial ? "warn" : undefined}
             part={activity} name="Activity">
             <p className="dash-muted">Last 14 days{partial ? " · some sources could not be read, so counts may be incomplete" : ""}</p>
             {trend ? <p className="dash-trend">{trend.text}</p> : null}
