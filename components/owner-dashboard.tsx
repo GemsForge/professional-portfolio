@@ -325,22 +325,33 @@ export function OwnerDashboard() {
             </ul>
           </Panel>
 
-          {/* Calendar (#300): the next 7 days grouped by day, each event with its time and its own link. Next up is unchanged. */}
+          {/* Calendar (#300): an agenda of the next 7 days, a date tile per day and each event with its time and its own link. Next up is unchanged. */}
           <Panel id="dash-calendar" title="Calendar" summary={summaryFor(calendar, `${week.reduce((sum, day) => sum + day.events.length, 0)} in 7 days`)} summaryTone={calendar.error ? "warn" : undefined}
             part={calendar} name="Calendar" source={{ href: safeUrl(field(calendar.value, "sourceUrl")), label: "Open calendar" }}>
-            {week.length ? week.map((day) => (
-              <section key={day.day} className="dash-cal-day" aria-labelledby={`dash-cal-${day.day}`}>
-                <h3 id={`dash-cal-${day.day}`} className="dash-when">{day.label}</h3>
-                <ul className="dash-list">
-                  {day.events.map((event, index) => (
-                    <li key={`${event.title}-${index}`}>
-                      <ItemTitle title={event.title} url={event.url} />
-                      <span className="dash-meta"><span>{event.time}</span>{event.calendar ? <span className="dash-chip dash-chip-quiet">{event.calendar}</span> : null}</span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )) : <p className="dash-empty">{calendar.error ? "No calendar data." : Array.isArray(field(calendar.value, "week")) ? "Nothing on the calendar in the next 7 days." : "Upcoming events appear after the next calendar refresh."}</p>}
+            {week.length ? <ol className="dash-cal">{week.map((day) => {
+              /* Date tile parts come from the day key (YYYY-MM-DD) read at noon UTC, so they never shift a day. */
+              const date = new Date(`${day.day}T12:00:00Z`);
+              const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(date);
+              return (
+                <li key={day.day} className={day.label === "Today" ? "dash-cal-day dash-cal-today" : "dash-cal-day"} aria-labelledby={`dash-cal-${day.day}`}>
+                  <div className="dash-cal-date" aria-hidden="true">
+                    <span>{part({ weekday: "short" })}</span><strong>{part({ day: "numeric" })}</strong><span>{part({ month: "short" })}</span>
+                  </div>
+                  <div className="dash-cal-events">
+                    <h3 id={`dash-cal-${day.day}`} className="visually-hidden">{day.label === "Today" ? `Today, ${part({ weekday: "long", month: "long", day: "numeric" })}` : day.label}</h3>
+                    <ul>
+                      {day.events.map((event, index) => (
+                        <li key={`${event.title}-${index}`} className="dash-cal-event">
+                          <span className="dash-cal-time">{event.time}</span>
+                          <ItemTitle title={event.title} url={event.url} />
+                          {event.calendar ? <span className="dash-cal-name">{event.calendar}</span> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </li>
+              );
+            })}</ol> : <p className="dash-empty">{calendar.error ? "No calendar data." : Array.isArray(field(calendar.value, "week")) ? "Nothing on the calendar in the next 7 days." : "Upcoming events appear after the next calendar refresh."}</p>}
           </Panel>
 
           {/* Hosted projects (#300): every Worker and Pages project on the Cloudflare accounts. */}
