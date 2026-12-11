@@ -501,6 +501,34 @@ export function weekTrend(snapshot: DashboardSnapshot | null, now: Date): { this
   return { thisWeek, lastWeek, text: `${thisWeek} in the last 7 days · ${lastWeek} the week before${change ? ` (${change > 0 ? "up" : "down"} ${Math.abs(change)})` : " (no change)"}` };
 }
 
+/** One day of the Calendar panel (#300). `time` is "9:00 AM – 10:00 AM" or "All day". */
+export interface CalendarDay { day: string; label: string; events: { title: string; time: string; calendar: string; url: string | null }[] }
+
+/**
+ * Upcoming events for the next 7 days grouped by day in the owner's time
+ * zone (#300), from the calendar section's `week` list. An event already
+ * under way today is kept. Snapshots from before #300 have no `week` and
+ * give an empty list.
+ */
+export function calendarDays(snapshot: DashboardSnapshot | null, now: Date): CalendarDay[] {
+  const today = dayKey(now);
+  const last = dayKey(new Date(now.getTime() + 7 * DAY_MS));
+  const days = new Map<string, CalendarDay>();
+  for (const event of list(field(section(snapshot, "calendar").value, "week"))) {
+    const start = toDate(event.at);
+    const end = toDate(event.end);
+    if (!start) continue;
+    const key = dayKey(start.date) < today ? today : dayKey(start.date);
+    if (key > last) continue;
+    const time = event.allDay === true ? "All day" : `${timeText(start.date)}${end ? ` – ${timeText(end.date)}` : ""}`;
+    const label = key === today ? "Today" : format(new Date(`${key}T12:00:00Z`), { weekday: "long", month: "short", day: "numeric" });
+    const day = days.get(key) ?? { day: key, label, events: [] };
+    day.events.push({ title: str(event.title) || "Untitled event", time, calendar: str(event.calendar), url: safeUrl(event.url) });
+    days.set(key, day);
+  }
+  return [...days.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
+
 /** "5,120 requests in 24 h", or "" when the site has no Worker analytics. */
 export function requestsText(site: Record<string, unknown>): string {
   const requests = num(site.requests);

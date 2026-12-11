@@ -176,6 +176,8 @@ export const MILESTONE_PREFIX = "\u{1F4BC}";
 const CALENDAR_URL = "https://calendar.google.com/calendar/u/0/r";
 
 export interface CalendarEvent { id: string; title: string; at: string; category: string; url: string }
+/** An event in the Calendar panel's next seven days (#300): end time, all-day flag and the event's own link. */
+export interface WeekEvent { title: string; at: string; end: string; allDay: boolean; calendar: string; url: string }
 
 /**
  * Start of an all-day event: midnight on that date in the owner's time zone,
@@ -209,12 +211,13 @@ export async function loadCalendar(fetcher: Fetcher, budget: Budget, accessToken
   const timeMin = new Date(now.getTime() - ACTIVITY_WEEKS * 7 * 86_400_000).toISOString();
   const timeMax = new Date(now.getTime() + 7 * 86_400_000).toISOString();
   const events: CalendarEvent[] = [];
+  const week: WeekEvent[] = [];
   for (const source of config.calendars) {
     // Google may page well below maxResults, so follow nextPageToken; each page is one budgeted request.
-    const items: { id?: string; summary?: string; start?: { dateTime?: string; date?: string } }[] = [];
+    const items: { id?: string; summary?: string; htmlLink?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } }[] = [];
     let pageToken = "";
     do {
-      const query = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", maxResults: "2500", fields: "items(id,summary,start),nextPageToken" });
+      const query = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", maxResults: "2500", fields: "items(id,summary,start,end,htmlLink),nextPageToken" });
       if (pageToken) query.set("pageToken", pageToken);
       const result = await googleGet(fetcher, budget, `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(source.CalendarId)}/events?${query}`, accessToken, `Selected calendar is inaccessible: ${source.Label}`);
       items.push(...((result.items as typeof items | undefined) ?? []));
@@ -227,12 +230,19 @@ export async function loadCalendar(fetcher: Fetcher, budget: Budget, accessToken
       const at = item.start?.dateTime ? new Date(item.start.dateTime).toISOString() : item.start?.date ? allDayStart(item.start.date) : "";
       if (!at) continue;
       events.push({ id: item.id ?? "", title, at, category: source.Label, url: CALENDAR_URL });
+      // Calendar panel (#300): events still running or starting within the next 7 days, from the same response.
+      const allDay = !item.start?.dateTime;
+      const end = item.end?.dateTime ? new Date(item.end.dateTime).toISOString() : item.end?.date ? allDayStart(item.end.date) : at;
+      if (Date.parse(end) > now.getTime() && Date.parse(at) <= Date.parse(timeMax)) {
+        week.push({ title, at, end, allDay, calendar: source.Label, url: typeof item.htmlLink === "string" && item.htmlLink.startsWith("https://") ? item.htmlLink : CALENDAR_URL });
+      }
     }
   }
   events.sort((a, b) => a.at.localeCompare(b.at));
   return {
     events: events.filter((event) => Date.parse(event.at) >= now.getTime()).slice(0, 8),
     recentMilestones: events.filter((event) => Date.parse(event.at) < now.getTime() && isMilestone(event)),
+    week: week.sort((a, b) => a.at.localeCompare(b.at)).slice(0, 60),
     sourceUrl: CALENDAR_URL,
   };
 }

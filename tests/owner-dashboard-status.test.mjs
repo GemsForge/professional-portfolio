@@ -4,7 +4,7 @@ import {
   checklistProgress, composeGoals, devTimeFromLog, estimateHours, goalView, hostedKind, latestRecaps, milestoneProgress,
   parseGmailBatch, parseMilestone, parseRecapSubject, recipientLabel, splitDue, weekStart,
 } from '../lib/owner-dashboard-status.ts';
-import { kpiCards, refreshStatus } from '../lib/owner-dashboard.ts';
+import { calendarDays, kpiCards, refreshStatus } from '../lib/owner-dashboard.ts';
 
 /** Pure rules of the status panels (#300). All names and IDs are fictional. */
 
@@ -114,4 +114,20 @@ test('status sections missing from an older snapshot do not count as sources nee
   const sections = Object.fromEntries(['projects', 'tasks', 'calendar', 'mail', 'cloudflare', 'documents', 'activity'].map((name) => [name, ok]));
   assert.match(refreshStatus({ refreshedAt: NOW.toISOString(), sections }, NOW).text, /all sources current/);
   assert.match(refreshStatus({ refreshedAt: NOW.toISOString(), sections: { ...sections, goals: { value: null, updatedAt: null, error: 'boom' } } }, NOW).text, /1 source needs attention/);
+});
+
+test('Calendar panel: next 7 days grouped by day, with times and each event link', () => {
+  const snap = (week) => ({ refreshedAt: NOW.toISOString(), sections: { calendar: { updatedAt: NOW.toISOString(), error: null, value: { events: [], week } } } });
+  const days = calendarDays(snap([
+    { title: 'Standup', at: '2026-12-10T16:00:00Z', end: '2026-12-10T18:00:00Z', allDay: false, calendar: 'Studio', url: 'https://calendar.google.com/event?eid=a' },
+    { title: 'Client call', at: '2026-12-11T19:00:00Z', end: '2026-12-11T19:30:00Z', allDay: false, calendar: 'Studio', url: 'javascript:x' },
+    { title: 'Holiday', at: '2026-12-12T05:00:00Z', end: '2026-12-13T05:00:00Z', allDay: true, calendar: 'Personal', url: 'https://calendar.google.com/event?eid=b' },
+    { title: 'Too far', at: '2026-12-20T15:00:00Z', end: '2026-12-20T16:00:00Z', allDay: false, calendar: 'Studio', url: '' },
+  ]), NOW);
+  assert.deepEqual(days.map((d) => [d.label, d.events.map((e) => [e.title, e.time, e.url])]), [
+    ['Today', [['Standup', '11:00 AM – 1:00 PM', 'https://calendar.google.com/event?eid=a']]],
+    ['Friday, Dec 11', [['Client call', '2:00 PM – 2:30 PM', null]]],
+    ['Saturday, Dec 12', [['Holiday', 'All day', 'https://calendar.google.com/event?eid=b']]],
+  ]);
+  assert.deepEqual(calendarDays(snap(undefined), NOW), [], 'snapshots from before #300 show no days');
 });

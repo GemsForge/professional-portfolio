@@ -264,6 +264,12 @@ the body. The project is taken from the subject: in "Aura Logbook recap:
 sync shipped" it is Aura Logbook, with "sync shipped" as the summary. A
 subject such as "Weekly recap" alone uses the recipient's name.
 
+**Calendar.** A Calendar panel lists events from the next 7 days, grouped by
+day, with start and end times (or "All day") and a link to each event. It
+uses the calendar read the Cloudflare tick already makes (now also asking
+for each event's end time and link), so it costs no extra requests. Next up
+is unchanged.
+
 **Tasks due card.** The card now splits overdue tasks (due before today)
 from those due this week (today to seven days ahead), names the Notion task
 databases in its detail line, and opens a list of every counted task with

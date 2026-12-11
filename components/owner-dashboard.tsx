@@ -6,6 +6,7 @@ import {
   MESSENGER_URL,
   OWNER_DASHBOARD_API,
   activityGrid,
+  calendarDays,
   dateText,
   field,
   kpiCards,
@@ -208,6 +209,7 @@ export function OwnerDashboard() {
   const folders = list(field(documents.value, "folders"));
   const active = list(field(projects.value, "projects"));
   const nextUp = nextUpRows(snapshot, now);
+  const week = calendarDays(snapshot, now);
 
   // Refresh status, portalled into the studio top bar so it stays in view while scrolling.
   const statusText = !snapshot ? "No snapshot saved yet · the dashboard fills in after the first refresh" : reloadError ? `${status.text} · couldn’t reload just now, showing the view loaded earlier` : status.text;
@@ -318,6 +320,24 @@ export function OwnerDashboard() {
                 </li>
               )) : <li className="dash-empty">Nothing scheduled in the configured sources.</li>}
             </ul>
+          </Panel>
+
+          {/* Calendar (#300): the next 7 days grouped by day, each event with its time and its own link. Next up is unchanged. */}
+          <Panel id="dash-calendar" title="Calendar" summary={summaryFor(calendar, `${week.reduce((sum, day) => sum + day.events.length, 0)} in 7 days`)} summaryTone={calendar.error ? "warn" : undefined}
+            part={calendar} name="Calendar" source={{ href: safeUrl(field(calendar.value, "sourceUrl")), label: "Open calendar" }}>
+            {week.length ? week.map((day) => (
+              <section key={day.day} className="dash-cal-day" aria-labelledby={`dash-cal-${day.day}`}>
+                <h3 id={`dash-cal-${day.day}`} className="dash-when">{day.label}</h3>
+                <ul className="dash-list">
+                  {day.events.map((event, index) => (
+                    <li key={`${event.title}-${index}`}>
+                      <ItemTitle title={event.title} url={event.url} />
+                      <span className="dash-meta"><span>{event.time}</span>{event.calendar ? <span className="dash-chip dash-chip-quiet">{event.calendar}</span> : null}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )) : <p className="dash-empty">{calendar.error ? "No calendar data." : Array.isArray(field(calendar.value, "week")) ? "Nothing on the calendar in the next 7 days." : "Upcoming events appear after the next calendar refresh."}</p>}
           </Panel>
 
           <Panel id="dash-projects" title="Projects in motion" summary={summaryFor(projects, countText(num(field(projects.value, "activeCount")), "active"))} summaryTone={projects.error ? "warn" : undefined}
