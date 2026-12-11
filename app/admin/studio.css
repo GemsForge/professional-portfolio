@@ -509,6 +509,10 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-table tbody th{font-weight:700;color:var(--ink);overflow-wrap:anywhere}
 .dash-table a{color:var(--accent-text)}
 .dash-row-current th,.dash-row-current td{background:var(--surface-3)}
+/* Scroll inside the card past the first three items (#300). */
+.dash-scroll{min-width:0}
+.dash-scroll-on{overflow-y:auto;overscroll-behavior:contain;padding-right:6px;border-bottom:1px solid var(--line)}
+.dash-scroll-on:focus-visible{outline:2px solid var(--accent-text);outline-offset:2px}
 .dash-cal{display:grid;gap:0;margin:0;padding:0;list-style:none}
 /* Calendar agenda (#300): a date tile per day, then that day's events with a time column and an accent bar. */
 .dash-cal-day{display:grid;grid-template-columns:52px minmax(0,1fr);gap:12px;padding:10px 0;border-top:1px solid var(--line)}

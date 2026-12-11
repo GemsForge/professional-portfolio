@@ -244,6 +244,10 @@ directly above Recent progress (whose activity grid is unchanged) and
 follows its project filter: picking a project highlights that project's
 hours row. On wider screens it sits beside Recent progress rather than above it.
 
+**Scrolling.** Goals and Next up show their first three items (goals, or
+days) and scroll the rest inside the card, so every card keeps a steady
+height. A scrolling list is focusable so it can be scrolled by keyboard.
+
 **Layout.** The main column is a two-column grid with no gaps: Goals
 beside Next up (the combined agenda); Hosted projects (full width);
 Projects in motion above Hours per project in the left column, with Recent

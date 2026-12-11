@@ -42,6 +42,38 @@ const REFRESH_GROUPS = ["notion", "github", "cloudflare"] as const;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /**
+ * Keeps a long list inside its card (#300): shows the first `max` items and
+ * scrolls the rest within the card. The cap is measured from the rendered
+ * items (they vary in height), and re-measured when the list resizes. When
+ * it scrolls, the region is focusable and labelled so keyboards can scroll it.
+ */
+function CappedList({ max, label, children }: { max: number; label: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useEffect(() => {
+    const element = box.current;
+    const list = element?.firstElementChild as HTMLElement | null;
+    if (!element || !list) return;
+    const measure = () => {
+      const items = list.children;
+      if (items.length <= max) { element.style.maxHeight = ""; setScrolls(false); return; }
+      const last = (items[max - 1] as HTMLElement).getBoundingClientRect();
+      element.style.maxHeight = `${Math.ceil(last.bottom - list.getBoundingClientRect().top)}px`;
+      setScrolls(true);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [max, children]);
+  return (
+    <div ref={box} className={scrolls ? "dash-scroll dash-scroll-on" : "dash-scroll"} tabIndex={scrolls ? 0 : undefined} role={scrolls ? "region" : undefined} aria-label={scrolls ? label : undefined}>
+      {children}
+    </div>
+  );
+}
+
+/**
  * One panel: heading, a summary chip, an optional source link, its stale or updated note, then its list.
  * `wide` spans both grid columns; `tall` keeps one column and spans two rows (#300).
  */
@@ -282,6 +314,7 @@ export function OwnerDashboard() {
           <Panel id="dash-goals" title="Goals" summary={summaryFor(goals, countText(num(field(goals.value, "activeCount")), "in progress") + (stalled ? ` · ${stalled} stalled` : ""))} summaryTone={goals.error || stalled ? "warn" : undefined}
             part={goals} name="The Notion goals board" source={{ href: safeUrl(field(goals.value, "sourceUrl")), label: "Open the goals board" }}>
             {str(field(goals.value, "writeNote")) ? <p className="dash-note dash-note-stale">{str(field(goals.value, "writeNote"))}</p> : null}
+            <CappedList max={3} label="Goals, scrollable">
             <ul className="dash-list">
               {goalRows.length ? goalRows.map((goal, index) => {
                 const progress = num(goal.progress);
@@ -303,6 +336,7 @@ export function OwnerDashboard() {
                 );
               }) : <li className="dash-empty">{goals.error ? "No goal data." : "No goals are in progress."}</li>}
             </ul>
+            </CappedList>
             {goals.value ? (
               <p className="dash-muted">
                 {safeUrl(field(goals.value, "sourceUrl")) ? <a className="dash-source" href={safeUrl(field(goals.value, "sourceUrl"))!} target="_blank" rel="noopener noreferrer">{num(field(goals.value, "nextCount")) ?? 0} next · {num(field(goals.value, "blockedCount")) ?? 0} blocked<span className="visually-hidden"> on the goals board (opens in a new tab)</span></a> : null}
@@ -313,7 +347,7 @@ export function OwnerDashboard() {
           {/* Next up (#300): Next up and Calendar combined into one 7-day agenda, a date tile per day, then its events and the tasks due, each with its own link. */}
           <Panel id="dash-calendar" title="Next up" summary={summaryFor(calendar, `${week.reduce((sum, day) => sum + day.events.length, 0)} in 7 days`)} summaryTone={calendar.error || tasks.error ? "warn" : undefined}
             part={calendar} name="Calendar" source={{ href: safeUrl(field(calendar.value, "sourceUrl")), label: "Open calendar" }}>
-            {week.length ? <ol className="dash-cal">{week.map((day) => {
+            {week.length ? <CappedList max={3} label="Next up, scrollable"><ol className="dash-cal">{week.map((day) => {
               /* Date tile parts come from the day key (YYYY-MM-DD) read at noon UTC, so they never shift a day. */
               const date = new Date(`${day.day}T12:00:00Z`);
               const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(date);
@@ -336,7 +370,7 @@ export function OwnerDashboard() {
                   </div>
                 </li>
               );
-            })}</ol> : <p className="dash-empty">{calendar.error ? "No calendar data." : Array.isArray(field(calendar.value, "week")) ? "Nothing scheduled or due in the next 7 days." : "Upcoming events appear after the next calendar refresh."}</p>}
+            })}</ol></CappedList> : <p className="dash-empty">{calendar.error ? "No calendar data." : Array.isArray(field(calendar.value, "week")) ? "Nothing scheduled or due in the next 7 days." : "Upcoming events appear after the next calendar refresh."}</p>}
           </Panel>
 
           {/* Hosted projects (#300): every Worker and Pages project on the Cloudflare accounts. */}
