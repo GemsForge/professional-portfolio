@@ -20,7 +20,13 @@ export const OWNER_DASHBOARD_API = "/api/owner-dashboard";
 /** Dates and "today" use the owner's time zone, as the Apps Script page did. */
 export const DASHBOARD_TIME_ZONE = "America/New_York";
 
-export const SECTION_NAMES = ["projects", "tasks", "calendar", "mail", "cloudflare", "documents", "activity"] as const;
+export const SECTION_NAMES = ["projects", "tasks", "calendar", "mail", "cloudflare", "documents", "activity", "hours"] as const;
+/**
+ * Sections the owner switches on by setting them up (#298): while one is
+ * absent from the snapshot it is not counted as a source needing attention.
+ * Once saved, its errors count like any other section's.
+ */
+export const OPTIONAL_SECTIONS: readonly SectionName[] = ["hours"];
 export type SectionName = (typeof SECTION_NAMES)[number];
 
 export interface Section {
@@ -165,7 +171,7 @@ export const REFRESH_OVERDUE_MS = 20 * 60_000;
  * sections on every run, so it is left out of the oldest-source check.
  */
 export function refreshStatus(snapshot: DashboardSnapshot | null, now?: Date): { text: string; failures: number; overdue: boolean } {
-  const failures = snapshot ? SECTION_NAMES.filter((name) => section(snapshot, name).error).length : 0;
+  const failures = snapshot ? SECTION_NAMES.filter((name) => !(OPTIONAL_SECTIONS.includes(name) && !snapshot.sections[name]) && section(snapshot, name).error).length : 0;
   const refreshed = snapshot?.refreshedAt ? Date.parse(snapshot.refreshedAt) : NaN;
   const overdue = Boolean(now) && !Number.isNaN(refreshed) && now!.getTime() - refreshed > REFRESH_OVERDUE_MS;
   const label = snapshot?.refreshedAt ? `Refreshed ${dateText(snapshot.refreshedAt)}` : "No snapshot saved yet";
@@ -472,4 +478,49 @@ export function weekTrend(snapshot: DashboardSnapshot | null, now: Date): { this
 export function requestsText(site: Record<string, unknown>): string {
   const requests = num(site.requests);
   return requests === null ? "" : `${requests.toLocaleString("en-US")} request${requests === 1 ? "" : "s"} in 24 h`;
+}
+
+/* ---------- Hours from the Time Log (#298) ---------- */
+
+/** One week of the Hours panel: hours estimated from activity and hours logged by hand, kept apart. */
+export interface HoursWeek { week: string; estimated: number; logged: number }
+
+/** Rounds hours to one decimal for display ("9.8 h"); a missing value reads as unavailable, never 0. */
+export function hoursText(value: number | null): string {
+  return value === null ? "—" : `${(Math.round(value * 10) / 10).toLocaleString("en-US", { maximumFractionDigits: 1 })} h`;
+}
+
+/**
+ * What the Hours panel shows, read defensively from the saved `hours`
+ * section: this week's and last week's totals, this week's hours by project,
+ * and the saved weeks oldest first with a bar `share` of the week with the
+ * most estimated hours.
+ * Estimated and hand-logged hours stay separate; `summary` is the text
+ * equivalent of the bars. Null when the section holds no weeks.
+ */
+export function hoursView(part: Section): {
+  thisWeek: HoursWeek; lastWeek: HoursWeek | null; billable: number | null;
+  projects: { project: string; estimated: number; logged: number }[];
+  weeks: (HoursWeek & { share: number })[]; summary: string; sourceUrl: string | null;
+} | null {
+  const weeks = list(field(part.value, "weeks"))
+    .filter((row) => DATE_ONLY.test(str(row.week)))
+    .map((row) => ({ week: str(row.week), estimated: num(row.estimated) ?? 0, logged: num(row.logged) ?? 0 }))
+    .sort((a, b) => a.week.localeCompare(b.week));
+  if (!weeks.length) return null;
+  // Bars show estimated hours only; hand-logged hours are a separate record and are never added to them.
+  const most = Math.max(...weeks.map((row) => row.estimated), 0);
+  const projects = list(field(part.value, "projects"))
+    .map((row) => ({ project: str(row.project) || "Unassigned", estimated: num(row.estimated) ?? 0, logged: num(row.logged) ?? 0 }))
+    .filter((row) => row.estimated + row.logged > 0);
+  const summary = weeks.map((row) => `week of ${dateText(row.week)}: ${hoursText(row.estimated)} estimated${row.logged ? `, ${hoursText(row.logged)} logged` : ""}`).join("; ");
+  return {
+    thisWeek: weeks[weeks.length - 1],
+    lastWeek: weeks.length > 1 ? weeks[weeks.length - 2] : null,
+    billable: num(field(part.value, "billable")),
+    projects,
+    weeks: weeks.map((row) => ({ ...row, share: most ? row.estimated / most : 0 })),
+    summary,
+    sourceUrl: safeUrl(field(part.value, "sourceUrl")),
+  };
 }

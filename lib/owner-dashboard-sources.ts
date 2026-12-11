@@ -52,6 +52,8 @@ export interface DashboardConfig {
   /** Calendars and Drive folders; empty in mappings saved by the former Apps Script push (#210) until the next Sheet read. */
   calendars: CalendarRow[];
   folders: FolderRow[];
+  /** GemsForge Time Log Sheet ID (Settings key `TimeLogSheetId`, #298); empty until the owner sets it. */
+  timeLogSheetId: string;
 }
 
 const LIMITS = { rows: 200, text: 300 } as const;
@@ -79,6 +81,8 @@ export function validateConfig(raw: unknown): { ok: true; config: DashboardConfi
     const source = typeof raw.notionProjectSource === "string" ? raw.notionProjectSource.trim() : "";
     if (source && !/^[0-9a-f-]{32,36}$/i.test(source)) throw new Error("notionProjectSource is not a Notion ID.");
     const links = isRecord(raw.sourceLinks) ? raw.sourceLinks : {};
+    const timeLog = typeof raw.timeLogSheetId === "string" ? raw.timeLogSheetId.trim() : "";
+    if (timeLog && !/^[A-Za-z0-9_-]{20,100}$/.test(timeLog)) throw new Error("timeLogSheetId is not a Google Sheet ID.");
     return {
       ok: true,
       config: {
@@ -89,6 +93,7 @@ export function validateConfig(raw: unknown): { ok: true; config: DashboardConfi
         highlights: rowsOf<HighlightRow>(raw.highlights, ["Date", "Title", "Category", "URL", "Pinned"], "highlights"),
         calendars: rowsOf<CalendarRow>(raw.calendars, ["CalendarId", "Label"], "calendars"),
         folders: rowsOf<FolderRow>(raw.folders, ["FolderId", "Label"], "folders"),
+        timeLogSheetId: timeLog,
       },
     };
   } catch (error) {

@@ -621,3 +621,90 @@ test('Google: a revoked grant marks mail stale too, and a failed Sheet read does
   assert.equal(sheetDown.errors.mail, undefined);
 });
 
+
+/* ---------- Hours from the Time Log (#298) ---------- */
+
+const TIME_LOG = 'timelog-test-id-000000000000';
+/** Time Log tabs as the API returns display values: title and subtitle rows above the header, as the real Sheet has. */
+const timeLogTabs = {
+  Blocks: [
+    ['GemsForge Time Log'], ['Estimated from activity · Draft'],
+    ['Date', 'Start (ET)', 'End (ET)', 'Est. hours', 'Project', 'Repos', 'Activity points', 'Source', 'Rule', 'Status'],
+    ['2026-12-07', '09:00', '11:00', '2', 'Lantern Booking App', 'lantern', '6', 'GitHub commits', 'gap 30m', 'Estimated'],
+    ['2026-12-07', '13:00', '13:30', '0.5', 'Harbor Newsletter', 'harbor', '2', 'GitHub commits', 'gap 30m', 'Estimated'],
+    ['2026-12-02', '10:00', '13:15', '3.25', 'Lantern Booking App', 'lantern', '9', 'GitHub commits', 'gap 30m', 'Estimated'],
+  ],
+  'Manual log': [
+    ['GemsForge Time Log: Manual log'], ['Log one line per work block'],
+    ['Date', 'Start (ET)', 'End (ET)', 'Hours', 'Client / project', 'Service ID', 'Service', 'Billable?', 'Notes'],
+    ['2026-12-07', '14:00', '15:30', '', 'Harbor Newsletter', 'SVC-1', 'Setup', 'Yes', ''],
+  ],
+};
+const withTimeLog = { ...sheetTabs, Settings: [...sheetTabs.Settings, ['TimeLogSheetId', TIME_LOG]] };
+
+/** Google fakes plus the Time Log Sheet. `manualTab: false` answers 400 when the Manual log tab is asked for, as Sheets does for a missing tab. */
+function timeLogUpstream({ manualTab = true, status = 0 } = {}) {
+  const base = googleUpstream({ tabs: withTimeLog });
+  const fetcher = async (url, init = {}) => {
+    if (url.startsWith(`https://sheets.googleapis.com/v4/spreadsheets/${TIME_LOG}/values:batchGet`)) {
+      base.calls.push({ url, init });
+      if (status) return new Response('{}', { status });
+      const ranges = new URL(url).searchParams.getAll('ranges').map((range) => range.replace(/^'|'$/g, ''));
+      if (!manualTab && ranges.includes('Manual log')) return new Response('{}', { status: 400 });
+      return Response.json({ valueRanges: ranges.map((range) => ({ values: timeLogTabs[range] })) });
+    }
+    return base.fetcher(url, init);
+  };
+  return { fetcher, calls: base.calls };
+}
+
+test('#298 hours: without TimeLogSheetId nothing is read and no hours section is saved', async () => {
+  const env = envWith(undefined, google);
+  const { fetcher, calls } = googleUpstream();
+  const result = await run('cloudflare', env, fetcher);
+  assert.deepEqual(result.errors, {});
+  assert.equal(calls.some((call) => call.url.includes(TIME_LOG)), false);
+  assert.equal(env.BUCKET.json(SNAPSHOT_KEY).sections.hours, undefined);
+});
+
+test('#298 hours: the Cloudflare tick reads both Time Log tabs in one request and keeps estimated and logged hours apart', async () => {
+  const env = envWith(undefined, google);
+  const { fetcher, calls } = timeLogUpstream();
+  const result = await run('cloudflare', env, fetcher);
+  assert.deepEqual(result.errors, {});
+  assert.ok(result.requests <= 45, `used ${result.requests}`);
+  assert.equal(calls.filter((call) => call.url.includes(TIME_LOG)).length, 1);
+  assert.equal(env.BUCKET.json(CONFIG_KEY).timeLogSheetId, TIME_LOG, 'the Settings tab supplies the Time Log ID');
+  const hours = env.BUCKET.json(SNAPSHOT_KEY).sections.hours;
+  assert.equal(hours.error, null);
+  assert.equal(hours.value.weeks.length, 8);
+  assert.deepEqual(hours.value.weeks.slice(-2), [{ week: '2026-11-30', estimated: 3.25, logged: 0 }, { week: '2026-12-07', estimated: 2.5, logged: 1.5 }]);
+  assert.deepEqual(hours.value.projects, [
+    { project: 'Harbor Newsletter', estimated: 0.5, logged: 1.5 },
+    { project: 'Lantern Booking App', estimated: 2, logged: 0 },
+  ], 'this week only, most hours first (ties by name); a blank Hours cell falls back to End minus Start');
+  assert.equal(hours.value.billable, 1.5);
+  assert.equal(hours.value.sourceUrl, `https://docs.google.com/spreadsheets/d/${TIME_LOG}/edit`);
+});
+
+test('#298 hours: a Time Log without a Manual log tab is read again with Blocks alone', async () => {
+  const env = envWith(undefined, google);
+  const { fetcher, calls } = timeLogUpstream({ manualTab: false });
+  const result = await run('cloudflare', env, fetcher);
+  assert.deepEqual(result.errors, {});
+  assert.equal(calls.filter((call) => call.url.includes(TIME_LOG)).length, 2);
+  const hours = env.BUCKET.json(SNAPSHOT_KEY).sections.hours.value;
+  assert.deepEqual(hours.weeks.at(-1), { week: '2026-12-07', estimated: 2.5, logged: 0 });
+});
+
+test('#298 hours: an unshared Time Log fails only hours, keeping the last good value', async () => {
+  const env = envWith(undefined, google);
+  await run('cloudflare', env, timeLogUpstream().fetcher);
+  const before = env.BUCKET.json(SNAPSHOT_KEY).sections.hours;
+  const result = await run('cloudflare', env, timeLogUpstream({ status: 404 }).fetcher);
+  assert.equal(result.errors.hours, 'The Time Log Sheet is not shared with the dashboard (HTTP 404).');
+  assert.equal(result.errors.calendar, undefined);
+  const after = env.BUCKET.json(SNAPSHOT_KEY).sections.hours;
+  assert.deepEqual(after.value, before.value);
+  assert.equal(after.updatedAt, before.updatedAt);
+});

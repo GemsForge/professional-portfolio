@@ -8,6 +8,8 @@ import {
   activityGrid,
   dateText,
   field,
+  hoursText,
+  hoursView,
   kpiCards,
   leadsSection,
   leadsSummary,
@@ -91,7 +93,7 @@ const fetchView = () => requestJson<{ snapshot: DashboardSnapshot | null; leads?
  * Layout (#235): the refresh status sits in the studio top bar. Today and the
  * KPI cards span the page; below them the main column holds Next up, Projects
  * in motion and Recent progress (with the 13-week activity grid), and a side
- * panel holds Leads, Site health and Work folders. Below 1280px the side panel moves under the main column.
+ * panel holds Leads, Hours (#298), Site health and Work folders. Below 1280px the side panel moves under the main column.
  */
 export function OwnerDashboard() {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
@@ -175,6 +177,10 @@ export function OwnerDashboard() {
   const cloud = section(snapshot, "cloudflare");
   const documents = section(snapshot, "documents");
   const activity = section(snapshot, "activity");
+  // Hours (#298): opt-in, so an absent section reads "Not set up" rather than as a failure.
+  const hoursPart = section(snapshot, "hours");
+  const hoursSetUp = Boolean(snapshot?.sections.hours);
+  const hours = hoursView(hoursPart);
 
   const recent = recentActivity(snapshot, now);
   const filters = projectFilters(recent);
@@ -349,6 +355,42 @@ export function OwnerDashboard() {
                 </li>
               )) : <li className="dash-empty">{leads.error ? "No lead data." : "No conversations are waiting on you."}</li>}
             </ul>
+          </Panel>
+
+          {/* Hours (#298): weekly hours from the Time Log. Estimated and hand-logged hours are never added together. */}
+          <Panel id="dash-hours" title="Hours" part={hoursPart} name="The Time Log"
+            summary={!hoursSetUp ? "Not set up" : summaryFor(hoursPart, hours ? `${hoursText(hours.thisWeek.estimated)} this week` : "No hours yet")} summaryTone={hoursSetUp && hoursPart.error ? "warn" : undefined}
+            source={{ href: hours?.sourceUrl ?? null, label: "Open the Time Log" }}>
+            {!hoursSetUp ? <p className="dash-muted">Add <code>TimeLogSheetId</code> to the Settings tab of the configuration Sheet to show weekly hours here.</p> : hours ? (
+              <>
+                <p className="dash-muted">
+                  Estimated from activity{hours.lastWeek ? ` · last week ${hoursText(hours.lastWeek.estimated)}` : ""}
+                  {hours.thisWeek.logged || hours.lastWeek?.logged ? ` · logged by hand: ${hoursText(hours.thisWeek.logged)} this week` : ""}
+                  {hours.billable ? ` (${hoursText(hours.billable)} billable)` : ""}
+                </p>
+                <ul className="dash-list">
+                  {hours.projects.length ? hours.projects.map((row) => (
+                    <li key={row.project}>
+                      <span className="dash-item-title">{row.project}</span>
+                      <span className="dash-meta">
+                        <span className="dash-chip">{hoursText(row.estimated)} estimated</span>
+                        {row.logged ? <span className="dash-chip dash-chip-quiet">{hoursText(row.logged)} logged</span> : null}
+                      </span>
+                    </li>
+                  )) : <li className="dash-empty">No hours this week yet.</li>}
+                </ul>
+                {/* Last 8 weeks, oldest first; each row's text carries the numbers, so the bars are decoration. */}
+                <ul className="dash-hours-weeks" aria-label="Hours by week, last 8 weeks">
+                  {hours.weeks.map((row) => (
+                    <li key={row.week}>
+                      <span className="dash-hours-week">{dateText(row.week)}</span>
+                      <span className="dash-hours-bar" aria-hidden="true"><span style={{ width: `${Math.round(row.share * 100)}%` }} /></span>
+                      <span className="dash-hours-value">{hoursText(row.estimated)}{row.logged ? ` · ${hoursText(row.logged)} logged` : ""}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : <p className="dash-empty">No hours saved yet.</p>}
           </Panel>
 
           <Panel id="dash-sites" title="Site health" summaryTone={down ? "bad" : cloud.error || workerErrors ? "warn" : undefined}

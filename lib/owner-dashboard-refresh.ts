@@ -15,7 +15,8 @@
  * configuration Sheet (3 requests) and saves it, and any tick reads it when
  * no configuration is saved yet. The Cloudflare tick then refreshes calendar
  * (one request per calendar page), documents (one per folder) and mail (two
- * requests) with the same access token. A failed read keeps the saved mappings and
+ * requests) with the same access token, and hours from the Time Log Sheet (one
+ * request, #298) once its ID is in the Settings tab. A failed read keeps the saved mappings and
  * shows "Configuration Sheet" as a partial source in Recent progress.
  *
  * Every run then rebuilds `activity` from what is saved. The Worker is the
@@ -31,7 +32,7 @@ import { SECTION_NAMES, dayKey, validateSnapshot, type DashboardSnapshot, type S
 import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY, workerRefreshOn } from "./owner-dashboard-keys.ts";
 
 export { CONFIG_KEY, STATE_KEY, workerRefreshOn };
-import { GOOGLE_NOT_SET, googleAccessToken, googleConfigured, loadCalendar, loadDocuments, loadMail, loadSheetConfig, type GoogleEnv } from "./owner-dashboard-google.ts";
+import { GOOGLE_NOT_SET, googleAccessToken, googleConfigured, loadCalendar, loadDocuments, loadHours, loadMail, loadSheetConfig, type GoogleEnv } from "./owner-dashboard-google.ts";
 import {
   Budget, BudgetExceeded, loadCloudflare, loadGitHub, loadNotionProjects, loadTasks, validateConfig,
   type CompletedTask, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
@@ -225,9 +226,12 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
       updates.mail = await withToken([null], (token) => loadMail(fetcher, budget, token));
       updates.calendar = await withToken(config.calendars, (token) => loadCalendar(fetcher, budget, token, config, now));
       updates.documents = await withToken(config.folders, (token) => loadDocuments(fetcher, budget, token, config));
+      // Hours (#298) are opt-in: without a Time Log ID the section is left out, so it never counts as failing.
+      if (config.timeLogSheetId) updates.hours = await withToken([null], (token) => loadHours(fetcher, budget, token, config, now));
     } else if (!googleConfigured(env)) {
       // Nothing else writes these sections now, so flag them as stale instead of showing old values as fresh.
       for (const name of ["calendar", "mail", "documents"] as const) updates[name] = { error: GOOGLE_NOT_SET };
+      if (config.timeLogSheetId) updates.hours = { error: GOOGLE_NOT_SET };
     }
   }
   result.requests = budget.used;

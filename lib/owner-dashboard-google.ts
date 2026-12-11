@@ -12,7 +12,9 @@
  *   of mappings now that the Apps Script push is gone (slice D);
  * - calendar (`loadCalendar_`) and work folders (`loadDocuments_`), slice B;
  * - mail follow-ups (`loadMail_`), slice C, with `gmail.metadata` only
- *   (label counts, never message content).
+ *   (label counts, never message content);
+ * - weekly hours from the GemsForge Time Log Sheet (#298), with the same
+ *   `spreadsheets.readonly` scope as the configuration Sheet.
  *
  * Every request goes through the run's {@link Budget}. Errors are short,
  * plain-language messages; an expired or revoked grant says so, and callers
@@ -100,7 +102,8 @@ async function googleGet(fetcher: Fetcher, budget: Budget, url: string, accessTo
 export const REQUIRED_TABS = ["Projects", "NotionTasks", "Calendars", "DriveFolders", "Highlights"] as const;
 /**
  * Optional `Settings` tab (`Key`, `Value` columns) for values Apps Script keeps
- * in code: `NotionProjectSource`, `ProjectsLink`, `TasksLink`, `CloudflareLink`.
+ * in code: `NotionProjectSource`, `ProjectsLink`, `TasksLink`, `CloudflareLink`,
+ * and `TimeLogSheetId` (#298), the Time Log Sheet the Hours panel reads.
  * When a key is absent, the value from the last saved configuration is kept.
  */
 export const SETTINGS_TAB = "Settings";
@@ -138,6 +141,7 @@ export function configFromTabs(tabs: Record<string, Row[]>, prior: DashboardConf
     calendars: enabled(tabs.Calendars ?? []),
     folders: enabled(tabs.DriveFolders ?? []),
     highlights: tabs.Highlights ?? [],
+    timeLogSheetId: settings.TimeLogSheetId || prior?.timeLogSheetId || "",
   });
 }
 
@@ -306,4 +310,113 @@ export async function loadMail(fetcher: Fetcher, budget: Budget, accessToken: st
     // Link to the label as Gmail names it, so a decorated name still opens the right list.
     sourceUrl: `https://mail.google.com/mail/u/0/#label/${encodeURIComponent(label.name ?? FOLLOW_UP_LABEL)}`,
   };
+}
+
+/* ---------- Hours from the Time Log (#298) ---------- */
+
+/** Time Log tab of blocks estimated from activity (commits, sessions, sent mail). */
+export const TIME_LOG_BLOCKS_TAB = "Blocks";
+/** Time Log tab of blocks the owner logs by hand. Optional: older Time Logs lack it. */
+export const TIME_LOG_MANUAL_TAB = "Manual log";
+/** Weeks kept in the `hours` section: this week and the seven before it. */
+export const HOURS_WEEKS = 8;
+
+/**
+ * Rows of a Time Log tab keyed by its header row. The tabs start with a title
+ * and a subtitle row, so the header is the first row whose first cell is
+ * "Date"; rows above it are skipped. Exported for tests.
+ */
+export function timeLogRows(values: unknown): Row[] {
+  if (!Array.isArray(values)) return [];
+  const start = values.findIndex((row) => Array.isArray(row) && String(row[0] ?? "").trim().toLowerCase() === "date");
+  return start < 0 ? [] : tabRows(values.slice(start));
+}
+
+/** Monday (`YYYY-MM-DD`) of the week holding a `YYYY-MM-DD` date. */
+export function mondayOf(date: string): string {
+  const day = new Date(`${date}T12:00:00Z`);
+  return new Date(day.getTime() - ((day.getUTCDay() + 6) % 7) * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Hours between two "H:MM" clock times, across midnight when the end is earlier; null when unreadable. */
+function clockHours(start: string, end: string): number | null {
+  const minutes = (text: string) => { const match = /^(\d{1,2}):(\d{2})$/.exec(text.trim()); return match ? Number(match[1]) * 60 + Number(match[2]) : null; };
+  const from = minutes(start); const to = minutes(end);
+  if (from === null || to === null) return null;
+  return ((to - from + 1440) % 1440) / 60;
+}
+
+/** A row's hours: the hours cell when it is a number, otherwise end minus start; negative or unreadable rows count as none. */
+function rowHours(row: Row, column: string): number {
+  const cell = Number((row[column] ?? "").replace(",", "."));
+  const hours = row[column] && Number.isFinite(cell) ? cell : clockHours(row["Start (ET)"] ?? "", row["End (ET)"] ?? "") ?? 0;
+  return hours > 0 && hours < 24 ? hours : 0;
+}
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * Builds the `hours` section from the two Time Log tabs: the last
+ * {@link HOURS_WEEKS} Monday-start weeks ending with this week in the owner's
+ * time zone, each with estimated (Blocks) and hand-logged (Manual log) hours
+ * kept apart, this week's hours by project, and this week's billable
+ * hand-logged hours. Rows without a `YYYY-MM-DD` date are skipped. Pure;
+ * exported for tests.
+ */
+export function hoursFromTabs(blocks: Row[], manual: Row[], now: Date, sheetId: string) {
+  const thisWeek = mondayOf(new Intl.DateTimeFormat("en-CA", { timeZone: DASHBOARD_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(now));
+  const weeks = Array.from({ length: HOURS_WEEKS }, (_, index) => new Date(Date.parse(`${thisWeek}T12:00:00Z`) - (HOURS_WEEKS - 1 - index) * 7 * 86_400_000).toISOString().slice(0, 10));
+  const totals = new Map(weeks.map((week) => [week, { estimated: 0, logged: 0 }]));
+  const projects = new Map<string, { estimated: number; logged: number }>();
+  let billable = 0;
+  const add = (rows: Row[], kind: "estimated" | "logged", hoursColumn: string, projectColumn: string) => {
+    for (const row of rows) {
+      const date = (row.Date ?? "").trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+      const week = totals.get(mondayOf(date));
+      const hours = rowHours(row, hoursColumn);
+      if (!week || !hours) continue;
+      week[kind] += hours;
+      if (mondayOf(date) !== thisWeek) continue;
+      const name = (row[projectColumn] ?? "").trim() || "Unassigned";
+      const project = projects.get(name) ?? { estimated: 0, logged: 0 };
+      project[kind] += hours;
+      projects.set(name, project);
+      if (kind === "logged" && /^(yes|y|true|billable)$/i.test((row["Billable?"] ?? "").trim())) billable += hours;
+    }
+  };
+  add(blocks, "estimated", "Est. hours", "Project");
+  add(manual, "logged", "Hours", "Client / project");
+  return {
+    weeks: weeks.map((week) => ({ week, estimated: round2(totals.get(week)!.estimated), logged: round2(totals.get(week)!.logged) })),
+    projects: [...projects].map(([project, hours]) => ({ project, estimated: round2(hours.estimated), logged: round2(hours.logged) }))
+      .sort((a, b) => b.estimated + b.logged - (a.estimated + a.logged) || a.project.localeCompare(b.project)),
+    billable: round2(billable),
+    sourceUrl: `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/edit`,
+  };
+}
+
+/**
+ * Reads the Time Log Sheet's Blocks and Manual log tabs in one batch request
+ * (display values). A Time Log without a Manual log tab answers 400 to that
+ * batch, so it is read again with Blocks alone (a second request).
+ */
+export async function loadHours(fetcher: Fetcher, budget: Budget, accessToken: string, config: DashboardConfig, now: Date) {
+  if (!config.timeLogSheetId) throw new Error("Not configured");
+  const base = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(config.timeLogSheetId)}/values:batchGet?valueRenderOption=FORMATTED_VALUE&majorDimension=ROWS`;
+  const range = (tab: string) => `&ranges=${encodeURIComponent(`'${tab}'`)}`;
+  const notFound = "The Time Log Sheet is not shared with the dashboard (HTTP 404).";
+  let batch: Record<string, unknown>;
+  let tabs = [TIME_LOG_BLOCKS_TAB, TIME_LOG_MANUAL_TAB];
+  try {
+    batch = await googleGet(fetcher, budget, base + tabs.map(range).join(""), accessToken, notFound);
+  } catch (error) {
+    if (!(error instanceof Error) || !/HTTP 400/.test(error.message)) throw error;
+    tabs = [TIME_LOG_BLOCKS_TAB];
+    batch = await googleGet(fetcher, budget, base + range(TIME_LOG_BLOCKS_TAB), accessToken, notFound);
+  }
+  const ranges = (batch.valueRanges as { values?: unknown }[] | undefined) ?? [];
+  const blocks = timeLogRows(ranges[0]?.values);
+  if (!blocks.length && !(Array.isArray(ranges[0]?.values) && ranges[0].values.length)) throw new Error("The Time Log has no Blocks tab rows.");
+  return hoursFromTabs(blocks, tabs.length > 1 ? timeLogRows(ranges[1]?.values) : [], now, config.timeLogSheetId);
 }

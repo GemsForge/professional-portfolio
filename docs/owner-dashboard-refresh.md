@@ -191,3 +191,35 @@ How it runs (`lib/owner-dashboard-google.ts`):
   refresh token only.
 - To revoke access: myaccount.google.com › Security › Third-party
   connections › GemsForge Owner Dashboard › Delete all connections.
+
+## Hours from the Time Log (#298)
+
+The Hours panel shows weekly work hours from the GemsForge Time Log Sheet
+(Drive › Development Utility). It is off until you name the Sheet.
+
+Turning it on (owner, once):
+
+1. Add a row to the configuration Sheet's `Settings` tab: Key
+   `TimeLogSheetId`, Value the part of the Time Log's URL after `/d/`.
+2. Nothing else: the Worker reads it with the same read-only Google grant
+   (`spreadsheets.readonly`), so there is no new secret or scope. The next
+   Cloudflare tick (or "Refresh now") fills the panel.
+
+How it runs (`loadHours` in `lib/owner-dashboard-google.ts`):
+
+- On the Cloudflare tick, one batch read of the tabs `Blocks` (hours estimated
+  from activity by the work recap) and `Manual log` (hours you log by hand).
+  A Time Log without a `Manual log` tab is read again with `Blocks` alone (a
+  second request).
+- Each tab's header is the first row whose first cell is `Date`, so the
+  title and subtitle rows above it are skipped. Rows without a `YYYY-MM-DD`
+  date are ignored. Blocks use `Est. hours` and `Project`; the Manual log uses
+  `Hours` (or End minus Start when it is blank), `Client / project` and
+  `Billable?`.
+- The section keeps the last 8 Monday-start weeks in New York time, this
+  week's hours by project, and this week's billable hand-logged hours.
+  Estimated and hand-logged hours are always shown apart, never added.
+- Without `TimeLogSheetId` nothing is read and the panel says "Not set up";
+  it does not count as a source needing attention. A failed read keeps the
+  last good hours with a stale note, like every other section.
+

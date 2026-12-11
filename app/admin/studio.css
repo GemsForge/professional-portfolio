@@ -437,6 +437,13 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .dash-tone-bad .dash-dot{background:#f08a83}
 .dash-tone-quiet .dash-dot{background:#b9c2bc}
 .dash-tone-quiet{font-weight:500;color:#d6dcd6}
+/* Hours panel (#298): one row per week, date, bar, then the numbers; the bar is decoration (the text carries the values). */
+.dash-hours-weeks{display:grid;gap:6px;margin:4px 0 0;padding:0;list-style:none}
+.dash-hours-weeks li{display:grid;grid-template-columns:3.5rem minmax(0,1fr) auto;align-items:center;gap:8px;font-size:13px}
+.dash-hours-week{color:var(--muted)}
+.dash-hours-bar{display:block;height:8px;border-radius:4px;background:var(--surface-3);overflow:hidden}
+.dash-hours-bar span{display:block;height:100%;border-radius:4px;background:var(--accent-text)}
+.dash-hours-value{font-weight:600;white-space:nowrap}
 .dash-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:0;padding:0;list-style:none}
 .dash-kpi{display:flex;flex-direction:column;gap:4px;min-width:0;padding:10px 14px;border:1px solid var(--line);border-top:3px solid var(--accent-text);border-radius:12px;background:var(--surface)}
 .dash-kpi-attention{border-top-color:#c98a1b}
