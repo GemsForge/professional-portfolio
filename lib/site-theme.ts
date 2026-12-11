@@ -187,7 +187,7 @@ export function validateSiteThemeContent(input: unknown): SiteThemeValidation {
 
 /** Site-wide tokens (`site.css`) for one mode. */
 function siteTokens(mode: SiteThemeModePalette): string {
-  return `--bg:${mode.bg};--paper:${mode.bg};--surface:${mode.surface};--surface-2:${mode.surface2};--surface-3:${mode.surface3};--ink:${mode.ink};--muted:${mode.muted};--line:${mode.line};--line-strong:${mode.lineStrong};--accent-text:${mode.accent};--focus:${mode.focus};--danger:${mode.danger};--success:${mode.success};--code-bg:${mode.codeBg};--code-ink:${mode.codeInk}`;
+  return `--bg:${mode.bg};--paper:${mode.bg};--surface:${mode.surface};--surface-2:${mode.surface2};--surface-3:${mode.surface3};--ink:${mode.ink};--muted:${mode.muted};--line:${mode.line};--line-strong:${mode.lineStrong};--accent-text:${mode.accent};--focus:${mode.focus};--danger:${mode.danger};--success:${mode.success};--code-bg:${mode.codeBg};--code-ink:${mode.codeInk};--gold-ink:${mode.goldInk}`;
 }
 
 /** Redesign-layer tokens (`redesign.css`, `body.rd`) for one mode. */
@@ -205,13 +205,15 @@ export function renderSiteThemeCss(id: unknown): string {
   const theme = siteTheme(id);
   if (theme.id === DEFAULT_SITE_THEME) return "";
   const { light, dark, brand } = theme;
+  // Site-wide band tokens (#281) so `.dark` bands, quote tiles and the story dialog follow the theme outside `body.rd` too.
+  const siteBand = `--band:${theme.band};--on-band:${theme.onBand};--on-band-muted:${theme.onBandMuted};--gold:${theme.gold}`;
   const band = `--rd-forest:${theme.band};--rd-on-forest:${theme.onBand};--rd-on-forest-muted:${theme.onBandMuted};--rd-gold:${theme.gold}`;
   const darkSite = `${siteTokens(dark)};color-scheme:dark`;
   // GemsForge Studio's top bar and nav (components/studio-nav.css) take the theme's band colors.
   const studio = `--studio-forest:${theme.band};--studio-forest-2:${brand.forest};--studio-on:${theme.onBand};--studio-on-muted:${theme.onBandMuted};--studio-gold:${theme.gold}`;
   return [
     `html :is(.studio-nav,.studio-page){${studio}}`,
-    `html:root{${siteTokens(light)};--forest:${brand.forest};--green:${brand.green};--mint:${brand.mint}}`,
+    `html:root{${siteTokens(light)};--forest:${brand.forest};--green:${brand.green};--mint:${brand.mint};${siteBand}}`,
     `html body.rd{${redesignTokens(light)};${band}}`,
     `@media (prefers-color-scheme:dark){html:root:not([data-theme="light"]){${darkSite}}html:root:not([data-theme="light"]) body.rd{${redesignTokens(dark)}}}`,
     `html:root[data-theme="dark"]{${darkSite}}`,

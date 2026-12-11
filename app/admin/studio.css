@@ -84,7 +84,7 @@
 .home-editor{display:grid;gap:24px}
 .home-status{min-height:1.5em;margin:0;font-weight:600}
 /* Failed first load: replaces the form so it cannot show misleading built-in content. */
-.home-load-error{display:grid;gap:12px;justify-items:start;padding:16px 18px;border-left:4px solid #b3261e;border-radius:0 10px 10px 0;background:var(--surface)}
+.home-load-error{display:grid;gap:12px;justify-items:start;padding:16px 18px;border-left:4px solid var(--danger);border-radius:0 10px 10px 0;background:var(--surface)}
 .home-load-error h2{font-size:20px}
 .home-load-error p{margin:0}
 .home-status:empty{min-height:0}
@@ -92,19 +92,19 @@
 .home-state div{display:grid;gap:2px}
 .home-state dt{color:var(--muted);font-size:14px}
 .home-state dd{margin:0;font-weight:600}
-.home-error-summary{padding:14px 16px;border-left:4px solid #b3261e;border-radius:0 10px 10px 0;background:var(--surface)}
+.home-error-summary{padding:14px 16px;border-left:4px solid var(--danger);border-radius:0 10px 10px 0;background:var(--surface)}
 .home-error-summary h2{font-size:18px}
 .home-error-summary ul{margin:0;padding-left:20px}
-.home-error-summary a{color:#b3261e;font-weight:600}
+.home-error-summary a{color:var(--danger);font-weight:600}
 .home-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:28px;align-items:start}
 .home-form,.home-preview,.home-history{display:grid;gap:16px;min-width:0}
 .home-field{display:grid;gap:6px;min-width:0}
 .home-field label,.home-group legend{font-weight:700}
 .home-field input[type=text]{width:100%;min-height:44px;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit}
-.home-field input[aria-invalid=true]{border-color:#b3261e}
+.home-field input[aria-invalid=true]{border-color:var(--danger)}
 .home-field input:focus-visible,.home-editor button:focus-visible,.home-image-option:focus-within{outline:3px solid var(--focus);outline-offset:2px}
 .home-hint{margin:0;color:var(--muted);font-size:14px}
-.home-error{margin:0;color:#b3261e;font-size:14px;font-weight:600}
+.home-error{margin:0;color:var(--danger);font-size:14px;font-weight:600}
 .home-group{display:grid;gap:12px;margin:0;padding:14px;border:1px solid var(--line);border-radius:14px}
 .home-group > .studio-button{justify-self:start}
 /* Project post visibility checklist (#93): large touch targets, wraps to two columns when there is room. */
@@ -148,7 +148,7 @@
 .ws-outline button{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 8px;width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:6px;background:transparent;color:var(--ink);font:inherit;font-size:15px;text-align:left;cursor:pointer}
 .ws-outline button:hover{background:var(--surface-3)}
 .ws-outline button[aria-current]{background:var(--surface-3);font-weight:700;box-shadow:inset 3px 0 0 var(--accent-text)}
-.ws-outline-issue{color:#b3261e;font-size:12px;font-weight:700}
+.ws-outline-issue{color:var(--danger);font-size:12px;font-weight:700}
 .ws-inspector{grid-area:inspector;display:grid;gap:16px;padding:18px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
 .ws-inspector-body{display:grid;gap:14px;min-width:0}
 .ws-inspector-body > h2{margin:0;font-size:20px}
@@ -308,7 +308,7 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .email-check{display:flex;align-items:center;gap:10px;min-height:44px}
 .email-check input{width:20px;height:20px;flex:none}
 .email-subject{margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
-.email-status-error{color:#b3261e;font-weight:600}
+.email-status-error{color:var(--danger);font-weight:600}
 /* Templates opened from the Messenger (#251): who the reply is for and the Gmail draft link. */
 .email-reply-to{display:grid;gap:10px;margin:0;padding:10px 12px;border:1px solid var(--accent-text);border-radius:8px;overflow-wrap:anywhere}
 .email-reply-to p{margin:0}
@@ -319,10 +319,10 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .booking-toggle{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}
 .booking-toggle input{width:20px;height:20px}
 .booking-toggle input:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
-/* Messenger (#251), laid out like the Capital Tax Pros Messages inbox: a toolbar of status views and search, then one column of conversation cards that open in place to a chat thread and a composer. Colors use the studio theme tokens, so light and dark follow the site's theme switch. Status colors always sit beside status text, so color is never the only cue; each pair meets 4.5:1 in both themes. */
-.messenger{--st-new:#7f5a17;--st-new-bg:#f6ecd6;--st-triaged:#3f6487;--st-triaged-bg:#e3ebf3;--st-replied:#2f6b3f;--st-replied-bg:#e0eee2;--st-closed:#5d655f;--st-closed-bg:#e9eae4;--st-spam:#9b2c1a;--st-spam-bg:#f6e2de;--msgr-shadow:0 1px 2px rgba(20,24,20,.06);--msgr-shadow-open:0 1px 2px rgba(20,24,20,.06),0 6px 16px -6px rgba(20,24,20,.16);display:grid;gap:14px}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .messenger{--st-new:#e3c48a;--st-new-bg:#3a2d12;--st-triaged:#a9c6e3;--st-triaged-bg:#1c2a36;--st-replied:#a8d0ae;--st-replied-bg:#1f3326;--st-closed:#b3bcb5;--st-closed-bg:#262d29;--st-spam:#f4a7a0;--st-spam-bg:#3d1f1c;--msgr-shadow:none;--msgr-shadow-open:0 8px 22px -8px rgba(0,0,0,.6)}}
-:root[data-theme="dark"] .messenger{--st-new:#e3c48a;--st-new-bg:#3a2d12;--st-triaged:#a9c6e3;--st-triaged-bg:#1c2a36;--st-replied:#a8d0ae;--st-replied-bg:#1f3326;--st-closed:#b3bcb5;--st-closed-bg:#262d29;--st-spam:#f4a7a0;--st-spam-bg:#3d1f1c;--msgr-shadow:none;--msgr-shadow-open:0 8px 22px -8px rgba(0,0,0,.6)}
+/* Messenger (#251), laid out like the Capital Tax Pros Messages inbox: a toolbar of status views and search, then one column of conversation cards that open in place to a chat thread and a composer. Colors use the studio theme tokens, so light and dark follow the site's theme switch. Status colors always sit beside status text, so color is never the only cue. Since #281 they come from the site theme tokens (gold ink, accent, success, muted, danger), so every Studio theme and mode recolors them; tests/site-theme.test.mjs checks each pair meets 4.5:1. */
+.messenger{--st-new:var(--gold-ink);--st-new-bg:color-mix(in srgb,var(--gold-ink) 10%,var(--surface));--st-triaged:var(--accent-text);--st-triaged-bg:color-mix(in srgb,var(--accent-text) 10%,var(--surface));--st-replied:var(--success);--st-replied-bg:color-mix(in srgb,var(--success) 10%,var(--surface));--st-closed:var(--muted);--st-closed-bg:var(--surface-2);--st-spam:var(--danger);--st-spam-bg:color-mix(in srgb,var(--danger) 10%,var(--surface));--msgr-shadow:0 1px 2px rgba(20,24,20,.06);--msgr-shadow-open:0 1px 2px rgba(20,24,20,.06),0 6px 16px -6px rgba(20,24,20,.16);display:grid;gap:14px}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .messenger{--msgr-shadow:none;--msgr-shadow-open:0 8px 22px -8px rgba(0,0,0,.6)}}
+:root[data-theme="dark"] .messenger{--msgr-shadow:none;--msgr-shadow-open:0 8px 22px -8px rgba(0,0,0,.6)}
 .messenger .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .messenger :is(button,select,input,textarea,a):focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .msgr-ico{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px}
@@ -418,28 +418,26 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .studio-intro-compact{padding-bottom:14px;margin-bottom:18px}
 .studio-main .studio-intro-compact h1{margin:0 0 6px;font-size:clamp(26px,2.6vw,32px);letter-spacing:-.6px}
 .studio-intro-compact .lead{font-size:15px}
-.dash{--dash-warn:#8a5a00;--dash-warn-bg:#fbf1dc;--dash-bad:#a8322b;--dash-bad-bg:#fbe9e7;--dash-quiet-bg:var(--surface-2);display:grid;gap:16px}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .dash{--dash-warn:#f2c46b;--dash-warn-bg:#3a2d12;--dash-bad:#f4a7a0;--dash-bad-bg:#3d1f1c}}
-:root[data-theme="dark"] .dash{--dash-warn:#f2c46b;--dash-warn-bg:#3a2d12;--dash-bad:#f4a7a0;--dash-bad-bg:#3d1f1c}
+.dash{--dash-warn:var(--gold-ink);--dash-warn-bg:color-mix(in srgb,var(--gold-ink) 10%,var(--surface));--dash-bad:var(--danger);--dash-bad-bg:color-mix(in srgb,var(--danger) 10%,var(--surface));--dash-quiet-bg:var(--surface-2);display:grid;gap:16px}
 .dash .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .dash a:focus-visible,.dash button:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
-.dash-banner{display:grid;gap:8px;padding:12px 18px;border-radius:16px;background:var(--forest,#294d38);color:#f5f4eb}
-.dash-banner a{color:#fff}
-.dash-status{margin:0;font-size:13px;color:#d6dcd6}
+.dash-banner{display:grid;gap:8px;padding:12px 18px;border-radius:16px;background:var(--band);color:var(--on-band)}
+.dash-banner a{color:var(--on-band)}
+.dash-status{margin:0;font-size:13px;color:var(--on-band-muted)}
 .dash-status-warn::before{content:"● ";color:#f2b44c}
 .dash-today{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .dash-today-label{font-family:var(--serif);font-size:18px;font-weight:700;margin-right:4px}
 .dash-today ul{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
-.dash-today-item{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 12px;font-size:15px;border-radius:18px;background:rgba(255,255,255,.12);font-weight:600}
+.dash-today-item{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 12px;font-size:15px;border-radius:18px;background:color-mix(in srgb,var(--on-band) 12%,transparent);font-weight:600}
 .dash-today-item a{text-decoration:underline;text-underline-offset:3px}
 .dash-dot{flex:none;width:9px;height:9px;border-radius:50%;background:#8fc79a}
 .dash-tone-warn .dash-dot{background:#f2b44c}
 .dash-tone-bad .dash-dot{background:#f08a83}
 .dash-tone-quiet .dash-dot{background:#b9c2bc}
-.dash-tone-quiet{font-weight:500;color:#d6dcd6}
+.dash-tone-quiet{font-weight:500;color:var(--on-band-muted)}
 .dash-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:0;padding:0;list-style:none}
 .dash-kpi{display:flex;flex-direction:column;gap:4px;min-width:0;padding:10px 14px;border:1px solid var(--line);border-top:3px solid var(--accent-text);border-radius:12px;background:var(--surface)}
-.dash-kpi-attention{border-top-color:#c98a1b}
+.dash-kpi-attention{border-top-color:var(--gold-ink)}
 .dash-kpi-stale{border-top-color:var(--line-strong)}
 .dash-kpi-stale .dash-kpi-value{color:var(--muted)}
 .dash-kpi-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px}
@@ -608,7 +606,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .brand-pane > section[hidden]{display:none}
 .brand-kit .home-field :is(input[type=email],textarea){width:100%;min-height:44px;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit}
 .brand-kit .home-field textarea{line-height:1.5;resize:vertical}
-.brand-kit .home-field :is(textarea,input)[aria-invalid=true]{border-color:#b3261e}
+.brand-kit .home-field :is(textarea,input)[aria-invalid=true]{border-color:var(--danger)}
 .brand-kit .home-field input[type=file]{max-width:100%;font:inherit;font-size:14px}
 .brand-kit .home-field :is(input,textarea):focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .brand-kit .home-remove{justify-self:start}
@@ -797,7 +795,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .page-text-picker{max-width:520px;margin:0 0 16px}
 .page-text-picker select{min-height:44px}
 .page-text-editor .home-field textarea{width:100%;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;line-height:1.5;resize:vertical}
-.page-text-editor .home-field textarea[aria-invalid=true]{border-color:#b3261e}
+.page-text-editor .home-field textarea[aria-invalid=true]{border-color:var(--danger)}
 .page-text-editor .home-field textarea:focus-visible,.page-text-picker select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 /* Click-to-edit page text (#257): the real page beside the text it does not show. */
 .page-text-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,360px);gap:20px;align-items:start}

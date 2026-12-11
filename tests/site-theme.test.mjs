@@ -175,3 +175,33 @@ test('Settings is an owner route in the studio with the Studio theme, owner prof
   assert.match(settings, /useEffect\(\(\) => \{ if \(loaded\) applyLiveTheme\(theme\); \}, \[loaded, theme\]\)/, 'Studio repaints on every pick, but not with the default while the saved theme loads');
   assert.match(settings, /else \{ setTheme\(saved\);/, 'a failed save puts the saved theme back');
 });
+
+/** Mixes `a` into `b` like CSS `color-mix(in srgb, a pct%, b)`. */
+function mix(a, pct, b) {
+  const ch = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const [x, y] = [ch(a), ch(b)];
+  return '#' + x.map((v, i) => Math.round(v * pct / 100 + y[i] * (1 - pct / 100)).toString(16).padStart(2, '0')).join('');
+}
+
+test('Messenger and dashboard status colours come from theme tokens and stay readable (#281)', async () => {
+  const studio = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(studio, /--st-[a-z]+(-bg)?:#|--dash-(warn|bad)(-bg)?:#|#b3261e|#c98a1b/, 'no hard-coded status colours');
+  for (const theme of SITE_THEMES) {
+    for (const mode of ['light', 'dark']) {
+      const p = theme[mode];
+      for (const [name, fg] of [['new/warn', p.goldInk], ['needs reply', p.accent], ['replied', p.success], ['spam/bad', p.danger]]) {
+        const bg = mix(fg, 10, p.surface);
+        assert.ok(contrastRatio(fg, bg) >= 4.5, `${theme.id} ${mode} ${name}: ${contrastRatio(fg, bg).toFixed(2)}`);
+      }
+      assert.ok(contrastRatio(p.muted, p.surface2) >= 4.5, `${theme.id} ${mode} closed`);
+    }
+  }
+});
+
+test('band surfaces outside the redesign layer follow the theme (#281)', async () => {
+  const css = await readFile(new URL('../static-source/assets/site.css', import.meta.url), 'utf8');
+  for (const sel of ['\\.dark', '\\.sp-tile-quote', '\\.sp-button-primary']) assert.match(css, new RegExp(`${sel}\\{background:var\\(--band\\);color:var\\(--on-band\\)\\}`), sel);
+  assert.doesNotMatch(css, /#b3261e|#aebbab|#f3ca70|rgba\(41,77,56/);
+  const ocean = renderSiteThemeCss('ocean');
+  assert.ok(ocean.includes('--band:#14232b;--on-band:#eef3f5'), 'non-default themes set the band tokens');
+});
