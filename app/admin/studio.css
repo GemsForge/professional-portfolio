@@ -329,7 +329,7 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .msgr-st-new{--st:var(--st-new);--st-bg:var(--st-new-bg)}.msgr-st-triaged{--st:var(--st-triaged);--st-bg:var(--st-triaged-bg)}.msgr-st-replied{--st:var(--st-replied);--st-bg:var(--st-replied-bg)}.msgr-st-closed{--st:var(--st-closed);--st-bg:var(--st-closed-bg)}.msgr-st-spam{--st:var(--st-spam);--st-bg:var(--st-spam-bg)}
 /* Toolbar: status views as pills, then search and the channel filter. */
 .msgr-bar{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center;justify-content:space-between}
-.msgr-views{display:flex;flex-wrap:wrap;gap:4px;padding:4px;border:1px solid var(--line);border-radius:var(--radius-ctl);background:var(--surface)}
+.msgr-views{display:flex;flex-wrap:wrap;gap:4px;padding:4px;border:1px solid var(--line);border-radius:calc(var(--radius-ctl) + 4px);background:var(--surface)}
 .msgr-views button{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:0;border-radius:var(--radius-ctl);background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
 .msgr-views button:hover{background:var(--surface-2);color:var(--ink)}
 .msgr-views button[aria-pressed="true"]{background:var(--surface-3);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line-strong)}
