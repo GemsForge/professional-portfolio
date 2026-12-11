@@ -228,7 +228,7 @@ export function OwnerDashboard() {
   const statusText = !snapshot ? "No snapshot saved yet · the dashboard fills in after the first refresh" : reloadError ? `${status.text} · couldn’t reload just now, showing the view loaded earlier` : status.text;
   const statusLine = (
     <div className="ws-actions">
-      <p className={status.failures || status.overdue || reloadError ? "ws-draft-state dash-status dash-status-warn" : "ws-draft-state dash-status"} role="status">{refreshing ? "Refreshing every source…" : statusText}</p>
+      <p className={status.failures || status.overdue || reloadError ? "ws-draft-state dash-status dash-status-warn" : "ws-draft-state dash-status"} role="status" title={refreshing ? undefined : statusText}>{refreshing ? "Refreshing every source…" : statusText}</p>
       <button type="button" className="ws-bar-button" disabled={refreshing} onClick={() => void refreshNow()}>{refreshing ? "Refreshing…" : "Refresh now"}</button>
     </div>
   );

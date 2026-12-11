@@ -426,6 +426,22 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .dash-banner{display:grid;gap:8px;padding:12px 18px;border-radius:16px;background:var(--forest,#294d38);color:#f5f4eb}
 .dash-banner a{color:#fff}
 .dash-status{margin:0;font-size:13px;color:#d6dcd6}
+/* One screen (owner, 10 Dec 2026): on desktops the refresh status stays on one line beside its button (full text in its title),
+   so the top bar never grows a second row and pushes the page down. */
+@media (min-width:701px){
+  .ws-actions:has(.dash-status){flex-wrap:nowrap;min-width:0}
+  .dash-status{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .ws-actions:has(.dash-status) .ws-bar-button{flex:none}
+}
+/* Dashboard intro: title and lead on one line on desktops. */
+@media (min-width:1100px){
+  .studio-main .dash-intro{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:16px;padding-bottom:10px;margin-bottom:12px}
+  .studio-main .dash-intro h1{margin:0;font-size:26px}
+  .dash-intro .lead{font-size:14px}
+}
+/* Summary cards: the number and its detail share a row, so each card is one line shorter. */
+.dash .dash-kpi{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;row-gap:2px;align-items:baseline;align-content:start}
+.dash .dash-kpi>:not(.dash-kpi-value):not(.dash-kpi-detail){grid-column:1/-1}
 .dash-status-warn::before{content:"● ";color:#f2b44c}
 .dash-today{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .dash-today-label{font-family:var(--serif);font-size:18px;font-weight:700;margin-right:4px}

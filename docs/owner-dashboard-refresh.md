@@ -203,7 +203,9 @@ It leads the main column's top row, beside Next up and Projects in motion: an
 The whole dashboard fits the screen on desktops (at least 1280 px wide): the
 panel area takes the height left under the summary cards and each panel scrolls
 inside itself, heading pinned. Narrower or shorter screens scroll the page as
-before.
+before. To make room, the title and lead share a line, each summary card puts its
+number beside its detail, and the refresh status in the top bar stays on one line
+(cut short with its full text on hover), so the bar never wraps.
 
 Turning it on (owner, once):
 

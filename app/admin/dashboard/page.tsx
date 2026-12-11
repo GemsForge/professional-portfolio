@@ -17,8 +17,8 @@ export const metadata: Metadata = {
 export default function DashboardPage() {
   return (
     <StudioShell activeId="dashboard">
-      {/* Compact intro: the dashboard is scan-first, so the panels should start above the fold. */}
-      <div className="studio-intro studio-intro-compact">
+      {/* Compact intro: the dashboard is scan-first and fits one screen (owner, 10 Dec 2026), so title and lead share a line on desktops. */}
+      <div className="studio-intro studio-intro-compact dash-intro">
         <h1>Work at a glance</h1>
         <p className="lead">What needs you, what moved, and what is running. Each number links to its source.</p>
       </div>
