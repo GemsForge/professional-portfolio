@@ -722,10 +722,12 @@ test('#300 dev time: without a Time Log Sheet the GitHub tick estimates hours fr
 
 test('#300 hosted, Drive and recaps ride on the Cloudflare tick', async () => {
   const env = envWith(undefined, google);
-  const { fetcher } = googleUpstream();
+  const { fetcher, calls } = googleUpstream();
   const result = await run('cloudflare', env, fetcher);
   assert.deepEqual(result.errors, {});
   const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
+  const driveQuery = calls.map((call) => new URL(call.url)).find((url) => url.pathname === '/drive/v3/files' && url.searchParams.get('orderBy') === 'modifiedByMeTime desc').searchParams.get('q');
+  assert.match(driveQuery, /^\('folder-1' in parents\) and trashed = false/, 'Recent Drive files come only from the watched folders');
   assert.deepEqual(sections.hosted.value.projects.map((p) => [p.name, p.platform, p.kind, p.url, p.errors, p.up]), [
     ['lantern-api', 'Worker', 'API', '', null, null],
     ['app.example-legacy.test', 'Other host', 'UI', 'https://app.example-legacy.test', null, sections.hosted.value.projects.find((p) => p.name === 'app.example-legacy.test').up],

@@ -270,7 +270,7 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
       updates.calendar = await withToken(config.calendars, (token) => loadCalendar(fetcher, budget, token, config, now));
       updates.documents = await withToken(config.folders, (token) => loadDocuments(fetcher, budget, token, config));
       // Status panels (#300): recent Drive files, sent recaps, and the Time Log Sheet when one is set.
-      updates.drive = await withToken([null], (token) => loadRecentDrive(fetcher, budget, token));
+      updates.drive = await withToken(config.folders, (token) => loadRecentDrive(fetcher, budget, token, config.folders));
       updates.recaps = await withToken([null], (token) => loadRecaps(fetcher, budget, token, now));
       if (config.status.timeLogSheetId) {
         updates.devtime = await withToken([null], (token) => loadTimeLog(fetcher, budget, token, config.status.timeLogSheetId, now));

@@ -264,7 +264,9 @@ show "—" and "Not checked" rather than a guess. The read-only token needs
 **Workers Scripts: Read** and **Cloudflare Pages: Read**.
 
 **Recent Drive files.** The ten files the owner modified most recently
-(metadata only).
+directly inside the watched folders (DriveFolders tab rows with Enabled=yes),
+in one request, metadata only. With no watched folder the section says so
+instead of listing all of Drive.
 
 **Recaps.** The latest sent email per project or client with "Recap" in the
 subject. The `gmail.metadata` grant reads headers only and cannot search,

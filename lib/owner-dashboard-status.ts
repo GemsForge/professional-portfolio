@@ -412,10 +412,17 @@ async function googleJson(fetcher: Fetcher, budget: Budget, url: string, token: 
   return await response.json() as Record<string, unknown>;
 }
 
-/** The ten Drive files the owner edited most recently (one request, metadata only). */
-export async function loadRecentDrive(fetcher: Fetcher, budget: Budget, token: string) {
+/**
+ * The ten files the owner edited most recently in the watched Drive folders
+ * (the enabled DriveFolders rows; files directly inside them), in one request,
+ * metadata only. With no watched folder it fails instead of listing all of Drive.
+ */
+export async function loadRecentDrive(fetcher: Fetcher, budget: Budget, token: string, folders: { FolderId: string }[] = []) {
+  const ids = folders.map((folder) => folder.FolderId.trim()).filter(Boolean);
+  if (!ids.length) throw new Error("Select at least one work folder in the DriveFolders tab.");
+  const parents = ids.map((id) => `'${id.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}' in parents`).join(" or ");
   const query = new URLSearchParams({
-    q: "trashed = false and mimeType != 'application/vnd.google-apps.folder'", orderBy: "modifiedByMeTime desc", pageSize: "20",
+    q: `(${parents}) and trashed = false and mimeType != 'application/vnd.google-apps.folder'`, orderBy: "modifiedByMeTime desc", pageSize: "20",
     fields: "files(name,webViewLink,modifiedByMeTime)", includeItemsFromAllDrives: "true", supportsAllDrives: "true", corpora: "allDrives",
   });
   const result = await googleJson(fetcher, budget, `https://www.googleapis.com/drive/v3/files?${query}`, token);
