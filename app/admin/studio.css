@@ -453,8 +453,9 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .dash-chip-bad{background:var(--dash-bad-bg);color:var(--dash-bad)}
 .dash-chip-quiet{background:var(--dash-quiet-bg);color:var(--muted)}
 .dash-source{display:inline-flex;align-items:center;align-self:flex-start;justify-self:start;min-height:24px;font-size:14px;font-weight:600;color:var(--accent-text)}
-.dash-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
-.dash-panel{display:grid;gap:8px;min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+/* Cards in a row stretch to the tallest one so the grid has no gaps (#300); content stays at the top. */
+.dash-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
+.dash-panel{display:grid;gap:8px;align-content:start;min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
 .dash-wide{grid-column:1/-1}
 /* Dashboard side panel (#235): Site health and Work folders, sticky beside the main lists on wide screens. */
 .dash-aside{grid-area:inspector;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px);display:grid;gap:16px;align-content:start;min-width:0}
@@ -516,7 +517,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
    fifth spanning the row on phones. */
 @media (max-width:1100px){.dash-kpis{grid-template-columns:repeat(6,minmax(0,1fr))}.dash-kpi{grid-column:span 2}.dash-kpi:nth-child(n+4){grid-column:span 3}}
 /* Below 1280px the side panel sits under the main lists, so its two panels go side by side. */
-@media (max-width:1279px){.dash-aside{position:static;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}}
+@media (max-width:1279px){.dash-aside{position:static;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}}
 @media (max-width:820px){.dash-grid,.dash-aside{grid-template-columns:1fr}.dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.dash-kpi,.dash-kpi:nth-child(n+4){grid-column:auto}.dash-kpi:nth-child(5){grid-column:1/-1}}
 /* Dark theme: the error red used on light surfaces is too dark on the dark surface, so outline issue counts use a lighter red. */
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .ws-outline-issue{color:#ff8a80}}

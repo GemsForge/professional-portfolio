@@ -244,6 +244,11 @@ directly above Recent progress (whose activity grid is unchanged) and
 follows its project filter: picking a project highlights that project's
 hours row.
 
+**Layout.** The main column is a two-column grid with no gaps: Goals
+(full width); Next up beside Calendar; Hosted projects (full width);
+Projects in motion beside Hours per project; Recent progress (full width).
+Cards in a row stretch to the tallest one.
+
 **Hosted projects.** Every Worker script and Pages project on each mapped
 Cloudflare account (`CloudflareAccountId` in the Projects tab, else
 `CLOUDFLARE_ACCOUNT_ID`). Type is API when the name contains `api` as a

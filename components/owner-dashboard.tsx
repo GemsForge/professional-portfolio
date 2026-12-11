@@ -340,32 +340,6 @@ export function OwnerDashboard() {
             )) : <p className="dash-empty">{calendar.error ? "No calendar data." : Array.isArray(field(calendar.value, "week")) ? "Nothing on the calendar in the next 7 days." : "Upcoming events appear after the next calendar refresh."}</p>}
           </Panel>
 
-          <Panel id="dash-projects" title="Projects in motion" summary={summaryFor(projects, countText(num(field(projects.value, "activeCount")), "active"))} summaryTone={projects.error ? "warn" : undefined}
-            part={projects} name="The Notion project list" source={{ href: safeUrl(field(projects.value, "sourceUrl")), label: "Open Notion projects" }}>
-            <ul className="dash-list">
-              {active.length ? active.map((project, index) => {
-                const repository = str(project.repository);
-                const delivery = str(project.deliveryStatus);
-                const stages = field(project, "stages");
-                const openPulls = num(project.openPulls);
-                const pullsUrl = safeUrl(`${str(project.githubUrl)}/pulls`);
-                const stageList = stages && typeof stages === "object" ? Object.entries(stages as Record<string, unknown>).filter(([, count]) => num(count) !== null) : [];
-                return (
-                  <li key={str(project.id) || index}>
-                    <ItemTitle title={str(project.name)} url={safeUrl(project.url)} />
-                    <span className="dash-meta">
-                      <span className="dash-chip">{str(project.status) || "In progress"}</span>
-                      <span>{repository ? repository + (delivery ? ` · ${delivery}` : "") : "No repository mapped"}</span>
-                      {/* Open pull requests (#269); nothing is shown when the repository was not read. */}
-                      {openPulls !== null && pullsUrl ? <a href={pullsUrl} target="_blank" rel="noopener noreferrer">{openPulls >= 100 ? "100+" : openPulls} open pull request{openPulls === 1 ? "" : "s"}<span className="visually-hidden"> for {str(project.name)} (opens in a new tab)</span></a> : null}
-                    </span>
-                    {stageList.length ? <span className="dash-stages">{stageList.map(([name, count]) => <span key={name} className="dash-stage">{name} · {num(count)}</span>)}</span> : null}
-                  </li>
-                );
-              }) : <li className="dash-empty">No active projects in the current snapshot.</li>}
-            </ul>
-          </Panel>
-
           {/* Hosted projects (#300): every Worker and Pages project on the Cloudflare accounts. */}
           <Panel id="dash-hosted" title="Hosted projects" wide summary={summaryFor(hosted, `${hostedRows.length} on Cloudflare`)} summaryTone={hosted.error || hostedRows.some((row) => row.up === false) ? "warn" : undefined}
             part={hosted} name="Cloudflare" source={{ href: safeUrl(field(hosted.value, "sourceUrl")), label: "Open Cloudflare" }}>
@@ -392,6 +366,32 @@ export function OwnerDashboard() {
             </div>
           </Panel>
 
+          <Panel id="dash-projects" title="Projects in motion" summary={summaryFor(projects, countText(num(field(projects.value, "activeCount")), "active"))} summaryTone={projects.error ? "warn" : undefined}
+            part={projects} name="The Notion project list" source={{ href: safeUrl(field(projects.value, "sourceUrl")), label: "Open Notion projects" }}>
+            <ul className="dash-list">
+              {active.length ? active.map((project, index) => {
+                const repository = str(project.repository);
+                const delivery = str(project.deliveryStatus);
+                const stages = field(project, "stages");
+                const openPulls = num(project.openPulls);
+                const pullsUrl = safeUrl(`${str(project.githubUrl)}/pulls`);
+                const stageList = stages && typeof stages === "object" ? Object.entries(stages as Record<string, unknown>).filter(([, count]) => num(count) !== null) : [];
+                return (
+                  <li key={str(project.id) || index}>
+                    <ItemTitle title={str(project.name)} url={safeUrl(project.url)} />
+                    <span className="dash-meta">
+                      <span className="dash-chip">{str(project.status) || "In progress"}</span>
+                      <span>{repository ? repository + (delivery ? ` · ${delivery}` : "") : "No repository mapped"}</span>
+                      {/* Open pull requests (#269); nothing is shown when the repository was not read. */}
+                      {openPulls !== null && pullsUrl ? <a href={pullsUrl} target="_blank" rel="noopener noreferrer">{openPulls >= 100 ? "100+" : openPulls} open pull request{openPulls === 1 ? "" : "s"}<span className="visually-hidden"> for {str(project.name)} (opens in a new tab)</span></a> : null}
+                    </span>
+                    {stageList.length ? <span className="dash-stages">{stageList.map(([name, count]) => <span key={name} className="dash-stage">{name} · {num(count)}</span>)}</span> : null}
+                  </li>
+                );
+              }) : <li className="dash-empty">No active projects in the current snapshot.</li>}
+            </ul>
+          </Panel>
+
           {/* Hours per project (#300): this week and 30 days, from the Time Log Sheet or estimated from commits. It sits right above
               Recent progress and follows its project filter, so hours and the activity grid read together. */}
           <Panel id="dash-devtime" title="Hours per project" summary={summaryFor(devtime, num(field(devtime.value, "weekTotal")) === null ? "Hours unavailable" : `${num(field(devtime.value, "weekTotal"))} h this week`)} summaryTone={devtime.error ? "warn" : undefined}
@@ -408,7 +408,7 @@ export function OwnerDashboard() {
             </table>
           </Panel>
 
-          {/* Recent progress is the longest list, so it goes last at full width under Next up and Projects. */}
+          {/* Recent progress is the longest list, so it goes last at full width under Projects in motion and Hours per project. */}
           <Panel id="dash-recent" title="Recent progress" wide summary={summaryFor(activity, `${recentCount} recent ${recentCount === 1 ? "item" : "items"}`)} summaryTone={activity.error || partial ? "warn" : undefined}
             part={activity} name="Activity">
             <p className="dash-muted">Last 14 days{partial ? " · some sources could not be read, so counts may be incomplete" : ""}</p>
