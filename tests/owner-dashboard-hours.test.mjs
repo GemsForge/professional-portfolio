@@ -72,3 +72,13 @@ test('#298 hours are opt-in: an absent section never counts as a source needing 
   const failing = refreshStatus({ refreshedAt: '2026-12-07T15:00:00Z', sections: { ...sections, hours: part({}, 'HTTP 404') } }, now);
   assert.equal(failing.failures, 1);
 });
+
+test('#298: Hours sits full width in the main column, weekly bars before the project list', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  const main = component.slice(component.indexOf('className="dash-grid ws-pane"'), component.indexOf('className="dash-aside"'));
+  assert.match(main, /id="dash-recent"[\s\S]*<Panel id="dash-hours" title="Hours" wide/, 'Hours follows Recent progress in the main column');
+  const hours = main.slice(main.indexOf('id="dash-hours"'));
+  assert.ok(hours.indexOf('dash-hours-weeks') < hours.indexOf('dash-hours-projects-heading'), 'weeks lead, projects follow');
+  assert.ok(!component.slice(component.indexOf('className="dash-aside"')).includes('id="dash-hours"'), 'not in the side panel');
+});
