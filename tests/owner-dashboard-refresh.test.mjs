@@ -839,3 +839,38 @@ test('#300 Time Log behind: the Google tick reads the three tabs in one request 
   assert.equal(urls.length, 1);
   assert.equal(await loadLastCommitDay(fetcher, new Budget(10), { GITHUB_TOKEN: 'g-test' }, ['example-org/lantern']), '2026-12-09', 'commit day in New York time');
 });
+
+test('#300 budget: the worst-case Cloudflare tick with every new source stays at 45 requests and keeps last good values', async () => {
+  const TIMELOG = 'timelog-sheet-0000000000';
+  const settings = [...sheetTabs.Settings, ['TimeLogSheetId', TIMELOG]];
+  const timeLogFetcher = (inner) => async (url, init = {}) => {
+    if (url.startsWith(`https://sheets.googleapis.com/v4/spreadsheets/${TIMELOG}`)) {
+      inner.calls.push({ url, init });
+      if (url.includes('values:batchGet')) return Response.json({ valueRanges: [{ values: [['Date', 'Est. hours'], ['2026-12-04', '1']] }, { values: [] }, { values: [['Updated Dec 4']] }] });
+      return Response.json({ values: [['Date', 'Project', 'Est. hours'], ['2026-12-04', 'Lantern', '1']] });
+    }
+    return inner.fetcher(url, init);
+  };
+  const env = envWith({}, google);
+  // A normal run first saves good values for every new section.
+  const first = googleUpstream({ tabs: { ...sheetTabs, Settings: settings } });
+  const ok = await run('cloudflare', env, timeLogFetcher(first));
+  assert.equal(ok.errors.hosted, undefined);
+  const good = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  for (const name of ['hosted', 'drive', 'recaps', 'timeLog', 'calendar']) assert.ok(good[name]?.value, `${name} saved`);
+
+  // Worst case: 40 sites on 40 accounts, so the site checks and account lists alone exceed the budget.
+  const projects = [sheetTabs.Projects[0], ...Array.from({ length: 40 }, (_, i) => [`aaaaaaaa-0000-0000-0000-0000000001${String(i).padStart(2, '0')}`, '', '', `worker-${i}`, `site${i}.example.test`, 'yes', '', `acct-${i}`])];
+  const worst = googleUpstream({ tabs: { ...sheetTabs, Projects: projects, Settings: settings } });
+  const later = new Date(NOW.getTime() + 900_000);
+  const result = await refreshGroup('cloudflare', env, { fetcher: timeLogFetcher(worst), now: later });
+  assert.equal(result.requests, 45, 'the budget is used up, not exceeded');
+  assert.ok(worst.calls.length <= 45, `sent ${worst.calls.length}`);
+  const after = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  const limited = ['hosted', 'drive', 'recaps', 'timeLog', 'calendar'].filter((name) => /subrequest limit/.test(after[name].error ?? ''));
+  assert.deepEqual(limited, ['hosted', 'drive', 'recaps', 'timeLog', 'calendar'], 'every new source past the limit says so');
+  for (const name of limited) {
+    assert.deepEqual(after[name].value, good[name].value, `${name} keeps its last good value`);
+    assert.equal(after[name].updatedAt, good[name].updatedAt, `${name} keeps its last good date`);
+  }
+});
