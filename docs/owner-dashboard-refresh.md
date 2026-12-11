@@ -244,7 +244,7 @@ directly above Recent progress (whose activity grid is unchanged) and
 follows its project filter: picking a project highlights that project's
 hours row. On wider screens it sits beside Recent progress rather than above it.
 
-**Scrolling.** Goals and Next up show their first three items (goals, or
+**Scrolling.** Goals and Next up show their first two items (goals, or
 days) and scroll the rest inside the card, so every card keeps a steady
 height. A scrolling list is focusable so it can be scrolled by keyboard.
 
