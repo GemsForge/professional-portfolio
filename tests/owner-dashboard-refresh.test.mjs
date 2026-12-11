@@ -688,6 +688,16 @@ test('#300 goals: Notion reads goals, GitHub reads the milestone, the next Notio
   assert.deepEqual(writes[0], ['https://api.notion.com/v1/pages/g1', { Progress: { number: 0.5 }, 'Next step': { rich_text: [{ type: 'text', text: { content: '#8 Write the pricing page' } }] } }]);
 });
 
+test('#300 goals: a failed milestone read keeps the goals but flags the section, so the panel warns', async () => {
+  const env = envWith();
+  await run('notion', env, upstream().fetcher);
+  const result = await run('github', env, upstream({ '/issues?milestone=': 500 }).fetcher);
+  const goals = env.BUCKET.json(SNAPSHOT_KEY).sections.goals;
+  assert.ok(result.errors.goals, 'the run reports the milestone error');
+  assert.equal(goals.error, result.errors.goals, 'the saved section keeps the error');
+  assert.deepEqual(goals.value.goals.map((g) => g.name), ['Launch the Studio', 'Register the trademark'], 'goals still show');
+});
+
 test('#300 goals: a read-only Notion token keeps the goals and says the write-back failed', async () => {
   const env = envWith();
   const { fetcher } = upstream({ '/v1/pages/': 403 });

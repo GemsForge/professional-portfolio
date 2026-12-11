@@ -142,8 +142,8 @@ export function composeActivity(config: DashboardConfig, state: WorkerState, sec
 }
 
 /** Success keeps the new value; failure keeps the last good value and records the error. */
-const outcome = (prior: Section | undefined, result: { value: unknown } | { error: string }, at: string): Section =>
-  "error" in result ? { value: prior?.value ?? null, updatedAt: prior?.updatedAt ?? null, error: result.error } : { value: result.value, updatedAt: at, error: null };
+const outcome = (prior: Section | undefined, result: { value: unknown; error?: string } | { error: string }, at: string): Section =>
+  !("value" in result) ? { value: prior?.value ?? null, updatedAt: prior?.updatedAt ?? null, error: result.error } : { value: result.value, updatedAt: at, error: result.error ?? null };
 
 /**
  * Runs one source group and merges it into the stored snapshot. Needs the
@@ -189,7 +189,7 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     return { ...result, skipped: googleConfigured(env) ? "No valid configuration has been read from the Sheet yet." : `No valid configuration has been read from the Sheet yet. ${GOOGLE_NOT_SET}` };
   }
   const config = loaded;
-  const updates: Partial<Record<SectionName, { value: unknown } | { error: string }>> = {};
+  const updates: Partial<Record<SectionName, { value: unknown; error?: string } | { error: string }>> = {};
 
   const attempt = async <T>(run: () => Promise<T>): Promise<{ value: T } | { error: string }> => {
     try { return { value: await run() }; } catch (error) { return { error: error instanceof BudgetExceeded ? error.message : message(error) }; }
@@ -228,13 +228,16 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     }
     else { state.github = { ...(state.github ?? { counts: {}, unreadable: {}, merges: [], partialRepos: [], open: {} }), error: github.error }; result.errors.github = github.error; }
     // Goal milestones (#300): one request each, for the goals saved on the last Notion tick.
+    let milestoneError: string | null = null;
     const urls = (state.notion?.goals ?? []).filter((goal) => goal.status === "In progress" && parseMilestone(goal.milestone)).map((goal) => goal.milestone);
     if (urls.length) {
       const milestones = await attempt(() => loadMilestones(fetcher, budget, env, urls, now));
       if ("value" in milestones) state.milestones = { ...(state.milestones ?? {}), ...milestones.value };
-      else result.errors.goals = milestones.error;
+      else milestoneError = milestones.error;
     }
-    if (state.notion?.goals) updates.goals = { value: composeGoals(state.notion.goals, state.milestones ?? {}, now, config.status.goalsBoard, state.notion.goalsNote ?? null) };
+    // A failed milestone read still recomposes the goals but keeps the error on the section, so the panel warns (#300).
+    if (state.notion?.goals) updates.goals = { value: composeGoals(state.notion.goals, state.milestones ?? {}, now, config.status.goalsBoard, state.notion.goalsNote ?? null), ...(milestoneError ? { error: milestoneError } : {}) };
+    else if (milestoneError) updates.goals = { error: milestoneError };
     // Dev time (#300) from commits, only when no Time Log Sheet is set (the Google tick reads that instead).
     if (!config.status.timeLogSheetId) {
       updates.devtime = await attempt(() => loadCommitDevTime(fetcher, budget, env, [...new Set(config.projects.map((row) => row.GitHubRepo).filter(Boolean))], now));
@@ -268,7 +271,7 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     }
   }
   result.requests = budget.used;
-  for (const [name, update] of Object.entries(updates)) if ("error" in update) result.errors[name as SectionName] = update.error;
+  for (const [name, update] of Object.entries(updates)) if (update.error) result.errors[name as SectionName] = update.error;
 
   await bucket.put(STATE_KEY, JSON.stringify(state), { httpMetadata: { contentType: "application/json" } });
 

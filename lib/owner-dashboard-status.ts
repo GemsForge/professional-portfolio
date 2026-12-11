@@ -279,10 +279,12 @@ export async function writeBackGoals(fetcher: Fetcher, budget: Budget, env: Sour
 /**
  * Reads each milestone's issues (one request per milestone, oldest first,
  * up to 100; pull requests are left out) for closed ÷ total and the oldest
- * open issue. An unreadable milestone is skipped, so its goal says so.
+ * open issue. An unreadable milestone is skipped, so its goal says so; when
+ * none can be read it throws the last error, so the Goals section is flagged (#300).
  */
 export async function loadMilestones(fetcher: Fetcher, budget: Budget, env: SourceEnv, urls: string[], now: Date): Promise<Record<string, MilestoneProgress>> {
   const result: Record<string, MilestoneProgress> = {};
+  let failure: unknown = null;
   for (const url of new Set(urls)) {
     const milestone = parseMilestone(url);
     if (!milestone) continue;
@@ -291,8 +293,10 @@ export async function loadMilestones(fetcher: Fetcher, budget: Budget, env: Sour
       result[url] = milestoneProgress(Array.isArray(issues) ? issues : [], now);
     } catch (error) {
       if (error instanceof BudgetExceeded) throw error;
+      failure = error;
     }
   }
+  if (failure && !Object.keys(result).length) throw failure;
   return result;
 }
 
