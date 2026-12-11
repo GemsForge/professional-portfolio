@@ -247,7 +247,7 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     // Hosted projects (#300): every Worker and Pages project per account, joined with this tick's site checks.
     const checked = "value" in updates.cloudflare ? (updates.cloudflare.value as { sites: { hostname: string; worker: string; up: boolean; errors: number | null; deployedAt?: string | null }[] }).sites : [];
     const accounts = [...config.projects.map((row) => row.CloudflareAccountId), env.CLOUDFLARE_ACCOUNT_ID ?? ""].filter(Boolean);
-    updates.hosted = await attempt(() => loadHosted(fetcher, budget, env, accounts, checked));
+    updates.hosted = await attempt(() => loadHosted(fetcher, budget, env, accounts, checked, config.projects));
     // Google sections ride on the Cloudflare tick (D20); a failed token exchange marks them all stale.
     if (google) {
       const access = google;

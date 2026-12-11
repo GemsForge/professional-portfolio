@@ -25,6 +25,8 @@ import { splitDue } from "./owner-dashboard-status.ts";
 export interface ProjectRow {
   NotionPageId: string; GitHubRepo: string; GitHubProjectId: string;
   ProductionHostname: string; CloudflareWorker: string; CloudflareAccountId: string;
+  /** Where a site without a Cloudflare Worker is hosted (#300): a provider name or its CNAME target. */
+  HostProvider: string;
 }
 /** One enabled NotionTasks tab row. */
 export interface TaskSourceRow {
@@ -104,7 +106,7 @@ export function validateConfig(raw: unknown): { ok: true; config: DashboardConfi
       config: {
         notionProjectSource: source,
         sourceLinks: { projects: safeLink(links.projects), tasks: safeLink(links.tasks), cloudflare: safeLink(links.cloudflare) || "https://dash.cloudflare.com/" },
-        projects: rowsOf<ProjectRow>(raw.projects, ["NotionPageId", "GitHubRepo", "GitHubProjectId", "ProductionHostname", "CloudflareWorker", "CloudflareAccountId"], "projects"),
+        projects: rowsOf<ProjectRow>(raw.projects, ["NotionPageId", "GitHubRepo", "GitHubProjectId", "ProductionHostname", "CloudflareWorker", "CloudflareAccountId", "HostProvider"], "projects"),
         taskSources: rowsOf<TaskSourceRow>(raw.taskSources, ["DataSourceId", "Label", "AssigneeProperty", "StatusProperty", "DueProperty", "TitleProperty", "DoneStatuses"], "taskSources"),
         highlights: rowsOf<HighlightRow>(raw.highlights, ["Date", "Title", "Category", "URL", "Pinned"], "highlights"),
         calendars: rowsOf<CalendarRow>(raw.calendars, ["CalendarId", "Label"], "calendars"),

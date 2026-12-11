@@ -728,9 +728,10 @@ test('#300 hosted, Drive and recaps ride on the Cloudflare tick', async () => {
   const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
   assert.deepEqual(sections.hosted.value.projects.map((p) => [p.name, p.platform, p.kind, p.url, p.errors, p.up]), [
     ['lantern-api', 'Worker', 'API', '', null, null],
+    ['app.example-legacy.test', 'Other host', 'UI', 'https://app.example-legacy.test', null, sections.hosted.value.projects.find((p) => p.name === 'app.example-legacy.test').up],
     ['harbor-docs', 'Pages', 'UI', 'https://docs.example-harbor.test', null, null],
     ['lantern-site', 'Worker', 'UI', 'https://www.example-lantern.test', 4, true],
-  ]);
+  ], 'a mapped hostname without a Worker is listed under its own host');
   assert.deepEqual(sections.drive.value.files.map((f) => f.name), ['Proposal draft'], 'files never edited by the owner are left out');
   assert.deepEqual(sections.recaps.value.recaps.map((r) => [r.project, r.summary]), [['Harbor', 'newsletter shipped']]);
 });
@@ -757,4 +758,16 @@ test('#300 tasks: open milestone issues are saved per goal as stories', async ()
   const goal = env.BUCKET.json(SNAPSHOT_KEY).sections.goals.value.goals[0];
   assert.ok(goal.stories.length > 0);
   assert.match(goal.stories[0].ref, /^example-org\/lantern#\d+$/);
+});
+
+test('#300 hosted: the host comes from the Worker mapping, else the HostProvider name or CNAME target', async () => {
+  const { hostOf } = await import('../lib/owner-dashboard-status.ts');
+  assert.deepEqual([
+    { CloudflareWorker: 'site', HostProvider: '' },
+    { CloudflareWorker: '', HostProvider: 'Azure Static Web Apps' },
+    { CloudflareWorker: '', HostProvider: 'calm-sea-123.azurestaticapps.net' },
+    { CloudflareWorker: '', HostProvider: 'ghs.googlehosted.com' },
+    { CloudflareWorker: '', HostProvider: 'Google Sites' },
+    { CloudflareWorker: '', HostProvider: '' },
+  ].map(hostOf), ['cloudflare', 'azure', 'azure', 'google-sites', 'google-sites', 'other']);
 });

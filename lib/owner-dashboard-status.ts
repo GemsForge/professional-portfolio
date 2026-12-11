@@ -339,7 +339,27 @@ export async function loadNotionPages(fetcher: Fetcher, budget: Budget, env: Sou
 /* ---------- Hosted projects (Cloudflare) ---------- */
 
 /** One Worker or Pages project on a Cloudflare account. */
-export interface HostedRow { name: string; platform: "Worker" | "Pages"; kind: "UI" | "API"; url: string; deployedAt: string | null; errors: number | null; up: boolean | null }
+export interface HostedRow { name: string; platform: string; kind: "UI" | "API"; url: string; deployedAt: string | null; errors: number | null; up: boolean | null; host: HostId }
+
+/** Hosting providers the panel has a logo for (#300); `other` shows the name only. */
+export type HostId = "cloudflare" | "azure" | "google-sites" | "other";
+/** Display names for each host. */
+export const HOST_NAMES: Record<HostId, string> = { cloudflare: "Cloudflare Workers", azure: "Azure Static Web Apps", "google-sites": "Google Sites", other: "Other host" };
+
+/**
+ * The host of a Projects row (#300): Cloudflare when a Worker is mapped,
+ * otherwise read from the HostProvider column, which takes a provider name
+ * ("Azure Static Web Apps", "Google Sites") or the CNAME target the site points at
+ * (`*.azurestaticapps.net`, `ghs.googlehosted.com`).
+ */
+export function hostOf(row: { CloudflareWorker?: string; HostProvider?: string }): HostId {
+  if (row.CloudflareWorker) return "cloudflare";
+  const text = (row.HostProvider ?? "").toLowerCase();
+  if (/azure|azurestaticapps\.net|azurewebsites\.net/.test(text)) return "azure";
+  if (/google ?sites|googlehosted\.com|sites\.google/.test(text)) return "google-sites";
+  if (/cloudflare|workers\.dev|pages\.dev/.test(text)) return "cloudflare";
+  return "other";
+}
 
 /** "API" when the name says so (api, worker-api, …), else "UI". Pages projects are always UI. */
 export const hostedKind = (name: string): "UI" | "API" => (/(^|[-_.])api($|[-_.])/i.test(name) ? "API" : "UI");
@@ -350,7 +370,7 @@ export const hostedKind = (name: string): "UI" | "API" => (/(^|[-_.])api($|[-_.]
  * mapped project shows its 24-hour errors and up or down. Unmapped projects
  * show no errors or status rather than a guessed one.
  */
-export async function loadHosted(fetcher: Fetcher, budget: Budget, env: SourceEnv, accounts: string[], sites: { hostname: string; worker: string; up: boolean; errors: number | null; deployedAt?: string | null }[]) {
+export async function loadHosted(fetcher: Fetcher, budget: Budget, env: SourceEnv, accounts: string[], sites: { hostname: string; worker: string; up: boolean; errors: number | null; deployedAt?: string | null }[], external: { ProductionHostname: string; CloudflareWorker: string; HostProvider: string }[] = []) {
   if (!accounts.length) throw new Error("Map a Cloudflare account in the Projects tab or set CLOUDFLARE_ACCOUNT_ID.");
   const rows: HostedRow[] = [];
   for (const account of new Set(accounts)) {
@@ -359,7 +379,7 @@ export async function loadHosted(fetcher: Fetcher, budget: Budget, env: SourceEn
     for (const script of (pick(scripts, "result") as Record<string, unknown>[] | undefined) ?? []) {
       const name = String(script.id ?? "");
       const site = sites.find((item) => item.worker === name);
-      rows.push({ name, platform: "Worker", kind: hostedKind(name), url: site ? `https://${site.hostname}` : "", deployedAt: site?.deployedAt ?? (typeof script.modified_on === "string" ? script.modified_on : null), errors: site?.errors ?? null, up: site ? site.up : null });
+      rows.push({ name, platform: "Worker", kind: hostedKind(name), url: site ? `https://${site.hostname}` : "", deployedAt: site?.deployedAt ?? (typeof script.modified_on === "string" ? script.modified_on : null), errors: site?.errors ?? null, up: site ? site.up : null, host: "cloudflare" });
     }
     const pages = await request(fetcher, budget, `${base}/pages/projects`, env.CLOUDFLARE_TOKEN);
     for (const project of (pick(pages, "result") as Record<string, unknown>[] | undefined) ?? []) {
@@ -367,8 +387,15 @@ export async function loadHosted(fetcher: Fetcher, budget: Budget, env: SourceEn
       const custom = domains.find((domain) => !domain.endsWith(".pages.dev")) ?? domains[0] ?? (typeof project.subdomain === "string" ? project.subdomain : "");
       const site = sites.find((item) => domains.includes(item.hostname));
       const deployed = pick(project, "latest_deployment", "created_on");
-      rows.push({ name: String(project.name ?? ""), platform: "Pages", kind: "UI", url: custom ? `https://${custom}` : "", deployedAt: typeof deployed === "string" ? deployed : null, errors: null, up: site ? site.up : null });
+      rows.push({ name: String(project.name ?? ""), platform: "Pages", kind: "UI", url: custom ? `https://${custom}` : "", deployedAt: typeof deployed === "string" ? deployed : null, errors: null, up: site ? site.up : null, host: "cloudflare" });
     }
+  }
+  // Sites hosted elsewhere (#300): one row per mapped hostname whose host is not Cloudflare, with this tick's uptime check.
+  for (const row of external) {
+    const host = hostOf(row);
+    if (!row.ProductionHostname || host === "cloudflare") continue;
+    const site = sites.find((item) => item.hostname === row.ProductionHostname);
+    rows.push({ name: row.ProductionHostname, platform: HOST_NAMES[host], kind: "UI", url: `https://${row.ProductionHostname}`, deployedAt: null, errors: null, up: site ? site.up : null, host });
   }
   rows.sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
   return { projects: rows, sourceUrl: "https://dash.cloudflare.com/" };

@@ -98,6 +98,30 @@ function Panel({ id, title, summary, summaryTone, part, name, source, wide, tall
   );
 }
 
+/** Host logos (#300), small SVG files in `public/assets/hosts/`; a host without one shows its name only. */
+const HOST_LOGOS: Record<string, { src: string; name: string }> = {
+  cloudflare: { src: "/assets/hosts/cloudflare.svg", name: "Cloudflare Workers" },
+  azure: { src: "/assets/hosts/azure.svg", name: "Azure Static Web Apps" },
+  "google-sites": { src: "/assets/hosts/google-sites.svg", name: "Google Sites" },
+};
+
+/**
+ * Host cell of a Hosted projects row (#300): the host's logo and name, then the kind.
+ * Rows saved before #300 carry no host, so Workers and Pages projects are read as Cloudflare.
+ */
+function HostCell({ host, platform, kind }: { host: string; platform: string; kind: string }) {
+  const id = host || (platform === "Worker" || platform === "Pages" ? "cloudflare" : "other");
+  const logo = HOST_LOGOS[id];
+  const name = id === "cloudflare" ? `Cloudflare ${platform === "Pages" ? "Pages" : "Workers"}` : logo?.name ?? platform;
+  return (
+    <span className="dash-host">
+      {logo ? <img src={logo.src} alt="" width={16} height={16} /> : null}
+      <span>{name}</span>
+      <span className="dash-muted">· {kind}</span>
+    </span>
+  );
+}
+
 /** Title that links out when the source gave an https link, plain text otherwise. */
 function ItemTitle({ title, url }: { title: string; url: string | null }) {
   const text = title || "Untitled";
@@ -386,12 +410,12 @@ export function OwnerDashboard() {
           </Panel>
 
           {/* Hosted projects (#300): every Worker and Pages project on the Cloudflare accounts. */}
-          <Panel id="dash-hosted" title="Hosted projects" wide summary={summaryFor(hosted, `${hostedRows.length} on Cloudflare`)} summaryTone={hosted.error || hostedRows.some((row) => row.up === false) ? "warn" : undefined}
+          <Panel id="dash-hosted" title="Hosted projects" wide summary={summaryFor(hosted, `${hostedRows.length} hosted`)} summaryTone={hosted.error || hostedRows.some((row) => row.up === false) ? "warn" : undefined}
             part={hosted} name="Cloudflare" source={{ href: safeUrl(field(hosted.value, "sourceUrl")), label: "Open Cloudflare" }}>
             <div className="dash-table-wrap">
               <table className="dash-table">
                 <caption className="visually-hidden">Hosted projects</caption>
-                <thead><tr><th scope="col">Project</th><th scope="col">Type</th><th scope="col">Last deploy</th><th scope="col">Errors 24 h</th><th scope="col">Status</th></tr></thead>
+                <thead><tr><th scope="col">Project</th><th scope="col">Host</th><th scope="col">Last deploy</th><th scope="col">Errors 24 h</th><th scope="col">Status</th></tr></thead>
                 <tbody>
                   {hostedRows.length ? hostedRows.map((row) => {
                     const url = safeUrl(row.url);
@@ -399,13 +423,13 @@ export function OwnerDashboard() {
                     return (
                       <tr key={`${str(row.platform)}-${str(row.name)}`}>
                         <th scope="row">{url ? <a href={url} target="_blank" rel="noopener noreferrer">{str(row.name)}</a> : str(row.name)}</th>
-                        <td>{str(row.kind)} · {str(row.platform)}</td>
+                        <td><HostCell host={str(row.host)} platform={str(row.platform)} kind={str(row.kind)} /></td>
                         <td>{toDate(row.deployedAt) ? dateText(row.deployedAt) : "—"}</td>
                         <td>{errors === null ? "—" : errors}</td>
                         <td>{row.up === true ? "Up" : row.up === false ? <span className="dash-chip dash-chip-bad">Down</span> : "Not checked"}</td>
                       </tr>
                     );
-                  }) : <tr><td colSpan={5} className="dash-empty">{hosted.error ? "No hosting data." : "No Workers or Pages projects found."}</td></tr>}
+                  }) : <tr><td colSpan={5} className="dash-empty">{hosted.error ? "No hosting data." : "No hosted projects found."}</td></tr>}
                 </tbody>
               </table>
             </div>
