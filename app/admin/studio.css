@@ -504,6 +504,8 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-table thead th{border-top:0;color:var(--muted);font-weight:700}
 .dash-table tbody th{font-weight:700;color:var(--ink);overflow-wrap:anywhere}
 .dash-table a{color:var(--accent-text)}
+.dash-row-current th,.dash-row-current td{background:var(--surface-3)}
+.dash-row-current th{box-shadow:inset 3px 0 0 var(--accent-text)}
 .dash-folders>li{border-top:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px}
 .dash-folders>li:first-child{padding-top:10px}
 

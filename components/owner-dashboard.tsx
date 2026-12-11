@@ -93,8 +93,8 @@ const fetchView = () => requestJson<{ snapshot: DashboardSnapshot | null; leads?
  * in motion and Recent progress (with the 13-week activity grid), and a side
  * panel holds Leads, Site health and Work folders. Below 1280px the side panel moves under the main column.
  *
- * Status panels (#300): Goals leads the main column, followed by Dev time and
- * Hosted projects; Recaps, Recent Drive files and Recent Notion pages join
+ * Status panels (#300): Goals leads the main column, followed by Hosted projects and
+ * Hours per project (just above Recent progress, following its project filter); Recaps, Recent Drive files and Recent Notion pages join
  * the side panel. The Tasks due card opens the tasks it counted.
  */
 export function OwnerDashboard() {
@@ -346,20 +346,6 @@ export function OwnerDashboard() {
             </ul>
           </Panel>
 
-          {/* Dev time (#300): hours this week and in 30 days, from the Time Log Sheet or estimated from commits. */}
-          <Panel id="dash-devtime" title="Dev time" summary={summaryFor(devtime, num(field(devtime.value, "weekTotal")) === null ? "Hours unavailable" : `${num(field(devtime.value, "weekTotal"))} h this week`)} summaryTone={devtime.error ? "warn" : undefined}
-            part={devtime} name="Dev time" source={{ href: safeUrl(field(devtime.value, "sourceUrl")), label: "Open source" }}>
-            {str(field(devtime.value, "source")) ? <p className="dash-muted">From {str(field(devtime.value, "source"))} · 30 days: {num(field(devtime.value, "monthTotal")) ?? "—"} h</p> : null}
-            <table className="dash-table">
-              <caption className="visually-hidden">Hours per project</caption>
-              <thead><tr><th scope="col">Project</th><th scope="col">This week</th><th scope="col">30 days</th></tr></thead>
-              <tbody>
-                {devRows.length ? devRows.map((row) => <tr key={str(row.name)}><th scope="row">{str(row.name)}</th><td>{num(row.week) ?? "—"} h</td><td>{num(row.month) ?? "—"} h</td></tr>)
-                  : <tr><td colSpan={3} className="dash-empty">{devtime.error ? "No dev time data." : "No time logged in 30 days."}</td></tr>}
-              </tbody>
-            </table>
-          </Panel>
-
           {/* Hosted projects (#300): every Worker and Pages project on the Cloudflare accounts. */}
           <Panel id="dash-hosted" title="Hosted projects" wide summary={summaryFor(hosted, `${hostedRows.length} on Cloudflare`)} summaryTone={hosted.error || hostedRows.some((row) => row.up === false) ? "warn" : undefined}
             part={hosted} name="Cloudflare" source={{ href: safeUrl(field(hosted.value, "sourceUrl")), label: "Open Cloudflare" }}>
@@ -384,6 +370,22 @@ export function OwnerDashboard() {
                 </tbody>
               </table>
             </div>
+          </Panel>
+
+          {/* Hours per project (#300): this week and 30 days, from the Time Log Sheet or estimated from commits. It sits right above
+              Recent progress and follows its project filter, so hours and the activity grid read together. */}
+          <Panel id="dash-devtime" title="Hours per project" summary={summaryFor(devtime, num(field(devtime.value, "weekTotal")) === null ? "Hours unavailable" : `${num(field(devtime.value, "weekTotal"))} h this week`)} summaryTone={devtime.error ? "warn" : undefined}
+            part={devtime} name="Hours per project" source={{ href: safeUrl(field(devtime.value, "sourceUrl")), label: "Open source" }}>
+            {str(field(devtime.value, "source")) ? <p className="dash-muted">From {str(field(devtime.value, "source"))} · 30 days: {num(field(devtime.value, "monthTotal")) ?? "—"} h</p> : null}
+            {current ? <p className="dash-muted">Recent progress is filtered to {current}{devRows.some((row) => str(row.name).toLowerCase() === current.toLowerCase()) ? "; its row is highlighted." : "; it has no hours logged."}</p> : null}
+            <table className="dash-table">
+              <caption className="visually-hidden">Hours per project</caption>
+              <thead><tr><th scope="col">Project</th><th scope="col">This week</th><th scope="col">30 days</th></tr></thead>
+              <tbody>
+                {devRows.length ? devRows.map((row) => <tr key={str(row.name)} className={current && str(row.name).toLowerCase() === current.toLowerCase() ? "dash-row-current" : undefined} aria-current={current && str(row.name).toLowerCase() === current.toLowerCase() ? "true" : undefined}><th scope="row">{str(row.name)}</th><td>{num(row.week) ?? "—"} h</td><td>{num(row.month) ?? "—"} h</td></tr>)
+                  : <tr><td colSpan={3} className="dash-empty">{devtime.error ? "No dev time data." : "No time logged in 30 days."}</td></tr>}
+              </tbody>
+            </table>
           </Panel>
 
           {/* Recent progress is the longest list, so it goes last at full width under Next up and Projects. */}

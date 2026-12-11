@@ -239,7 +239,10 @@ lead-in). When `TimeLogSheetId` is set, the panel sums its `Blocks` tab
 New York time) and the last 30 days. Without it, the GitHub tick estimates
 from each mapped repository's newest 100 commits in 30 days: commits under
 2 hours apart are one session, and each session gets a 30-minute lead-in.
-The panel names which source it used.
+The panel, titled **Hours per project**, names which source it used. It sits
+directly above Recent progress (whose activity grid is unchanged) and
+follows its project filter: picking a project highlights that project's
+hours row.
 
 **Hosted projects.** Every Worker script and Pages project on each mapped
 Cloudflare account (`CloudflareAccountId` in the Projects tab, else
