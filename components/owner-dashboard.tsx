@@ -119,8 +119,8 @@ function HostCell({ host, platform, kind }: { host: string; platform: string; ki
   const name = id === "cloudflare" ? `Cloudflare ${platform === "Pages" ? "Pages" : "Workers"}` : logo?.name ?? platform;
   return (
     <span className="dash-host">
-      {logo ? <img src={logo.src} alt="" width={16} height={16} /> : null}
-      <span>{name}</span>
+      {logo ? <img src={logo.src} alt={name} width={16} height={16} /> : null}
+      <span aria-hidden={logo ? "true" : undefined}>{name}</span>
       <span className="dash-muted">· {kind}</span>
     </span>
   );
