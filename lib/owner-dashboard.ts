@@ -317,14 +317,14 @@ export interface KpiCard {
 }
 
 /** One counted task on the Tasks due card (#300). */
-export interface DueItem { title: string; source: string; status: string; due: string; url: string | null; overdue: boolean }
+export interface DueItem { title: string; source: string; status: string; due: string; url: string | null; overdue: boolean; group: string }
 
 /**
  * Tasks due card detail and list (#300): "2 overdue · 3 this week · from My
  * Tasks, Client work". Snapshots saved before #300 have no split, so the
  * detail falls back to the old wording and the list is built from `tasks`.
  */
-export function tasksDue(tasks: Section, now: Date): { detail: string; items: DueItem[] } {
+export function tasksDue(tasks: Section, now: Date, goals: Section = { value: null, updatedAt: null, error: null }): { detail: string; items: DueItem[]; count: number | null } {
   const overdue = num(field(tasks.value, "overdueCount"));
   const week = num(field(tasks.value, "weekCount"));
   const sources = (Array.isArray(field(tasks.value, "sources")) ? field(tasks.value, "sources") as unknown[] : []).map(str).filter(Boolean);
@@ -332,10 +332,18 @@ export function tasksDue(tasks: Section, now: Date): { detail: string; items: Du
   const rows = list(field(tasks.value, "dueTasks"));
   const items = (rows.length ? rows : list(field(tasks.value, "tasks"))).map((task) => {
     const at = toDate(task.due);
-    return { title: str(task.title) || "Untitled", source: str(task.source) || "Notion", status: str(task.status), due: str(task.due), url: safeUrl(task.url), overdue: Boolean(at) && dayKey(at!.date) < today };
+    const source = str(task.source) || "Notion";
+    return { title: str(task.title) || "Untitled", source, status: str(task.status), due: str(task.due), url: safeUrl(task.url), overdue: Boolean(at) && dayKey(at!.date) < today, group: source };
   });
+  // GitHub stories (#300): open issues in each goal's milestone, grouped under the goal and named by repo#n.
+  const stories: DueItem[] = list(field(goals.value, "goals")).flatMap((goal) => list(goal.stories).map((story) => ({
+    title: str(story.title) || "Untitled", source: str(story.ref) || "GitHub", status: "Open", due: "", url: safeUrl(story.url), overdue: false, group: str(goal.name) || "Goal",
+  })));
+  const notionCount = num(field(tasks.value, "dueCount"));
+  const count = notionCount === null && !stories.length ? null : (notionCount ?? 0) + stories.length;
   const split = overdue === null || week === null ? "Assigned to me" : `${overdue} overdue · ${week} this week`;
-  return { detail: sources.length ? `${split} · from ${sources.join(", ")}` : split, items };
+  const from = [...(stories.length ? [`${stories.length} GitHub stor${stories.length === 1 ? "y" : "ies"}`] : []), ...sources];
+  return { detail: from.length ? `${split} · from ${from.join(", ")}` : split, items: [...stories, ...items], count };
 }
 
 /** How old saved data is, in plain words ("2 days old"), or "no saved data". */
@@ -385,10 +393,10 @@ export function kpiCards(snapshot: DashboardSnapshot | null, now: Date = new Dat
   const partial = errors === null || down === null;
   const siteProblems = errors === null && down === null ? null : partial && known === 0 ? null : known;
   const siteDetail = !partial ? "Worker errors in 24 h plus sites down" : errors === null ? "Sites down · Worker errors unavailable" : "Worker errors in 24 h · sites down unavailable";
-  const due = tasksDue(tasks, now);
+  const due = tasksDue(tasks, now, section(snapshot, "goals"));
   return [
     card("projects", "Active projects", projects, num(field(projects.value, "activeCount")), "In progress", "Current", null, safeUrl(field(projects.value, "sourceUrl")), "Notion", now),
-    { ...card("tasks", "Tasks due · 7 days", tasks, num(field(tasks.value, "dueCount")), due.detail, "Clear", (num(field(tasks.value, "overdueCount")) ?? 0) > 0 ? "Overdue" : "Needs attention", safeUrl(field(tasks.value, "sourceUrl")), "Notion", now), items: due.items },
+    { ...card("tasks", "Tasks due", tasks, due.count, due.detail, "Clear", (num(field(tasks.value, "overdueCount")) ?? 0) > 0 ? "Overdue" : "Needs attention", safeUrl(field(tasks.value, "sourceUrl")), "Notion", now), items: due.items },
     card("mail", "Mail follow-ups", mail, num(field(mail.value, "followUpCount")), "Labeled for action", "Clear", "Needs reply", safeUrl(field(mail.value, "sourceUrl")), "Gmail", now),
     card("sites", "Hosted sites", cloud, num(field(cloud.value, "hostedCount")), "Production hostnames", "Tracked", null, cloudUrl, "Cloudflare", now),
     card("site-errors", "Site errors", cloud, siteProblems, siteDetail, "Healthy", "Needs a look", cloudUrl, "Cloudflare", now),

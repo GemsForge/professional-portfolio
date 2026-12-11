@@ -145,3 +145,19 @@ test('Next up agenda: tasks due in the next 7 days join the calendar days; overd
     ['Friday, Dec 11', [['Client call', 'event', '2:00 PM – 2:30 PM', ''], ['Send invoice', 'task', 'Due', 'In progress']]],
   ]);
 });
+
+test('Tasks due card: GitHub stories are counted and grouped under their goal, Notion tasks under their list', () => {
+  const now = new Date('2026-12-10T17:00:00Z');
+  const at = now.toISOString();
+  const snapshot = { refreshedAt: at, sections: {
+    tasks: { value: { dueCount: 1, overdueCount: 0, weekCount: 1, sources: ['Content Calendar'], dueTasks: [{ title: 'Draft post', due: '2026-12-12', status: 'Not started', source: 'Content Calendar', url: 'https://www.notion.so/t' }] }, updatedAt: at, error: null },
+    goals: { value: { goals: [{ name: 'Launch the Studio', stories: [{ title: 'Write the pricing page', ref: 'example-org/lantern#8', url: 'https://github.com/example-org/lantern/issues/8' }] }] }, updatedAt: at, error: null },
+  } };
+  const card = kpiCards(snapshot, now).find((c) => c.id === 'tasks');
+  assert.equal(card.value, 2);
+  assert.deepEqual(card.items.map((i) => [i.group, i.source, i.title]), [
+    ['Launch the Studio', 'example-org/lantern#8', 'Write the pricing page'],
+    ['Content Calendar', 'Content Calendar', 'Draft post'],
+  ]);
+  assert.match(card.detail, /1 GitHub story, Content Calendar/);
+});

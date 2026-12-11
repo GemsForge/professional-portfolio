@@ -886,3 +886,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-status-todo{background:transparent;border-color:var(--line);color:var(--ink)}
 .dash-status-other{background:var(--dash-quiet-bg);color:var(--muted)}
 .studio-main .dash-panel{display:flex;flex-direction:column}
+/* Tasks due groups (#300): a goal or Notion list name above its stories or tasks. */
+.dash-task-group+.dash-task-group{margin-top:8px}
+.dash-task-group-name{margin:0 0 2px;font-size:12px;font-weight:700;color:var(--ink)}

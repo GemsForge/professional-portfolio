@@ -206,14 +206,21 @@ export async function loadNotionProjects(fetcher: Fetcher, budget: Budget, env: 
 /** Completed task, kept for the activity feed. */
 export interface CompletedTask { id: string; title: string; at: string; url: string }
 
-/** Reproduces the My Tasks set for the owner: open tasks due within 7 days (overdue included) and completed ones. */
+/** Notion IDs compared without dashes or case. */
+const sameNotionId = (a: string, b: string) => a.replace(/-/g, "").toLowerCase() === b.replace(/-/g, "").toLowerCase();
+
+/**
+ * Reproduces the My Tasks set for the owner: open tasks due within 7 days (overdue included) and completed ones.
+ * The Goals board is never read as a task list (#300), even if a NotionTasks row still names it.
+ */
 export async function loadTasks(fetcher: Fetcher, budget: Budget, env: SourceEnv, config: DashboardConfig, now: Date) {
-  if (!config.taskSources.length) throw new Error("Configure the Notion My Tasks source databases.");
+  const taskSources = config.taskSources.filter((source) => !sameNotionId(source.DataSourceId, config.status.goalsSource));
+  if (!taskSources.length) throw new Error("Configure the Notion My Tasks source databases.");
   const userId = env.NOTION_USER_ID;
   if (!userId) throw new Error("Set NOTION_USER_ID for the My Tasks assignee.");
   const found: { id: string; title: string; status: string; due: string; url: string; source: string }[] = [];
   const completed: CompletedTask[] = [];
-  for (const source of config.taskSources) {
+  for (const source of taskSources) {
     const done = (source.DoneStatuses ? source.DoneStatuses.split(",") : ["done", "complete", "completed"]).map((value) => value.trim().toLowerCase()).filter(Boolean);
     for (const row of await notionRows(fetcher, budget, env, source.DataSourceId, 500)) {
       const props = row.properties ?? {};
@@ -233,7 +240,7 @@ export async function loadTasks(fetcher: Fetcher, budget: Budget, env: SourceEnv
   return {
     value: {
       dueCount: counted.length, overdueCount: overdue.length, weekCount: week.length,
-      sources: config.taskSources.map((source) => source.Label || "Notion"),
+      sources: taskSources.map((source) => source.Label || "Notion"),
       tasks: counted.slice(0, 8), dueTasks: counted.slice(0, 50),
       completed: completed.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 10), sourceUrl: config.sourceLinks.tasks,
     },

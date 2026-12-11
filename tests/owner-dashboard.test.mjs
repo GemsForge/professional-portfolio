@@ -132,7 +132,7 @@ test('the Today line lists at most five items, most urgent first', () => {
 
 test('KPI cards show value, freshness, status, and source; a failed source keeps its last value', () => {
   const cards = kpiCards(snapshot());
-  assert.deepEqual(cards.map((card) => card.label), ['Active projects', 'Tasks due · 7 days', 'Mail follow-ups', 'Hosted sites', 'Site errors']);
+  assert.deepEqual(cards.map((card) => card.label), ['Active projects', 'Tasks due', 'Mail follow-ups', 'Hosted sites', 'Site errors']);
   for (const card of cards) {
     assert.ok(card.freshness && card.chip.text && card.sourceUrl?.startsWith('https://'), card.label);
   }

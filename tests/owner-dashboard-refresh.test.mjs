@@ -742,3 +742,19 @@ test('#300 without Google access, Drive and recaps say so instead of looking cur
   assert.equal(sections.drive.error, 'Google access is not set up.');
   assert.equal(sections.recaps.error, 'Google access is not set up.');
 });
+
+test('#300 tasks: the Goals board is never read as a task list, even if a NotionTasks row names it', async () => {
+  const goalsRow = { ...config.taskSources[0], DataSourceId: GOALS_DS.replace(/-/g, ''), Label: 'TODO - GemsForge' };
+  const env = envWith({ [CONFIG_KEY]: { ...config, taskSources: [...config.taskSources, goalsRow] } });
+  await run('notion', env, upstream().fetcher);
+  assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.tasks.value.sources, ['Client work']);
+});
+
+test('#300 tasks: open milestone issues are saved per goal as stories', async () => {
+  const env = envWith();
+  await run('notion', env, upstream().fetcher);
+  await run('github', env, upstream().fetcher);
+  const goal = env.BUCKET.json(SNAPSHOT_KEY).sections.goals.value.goals[0];
+  assert.ok(goal.stories.length > 0);
+  assert.match(goal.stories[0].ref, /^example-org\/lantern#\d+$/);
+});

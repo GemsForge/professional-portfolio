@@ -157,7 +157,9 @@ export interface GoalRow {
   milestone: string; progress: number | null; nextStep: string; checklist: { done: number; total: number } | null;
 }
 /** Milestone counts read on the GitHub tick, keyed by milestone URL. */
-export interface MilestoneProgress { closed: number; total: number; next: string; nextUrl: string; readAt: string }
+export interface MilestoneProgress { closed: number; total: number; next: string; nextUrl: string; readAt: string; open?: Story[] }
+/** One open GitHub issue in a goal's milestone (#300): title, `owner/repo#n` and link. */
+export interface Story { title: string; ref: string; url: string }
 
 /** `owner/repo` and number of a GitHub milestone URL, or null (a Project link or anything else). */
 export function parseMilestone(url: string): { repo: string; number: number } | null {
@@ -175,6 +177,8 @@ export function checklistProgress(blocks: unknown[]): { done: number; total: num
 export interface GoalView {
   id: string; name: string; scope: string; url: string; progress: number | null; progressSource: string;
   nextStep: string; nextUrl: string; idleDays: number | null; stalled: boolean;
+  /** Open issues in the goal's milestone (#300); they are counted on the Tasks due card. */
+  stories: Story[];
 }
 
 /**
@@ -198,6 +202,7 @@ export function goalView(goal: GoalRow, milestones: Record<string, MilestoneProg
     progress: progress === null ? null : Math.round(progress * 100) / 100, progressSource,
     nextStep: milestone ? milestone.next || (milestone.total ? "All issues closed" : "") : goal.nextStep,
     nextUrl: milestone?.nextUrl ?? "", idleDays, stalled: idleDays !== null && idleDays >= STALLED_DAYS,
+    stories: milestone?.open ?? [],
   };
 }
 
@@ -290,7 +295,7 @@ export async function loadMilestones(fetcher: Fetcher, budget: Budget, env: Sour
     if (!milestone) continue;
     try {
       const issues = await request(fetcher, budget, `https://api.github.com/repos/${milestone.repo}/issues?milestone=${milestone.number}&state=all&sort=created&direction=asc&per_page=100`, githubToken(env, milestone.repo.split("/")[0]), { headers: { Accept: "application/vnd.github+json" } });
-      result[url] = milestoneProgress(Array.isArray(issues) ? issues : [], now);
+      result[url] = milestoneProgress(Array.isArray(issues) ? issues : [], now, milestone.repo);
     } catch (error) {
       if (error instanceof BudgetExceeded) throw error;
       failure = error;
@@ -301,7 +306,7 @@ export async function loadMilestones(fetcher: Fetcher, budget: Budget, env: Sour
 }
 
 /** Closed and total issues (pull requests excluded) and the oldest open one, from issues sorted oldest first. */
-export function milestoneProgress(issues: unknown[], now: Date): MilestoneProgress {
+export function milestoneProgress(issues: unknown[], now: Date, repo = ""): MilestoneProgress {
   const real = issues.filter((issue) => !pick(issue, "pull_request"));
   const open = real.filter((issue) => pick(issue, "state") === "open");
   const next = open[0];
@@ -309,6 +314,8 @@ export function milestoneProgress(issues: unknown[], now: Date): MilestoneProgre
     closed: real.length - open.length, total: real.length,
     next: next ? `#${pick(next, "number")} ${String(pick(next, "title") ?? "")}`.trim() : "",
     nextUrl: next ? String(pick(next, "html_url") ?? "") : "", readAt: now.toISOString(),
+    // Open stories for the Tasks due card (#300), oldest first, capped so the snapshot stays small.
+    open: open.slice(0, 25).map((issue) => ({ title: String(pick(issue, "title") ?? ""), ref: `${repo}#${pick(issue, "number")}`, url: String(pick(issue, "html_url") ?? "") })),
   };
 }
 

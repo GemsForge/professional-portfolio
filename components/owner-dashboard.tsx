@@ -296,14 +296,20 @@ export function OwnerDashboard() {
             {kpi.items?.length ? (
               <details className="dash-kpi-items">
                 <summary>Show {kpi.items.length} task{kpi.items.length === 1 ? "" : "s"}</summary>
-                <ul className="dash-files">
-                  {kpi.items.map((item, index) => (
-                    <li key={`${item.title}-${index}`}>
-                      {item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a> : <span>{item.title}</span>}
-                      <span className="dash-muted"> · {item.source}{item.status ? ` · ${item.status}` : ""} · {item.overdue ? "overdue, " : ""}due {dateText(item.due)}</span>
-                    </li>
-                  ))}
-                </ul>
+                {/* Grouped (#300): each goal with its GitHub stories, then each Notion list with its tasks. */}
+                {[...new Set(kpi.items.map((item) => item.group))].map((group) => (
+                  <div key={group} className="dash-task-group">
+                    <h3 className="dash-task-group-name">{group}</h3>
+                    <ul className="dash-files">
+                      {kpi.items!.filter((item) => item.group === group).map((item, index) => (
+                        <li key={`${item.title}-${index}`}>
+                          {item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a> : <span>{item.title}</span>}
+                          <span className="dash-muted"> · {item.source}{item.status ? ` · ${item.status}` : ""}{item.due ? ` · ${item.overdue ? "overdue, " : ""}due ${dateText(item.due)}` : ""}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
               </details>
             ) : null}
             {kpi.sourceUrl ? <a className="dash-source" href={kpi.sourceUrl} target="_blank" rel="noopener noreferrer">Open source<span className="visually-hidden"> for {kpi.label.toLowerCase()} (opens in a new tab)</span></a> : null}
@@ -342,7 +348,7 @@ export function OwnerDashboard() {
             </CappedList>
             {goals.value ? (
               <p className="dash-muted">
-                {safeUrl(field(goals.value, "sourceUrl")) ? <a className="dash-source" href={safeUrl(field(goals.value, "sourceUrl"))!} target="_blank" rel="noopener noreferrer">Next steps queued: {num(field(goals.value, "nextCount")) ?? 0} · Blocked: {num(field(goals.value, "blockedCount")) ?? 0}<span className="visually-hidden"> on the goals board (opens in a new tab)</span></a> : null}
+                {safeUrl(field(goals.value, "sourceUrl")) ? <a className="dash-source" href={safeUrl(field(goals.value, "sourceUrl"))!} target="_blank" rel="noopener noreferrer">Goals up next: {num(field(goals.value, "nextCount")) ?? 0} · Goals blocked: {num(field(goals.value, "blockedCount")) ?? 0}<span className="visually-hidden"> on the goals board (opens in a new tab)</span></a> : null}
               </p>
             ) : null}
           </Panel>
