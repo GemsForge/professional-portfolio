@@ -13,8 +13,6 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
   ]),
-
-  },
   {
     // Case studies (#132) and site pages (#255) are rendered to standalone
     // static HTML at build time, never mounted by the Next router, so
