@@ -9,7 +9,7 @@
  * ("gf-site-theme") as html[data-visitor-theme] before first paint, outside the
  * Studio only, and adds a small "Theme" select under the footer navigation.
  * The ids and labels copy SITE_THEMES in lib/site-theme.ts;
- * tests/theme-toggle.test.mjs checks they agree. Without JavaScript the picker
+ * tests/site-theme.test.mjs checks they agree. Without JavaScript the picker
  * never appears and the page stays Forest.
  */
 (function () {
@@ -48,7 +48,7 @@
     return chosen === "light" || chosen === "dark" ? chosen : "system";
   }
 
-  /** Copy of nextMode in lib/theme-mode.mts (system → opposite of OS → same as OS → system); tests/theme-toggle.test.mjs checks they agree. */
+  /** Copy of nextMode in lib/theme-mode.mts (system → opposite of OS → same as OS → system); tests/site-theme.test.mjs checks they agree. */
   function nextMode() {
     var opposite = media.matches ? "light" : "dark";
     var matching = media.matches ? "dark" : "light";
