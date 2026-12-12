@@ -266,6 +266,18 @@ export async function loadTasks(fetcher: Fetcher, budget: Budget, env: SourceEnv
  */
 export interface GitHubProgress {
   open?: Record<string, number>;
+  /**
+   * Budget-aware runs (#343). `projectIds`: each repository's GitHub Project id as resolved
+   * (`""` when it has none), with when it was resolved, saved so later runs skip the lookup.
+   * `countedRepos`: repositories whose Project was read in full this run, so their `counts` replace the saved ones.
+   * `readRepos`: repositories whose merged and open pull requests were read in full this run.
+   * `cursor`: where the next run starts reading pull requests. `stopped`: the run reached its request budget.
+   */
+  projectIds?: Record<string, { id: string; at: string }>;
+  countedRepos?: string[];
+  readRepos?: string[];
+  cursor?: number;
+  stopped?: boolean;
   counts: Record<string, Record<string, number>>;
   unreadable: Record<string, string>;
   merges: { at: string; title: string; url: string; repo: string }[];
@@ -274,13 +286,38 @@ export interface GitHubProgress {
 
 const ITEMS_QUERY = "query($id:ID!,$after:String){node(id:$id){... on ProjectV2{items(first:100,after:$after){pageInfo{hasNextPage endCursor}nodes{fieldValues(first:20){nodes{... on ProjectV2ItemFieldSingleSelectValue{name field{... on ProjectV2FieldCommon{name}}}}}content{... on Issue{repository{nameWithOwner}} ... on PullRequest{repository{nameWithOwner}}}}}}}}";
 
+/** How long a looked-up Project id (or "no Project") is reused before it is looked up again (#343). */
+export const PROJECT_ID_MAX_AGE_MS = 86_400_000;
+
 /**
  * Reads GitHub Project V2 Status counts for each mapped repository, merged
  * pull requests since `sinceDay` (YYYY-MM-DD), and the open pull request count. One unreadable repository is
  * recorded and skipped; it never hides the others.
+ *
+ * Budget-aware (#343): with nine or more repositories one run cannot read everything inside the
+ * Workers Free limit, so it no longer throws at the limit. It reuses `saved.projectIds` (looked up
+ * again after a day), reads whole Projects, then pull requests repository by repository from
+ * `saved.cursor`, and stops cleanly when the budget runs out. A Project or repository cut off
+ * part-way is left out of `countedRepos` / `readRepos`, so the caller keeps its last good values.
  */
-export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEnv, config: DashboardConfig, sinceDay: string): Promise<GitHubProgress> {
-  const progress: GitHubProgress = { counts: {}, unreadable: {}, merges: [], partialRepos: [], open: {} };
+export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEnv, config: DashboardConfig, sinceDay: string,
+  saved: { projectIds?: Record<string, { id: string; at: string }>; cursor?: number; now?: Date } = {}): Promise<GitHubProgress> {
+  const now = saved.now ?? new Date();
+  const projectIds: Record<string, { id: string; at: string }> = { ...(saved.projectIds ?? {}) };
+  // A run that stops before its pull request reads keeps the saved cursor, so the same repositories are not read first again.
+  const progress: GitHubProgress = { counts: {}, unreadable: {}, merges: [], partialRepos: [], open: {}, projectIds, countedRepos: [], readRepos: [], cursor: saved.cursor ?? 0, stopped: false };
+  try {
+    await readGitHub(fetcher, budget, env, config, sinceDay, saved.cursor ?? 0, now, progress);
+  } catch (error) {
+    if (!(error instanceof BudgetExceeded)) throw error;
+    progress.stopped = true;
+  }
+  return progress;
+}
+
+/** The body of {@link loadGitHub}; throws {@link BudgetExceeded} at the limit, which the caller turns into `stopped`. */
+async function readGitHub(fetcher: Fetcher, budget: Budget, env: SourceEnv, config: DashboardConfig, sinceDay: string, cursor: number, now: Date, progress: GitHubProgress) {
+  const projectIds = progress.projectIds!;
   const repos = config.projects.filter((row) => row.GitHubRepo);
   const graphql = async (token: string | undefined, query: string, variables: Record<string, unknown>) =>
     (await jsonRequest(fetcher, budget, "https://api.github.com/graphql", token, { method: "POST", body: { query, variables }, headers: { Accept: "application/vnd.github+json" } })).data as unknown;
@@ -292,6 +329,12 @@ export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEn
     const [owner, name] = repo.split("/");
     const token = githubToken(env, owner);
     const ref = row.GitHubProjectId.trim();
+    // A saved lookup (#343) stands for a day; "" means the repository had no Project.
+    const known = projectIds[repo];
+    if (!/^PVT_/.test(ref) && known && now.getTime() - Date.parse(known.at) < PROJECT_ID_MAX_AGE_MS) {
+      if (known.id) projectFor[repo] = known.id;
+      continue;
+    }
     try {
       if (/^PVT_/.test(ref)) { projectFor[repo] = ref; continue; }
       if (/^\d+$/.test(ref)) {
@@ -299,12 +342,14 @@ export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEn
         const id = pick(data, "repositoryOwner", "projectV2", "id");
         if (typeof id !== "string") throw new Error(`GitHub Project ${ref} is inaccessible for ${repo}.`);
         projectFor[repo] = id;
+        projectIds[repo] = { id, at: now.toISOString() };
         continue;
       }
       const data = await graphql(token, "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){projectsV2(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{id}}}}", { owner, name });
       if (!pick(data, "repository")) throw new Error(`Repository ${repo} is not readable.`);
       const id = pick(data, "repository", "projectsV2", "nodes", 0, "id");
       if (typeof id === "string") projectFor[repo] = id;
+      projectIds[repo] = { id: typeof id === "string" ? id : "", at: now.toISOString() };
     } catch (error) {
       if (error instanceof BudgetExceeded) throw error;
       progress.unreadable[repo] = error instanceof Error ? error.message : String(error);
@@ -333,9 +378,14 @@ export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEn
       } while (after);
     } catch (error) {
       if (error instanceof BudgetExceeded) throw error;
-      for (const [repo, project] of Object.entries(projectFor)) if (project === id) progress.unreadable[repo] = error instanceof Error ? error.message : String(error);
+      for (const [repo, project] of Object.entries(projectFor)) if (project === id) {
+        progress.unreadable[repo] = error instanceof Error ? error.message : String(error);
+        // A saved id may be out of date; look it up again next run (#343).
+        delete projectIds[repo];
+      }
       continue;
     }
+    for (const [repo, project] of Object.entries(projectFor)) if (project === id) progress.countedRepos!.push(repo);
     for (const [repo, stages] of Object.entries(counts)) {
       progress.counts[repo] ??= {};
       for (const [stage, count] of Object.entries(stages)) progress.counts[repo][stage] = (progress.counts[repo][stage] ?? 0) + count;
@@ -343,8 +393,14 @@ export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEn
   }
 
   const since = Date.parse(`${sinceDay}T00:00:00Z`) - 86_400_000;
-  for (const repo of new Set(repos.map((row) => row.GitHubRepo))) {
+  // Pull requests round-robin from the saved cursor (#343), so every repository gets its turn.
+  const unique = [...new Set(repos.map((row) => row.GitHubRepo))];
+  const start = unique.length ? cursor % unique.length : 0;
+  const order = [...unique.slice(start), ...unique.slice(0, start)];
+  for (const [step, repo] of order.entries()) {
+    progress.cursor = (start + step) % unique.length;
     let complete = false;
+    const mergesBefore = progress.merges.length;
     try {
       for (let page = 1; page <= 3; page += 1) {
         const pulls = await jsonRequest(fetcher, budget, `https://api.github.com/repos/${repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${page}`, githubToken(env, repo.split("/")[0]), { headers: { Accept: "application/vnd.github+json" } }) as unknown as { merged_at: string | null; title: string; html_url: string; updated_at: string }[];
@@ -352,7 +408,8 @@ export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEn
         if (pulls.length < 100 || Date.parse(pulls[pulls.length - 1].updated_at) < since) { complete = true; break; }
       }
     } catch (error) {
-      if (error instanceof BudgetExceeded) throw error;
+      // A repository cut off at the limit keeps its saved pull requests: drop this run's part.
+      if (error instanceof BudgetExceeded) { progress.merges.length = mergesBefore; throw error; }
     }
     if (!complete) progress.partialRepos.push(repo);
     // Open pull requests (#269): one request per repository. A failed read leaves no count.
@@ -360,10 +417,15 @@ export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEn
       const open = await jsonRequest(fetcher, budget, `https://api.github.com/repos/${repo}/pulls?state=open&per_page=100`, githubToken(env, repo.split("/")[0]), { headers: { Accept: "application/vnd.github+json" } }) as unknown;
       if (Array.isArray(open)) progress.open![repo] = open.length;
     } catch (error) {
-      if (error instanceof BudgetExceeded) throw error;
+      if (error instanceof BudgetExceeded) {
+        progress.merges.length = mergesBefore;
+        if (!complete) progress.partialRepos.pop();
+        throw error;
+      }
     }
+    progress.readRepos!.push(repo);
   }
-  return progress;
+  progress.cursor = 0;
 }
 
 /* ---------- Cloudflare and uptime ---------- */

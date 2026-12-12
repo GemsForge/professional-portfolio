@@ -10,6 +10,13 @@
  * | 0                              | notion     | projects, tasks                |
  * | 1                              | github     | projects (stages, open PRs)    |
  * | 2                              | cloudflare | cloudflare (site health)       |
+ * | 3                              | progress   | goals (milestones), devtime    |
+ *
+ * So each group refreshes every 20 minutes. The `progress` group (#343) took goal
+ * milestones, the newest commit day and commit-based hours off the GitHub tick:
+ * with nine mapped repositories the GitHub tick alone used its whole budget, so
+ * those sections never loaded. The GitHub tick itself now stops cleanly at the
+ * budget and carries on from where it stopped on the next run (see `loadGitHub`).
  *
  * When the Google secrets are set (#212), the Cloudflare tick also reads the
  * configuration Sheet (3 requests) and saves it, and any tick reads it when
@@ -43,10 +50,10 @@ import {
 
 /** The one production cron. */
 export const REFRESH_CRON = "*/5 * * * *";
-export const REFRESH_GROUPS = ["notion", "github", "cloudflare"] as const;
+export const REFRESH_GROUPS = ["notion", "github", "cloudflare", "progress"] as const;
 export type RefreshGroup = (typeof REFRESH_GROUPS)[number];
 
-/** The group a cron tick runs: minutes 0–4 Notion, 5–9 GitHub, 10–14 Cloudflare, repeating. */
+/** The group a cron tick runs: minutes 0–4 Notion, 5–9 GitHub, 10–14 Cloudflare, 15–19 progress, repeating. */
 export function groupForTime(scheduledTime: number): RefreshGroup {
   return REFRESH_GROUPS[Math.floor(new Date(scheduledTime).getUTCMinutes() / 5) % REFRESH_GROUPS.length];
 }
@@ -57,7 +64,10 @@ interface WorkerState {
   milestones?: Record<string, MilestoneProgress>;
   /** Newest commit day across mapped repositories (#300), for the Time Log behind check. */
   lastCommitDay?: string;
-  /** `staleRepos`: repositories showing counts kept from an earlier run because this one could not read them. */
+  /**
+   * `staleRepos`: repositories showing counts kept from an earlier run because this one could not read them.
+   * `projectIds` and `cursor` (#343) carry the GitHub tick across runs that stop at the request budget.
+   */
   github?: GitHubProgress & { error: string | null; staleRepos?: string[] };
   /** Saved Worker schedules per account (#336), so each tick reads only new, redeployed or old ones. Account IDs stay here, out of the snapshot. */
   crons?: CronCache;
@@ -74,6 +84,30 @@ const readJson = async <T>(bucket: R2Bucket, key: string): Promise<T | null> => 
   const object = await bucket.get(key);
   return object ? (await object.json<T>().catch(() => null)) : null;
 };
+
+/**
+ * Joins one GitHub tick with what earlier ticks saved (#343). Repositories this run read in full
+ * replace their saved counts, merged and open pull requests; the rest keep their last good values,
+ * so a run that stops at the request budget never blanks a project. Unreadable repositories keep
+ * their last counts flagged as out of date (`staleRepos`), as before.
+ */
+export function mergeGitHub(prior: WorkerState["github"], run: GitHubProgress, sinceDay: string): NonNullable<WorkerState["github"]> {
+  const counted = new Set(run.countedRepos ?? []);
+  const read = new Set(run.readRepos ?? []);
+  const counts: GitHubProgress["counts"] = {};
+  for (const [repo, stages] of Object.entries(prior?.counts ?? {})) if (!counted.has(repo)) counts[repo] = stages;
+  Object.assign(counts, run.counts);
+  const unreadable: GitHubProgress["unreadable"] = {};
+  for (const [repo, reason] of Object.entries(prior?.unreadable ?? {})) if (!counted.has(repo) && !read.has(repo)) unreadable[repo] = reason;
+  Object.assign(unreadable, run.unreadable);
+  const staleRepos = Object.keys(run.unreadable).filter((repo) => prior?.counts[repo] && Object.keys(prior.counts[repo]).length && !run.counts[repo]);
+  for (const repo of staleRepos) counts[repo] = prior!.counts[repo];
+  const open = Object.fromEntries(Object.entries(prior?.open ?? {}).filter(([repo]) => !read.has(repo)));
+  Object.assign(open, run.open);
+  const merges = [...(prior?.merges ?? []).filter((merge) => !read.has(merge.repo) && dayKey(new Date(merge.at)) >= sinceDay), ...run.merges];
+  const partialRepos = [...new Set([...(prior?.partialRepos ?? []).filter((repo) => !read.has(repo)), ...run.partialRepos])];
+  return { counts, unreadable, merges, partialRepos, open, projectIds: run.projectIds, cursor: run.cursor, staleRepos, error: null };
+}
 
 /** Projects section value: Notion identity joined with GitHub stage counts and open pull requests (#269), as `loadProjects_` builds it. */
 export function composeProjects(config: DashboardConfig, notion: NotionProject[], github: WorkerState["github"]) {
@@ -234,17 +268,16 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     updates.goals = "value" in goals ? { value: composeGoals(goals.value.rows, state.milestones ?? {}, now, config.status.goalsBoard, goals.value.note) } : goals;
     updates.notionPages = await attempt(() => loadNotionPages(fetcher, budget, env));
   } else if (group === "github") {
-    const github = await attempt(() => loadGitHub(fetcher, budget, env, config, activityDates(now).dates[0]));
-    if ("value" in github) {
-      // A repository unreadable this run keeps its last good counts, flagged as out of date.
-      const staleRepos: string[] = [];
-      for (const repo of Object.keys(github.value.unreadable)) {
-        const prior = state.github?.counts[repo];
-        if (prior && Object.keys(prior).length && !github.value.counts[repo]) { github.value.counts[repo] = prior; staleRepos.push(repo); }
-      }
-      state.github = { ...github.value, staleRepos, error: null };
+    const prior = state.github;
+    const github = await attempt(() => loadGitHub(fetcher, budget, env, config, activityDates(now).dates[0], { projectIds: prior?.projectIds, cursor: prior?.cursor, now }));
+    const empty = "value" in github && github.value.stopped && !github.value.countedRepos?.length && !github.value.readRepos?.length;
+    if ("value" in github && !empty) state.github = mergeGitHub(prior, github.value, activityDates(now).dates[0]);
+    else {
+      const error = "value" in github ? "Refresh stopped at the Workers subrequest limit." : github.error;
+      state.github = { ...(prior ?? { counts: {}, unreadable: {}, merges: [], partialRepos: [], open: {} }), ...("value" in github ? { projectIds: github.value.projectIds } : {}), error };
+      result.errors.github = error;
     }
-    else { state.github = { ...(state.github ?? { counts: {}, unreadable: {}, merges: [], partialRepos: [], open: {} }), error: github.error }; result.errors.github = github.error; }
+  } else if (group === "progress") {
     // Goal milestones (#300): one request each, for the goals saved on the last Notion tick.
     let milestoneError: string | null = null;
     const urls = (state.notion?.goals ?? []).filter((goal) => goal.status === "In progress" && parseMilestone(goal.milestone)).map((goal) => goal.milestone);
@@ -273,9 +306,9 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     if (!config.status.timeLogSheetId) updates.timeLog = { value: null };
     // Hosted projects (#300): every Worker and Pages project per account, joined with this tick's site checks.
     const checked = "value" in updates.cloudflare ? (updates.cloudflare.value as { sites: { hostname: string; worker: string; up: boolean; errors: number | null; deployedAt?: string | null }[] }).sites : [];
-    const accounts = [...config.projects.map((row) => row.CloudflareAccountId), env.CLOUDFLARE_ACCOUNT_ID ?? ""].filter(Boolean);
+    // Accounts carry a label (their first mapped hostname) so a refused account can be named without its id (#343).
     const scripts = new Map<string, WorkerScriptRef[]>();
-    updates.hosted = await attempt(() => loadHosted(fetcher, budget, env, accounts, checked, config.projects, scripts));
+    updates.hosted = await attempt(() => loadHosted(fetcher, budget, env, cronAccounts(config, env), checked, config.projects, scripts));
     // Google sections ride on the Cloudflare tick (D20); a failed token exchange marks them all stale.
     if (google) {
       const access = google;
