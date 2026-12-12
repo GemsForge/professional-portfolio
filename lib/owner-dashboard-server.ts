@@ -18,12 +18,17 @@
  * Signed out answers 401 and a signed-in non-owner 403, with no data.
  * - `POST /api/owner-dashboard/refresh` (#211): owner-only, same-origin; runs one
  *   source group now instead of waiting for the cron.
+ * - `POST /api/owner-dashboard/devices` (#300): the Mac's device sync report,
+ *   authenticated by the owner's `DEVICE_SYNC_TOKEN` bearer token instead of a
+ *   browser sign-in (see `owner-dashboard-devices.ts`). The GET above returns
+ *   the last report as `devices`.
  */
 import { MESSENGER_URL, OWNER_DASHBOARD_API, validateSnapshot, type LeadsValue, type Section } from "./owner-dashboard.ts";
 import { STATUS_LABELS } from "./inquiry-content.ts";
 import { openConversations } from "./messenger-server.ts";
 import { isOwner } from "./media-server.ts";
 import { SNAPSHOT_KEY } from "./owner-dashboard-keys.ts";
+import { DEVICE_SYNC_API, deviceIngestRequest, loadDevices, type DeviceEnv } from "./owner-dashboard-devices.ts";
 import { REFRESH_GROUPS, refreshGroup, type RefreshEnv } from "./owner-dashboard-refresh.ts";
 
 export { SNAPSHOT_KEY };
@@ -32,7 +37,7 @@ const PRIVATE_HEADERS = { "Cache-Control": "private, no-store", "X-Robots-Tag": 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: PRIVATE_HEADERS });
 
 /** Dashboard API settings: the refresh ones plus the inquiries database for Leads (#269). */
-export interface OwnerDashboardEnv extends RefreshEnv { INQUIRIES_DB?: D1Database }
+export interface OwnerDashboardEnv extends RefreshEnv, DeviceEnv { INQUIRIES_DB?: D1Database }
 
 /**
  * Live Leads section (#269). A missing database reads as "Not configured"
@@ -69,6 +74,8 @@ async function refreshRequest(request: Request, url: URL, env: OwnerDashboardEnv
 }
 
 export async function ownerDashboardRequest(request: Request, env: OwnerDashboardEnv, now = new Date()): Promise<Response> {
+  // The Mac's reporter has no browser sign-in; its route checks the device token instead (#300).
+  if (new URL(request.url).pathname === DEVICE_SYNC_API) return deviceIngestRequest(request, env, now);
   if (!isOwner(request)) {
     return json({ error: "Only the portfolio owner can view the dashboard." }, request.headers.get("oai-authenticated-user-id") ? 403 : 401);
   }
@@ -79,9 +86,10 @@ export async function ownerDashboardRequest(request: Request, env: OwnerDashboar
   if (!env.BUCKET) return json({ error: "Dashboard storage is unavailable." }, 503);
   const object = await env.BUCKET.get(SNAPSHOT_KEY);
   const leads = await loadLeads(env, now);
-  if (!object) return json({ snapshot: null, leads });
+  const devices = await loadDevices(env.BUCKET);
+  if (!object) return json({ snapshot: null, leads, devices });
   const raw = await object.json<unknown>().catch(() => undefined);
   const check = validateSnapshot(raw);
   if (!check.ok) return json({ error: `The stored dashboard snapshot is not readable: ${check.error}` }, 502);
-  return json({ snapshot: check.snapshot, leads });
+  return json({ snapshot: check.snapshot, leads, devices });
 }

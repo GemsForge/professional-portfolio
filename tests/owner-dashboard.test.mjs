@@ -82,7 +82,7 @@ test('the dashboard is an owner studio route and its API answers no data to anyo
 });
 
 test('before the first refresh the API says so, and an unreadable snapshot is an error, not zeros', async () => {
-  assert.deepEqual(await (await call({ BUCKET: new Bucket() })).json(), { snapshot: null, leads: { value: null, updatedAt: null, error: 'Not configured' } });
+  assert.deepEqual(await (await call({ BUCKET: new Bucket() })).json(), { snapshot: null, leads: { value: null, updatedAt: null, error: 'Not configured' }, devices: { value: null, updatedAt: null, error: 'Not set up' } });
   assert.equal((await call({})).status, 503);
   const broken = await call({ BUCKET: new Bucket({ [SNAPSHOT_KEY]: JSON.stringify({ refreshedAt: 'soon', sections: {} }) }) });
   assert.equal(broken.status, 502);
@@ -132,7 +132,7 @@ test('the Today line lists at most five items, most urgent first', () => {
 
 test('KPI cards show value, freshness, status, and source; a failed source keeps its last value', () => {
   const cards = kpiCards(snapshot());
-  assert.deepEqual(cards.map((card) => card.label), ['Active projects', 'Tasks due · 7 days', 'Mail follow-ups', 'Hosted sites', 'Site errors']);
+  assert.deepEqual(cards.map((card) => card.label), ['Active projects', 'Tasks due', 'Mail follow-ups', 'Hosted sites', 'Site errors']);
   for (const card of cards) {
     assert.ok(card.freshness && card.chip.text && card.sourceUrl?.startsWith('https://'), card.label);
   }
@@ -264,7 +264,7 @@ test('the dashboard keeps its status in the top bar and reference panels in a si
   const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
   const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
   assert.match(component, /actionsSlot \? createPortal\(statusLine, actionsSlot\) : statusLine/);
-  assert.match(component, /"ws-grid ws-grid-aside dash-layout"/, "the layout keeps its grid classes (plus dash-fit when it fits the viewport)");
+  assert.match(component, /className="ws-grid ws-grid-aside dash-layout"/);
   const aside = component.slice(component.indexOf('className="dash-aside"'));
   assert.match(aside, /id="dash-sites"[\s\S]*id="dash-folders"/, 'Site health and Work folders sit in the side panel');
   // The side-panel areas must come after the .ws-grid breakpoints, which would otherwise reorder them.

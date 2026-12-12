@@ -1,4 +1,4 @@
-# Owner dashboard Worker refresh (#211, #212, #269)
+# Owner dashboard Worker refresh (#211, #212, #269, #300)
 
 The studio dashboard (`/admin/dashboard`) shows one snapshot,
 `owner/dashboard/snapshot.json` in R2. The Worker is its only writer: it
@@ -192,44 +192,142 @@ How it runs (`lib/owner-dashboard-google.ts`):
 - To revoke access: myaccount.google.com › Security › Third-party
   connections › GemsForge Owner Dashboard › Delete all connections.
 
-## Hours from the Time Log (#298)
+## Status panels (#300)
 
-The Hours panel shows weekly work hours from the GemsForge Time Log Sheet
-(Drive › Development Utility). It is off until you name the Sheet.
+Six more sections ride on the existing ticks, inside the same 45-request
+budget. A section that runs over the budget keeps its last good value with
+"Refresh stopped at the Workers subrequest limit." A section that has never
+been written shows "not set up" on its panel, never a zero: its chip reads
+"Not set up" (not "0 hosted", "0 projects" or "0 recent") and its note "…is
+not set up yet". A failed section with no saved value reads "Unavailable";
+a zero count shows only when the source was read and really has none. The header counts it only once
+it has failed, so older snapshots don't report six sources needing attention.
 
-It leads the main column's top row, beside Next up and Projects in motion: an
-8-week column chart first, then this week's hours by project as chips.
+| Section | Tick | Requests | Source |
+| --- | --- | --- | --- |
+| `goals` | Notion, then GitHub | Notion: 1 per 100 goals + 1 per In progress goal without a milestone + 1 write per changed goal. GitHub: 1 per milestone | Notion "GemsForge Goals" and GitHub milestones |
+| `notionPages` | Notion | 1 | Notion search (100 most recently edited pages; kept if the owner edited them last) |
+| `devtime` | Google (Cloudflare tick) when `TimeLogSheetId` is set, else GitHub | 1, or 1 per mapped repository (up to 3 when a repository has more than 100 commits in 30 days) | Time Log Sheet, or commit timestamps (bot commits left out) |
+| `hosted` | Cloudflare | 2 per account | Workers scripts and Pages projects |
+| `drive` | Google (Cloudflare tick) | 1 | Drive files ordered by "modified by me" |
+| `recaps` | Google (Cloudflare tick) | 3 (list + two batches of 50) | Sent Gmail headers |
 
-The whole dashboard fits the screen on desktops (at least 1280 px wide): the
-panel area takes the height left under the summary cards and each panel scrolls
-inside itself, heading pinned. Narrower or shorter screens scroll the page as
-before. To make room, the title and lead share a line, each summary card puts its
-number beside its detail, and the refresh status in the top bar stays on one line
-(cut short with its full text on hover), so the bar never wraps.
+Settings tab keys (all optional):
 
-Turning it on (owner, once):
+- `GoalsSource`: the goals data source ID. Default: "GemsForge Goals"
+  (`44e4b010-fc9d-4cd0-870f-469f0b92afde`).
+- `GoalsBoardLink`: the board the panel footer links to.
+- `TimeLogSheetId`: the "GemsForge Time Log" Sheet ID (the part of its URL
+  after `/d/`). Without it, dev time is estimated from commits.
 
-1. Add a row to the configuration Sheet's `Settings` tab: Key
-   `TimeLogSheetId`, Value the part of the Time Log's URL after `/d/`.
-2. Nothing else: the Worker reads it with the same read-only Google grant
-   (`spreadsheets.readonly`), so there is no new secret or scope. The next
-   Cloudflare tick (or "Refresh now") fills the panel.
+**Goals.** Every goal with Status "In progress" is shown, with no cap. For
+each one the panel shows its name, Scope, a progress bar, Next step and the
+days since its row was last edited. A goal idle for 14 days or more is
+marked Stalled. Progress is closed ÷ total issues in the goal's
+"GitHub milestone" (pull requests excluded, up to 100 issues), read on the
+GitHub tick. When that field is empty or links to a GitHub Project instead
+of a milestone, progress comes from the page's to-do checklist. With neither,
+no progress is shown (never 0%). Next step is the milestone's oldest open
+issue. The Notion tick writes Progress and Next step back to the row, only
+when they changed. **This needs a Notion token with update access to the
+Goals database**; with a read-only token the panel still loads and says the
+write-back failed. A write-back counts as an edit in Notion, so it resets
+the idle days. That only happens when progress or the next step really
+moved. The footer counts goals in Next and Blocked and links to the board.
 
-How it runs (`loadHours` in `lib/owner-dashboard-google.ts`):
+**Dev time.** The owner's "GemsForge Time Log" Sheet already estimates hours
+from commits, Claude sessions and sent mail with the same invoice hours
+standard (60-minute gap, 15-minute lead-in). When `TimeLogSheetId` is set, the panel sums its `Blocks` tab
+(`Date`, `Est. hours`, `Project`) per project for this week (from Monday,
+New York time) and the last 30 days. Without it, the GitHub tick estimates
+from each mapped repository's commits in the last 30 days (up to 300 per
+repository, bot commits left out), using the invoice hours standard: commits
+under 60 minutes apart are one session, and each session gets a 15-minute
+lead-in.
+The panel, titled **Hours per project**, names which source it used. It sits
+directly above Recent progress (whose activity grid is unchanged) and
+follows its project filter: picking a project highlights that project's
+hours row. On wider screens Projects in motion fills the left column and Hours sits above Recent progress on the right.
 
-- On the Cloudflare tick, one batch read of the tabs `Blocks` (hours estimated
-  from activity by the work recap) and `Manual log` (hours you log by hand).
-  A Time Log without a `Manual log` tab is read again with `Blocks` alone (a
-  second request).
-- Each tab's header is the first row whose first cell is `Date`, so the
-  title and subtitle rows above it are skipped. Rows without a `YYYY-MM-DD`
-  date are ignored. Blocks use `Est. hours` and `Project`; the Manual log uses
-  `Hours` (or End minus Start when it is blank), `Client / project` and
-  `Billable?`.
-- The section keeps the last 8 Monday-start weeks in New York time, this
-  week's hours by project, and this week's billable hand-logged hours.
-  Estimated and hand-logged hours are always shown apart, never added.
-- Without `TimeLogSheetId` nothing is read and the panel says "Not set up";
-  it does not count as a source needing attention. A failed read keeps the
-  last good hours with a stale note, like every other section.
+**Scrolling.** Goals and Next up show their first two items (goals, or
+days) and scroll the rest inside the card, so every card keeps a steady
+height. A scrolling list is focusable so it can be scrolled by keyboard.
 
+**Layout.** The main column is a two-column grid with no gaps: Goals
+beside Next up (the combined agenda); Hosted projects (full width);
+Projects in motion in the left column spanning two rows, with Hours per
+project directly above Recent progress in the right column (one column on
+phones).
+Cards in a row stretch to the tallest one.
+
+**Hosted projects.** Every Worker script and Pages project on each mapped
+Cloudflare account (`CloudflareAccountId` in the Projects tab, else
+`CLOUDFLARE_ACCOUNT_ID`). Type is API when the name contains `api` as a
+word, else UI. Errors in 24 hours and up or down come from the same tick's
+site checks, so only projects mapped in the Projects tab have them; the rest
+show "—" and "Not checked" rather than a guess. The read-only token needs
+**Workers Scripts: Read** and **Cloudflare Pages: Read**.
+
+**Recent Drive files.** The ten files the owner modified most recently
+directly inside the watched folders (DriveFolders tab rows with Enabled=yes),
+in one request, metadata only. With no watched folder the section says so
+instead of listing all of Drive.
+
+**Recaps.** The latest sent email per project or client with "Recap" in the
+subject. The `gmail.metadata` grant reads headers only and cannot search,
+so the Worker lists the newest 100 sent messages and reads their Subject, To
+and Date headers in two Gmail batch requests of 50 (Gmail rate-limits parts
+of larger batches). A recap older than the last 100
+sent emails is not found. The one-line summary is the subject's text, not
+the body. The project is taken from the subject: in "Aura Logbook recap:
+sync shipped" it is Aura Logbook, with "sync shipped" as the summary. A
+subject such as "Weekly recap" alone uses the recipient's name.
+
+**Next up (Calendar).** Next up and the Calendar are one panel, titled
+Next up, beside Goals. It is an agenda: each day gets a date tile
+(weekday, day number, month; today's is filled in the accent colour), and its
+events show the time first with an accent bar. It lists events from the next 7 days, grouped by
+day, with start and end times (or "All day") and a link to each event. It
+uses the calendar read the Cloudflare tick already makes (now also asking
+for each event's end time and link), so it costs no extra requests. Each day
+also lists the Notion tasks due that day (dashed gold bar, "Due", source and
+status); overdue tasks stay in the Tasks due card.
+
+**Tasks due card.** The card now splits overdue tasks (due before today)
+from those due this week (today to seven days ahead), names the Notion task
+databases in its detail line, and opens a list of every counted task with
+its database, status, due date and link (up to 50).
+
+**Card footers and tags (#300).** Each card's routine "Updated …" note is small text at the card's base; a stale-data warning still shows at the top. In Next up, every item carries a kind tag (Meeting, or the event's category, versus a dashed-outline Task), and Notion statuses are colour-grouped: blocked in red, in progress in amber, not started outlined, done struck through. The Goals footer reads "Goals up next: N · Goals blocked: N" (goals whose Status is Next or Blocked).
+
+**Tasks due (#300).** The card counts the open issues in each In progress goal's GitHub milestone (read on the GitHub tick, up to 25 per milestone) plus the Notion task lists enabled in the NotionTasks tab (Workshop Planning and Content Calendar). Its list groups stories under their goal and tasks under their Notion list; each row names its source (`owner/repo#n` or the list). A story takes its milestone's due date (read from the issue, no extra request), so it counts as overdue or this week like a Notion task; a story whose milestone has no due date says "No due date" and is counted apart. The Goals data source is never read as a task list, even if a NotionTasks row still names it.
+
+**Hosted projects hosts (#300).** Each row shows its host's logo and name (16px SVGs in `public/assets/hosts/`). A Projects row with a `CloudflareWorker` is Cloudflare; otherwise the optional **HostProvider** column on the Projects tab names the host, either by name (`Azure Static Web Apps`, `Google Sites`) or by the CNAME target the hostname points at (`*.azurestaticapps.net`, `ghs.googlehosted.com`). For aura.gemsforge.com set HostProvider to `Azure Static Web Apps`; for dashboard.gemsforge.com set it to `Google Sites`. Those sites get a row with this tick's uptime check; deploys and error counts stay Cloudflare-only.
+
+**Calendar week (#300).** Next up shows a Monday-to-Sunday week in New York time, every day listed (empty days say "Nothing scheduled"), with **Prev** and **Next** buttons. The Cloudflare tick reads last, this and next week's events into `calendar.week`, so the buttons move one week either side of this one. Timed events show start and end times; tasks due that week sit on their day.
+
+## Device sync setup (#300)
+
+The **Device ↔ cloud sync** panel shows what the Mac last reported: git repositories under `~/GitRepositories` with uncommitted files, unpushed commits or commits behind origin; and pending or failed uploads in Google Drive for desktop, iCloud Drive and OneDrive. The Worker can't see the Mac, so `scripts/device-sync-reporter.mjs` sends a report every 15 minutes. A report older than an hour shows as stale.
+
+How it works:
+- The reporter only reads. It runs `git status`, `git fetch --quiet` (turn off with `"fetch": false`) and `git rev-list` per repository. For each cloud folder it finds files changed in the last 7 days (Spotlight) and asks macOS for their upload state (a short Swift check; needs the Xcode command line tools).
+- The report carries repository folder names, branch names and counts. It carries no file names, paths or contents.
+- It POSTs to `POST /api/owner-dashboard/devices` with `Authorization: Bearer <token>`. The Worker compares the token with its `DEVICE_SYNC_TOKEN` secret (at least 32 characters) in constant time. It validates the report and saves it to `owner/dashboard/devices.json`. Without the secret the route answers 503 and stores nothing.
+
+Setup (owner, one time):
+1. Generate a token: `openssl rand -hex 32`. Add it as the Worker secret `DEVICE_SYNC_TOKEN` in staging and production.
+2. Store the same token in the Mac's Keychain: `security add-generic-password -s gemsforge-device-sync -a "$USER" -w`, then paste the token when asked.
+3. Create `~/.config/gemsforge/device-sync.json`:
+   ```json
+   {
+     "endpoint": "https://www.gemsforge.com/api/owner-dashboard/devices",
+     "reposRoot": "~/GitRepositories"
+   }
+   ```
+4. Try it: `node scripts/device-sync-reporter.mjs --dry-run` prints the report without sending it.
+5. Schedule it: copy `scripts/com.gemsforge.device-sync.plist` to `~/Library/LaunchAgents/`. Replace `NODE_PATH` (from `which node`) and `REPO_PATH`, then run `launchctl load ~/Library/LaunchAgents/com.gemsforge.device-sync.plist`. Logs go to `/tmp/gemsforge-device-sync.log`.
+
+**Time Log behind (#300).** The same panel shows whether the business log, the "GemsForge Time Log" Sheet (the Settings tab's Time Log Sheet ID), is behind. The Worker checks it from the cloud, so it shows without the Mac reporter. On each Cloudflare tick it reads the Blocks, Manual log and Weekly tabs in one Sheets request. It takes the newest Date in Blocks and in Manual log, and the "Updated …" note on Weekly. On each GitHub tick it reads the newest commit of each mapped repository (one request each). The row is amber when the newest logged day is older than the newest commit day or more than 2 days old, and red after 7 days. It shows the last logged date, the last commit day and the Weekly note, and links the Sheet. This replaced the Excel workbook check.
+
+**Value tooltips (#300).** Each KPI value, each panel's count chip and each status tag (calendar kind and status, Time Log, repository and sync-client tags) explains how it is worked out on hover, with a help cursor. The same text follows the value as visually hidden text, so screen readers read it too. A value that isn't there ("—", "Not set up", "Unavailable") has no tooltip.

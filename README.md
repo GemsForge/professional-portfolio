@@ -67,7 +67,7 @@ The studio does not write Gmail templates, Canva, or mail signatures.
 
 **Scope: one brand, a reference only.** There is a single Brand kit: the current GemsForge brand. Do not add multiple or per-client brand kits. Saving the kit does not restyle the studio, the public site, or **Templates**: the studio and site use their own CSS, and the client email still reads the fixed palette in `lib/brand-guide.ts`. Applying the kit to the app (studio theme, site colors and fonts, email colors) is planned work that needs new studio settings to choose what the kit drives; until then the kit only feeds its own downloads and the Drive `BRAND.md`.
 
-Run `npm run test:admin` after brand changes; it covers validation, contrast pairs, both downloads, the API, and the Drive update.
+Run `npm test` for the full suite (every `tests/*.test.mjs` file). Run `npm run test:admin` after brand changes; it covers validation, contrast pairs, both downloads, the API, and the Drive update.
 
 ## Client email templates
 
@@ -124,7 +124,7 @@ The Contact page can show a message form, and Gmail messages you label `Messenge
 
 ## Owner dashboard
 
-`/admin/dashboard` is the scan-first owner view (#209): a Today line, five key numbers (active projects, tasks due, mail follow-ups, hosted sites, site errors), then Next up, Projects in motion, Recent progress with a project filter, Leads, Hours (weekly hours from the GemsForge Time Log, #298), Site health, and Work folders. It is read-only and links each number to its source. It reads one snapshot, `owner/dashboard/snapshot.json` in the R2 `BUCKET`, through the owner-only `GET /api/owner-dashboard`. No public route reads that prefix. Until something writes the snapshot, the page says it is waiting for the first refresh. The Worker fills it by reading Notion, GitHub, Cloudflare and Google itself (#211, #212) on a production-only 5-minute rotation once `DASHBOARD_WORKER_REFRESH` is on; setup and the steps to retire the former Apps Script push are in [docs/owner-dashboard-refresh.md](docs/owner-dashboard-refresh.md). A source that failed keeps its last value and shows a stale note, never a zero. The rules are in `lib/owner-dashboard.ts` and tested in `tests/owner-dashboard.test.mjs`.
+`/admin/dashboard` is the scan-first owner view (#209): a Today line, five key numbers (active projects, tasks due, mail follow-ups, hosted sites, site errors), then Next up, Projects in motion, Recent progress with a project filter, Site health, and Work folders. It is read-only and links each number to its source. It reads one snapshot, `owner/dashboard/snapshot.json` in the R2 `BUCKET`, through the owner-only `GET /api/owner-dashboard`. No public route reads that prefix. Until something writes the snapshot, the page says it is waiting for the first refresh. The Worker fills it by reading Notion, GitHub, Cloudflare and Google itself (#211, #212) on a production-only 5-minute rotation once `DASHBOARD_WORKER_REFRESH` is on; setup and the steps to retire the former Apps Script push are in [docs/owner-dashboard-refresh.md](docs/owner-dashboard-refresh.md). A source that failed keeps its last value and shows a stale note, never a zero. The rules are in `lib/owner-dashboard.ts` and tested in `tests/owner-dashboard.test.mjs`.
 
 ## Image workflow
 

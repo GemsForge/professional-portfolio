@@ -17,6 +17,7 @@
  */
 
 import { dayKey } from "./owner-dashboard.ts";
+import { splitDue } from "./owner-dashboard-status.ts";
 
 /* ---------- Configuration from the Sheet ---------- */
 
@@ -24,6 +25,8 @@ import { dayKey } from "./owner-dashboard.ts";
 export interface ProjectRow {
   NotionPageId: string; GitHubRepo: string; GitHubProjectId: string;
   ProductionHostname: string; CloudflareWorker: string; CloudflareAccountId: string;
+  /** Where a site without a Cloudflare Worker is hosted (#300): a provider name or its CNAME target. */
+  HostProvider: string;
 }
 /** One enabled NotionTasks tab row. */
 export interface TaskSourceRow {
@@ -52,8 +55,12 @@ export interface DashboardConfig {
   /** Calendars and Drive folders; empty in mappings saved by the former Apps Script push (#210) until the next Sheet read. */
   calendars: CalendarRow[];
   folders: FolderRow[];
-  /** GemsForge Time Log Sheet ID (Settings key `TimeLogSheetId`, #298); empty until the owner sets it. */
-  timeLogSheetId: string;
+  /**
+   * Status panels (#300), from the Sheet's Settings tab: the Goals data
+   * source and board link (defaulting to "GemsForge Goals"), and the
+   * "GemsForge Time Log" Sheet ID (empty: dev time is estimated from commits).
+   */
+  status: { goalsSource: string; goalsBoard: string; timeLogSheetId: string };
 }
 
 const LIMITS = { rows: 200, text: 300 } as const;
@@ -74,6 +81,19 @@ function rowsOf<T>(raw: unknown, fields: readonly string[], name: string): T[] {
 
 const safeLink = (value: unknown) => (typeof value === "string" && /^https:\/\//.test(value) ? value.slice(0, LIMITS.text) : "");
 
+/** Status panel settings (#300); a malformed ID is dropped so the default or the commit fallback applies. */
+function statusSettings(raw: unknown): DashboardConfig["status"] {
+  const value = isRecord(raw) ? raw : {};
+  const text = (key: string) => (typeof value[key] === "string" ? (value[key] as string).trim() : "");
+  const goals = text("goalsSource");
+  const sheet = text("timeLogSheetId");
+  return {
+    goalsSource: /^[0-9a-f-]{32,36}$/i.test(goals) ? goals : "44e4b010-fc9d-4cd0-870f-469f0b92afde",
+    goalsBoard: safeLink(value.goalsBoard) || "https://www.notion.so/11aaeadaba7780629e36f04e9043352c",
+    timeLogSheetId: /^[\w-]{20,100}$/.test(sheet) ? sheet : "",
+  };
+}
+
 /** Validates saved or freshly read mappings; unknown fields are dropped and links must be https. */
 export function validateConfig(raw: unknown): { ok: true; config: DashboardConfig } | { ok: false; error: string } {
   try {
@@ -81,19 +101,17 @@ export function validateConfig(raw: unknown): { ok: true; config: DashboardConfi
     const source = typeof raw.notionProjectSource === "string" ? raw.notionProjectSource.trim() : "";
     if (source && !/^[0-9a-f-]{32,36}$/i.test(source)) throw new Error("notionProjectSource is not a Notion ID.");
     const links = isRecord(raw.sourceLinks) ? raw.sourceLinks : {};
-    const timeLog = typeof raw.timeLogSheetId === "string" ? raw.timeLogSheetId.trim() : "";
-    if (timeLog && !/^[A-Za-z0-9_-]{20,100}$/.test(timeLog)) throw new Error("timeLogSheetId is not a Google Sheet ID.");
     return {
       ok: true,
       config: {
         notionProjectSource: source,
         sourceLinks: { projects: safeLink(links.projects), tasks: safeLink(links.tasks), cloudflare: safeLink(links.cloudflare) || "https://dash.cloudflare.com/" },
-        projects: rowsOf<ProjectRow>(raw.projects, ["NotionPageId", "GitHubRepo", "GitHubProjectId", "ProductionHostname", "CloudflareWorker", "CloudflareAccountId"], "projects"),
+        projects: rowsOf<ProjectRow>(raw.projects, ["NotionPageId", "GitHubRepo", "GitHubProjectId", "ProductionHostname", "CloudflareWorker", "CloudflareAccountId", "HostProvider"], "projects"),
         taskSources: rowsOf<TaskSourceRow>(raw.taskSources, ["DataSourceId", "Label", "AssigneeProperty", "StatusProperty", "DueProperty", "TitleProperty", "DoneStatuses"], "taskSources"),
         highlights: rowsOf<HighlightRow>(raw.highlights, ["Date", "Title", "Category", "URL", "Pinned"], "highlights"),
         calendars: rowsOf<CalendarRow>(raw.calendars, ["CalendarId", "Label"], "calendars"),
         folders: rowsOf<FolderRow>(raw.folders, ["FolderId", "Label"], "folders"),
-        timeLogSheetId: timeLog,
+        status: statusSettings(raw.status),
       },
     };
   } catch (error) {
@@ -190,15 +208,21 @@ export async function loadNotionProjects(fetcher: Fetcher, budget: Budget, env: 
 /** Completed task, kept for the activity feed. */
 export interface CompletedTask { id: string; title: string; at: string; url: string }
 
-/** Reproduces the My Tasks set for the owner: open tasks due within 7 days (overdue included) and completed ones. */
+/** Notion IDs compared without dashes or case. */
+const sameNotionId = (a: string, b: string) => a.replace(/-/g, "").toLowerCase() === b.replace(/-/g, "").toLowerCase();
+
+/**
+ * Reproduces the My Tasks set for the owner: open tasks due within 7 days (overdue included) and completed ones.
+ * The Goals board is never read as a task list (#300), even if a NotionTasks row still names it.
+ */
 export async function loadTasks(fetcher: Fetcher, budget: Budget, env: SourceEnv, config: DashboardConfig, now: Date) {
-  if (!config.taskSources.length) throw new Error("Configure the Notion My Tasks source databases.");
+  const taskSources = config.taskSources.filter((source) => !sameNotionId(source.DataSourceId, config.status.goalsSource));
+  if (!taskSources.length) throw new Error("Configure the Notion My Tasks source databases.");
   const userId = env.NOTION_USER_ID;
   if (!userId) throw new Error("Set NOTION_USER_ID for the My Tasks assignee.");
-  const nextWeek = now.getTime() + 7 * 86_400_000;
   const found: { id: string; title: string; status: string; due: string; url: string; source: string }[] = [];
   const completed: CompletedTask[] = [];
-  for (const source of config.taskSources) {
+  for (const source of taskSources) {
     const done = (source.DoneStatuses ? source.DoneStatuses.split(",") : ["done", "complete", "completed"]).map((value) => value.trim().toLowerCase()).filter(Boolean);
     for (const row of await notionRows(fetcher, budget, env, source.DataSourceId, 500)) {
       const props = row.properties ?? {};
@@ -212,10 +236,16 @@ export async function loadTasks(fetcher: Fetcher, budget: Budget, env: SourceEnv
       found.push({ id: row.id, title, status, due, url: row.url, source: source.Label || "Notion" });
     }
   }
-  found.sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999"));
-  const soon = found.filter((task) => task.due && Date.parse(task.due) <= nextWeek);
+  // #300: overdue and this week are counted apart, every counted task is kept for the card's list, and the sources are named.
+  const { overdue, week } = splitDue(found, now);
+  const counted = [...overdue, ...week];
   return {
-    value: { dueCount: soon.length, tasks: soon.slice(0, 8), completed: completed.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 10), sourceUrl: config.sourceLinks.tasks },
+    value: {
+      dueCount: counted.length, overdueCount: overdue.length, weekCount: week.length,
+      sources: taskSources.map((source) => source.Label || "Notion"),
+      tasks: counted.slice(0, 8), dueTasks: counted.slice(0, 50),
+      completed: completed.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 10), sourceUrl: config.sourceLinks.tasks,
+    },
     completed: completed.slice(0, 100),
   };
 }
