@@ -21,6 +21,7 @@ documents. Apply the checklist to React, SwiftUI, and hybrid native/web work.
 - Keyboard users can skip repeated navigation and reach main content.
 - Respect reduced-motion preferences and avoid animation that blocks operation or causes disorientation.
 - Never disable zoom or rely on precise pointer movement.
+- Links that open an overlay keep link keyboard behaviour: Enter activates them and Space scrolls the page, as browsers define for links. Don't flag a missing Space key on these as a defect, and don't turn them into buttons just to add it. Example: the home page story highlights are `<a href>` links that open the story viewer (#282). As links they keep "open in new tab" and work without JavaScript; buttons would lose both. Focus must still move into the overlay when it opens and return to the link when it closes.
 
 ## Responsive behavior
 
