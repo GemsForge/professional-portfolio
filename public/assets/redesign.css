@@ -28,16 +28,7 @@ body.rd :focus-visible{outline:3px solid var(--rd-gold-ink);outline-offset:3px}
 /* The story hero is dark in both themes, so its focus ring uses the light gold (>=3:1, WCAG 1.4.11). */
 body.rd .rd-hero :focus-visible{outline-color:#e3c48a}
 
-/* Shared top bar: the same handle and avatar ring as the profile page. */
-body.rd header{position:sticky;top:0;z-index:10;border-bottom:1px solid var(--rd-line);background:color-mix(in srgb,var(--rd-surface) 90%,transparent);backdrop-filter:blur(12px)}
-.rd-topbar{max-width:1180px;margin:0 auto;padding:10px 40px;display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
-.rd-handle{display:inline-flex;align-items:center;gap:10px;min-height:44px;text-decoration:none;font:700 17px var(--rd-display);letter-spacing:-.01em}
 /* Size and ring come from .avatar-36.avatar-ring (#290). */
-.rd-handle img{--avatar-ring-gap:var(--rd-surface);--avatar-ring:var(--rd-gold)}
-.rd-links{display:flex;flex-wrap:wrap;gap:2px}
-.rd-links a{display:inline-flex;align-items:center;min-height:44px;padding:0 13px;border-radius:999px;font-size:15px;font-weight:500;color:var(--rd-muted);text-decoration:none}
-.rd-links a:hover{color:var(--rd-ink);background:var(--rd-sage-soft)}
-.rd-links a[aria-current="page"]{color:var(--rd-ink);background:var(--rd-sage-soft);font-weight:600}
 
 /* site.css pads every <section> by 80px; redesigned sections set their own spacing. */
 body.rd .rd-featured,body.rd .rd-hero,body.rd .rd-story,body.rd .rd-grid-section{padding:0}
@@ -220,12 +211,8 @@ body.rd .about-hero h1{font-size:clamp(40px,5.5vw,72px)}
 /* Contact card. */
 body.rd .contact-inner{border-color:var(--rd-line);border-radius:var(--radius-card);background:var(--rd-surface)}
 
-/* Footer. */
-body.rd .footer{border-top:1px solid var(--rd-line);background:var(--rd-surface)}
-body.rd .footer a:hover{color:var(--rd-ink);text-decoration:underline}
 
 @media (max-width:900px){
-  .rd-topbar{padding:8px 25px}
   .rd-featured,.rd-hero-grid{grid-template-columns:1fr}
   .rd-phones{min-height:350px}
   body.rd .projects.rd-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -240,11 +227,6 @@ body.rd .footer a:hover{color:var(--rd-ink);text-decoration:underline}
   body.rd .case-nav a.is-current{border-bottom-color:var(--rd-gold-ink)}
 }
 @media (max-width:650px){
-  .rd-topbar{padding:6px 16px}
-  .rd-handle span{display:none}
-  /* The avatar already links home, so phones drop the text link and keep the bar on one row. */
-  .rd-links a[href="/"]{display:none}
-  .rd-links a{padding:0 9px;font-size:14px}
   .rd-intro{grid-template-columns:1fr;padding-top:36px}
   .rd-featured-copy{padding:30px 22px}
   .rd-phones{min-height:300px}

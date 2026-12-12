@@ -283,7 +283,7 @@ test('every studio page shares the GemsForge Studio top bar with the portfolio l
   assert.match(workspace, /import "@\/components\/studio-shell\.css";/);
   // Manage Project Assets uses the studio app frame instead of the site header, card and footer.
   assert.match(manager, /<div class="studio-page studio-app">\s*<!--STUDIO_TOPBAR-->\s*<div class="studio-body">/);
-  assert.doesNotMatch(manager, /class="sp-topbar"|creator-footer|class="page-wrap"/);
+  assert.doesNotMatch(manager, /class="site-header"|class="site-footer|class="page-wrap"/);
   assert.match(worker, /\$\{studioNavCss\}\\n\$\{studioShellCss\}/);
   assert.match(worker, /renderStudioTopbar\("project-assets"\)/);
 });

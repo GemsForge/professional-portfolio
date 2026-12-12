@@ -21,14 +21,15 @@ test("every non-profile page gets the redesign shell exactly once", () => {
     assert.match(html, /<body class="[^"]*\brd\b[^"]*">/, `${route} should opt in`);
     assert.equal((html.match(/href="\/assets\/redesign\.css"/g) ?? []).length, 1, `${route} stylesheet count`);
     assert.equal((html.match(/src="\/assets\/projects-redesign\.js"/g) ?? []).length, 1, `${route} script count`);
-    assert.equal((html.match(/class="rd-topbar"/g) ?? []).length, 1, `${route} top bar count`);
+    assert.equal((html.match(/class="site-header"/g) ?? []).length, 1, `${route} top bar count`);
+    assert.match(html, /<footer class="site-footer site-footer-compact">/, `${route} uses the compact SiteFooter (#291)`);
     assert.doesNotMatch(html, /<div class="wrap nav">/, `${route} still has the old header`);
     assert.match(html, /<a href="\/knowledge\/">Dev Wiki<\/a>/, `${route} footer has Dev Wiki`);
     assert.match(html, /<a href="\/admin\/">Admin<\/a>/, `${route} footer has Admin`);
     assert.doesNotMatch(html, /<footer[\s\S]*?Diamond Brown/, `${route} footer brand is GemsForge only`);
   }
   for (const route of PROFILE_ROUTES) {
-    assert.doesNotMatch(pages[route], /redesign\.css|class="rd-topbar"|<body class="rd/, `${route} must keep the profile design`);
+    assert.doesNotMatch(pages[route], /redesign\.css|class="site-footer site-footer-compact"|<body class="rd/, `${route} must keep the profile design`);
   }
   // Every rule is scoped to the opt-in body class or an rd- component class.
   assert.match(css, /^body\.rd\{/m);
@@ -40,7 +41,24 @@ test("the shared top bar marks the active section for each route", () => {
   assert.match(renderTopBar("/about/"), /<a href="\/about\/" aria-current="page">About<\/a>/);
   assert.match(renderTopBar("/contacts/"), /<a href="\/contact\/" aria-current="page">Contact<\/a>/);
   assert.doesNotMatch(renderTopBar("/work/"), /aria-current/);
-  assert.match(renderTopBar("/"), /class="rd-handle" href="\/"[\s\S]*?profile-avatar-320\.jpg/);
+  assert.match(renderTopBar("/"), /class="site-handle" href="\/"[\s\S]*?class="avatar avatar-36 avatar-ring" src="\/assets\/profile-avatar-320\.jpg"/);
+});
+
+test("React, home and static pages share one SiteHeader and SiteFooter (#291)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const header = await readFile(new URL("../components/site-header.tsx", import.meta.url), "utf8");
+  const footer = await readFile(new URL("../components/site-footer.tsx", import.meta.url), "utf8");
+  const home = await readFile(new URL("../components/pages/home.tsx", import.meta.url), "utf8");
+  const top = renderTopBar("/about/");
+  for (const name of ["site-header", "site-header-inner", "site-header-links"]) {
+    assert.match(header, new RegExp(`className="${name}"`));
+    assert.match(home, new RegExp(`className="${name}"`));
+    assert.match(top, new RegExp(`class="${name}"`));
+  }
+  assert.match(header, /className="site-handle"[\s\S]*?avatar avatar-36 avatar-ring/, "React header uses the 36px ringed avatar");
+  assert.match(footer, /<footer className="site-footer">/);
+  assert.match(home, /<footer className="site-footer">/);
+  assert.match(renderFooter(), /<footer class="site-footer site-footer-compact">/);
 });
 
 test("the shared footer has utility links and no primary nav duplicates", () => {
