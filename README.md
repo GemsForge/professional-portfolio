@@ -145,8 +145,8 @@ The public `/knowledge/` page lists document metadata and reuses the existing De
 This is a React and TypeScript project. UI work follows the reusable,
 component-driven workflow documented in
 [`docs/ui-development-workflow.md`](docs/ui-development-workflow.md): route
-entry points live in `app/`, shared primitives in `components/ui/`, reusable
-application patterns in `components/`, stateful browser logic in `hooks/`, and
+entry points live in `app/`, shared components and application patterns in
+`components/`, stateful browser logic in `hooks/`, and
 data/integration code in `lib/`.
 
 Use [`docs/story-and-delivery-workflow.md`](docs/story-and-delivery-workflow.md)

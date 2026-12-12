@@ -6,8 +6,7 @@ Gem Life UI architecture notes.
 ## Boundaries
 
 - `app/` owns route-level pages, document metadata, and application entry points.
-- `components/ui/` owns reusable visual and semantic primitives.
-- `components/` owns shared application patterns and cross-page composition.
+- `components/` owns shared visual primitives, application patterns and cross-page composition. There is no vendored component kit; the shadcn layer was removed in #286 (see `docs/decisions/0001-remove-shadcn.md`).
 - `hooks/` owns reusable client-side state and browser interaction logic.
 - `lib/` owns data access, server integration, validation, and non-visual helpers.
 - `public/` owns files served directly to the browser.
