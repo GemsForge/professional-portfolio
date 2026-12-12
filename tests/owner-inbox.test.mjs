@@ -296,7 +296,7 @@ test('the Messenger is one column of cards that open in place, like the Capital 
   const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
   assert.match(component, /className="msgr-list"/);
   assert.match(component, /className="msgr-head" aria-expanded=\{open\} aria-controls=\{bodyId\}/, 'each card head says whether it is open');
-  assert.match(component, /className="msgr-tabs" role="group"/);
+  assert.match(component, /className="tabs msgr-tabs" role="group"/);
   assert.match(component, /aria-pressed=\{mode === value\}/, 'composer tabs report which one is chosen');
   assert.doesNotMatch(component, /ws-grid-inbox|ws-inspector/, 'no three-column layout');
   assert.doesNotMatch(css, /ws-grid-inbox|\.inbox-item/, 'old inbox styles are gone');

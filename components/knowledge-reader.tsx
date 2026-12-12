@@ -215,7 +215,8 @@ export function KnowledgeReader({ id, publicMode = false }: {
       {tableOfContents.map((entry, index) => <li key={`${page}-${index}`} className={activeContentsTitle === entry.title ? "is-active" : ""} data-level={entry.level}><button type="button" onClick={() => { setActiveContentsTitle(entry.title); navigateToContents(entry.title); }}>{entry.title}</button></li>)}
     </ol>
   </section>;
-  const pageTabList = <div role="tablist" aria-label="Handbook pages" aria-orientation={studio ? "vertical" : undefined}>
+  // Shared Tabs (#289): the Studio reader lists pages as vertical tabs; the public reader shows underline tabs on its band header.
+  const pageTabList = <div role="tablist" className={studio ? "tabs tabs-vertical" : "tabs tabs-on-band"} aria-label="Handbook pages" aria-orientation={studio ? "vertical" : undefined}>
     {pageTabs.map((tab) => <button
       aria-controls="knowledge-page-panel"
       aria-selected={tab.index === page}

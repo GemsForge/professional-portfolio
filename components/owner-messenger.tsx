@@ -353,7 +353,7 @@ export function OwnerMessenger() {
         </ol>
 
         <div className="msgr-composer">
-          <div className="msgr-tabs" role="group" aria-label="What do you want to do?">
+          <div className="tabs msgr-tabs" role="group" aria-label="What do you want to do?">
             {([["reply", "mail", "Reply"], ["template", "doc", "Template"], ["note", "lock", "Private note"], ["next", "flag", "Next action"]] as const).map(([value, icon, label]) => (
               <button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)}><Icon name={icon} /> {label}</button>
             ))}
