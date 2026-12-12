@@ -77,7 +77,8 @@ Local facts for GemsForge/professional-portfolio. Where they differ from the sha
 
 ### QA gate (QA-PP)
 - QA for this repository is addressed as "QA" or "QA-PP" and follows `.github/agents/qa.agent.md`.
-- No merge until QA-PP records explicit approval on the PR, mapping every acceptance criterion to a test or a verification step, with commands, results, run IDs and any limitations. A passing check does not replace QA-PP or human approval.
+- No merge until QA-PP records explicit approval on the PR, mapping every acceptance criterion to a test or a verification step, with commands, results, run IDs and any limitations. A passing check does not replace QA-PP.
+- **Owner decision, 12 Dec 2026 (#315, `docs/decisions/0002-autonomous-story-merges.md`):** this overrides the shared block's human-approval rule for story merges in this repository. Agents start `Ready` stories without waiting, run QA-PP themselves, and merge story PRs into `staging` once CI, commit policy and QA-PP pass. Release PRs into `main`, credentials, secrets, production data and destructive operations still need the owner.
 
 ### Team and automation
 - PO routing: PO-AL owns GemsForge/aura-logbook-api, PO-GF owns GemsForge/GemsForgeAPI, PO-PP owns this repository. A request naming one repository is handled by its PO; a request naming all three, the shared Scrum team or shared workflows is coordinated across PO-AL, PO-GF and PO-PP. Don't change another repository for a local request.
