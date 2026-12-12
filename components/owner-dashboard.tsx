@@ -596,13 +596,15 @@ export function OwnerDashboard() {
             {/* 8-week chart (#298): weekly totals, oldest first. Bars are decoration; each week's hours are in its text (visually hidden but the first and last labels). */}
             {devWeeks.length ? (
               <>
-                <h3 id="dash-devtime-weeks-heading" className="visually-hidden">Hours by week, last {devWeeks.length} weeks</h3>
+                <h3 id="dash-devtime-weeks-heading" className="dash-hours-subhead">Total hours per week · last {devWeeks.length} weeks</h3>
                 <ul className="dash-hours-cols" aria-labelledby="dash-devtime-weeks-heading">
                   {devWeeks.map((row, index) => (
-                    <li key={row.week} title={`Week of ${dateText(row.week)}: ${row.hours} h`}>
+                    // Hover or focus shows the week's hours in a tooltip (owner, 11 Dec 2026); screen readers get the same text below.
+                    <li key={row.week} tabIndex={0}>
+                      <span className="dash-hours-tip" aria-hidden="true">Week of {dateText(row.week)}: {row.hours} h</span>
                       <span className="dash-hours-col" aria-hidden="true"><span style={{ height: `${devPeak ? Math.max(row.hours ? 4 : 0, Math.round((row.hours / devPeak) * 100)) : 0}%` }} /></span>
-                      <span className={index === 0 || index === devWeeks.length - 1 ? "dash-hours-label" : "dash-hours-label visually-hidden"}>{index === devWeeks.length - 1 ? "This week" : dateText(row.week)}</span>
-                      <span className="visually-hidden">: {row.hours} h</span>
+                      <span className={index === 0 || index === devWeeks.length - 1 ? "dash-hours-label" : "dash-hours-label visually-hidden"}>{index === devWeeks.length - 1 ? `This week · ${row.hours} h` : dateText(row.week)}</span>
+                      <span className="visually-hidden">: {row.hours} hours</span>
                     </li>
                   ))}
                 </ul>

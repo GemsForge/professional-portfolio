@@ -358,3 +358,12 @@ test('#298: on desktops the dashboard fits one screen, each column scrolling on 
   assert.match(css, /\.dash-fit>\.dash-grid,\.dash-fit>\.dash-aside\{position:relative;top:auto;height:100%;min-height:0;overflow-y:auto/, 'columns scroll and contain their hidden text');
   assert.match(component, /dash-hours-cols/, 'Hours per project has the 8-week chart');
 });
+
+test('#298: each week of the Hours chart shows its hours on hover and keyboard focus', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
+  assert.match(component, /<li key=\{row\.week\} tabIndex=\{0\}>/, 'every week takes focus');
+  assert.match(component, /className="dash-hours-tip" aria-hidden="true">Week of \{dateText\(row\.week\)\}: \{row\.hours\} h</);
+  assert.match(component, /Total hours per week · last \{devWeeks\.length\} weeks/, 'a visible caption says what the bars are');
+  assert.match(css, /\.dash-hours-cols li:is\(:hover,:focus-visible\) \.dash-hours-tip\{opacity:1\}/);
+});
