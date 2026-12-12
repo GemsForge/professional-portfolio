@@ -7,10 +7,11 @@
  * footer, or max-width wrapper. --studio-topbar-h is the top bar's one-row
  * height; sticky panels offset by it. Colour tokens are in components/studio-nav.css.
  */
-.studio-app{--studio-topbar-h:56px;min-height:100vh;display:flex;flex-direction:column;background:var(--bg)}
+/* 64px matches the public SiteHeader (#291); the Studio bar is its band surface. */
+.studio-app{--studio-topbar-h:64px;min-height:100vh;display:flex;flex-direction:column;background:var(--bg)}
 /* In-page jumps clear the sticky top bar plus a 16px gap; site.css sizes this (90px) for the taller public header.
    Studio targets then need no scroll-margin of their own. */
-html:has(.studio-app){scroll-padding-top:72px}
+html:has(.studio-app){scroll-padding-top:80px}
 @media (max-width:1279px){html:has(.studio-app){scroll-padding-top:118px}}
 .studio-topbar{position:sticky;top:0;z-index:30;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-height:var(--studio-topbar-h);padding:6px 12px 6px 16px;background:var(--studio-forest);color:var(--studio-on)}
 .studio-topbar a{color:inherit}
@@ -34,8 +35,9 @@ html:has(.studio-app){scroll-padding-top:72px}
 /* Portfolio links (lib/site-nav.ts): the owner's way back to the public site, before the theme toggle.
    Below 1280px they take their own slim row; on phones that row scrolls sideways instead of wrapping. */
 .studio-site-links ul{display:flex;align-items:center;gap:2px;margin:0;padding:0;list-style:none}
-.studio-site-links a{display:inline-flex;align-items:center;min-height:40px;padding:0 10px;border-radius:var(--radius-ctl);color:var(--studio-on-muted);font-size:14px;font-weight:600;text-decoration:none;white-space:nowrap}
-.studio-site-links a:hover{background:rgba(255,255,255,.08);color:var(--studio-on)}
+/* Same link style as the SiteHeader (#291): 15px medium, underlined on hover, on the band colours. */
+.studio-site-links a{display:inline-flex;align-items:center;min-height:44px;padding:0 10px;border-radius:var(--radius-ctl);color:var(--studio-on);font-size:15px;font-weight:500;text-decoration:none;text-underline-offset:4px;white-space:nowrap}
+.studio-site-links a:hover{text-decoration:underline}
 /* Static pages: theme.js puts its toggle in this slot (React pages render <ThemeToggle /> in its place). */
 .studio-topbar-theme{display:flex;align-items:center}
 .studio-main{min-width:0;padding:clamp(16px,2vw,28px);background:var(--bg)}
@@ -88,7 +90,7 @@ html:has(.studio-app){scroll-padding-top:72px}
    moves into the Studio menu ("Portfolio site" group, see lib/studio-nav.ts). Page actions keep their own row. */
 @media (max-width:700px){
   .studio-app{--studio-topbar-h:56px}
-  html:has(.studio-app){scroll-padding-top:72px}
+  html:has(.studio-app){scroll-padding-top:80px}
   .studio-topbar-brand span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .studio-topbar .studio-site-links{display:none}
   /* An empty actions slot would otherwise share the row with the breadcrumb and squeeze the tool name. */

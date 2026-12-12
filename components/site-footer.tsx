@@ -11,13 +11,17 @@ import { SiteThemePicker } from "@/components/site-theme-picker";
  * creator-footer treatment used on the homepage. Interactive React pages also
  * get the visitor theme picker (#287) under the links; static pages get the
  * same control from `static-source/assets/theme.js`.
+ *
+ * Shared SiteFooter (#291, Figma 5:276): this is the full variant; static
+ * pages get the compact variant (`site-footer-compact`) from
+ * scripts/site-redesign.mjs. Both use the same classes in site.css.
  */
 export function SiteFooter({ wikiMode = false }: { /** Marks Wiki views that link back to the Portfolio. */ wikiMode?: boolean }) {
   return (
-    <footer className="footer creator-footer">
-      <div className="wrap">
-        <div className="footer-brand">
-          <Image src="/assets/brandmark.png" alt="" width={45} height={45} />
+    <footer className="site-footer">
+      <div className="site-footer-inner">
+        <div className="site-footer-brand">
+          <Image className="avatar avatar-44" src="/assets/brandmark.png" alt="" width={44} height={44} />
           <span>© 2026 Diamond Brown · GemsForge</span>
         </div>
         <nav aria-label="Footer navigation">

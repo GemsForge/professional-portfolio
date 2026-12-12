@@ -40,7 +40,7 @@ test("generated case studies carry catalog content and the shared shell", () => 
     assert.ok(html.includes(`<h1>${project.name}</h1>`), `${project.slug} heading`);
     assert.ok(html.includes(project.preTitle.replace(/&/g, "&amp;")), `${project.slug} pre-title`);
     assert.match(html, /<body class="rd">/);
-    assert.match(html, /<div class="rd-topbar">/);
+    assert.match(html, /<header class="site-header">/);
     assert.equal((html.match(/<header/g) ?? []).length, 1, `${project.slug} renders one header`);
     assert.match(html, new RegExp(`<section data-project-gallery="${project.slug}" hidden(?:="")?></section><nav class="next-project"`));
     assert.match(html, /<script src="\/assets\/gallery\.js" defer(?:="")?><\/script>/);

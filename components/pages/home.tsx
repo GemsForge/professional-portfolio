@@ -56,17 +56,18 @@ function Story({ story, index, total, closeLabel }: { story: HighlightStory; ind
 /** Profile homepage. */
 export function HomePage({ content }: { content: HomeContent }) {
   const header = (
-    <header className="sp-topbar">
-      <nav className="sp-topbar-inner" aria-label="Portfolio navigation">
+    // Shared SiteHeader and SiteFooter classes (#291); the profile hero below carries the photo, so the handle has no avatar here.
+    <header className="site-header">
+      <nav className="site-header-inner" aria-label="Portfolio navigation">
         <Slot name="home:handle" />
-        <div className="sp-topbar-links">{content.topLinks.map((link) => <a key={link.href} href={link.href}>{link.label}</a>)}</div>
+        <div className="site-header-links">{content.topLinks.map((link) => <a key={link.href} href={link.href}>{link.label}</a>)}</div>
       </nav>
     </header>
   );
   const footer = (
-    <footer className="footer creator-footer">
-      <div className="wrap">
-        <div className="footer-brand"><img src="/assets/brandmark.png" alt="" width="45" height="45" /><span>{content.footer.copyright}</span></div>
+    <footer className="site-footer">
+      <div className="site-footer-inner">
+        <div className="site-footer-brand"><img className="avatar avatar-44" src="/assets/brandmark.png" alt="" width="44" height="44" /><span>{content.footer.copyright}</span></div>
         <nav aria-label="Footer navigation">{content.footer.links.map((link) => <a key={link.label} href={link.href}>{link.label}</a>)}</nav>
       </div>
     </footer>
