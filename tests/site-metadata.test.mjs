@@ -49,6 +49,7 @@ test("robots.txt blocks owner routes and references the sitemap", () => {
   const robots = renderRobots();
   assert.match(robots, /^Disallow: \/admin\/$/m);
   assert.match(robots, /^Disallow: \/api\/$/m);
+  assert.match(robots, /^Disallow: \/charts\/$/m);
   assert.match(robots, new RegExp(`^Sitemap: ${SITE_ORIGIN}/sitemap.xml$`, "m"));
 });
 
