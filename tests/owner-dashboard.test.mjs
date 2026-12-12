@@ -426,3 +426,18 @@ test('#336 Site health: a site without an error count keeps its monitoring note,
   assert.match(panel, /monitoring && monitoring !== "Worker analytics" \? monitoring : "Errors unavailable"/, 'a setup gap such as "Cloudflare account mapping needed" stays visible');
   assert.match(panel, /\{line\.detail \|\| line\.text\}/, 'an account with no Worker detail repeats its status instead of an empty line');
 });
+
+test('#339 dashboard density: phones stay one column, targets keep their size, panel regions are named by the title alone', async () => {
+  const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
+  const density = css.slice(css.indexOf('/* Dashboard density (#339)'));
+  assert.match(density, /@media \(min-width:1280px\)\{\.studio-main \.ws-grid\.dash-layout\{grid-template-columns:minmax\(0,1fr\) minmax\(260px,320px\)\}\}/, 'the narrow side column only applies where the aside sits beside the main column');
+  assert.doesNotMatch(density.replace(/@media \(min-width:1280px\)\{[^}]*\}\}/, ''), /dash-layout\{[^}]*grid-template-columns/, 'no unconditional two-column rule');
+  assert.match(density, /@media \(pointer:fine\)\{\.studio-main \.dash-filter\{min-height:36px\}\}/, 'the filter keeps its 36px mouse size');
+  assert.match(density, /\.studio-main \.dash-crons summary\{min-height:24px\}/);
+  assert.match(density, /\.dash-panel h2 \.dash-title-link\{display:inline-flex;align-items:center;min-height:24px\}/, 'title links are 24px targets');
+  assert.match(density, /\.studio-main \.dash-item-title\{font-size:13\.5px;line-height:24px\}/);
+  assert.match(density, /\.studio-main \.dash-meta\{gap:4px 8px;font-size:13px\}/, '13px floor for reading text');
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  assert.match(component, /aria-labelledby=\{`\$\{id\}-title`\}/);
+  assert.equal((component.match(/<span id=\{`\$\{id\}-title`\}>\{title\}<\/span>/g) ?? []).length, 2, 'linked and plain titles both carry the region name');
+});

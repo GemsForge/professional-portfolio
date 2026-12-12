@@ -326,6 +326,8 @@ export interface KpiCard {
    */
   staleNote: string | null;
   sourceUrl: string | null;
+  /** Where the source link goes, such as "Notion" (#339): read to screen readers, since the whole card is the link. */
+  sourceName: string;
   /** Tasks the card counted (#300), so it can open them: title, database, status, due and link. */
   items?: DueItem[];
   /** How the value is worked out (#300), shown as a tooltip and read by screen readers. */
@@ -393,7 +395,7 @@ export function ageText(updatedAt: string | null, now: Date): string {
  * shown as unavailable, never as a confirmed zero ("Clear").
  */
 function card(id: string, label: string, part: Section, value: number | null, detail: string, clear: string, need: string | null, sourceUrl: string | null, name: string, now: Date): KpiCard {
-  const base = { id, label, value, detail, freshness: freshness(part), staleNote: null, sourceUrl };
+  const base = { id, label, value, detail, freshness: freshness(part), staleNote: null, sourceUrl, sourceName: name };
   if (part.error) {
     // First sentence of the plain-language reason, then the data's age.
     const reason = friendlyError(part.error, name).split(/\.\s/)[0].replace(/\.$/, "");
