@@ -375,7 +375,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var
 #post-dialog .post-step-arrow:disabled{visibility:hidden}
 #post-dialog .post-visual-stage .post-image-zoom{display:grid;place-items:center;width:100%;height:100%;min-height:0;padding:0;border:0;background:transparent;cursor:zoom-in}
 #post-dialog .post-image-zoom:focus-visible{outline:3px solid var(--focus);outline-offset:-4px}
-#post-dialog .is-step-screenshot .post-visual-stage{width:fit-content;max-width:100%;max-height:none;aspect-ratio:auto;margin-inline:auto;border-radius:12px;background:var(--surface);box-shadow:0 10px 30px rgba(30,40,35,.14)}
+#post-dialog .is-step-screenshot .post-visual-stage{width:fit-content;max-width:100%;max-height:none;aspect-ratio:auto;margin-inline:auto;border-radius:calc(var(--radius-card) - 6px);background:var(--surface);box-shadow:0 10px 30px rgba(30,40,35,.14)}
 #post-dialog .is-step-screenshot .post-visual-stage .post-image-zoom{width:auto;height:auto;max-width:100%;max-height:min(640px,calc(100dvh - 250px));overflow:hidden}
 #post-dialog .is-step-screenshot .post-visual-stage>button>img{width:auto;height:auto;max-width:100%;max-height:min(640px,calc(100dvh - 250px));padding:0;object-fit:contain;filter:none}
 #post-dialog .post-visual-stage>img.is-fading{animation:post-step-fade .28s ease}

@@ -178,6 +178,11 @@ test('the shape scale and Georgia headings come from shared variables (#280)', a
   const studio = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
   assert.match(studio, /\.msgr-views\{[^}]*border-radius:calc\(var\(--radius-ctl\) \+ 4px\)/, 'the view switcher wraps its 8px buttons concentrically');
   assert.match(css, /\.code\{[^}]*border-radius:4px/, 'code blocks keep their small radius');
+  // QA-PP follow-up: the dashboard week buttons (#300), the brand-kit image box and the walkthrough screenshot frame.
+  assert.match(studio, /\.dash-week-button\{[^}]*border-radius:var\(--radius-pill\)/, 'calendar Previous/Next are pills');
+  assert.match(studio, /\.brand-image-field\{[^}]*border-radius:var\(--radius-card\)/, 'the brand-kit image box is a card');
+  assert.match(css, /#post-dialog \.is-step-screenshot \.post-visual-stage\{[^}]*border-radius:calc\(var\(--radius-card\) - 6px\)/, 'the screenshot frame matches the image stage');
+  for (const file of [studio, css]) assert.doesNotMatch(file, /\.(dash-week-button|brand-image-field)\{[^}]*border-radius:\d+px/);
   for (const sel of ['\\.sp-button', '\\.inquiry-field input,\\.inquiry-field select,\\.inquiry-field textarea', '\\.creator-page \\.post-dialog']) {
     assert.match(css, new RegExp(`${sel}\\{[^}]*border-radius:var\\(--radius-(pill|ctl|card)\\)`), sel);
   }
