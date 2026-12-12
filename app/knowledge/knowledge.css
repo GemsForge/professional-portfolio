@@ -36,7 +36,7 @@
 .handbook-grid{display:grid;border-top:1px solid var(--line)}
 .handbook-card{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:24px;align-items:baseline;min-width:0;padding:18px 12px;border-bottom:1px solid var(--line);color:inherit;text-decoration:none}
 .handbook-card h3{grid-column:1;margin:0;font-size:19px;line-height:1.3;letter-spacing:-.2px}
-.handbook-kicker{grid-column:2;grid-row:1;color:var(--muted);font-size:13px;white-space:nowrap}
+.handbook-kicker{grid-column:2;grid-row:1;white-space:nowrap}
 .handbook-card>p{grid-column:1/-1;max-width:72ch;margin:6px 0 0;color:var(--muted);font-size:15px;line-height:1.6}
 .handbook-card-link{cursor:pointer;transition:background .15s ease}
 .handbook-card-link:hover{background:var(--glass)}
@@ -97,8 +97,9 @@
 .knowledge-reader .library-location{gap:12px;align-items:center;margin-bottom:22px}
 .reader-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:28px;padding:24px 0 28px;border-bottom:1px solid var(--line);margin-bottom:28px;transition:padding .2s ease,margin .2s ease}
 .reader-heading-copy{min-width:0}
-.reader-collapsed-breadcrumb{display:none;align-items:center;gap:8px;min-width:0;color:var(--muted);font-size:13px;white-space:nowrap}
-.reader-collapsed-breadcrumb a{color:var(--ink)}
+/* Compact reader trail: the shared Breadcrumb's page surface (#288), kept on one line. */
+.reader-collapsed-breadcrumb{display:none;align-items:center;gap:8px;min-width:0;color:var(--muted);font-size:14px;line-height:1.5;white-space:nowrap}
+.reader-collapsed-breadcrumb a{color:var(--accent-text);text-decoration:underline;text-underline-offset:3px}
 .reader-collapsed-breadcrumb span:last-child{max-width:220px;overflow:hidden;text-overflow:ellipsis}
 .reader-heading h1{max-width:1000px;overflow-wrap:anywhere;margin:8px 0;transition:font-size .2s ease,margin .2s ease}
 .reader-heading>p:not(.eyebrow){color:var(--muted);overflow-wrap:anywhere}

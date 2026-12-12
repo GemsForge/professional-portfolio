@@ -37,7 +37,7 @@ function Story({ story, index, total, closeLabel }: { story: HighlightStory; ind
         <button type="button" className="sp-story-close" data-close-highlight="" aria-label={closeLabel}>×</button>
       </header>
       <div className="sp-story-body">
-        <p className="sp-story-eyebrow">{story.eyebrow}</p>
+        <p className="eyebrow eyebrow-on-band sp-story-eyebrow">{story.eyebrow}</p>
         <h3 id={`story-${story.id}`}>{story.title}</h3>
         <p>{story.text}</p>
         {/* Several metrics share a row; a single metric stands alone. */}
