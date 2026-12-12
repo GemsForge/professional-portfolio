@@ -240,10 +240,20 @@ test('the worker routes the inbox APIs before public pages and runs retention on
   assert.match(worker, /route==='\/contact\/'\) return new Response\(contactPageWithInquiryForm\(env,await publishedContactPage\(env,page\)\)/);
   assert.match(worker, /async scheduled\([\s\S]*purgeExpiredInquiries/);
   const vite = await readFile(new URL('../vite.config.ts', import.meta.url), 'utf8');
-  // Crons come from cronsFor (#211); the daily retention run is on every target.
+  // Crons come from cronsFor (#211). Production has the daily retention cron; staging runs it from one Messenger tick (#327).
   assert.match(vite, /triggers: \{ crons: cronsFor\(resolvedTarget\.target\) \}/);
   const { cronsFor } = await import('../scripts/deploy-target.mjs');
-  for (const target of ['production', 'staging']) assert.ok(cronsFor(target).includes('17 3 * * *'), target);
+  assert.ok(cronsFor('production').includes('17 3 * * *'));
+  assert.deepEqual(cronsFor('staging'), ['*/10 * * * *']);
+  assert.match(worker, /DEPLOY_TARGET === 'staging' && retentionTickDue\(controller\.scheduledTime\)/);
+});
+
+test('staging runs the daily retention from exactly one Messenger tick a day (#327)', async () => {
+  const { retentionTickDue } = await import('../lib/inquiry-server.ts');
+  const day = Date.parse('2026-12-12T00:00:00Z');
+  const due = [];
+  for (let minute = 0; minute < 24 * 60; minute += 10) if (retentionTickDue(day + minute * 60_000)) due.push(new Date(day + minute * 60_000).toISOString().slice(11, 16));
+  assert.deepEqual(due, ['03:10']);
 });
 
 test('concurrent submissions cannot pass the per-sender limit, and a failed check keeps the quota (#208 review)', async () => {
@@ -296,11 +306,11 @@ test('the Messenger is one column of cards that open in place, like the Capital 
   const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
   assert.match(component, /className="msgr-list"/);
   assert.match(component, /className="msgr-head" aria-expanded=\{open\} aria-controls=\{bodyId\}/, 'each card head says whether it is open');
-  assert.match(component, /className="msgr-tabs" role="group"/);
+  assert.match(component, /className="tabs msgr-tabs" role="group"/);
   assert.match(component, /aria-pressed=\{mode === value\}/, 'composer tabs report which one is chosen');
   assert.doesNotMatch(component, /ws-grid-inbox|ws-inspector/, 'no three-column layout');
   assert.doesNotMatch(css, /ws-grid-inbox|\.inbox-item/, 'old inbox styles are gone');
   // Dark colors are set for both the system preference and the theme switch.
-  assert.match(css, /prefers-color-scheme:dark\)\{:root:not\(\[data-theme="light"\]\) \.messenger\{/);
-  assert.match(css, /:root\[data-theme="dark"\] \.messenger\{/);
+  // #290: cards take the shared --shadow-card (dark-aware in site.css) and a .card-edge-left status edge.
+  assert.match(css, /\.msgr-conv\{--card-edge:var\(--st,var\(--line\)\);[^}]*box-shadow:var\(--shadow-card\)/);
 });

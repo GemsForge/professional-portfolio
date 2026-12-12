@@ -25,7 +25,8 @@ const NAV_LINKS = [
 ];
 
 /**
- * Renders the shared top bar for a route. The avatar links home, so phones may
+ * Renders the shared top bar for a route, with the same SiteHeader classes as
+ * components/site-header.tsx (#291). The avatar links home, so phones may
  * hide the text Home link (see redesign.css); the active link gets
  * aria-current="page".
  */
@@ -33,16 +34,17 @@ export function renderTopBar(route) {
   const links = NAV_LINKS.map(([href, label, isActive]) =>
     `<a href="${href}"${isActive(route) ? ' aria-current="page"' : ""}>${label}</a>`,
   ).join("");
-  return `<header><div class="rd-topbar"><a class="rd-handle" href="/" aria-label="Diamond Brown portfolio home"><img src="/assets/profile-avatar-320.jpg" alt="" width="36" height="36"><span>diamond.brown</span></a><nav class="rd-links" aria-label="Portfolio navigation">${links}</nav></div></header>`;
+  return `<header class="site-header"><nav class="site-header-inner" aria-label="Portfolio navigation"><a class="site-handle" href="/" aria-label="Diamond Brown portfolio home"><img class="avatar avatar-36 avatar-ring" src="/assets/profile-avatar-320.jpg" alt="" width="36" height="36"><span>diamond.brown</span></a><div class="site-header-links">${links}</div></nav></header>`;
 }
 
 /**
- * Renders the shared footer. Primary nav lives in the top bar, so the footer
+ * Renders the shared footer in its compact variant (`site-footer-compact`,
+ * #291; components/site-footer.tsx is the full one). Primary nav lives in the top bar, so the footer
  * carries only the utility links: the owner Admin tools, the public Dev Wiki,
  * and back-to-top.
  */
 export function renderFooter() {
-  return `<footer class="footer"><div class="wrap"><div class="footer-brand"><img src="/assets/brandmark.png" alt="" width="45" height="45"><span>© 2026 GemsForge</span></div><nav aria-label="Footer navigation"><a href="/admin/">Admin</a><a href="/knowledge/">Dev Wiki</a><a href="#main">Back to top</a></nav></div></footer>`;
+  return `<footer class="site-footer site-footer-compact"><div class="site-footer-inner"><div class="site-footer-brand"><img class="avatar avatar-36" src="/assets/brandmark.png" alt="" width="36" height="36"><span>© 2026 GemsForge</span></div><nav aria-label="Footer navigation"><a href="/admin/">Admin</a><a href="/knowledge/">Dev Wiki</a><a href="#main">Back to top</a></nav></div></footer>`;
 }
 
 /**

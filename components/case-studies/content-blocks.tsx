@@ -7,7 +7,7 @@ import { parseInline, type InlineNode } from "./inline-markup.ts";
  * class name, and accessibility attribute; content files supply only words,
  * image references, and structure. Interactive behavior is added in the
  * browser by the scripts the page loads (architecture-diagram.js,
- * auralogbook-image-dialog.js), so the markup hooks here must stay stable.
+ * image-dialog.js), so the markup hooks here must stay stable.
  */
 
 function renderNodes(nodes: InlineNode[]): ReactNode[] {
@@ -146,15 +146,15 @@ export function ContentBlock({ block }: { block: Block }): ReactNode {
         </ol>
       );
     case "screen-gallery":
-      // auralogbook-image-dialog.js reads the data-image-* attributes to fill the shared dialog.
+      // image-dialog.js reads the data-image-* attributes to fill the shared dialog named by aria-controls.
       return (
         <>
           {block.items.map((screen, index) => (
             <figure key={index}>
               <button
-                className="aura-image-trigger"
+                className="image-dialog-trigger"
                 type="button"
-                data-aura-image-trigger=""
+                data-image-dialog-trigger=""
                 data-image-title={screen.title}
                 data-image-src={screen.image.src}
                 data-image-alt={screen.enlargedAlt}
@@ -174,8 +174,8 @@ export function ContentBlock({ block }: { block: Block }): ReactNode {
         <div className="schema-map" role="group" aria-label={block.label}>
           {block.items.map((item, index) =>
             item.kind === "card" ? (
-              <article key={index} className={`schema-card ${item.className}`}>
-                <p className="schema-kicker"><RichText text={item.kicker} /></p>
+              <article key={index} className={`schema-card card-edge-top ${item.className}`}>
+                <p className="eyebrow schema-kicker"><RichText text={item.kicker} /></p>
                 <h3><RichText text={item.title} /></h3>
                 <FactList facts={item.facts} />
                 {item.note ? <p><RichText text={item.note} /></p> : null}
@@ -249,10 +249,11 @@ export function ArchitectureFigure({ id, content }: { id: string; content: Archi
           <span> · <RichText text={content.caption} /></span>
         </figcaption>
       </figure>
-      <dialog className="architecture-dialog" id={content.dialogId} aria-label={content.dialogLabel}>
-        <div className="architecture-dialog-bar">
+      {/* Shared image dialog look (#290); architecture-diagram.js finds the dialog and close button by their architecture-* classes. */}
+      <dialog className="image-dialog architecture-dialog" id={content.dialogId} aria-label={content.dialogLabel}>
+        <div className="image-dialog-bar">
           <span>{content.dialogTitle}</span>
-          <button className="architecture-close" type="button" aria-label="Close enlarged diagram">
+          <button className="image-dialog-close architecture-close" type="button" aria-label="Close enlarged diagram">
             Close <kbd>Esc</kbd>
           </button>
         </div>

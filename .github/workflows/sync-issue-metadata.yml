@@ -1,7 +1,8 @@
 # Managed by GemsForge/.github — do not edit here. Change the shared workflows
 # instead: https://github.com/GemsForge/.github
-# Per-repository settings: repository variable PROJECT_NUMBER and secret
-# PROJECTS_TOKEN (both optional; without them the Project board is skipped).
+# Per-repository settings: repository variables PROJECT_NUMBER and PROJECT_OWNER
+# and secret PROJECTS_TOKEN (all optional; without PROJECT_NUMBER the Project
+# board is skipped, and without PROJECT_OWNER the token user's own board is used).
 name: Sync issue and pull request metadata
 
 on:
@@ -9,7 +10,8 @@ on:
   issues:
     types: [opened, reopened, closed]
   pull_request:
-    types: [opened, reopened, edited, synchronize, ready_for_review, closed]
+    # synchronize: new commits void an earlier approval (Approved -> In review).
+    types: [opened, reopened, edited, ready_for_review, synchronize, closed]
   pull_request_review:
     types: [submitted, edited, dismissed]
   workflow_dispatch:
@@ -42,6 +44,8 @@ permissions:
 
 jobs:
   sync:
+    # Only title, body or base edits change what this syncs.
+    if: github.event.action != 'edited' || github.event.changes.title || github.event.changes.body || github.event.changes.base
     uses: GemsForge/.github/.github/workflows/sync-issue-metadata.yml@v1
     with:
       pr_number: ${{ inputs.pr_number || '' }}
@@ -50,6 +54,7 @@ jobs:
       blocked_by: ${{ inputs.blocked_by || '' }}
       blocking: ${{ inputs.blocking || '' }}
       project-number: ${{ vars.PROJECT_NUMBER || '' }}
+      project-owner: ${{ vars.PROJECT_OWNER || '' }}
     # Pass only the Project token; inherit would hand every secret to the shared code.
     secrets:
       PROJECTS_TOKEN: ${{ secrets.PROJECTS_TOKEN }}

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
-  OWNER_DASHBOARD_API, ageText, siteHealthSummary, dateText, freshness, friendlyError, kpiCards, nextUpRows, projectFilters, recentActivity,
+  OWNER_DASHBOARD_API, ageText, cronLines, siteHealthSummary, dateText, freshness, friendlyError, kpiCards, nextUpRows, projectFilters, recentActivity,
   activityGrid, leadsSection, leadsSummary, requestsText, weekTrend,
   mailProblem, refreshStatus, safeUrl, section, sectionNote, todayItems, validateSnapshot,
 } from '../lib/owner-dashboard.ts';
@@ -82,7 +82,7 @@ test('the dashboard is an owner studio route and its API answers no data to anyo
 });
 
 test('before the first refresh the API says so, and an unreadable snapshot is an error, not zeros', async () => {
-  assert.deepEqual(await (await call({ BUCKET: new Bucket() })).json(), { snapshot: null, leads: { value: null, updatedAt: null, error: 'Not configured' } });
+  assert.deepEqual(await (await call({ BUCKET: new Bucket() })).json(), { snapshot: null, leads: { value: null, updatedAt: null, error: 'Not configured' }, devices: { value: null, updatedAt: null, error: 'Not set up' } });
   assert.equal((await call({})).status, 503);
   const broken = await call({ BUCKET: new Bucket({ [SNAPSHOT_KEY]: JSON.stringify({ refreshedAt: 'soon', sections: {} }) }) });
   assert.equal(broken.status, 502);
@@ -132,7 +132,7 @@ test('the Today line lists at most five items, most urgent first', () => {
 
 test('KPI cards show value, freshness, status, and source; a failed source keeps its last value', () => {
   const cards = kpiCards(snapshot());
-  assert.deepEqual(cards.map((card) => card.label), ['Active projects', 'Tasks due · 7 days', 'Mail follow-ups', 'Hosted sites', 'Site errors']);
+  assert.deepEqual(cards.map((card) => card.label), ['Active projects', 'Tasks due', 'Mail follow-ups', 'Hosted sites', 'Site errors']);
   for (const card of cards) {
     assert.ok(card.freshness && card.chip.text && card.sourceUrl?.startsWith('https://'), card.label);
   }
@@ -264,7 +264,7 @@ test('the dashboard keeps its status in the top bar and reference panels in a si
   const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
   const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
   assert.match(component, /actionsSlot \? createPortal\(statusLine, actionsSlot\) : statusLine/);
-  assert.match(component, /className="ws-grid ws-grid-aside dash-layout"/);
+  assert.match(component, /"ws-grid ws-grid-aside dash-layout"/, "the layout keeps its grid classes (plus dash-fit in one-screen mode, #298)");
   const aside = component.slice(component.indexOf('className="dash-aside"'));
   assert.match(aside, /id="dash-sites"[\s\S]*id="dash-folders"/, 'Site health and Work folders sit in the side panel');
   // The side-panel areas must come after the .ws-grid breakpoints, which would otherwise reorder them.
@@ -347,4 +347,109 @@ test('#269 answers: the activity grid, week comparison, requests and task status
   const [first, , event] = nextUpRows(data, now);
   assert.equal(first.status, 'In progress');
   assert.equal(event.status, '', 'calendar events carry no status');
+});
+
+test('#298: on desktops the dashboard fits one screen, each column scrolling on its own with keyboard access', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
+  assert.match(component, /className="dash-grid ws-pane" role="region" aria-label="Main panels" tabIndex=\{0\}/);
+  assert.match(component, /className="dash-aside" role="region" aria-label="Side panels" tabIndex=\{0\}/);
+  assert.match(css, /\.dash-fit\{height:var\(--dash-fit-h\)/, 'height comes from the measured space under the summary cards');
+  assert.match(css, /\.dash-fit>\.dash-grid,\.dash-fit>\.dash-aside\{position:relative;top:auto;height:100%;min-height:0;overflow-y:auto/, 'columns scroll and contain their hidden text');
+  assert.match(component, /dash-hours-cols/, 'Hours per project has the 8-week chart');
+});
+
+test('#304: a Time Log section saved empty reads "Not set up" in Device sync, not "Not read yet"', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  assert.match(component, /\{timeLog\.error \? "Unavailable" : timeLog\.updatedAt \? "Not set up" : "Not read yet"\}/);
+  assert.match(component, /const issues = [^;]*\(logTone && logTone !== "ok" \? 1 : 0\)/, 'no reading, no tone, so the chip does not count it');
+});
+
+test('#304: the fit-to-screen resize listener is added once and removed on unmount', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  assert.equal(component.match(/addEventListener\("resize"/g)?.length, 1, 'one resize listener');
+  assert.match(component, /const fit = useCallback\(\(\) => \{[\s\S]*?\}, \[\]\);/, 'the measure function is stable');
+  assert.match(component, /useEffect\(\(\) => \{\n\s*window\.addEventListener\("resize", fit\);\n\s*return \(\) => window\.removeEventListener\("resize", fit\);\n\s*\}, \[fit\]\);/, 'the listener effect has a dependency list, so it runs on mount only');
+  assert.match(component, /useEffect\(\(\) => \{ fit\(\); \}, \[fit, state, now, snapshot, refreshNote\]\);/, 're-measures when the content above the panels changes');
+});
+
+test('#298: each week of the Hours chart shows its hours on hover and keyboard focus', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
+  assert.match(component, /<li key=\{row\.week\} tabIndex=\{0\}>/, 'every week takes focus');
+  assert.match(component, /className="dash-hours-tip" aria-hidden="true">Week of \{dateText\(row\.week\)\}: \{row\.hours\} h</);
+  assert.match(component, /Total hours per week · last \{devWeeks\.length\} weeks/, 'a visible caption says what the bars are');
+  assert.match(css, /\.dash-hours-cols li:is\(:hover,:focus-visible\) \.dash-hours-tip\{opacity:1\}/);
+});
+
+test('#336 Site health: cron status lines, red at the limit', () => {
+  const cloud = (crons) => ({ value: { crons }, updatedAt: null, error: null });
+  const worker = (name, count) => ({ name, crons: Array.from({ length: count }, () => '* * * * *') });
+  assert.deepEqual(cronLines(cloud([{ label: 'A', used: 3, limit: 5, pending: 0, workers: [worker('site', 2), worker('api', 1)], note: null }])),
+    [{ label: 'A', text: 'Crons 3 of 5', tone: '', detail: 'site: 2 · api: 1' }]);
+  assert.equal(cronLines(cloud([{ label: 'A', used: 5, limit: 5, pending: 0, workers: [], note: null }]))[0].tone, 'bad', 'at the limit');
+  assert.equal(cronLines(cloud([{ label: 'A', used: 6, limit: 5, pending: 0, workers: [], note: null }]))[0].tone, 'bad', 'over the limit');
+  assert.deepEqual(cronLines(cloud([{ label: 'A', used: 2, limit: 5, pending: 3, workers: [worker('site', 2)], note: null }]))[0],
+    { label: 'A', text: 'Crons 2+ of 5', tone: '', detail: 'site: 2 · 3 Workers not read yet' });
+  assert.deepEqual(cronLines(cloud([{ label: 'A', used: null, limit: 5, pending: 0, workers: [], note: 'Cron usage unavailable' }]))[0],
+    { label: 'A', text: 'Cron usage unavailable', tone: 'quiet', detail: '' });
+  assert.deepEqual(cronLines(cloud([{ label: 'A', used: 0, limit: 5, pending: 0, workers: [], note: null }]))[0].detail, 'No Cron Triggers');
+  assert.deepEqual(cronLines({ value: { sites: [] }, updatedAt: null, error: null }), [], 'snapshots from before #336 show no cron line');
+});
+
+test('#336 Site health: sites rotate in an accessible carousel, with no controls for one site', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  const carousel = component.slice(component.indexOf('function SiteCarousel'), component.indexOf('/** Title that links out'));
+  assert.match(carousel, /aria-roledescription="carousel"/);
+  assert.match(carousel, /role="group" aria-roledescription="slide" aria-label=\{`Site \$\{current \+ 1\} of \$\{count\}`\}/, 'each slide is announced as "Site n of N"');
+  assert.match(carousel, /if \(count === 1\) return <ul className="dash-list">\{slides\[0\]\.content\}<\/ul>;/, 'one site: no controls');
+  assert.match(carousel, /aria-label="Previous site"[\s\S]*aria-label="Next site"[\s\S]*\{playing \? "Pause" : "Play"\}/, 'previous, next and a visible pause on one row');
+  assert.match(carousel, /aria-label=\{`Show site \$\{at \+ 1\} of \$\{count\}: \$\{item\.label\}`\}/, 'dot controls');
+  assert.match(carousel, /event\.key === "ArrowLeft"[\s\S]*event\.key === "ArrowRight"/, 'arrow keys');
+  assert.match(carousel, /choice === "auto" && !reduced/, 'no autoplay under reduced motion');
+  assert.match(carousel, /if \(!playing \|\| hovered \|\| count < 2\) return;/, 'hover pauses autoplay');
+  assert.match(carousel, /:focus-visible"\)\) setChoice\("pause"\)/, 'keyboard focus stops autoplay');
+  assert.match(carousel, /aria-live=\{playing \? "off" : "polite"\}/);
+  assert.doesNotMatch(carousel, /aria-pressed/, 'Pause and Play change their label, so no aria-pressed');
+  assert.doesNotMatch(carousel, /aria-roledescription="slide"[^>]*key=/, 'the slide is not remounted, so focus on its link survives');
+  const panel = component.slice(component.indexOf('id="dash-sites"'), component.indexOf('id="dash-folders"'));
+  assert.match(panel, /<SiteCarousel slides=/);
+  assert.match(panel, /siteHealthSummary\(cloud\)/, 'the summary count stays');
+  assert.match(panel, /<details className="dash-crons">\s*<summary>\s*<span className="dash-crons-label">Cron Triggers<\/span>/, 'a labelled Cron Triggers group, with the per-Worker breakdown behind a disclosure');
+  const hook = await readFile(new URL('../hooks/use-reduced-motion.ts', import.meta.url), 'utf8');
+  assert.match(hook, /useSyncExternalStore\(subscribe, \(\) => window\.matchMedia\(QUERY\)\.matches, \(\) => true\)/, 'the server render assumes reduced motion');
+});
+
+test('#336 Site health: a site without an error count keeps its monitoring note, and an unread account says why', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  const panel = component.slice(component.indexOf('id="dash-sites"'), component.indexOf('id="dash-folders"'));
+  assert.match(panel, /monitoring && monitoring !== "Worker analytics" \? monitoring : "Errors unavailable"/, 'a setup gap such as "Cloudflare account mapping needed" stays visible');
+  assert.match(panel, /\{line\.detail \|\| line\.text\}/, 'an account with no Worker detail repeats its status instead of an empty line');
+});
+
+test('#339 dashboard density: phones stay one column, targets keep their size, panel regions are named by the title alone', async () => {
+  const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
+  const density = css.slice(css.indexOf('/* Dashboard density (#339)'));
+  assert.match(density, /@media \(min-width:1280px\)\{\.studio-main \.ws-grid\.dash-layout\{grid-template-columns:minmax\(0,1fr\) minmax\(260px,320px\)\}\}/, 'the narrow side column only applies where the aside sits beside the main column');
+  assert.doesNotMatch(density.replace(/@media \(min-width:1280px\)\{[^}]*\}\}/, ''), /dash-layout\{[^}]*grid-template-columns/, 'no unconditional two-column rule');
+  assert.match(density, /@media \(pointer:fine\)\{\.studio-main \.dash-filter\{min-height:36px\}\}/, 'the filter keeps its 36px mouse size');
+  assert.match(density, /\.studio-main \.dash-crons summary\{min-height:24px\}/);
+  assert.match(density, /\.dash-panel h2 \.dash-title-link\{display:inline-flex;align-items:center;min-height:24px\}/, 'title links are 24px targets');
+  assert.match(density, /\.studio-main \.dash-item-title\{font-size:13\.5px;line-height:24px\}/);
+  assert.match(density, /\.studio-main \.dash-meta\{gap:4px 8px;font-size:13px\}/, '13px floor for reading text');
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  assert.match(component, /aria-labelledby=\{`\$\{id\}-title`\}/);
+  assert.equal((component.match(/<span id=\{`\$\{id\}-title`\}>\{title\}<\/span>/g) ?? []).length, 2, 'linked and plain titles both carry the region name');
+});
+
+test('#343 Hosted: an unreadable Cloudflare account is named by its site or label, never its id, with the fix', async () => {
+  const { hostedAccountNote } = await import('../lib/owner-dashboard.ts');
+  assert.equal(hostedAccountNote('www.example-client.test', 'Source API returned HTTP 403'),
+    'The Cloudflare account behind www.example-client.test refused access, so its projects are missing below. To fix it, give the dashboard’s Cloudflare token Workers Scripts Read and Pages Read on that account.');
+  assert.match(hostedAccountNote('Default account', 'Source API returned HTTP 500'), /^The Cloudflare account “Default account” couldn’t be read, so its projects are missing below\./);
+});
+
+test('#343 Hosted: a missing account turns the summary chip amber', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  assert.match(component, /summaryTone=\{hosted\.error \|\| list\(field\(hosted\.value, "accountErrors"\)\)\.length \|\| /);
 });

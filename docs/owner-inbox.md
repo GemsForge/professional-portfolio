@@ -108,7 +108,7 @@ flowchart LR
   O[Owner at /admin/inbox] -->|Access + isOwner| A[/api/owner/inquiries/]
   A --> D
   O -->|Send| G[Sent from forgekeeper@ via Gmail]
-  C[Daily cron 03:17 UTC] -->|retention| D
+  C["Daily retention: 03:17 UTC cron in production, 03:10 UTC Messenger tick on staging (#327)"] -->|retention| D
 ```
 
 ## Data and privacy

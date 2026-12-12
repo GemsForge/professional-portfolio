@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { EmptyState, Loading } from "@/components/ui-states";
 import { INQUIRY_STATUSES, LIMITS, OWNER_INQUIRY_API, REPLY_FROM, STATUS_LABELS, gmailComposeUrl, type InquiryStatus } from "@/lib/inquiry-content";
 import {
   CHANNEL_LABELS, CHANNELS, OWNER_MESSENGER_API, QUICK_REPLIES, STATUS_HINTS, ackText, buildTimeline, describeEvent, templateReplyUrl,
@@ -352,7 +353,7 @@ export function OwnerMessenger() {
         </ol>
 
         <div className="msgr-composer">
-          <div className="msgr-tabs" role="group" aria-label="What do you want to do?">
+          <div className="tabs msgr-tabs" role="group" aria-label="What do you want to do?">
             {([["reply", "mail", "Reply"], ["template", "doc", "Template"], ["note", "lock", "Private note"], ["next", "flag", "Next action"]] as const).map(([value, icon, label]) => (
               <button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)}><Icon name={icon} /> {label}</button>
             ))}
@@ -459,11 +460,11 @@ export function OwnerMessenger() {
             const open = item.email === openEmail;
             const bodyId = `msgr-${item.latestId}`;
             return (
-              <li key={item.email} className={`msgr-conv msgr-st-${item.status}${open ? " is-open" : ""}`}>
+              <li key={item.email} className={`msgr-conv card-edge-left msgr-st-${item.status}${open ? " is-open" : ""}`}>
                 <button type="button" className="msgr-head" aria-expanded={open} aria-controls={bodyId}
                   ref={(node) => { if (node) heads.current.set(item.email, node); else heads.current.delete(item.email); }}
                   onClick={() => toggle(item)}>
-                  <span className="msgr-avatar" aria-hidden="true">{initials(item.name)}</span>
+                  <span className="msgr-avatar avatar avatar-36 avatar-ring" aria-hidden="true">{initials(item.name)}</span>
                   <span className="msgr-main">
                     <span className="msgr-top">
                       <b>{item.name}</b>
@@ -486,7 +487,7 @@ export function OwnerMessenger() {
             );
           })}
         </ul>
-      ) : <p className="msgr-empty">{busy ? "Loading…" : "No conversations match."}</p>}
+      ) : busy ? <Loading label="Loading conversations…" /> : <EmptyState message="No conversations match." hint="Try another view or clear the search." />}
       {nextCursor ? (
         <button type="button" className="studio-button studio-button-secondary msgr-more" disabled={busy}
           onClick={() => { setBusy(true); void load(view, channel, query, nextCursor); }}>Load older conversations</button>

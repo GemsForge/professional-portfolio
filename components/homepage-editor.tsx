@@ -4,6 +4,7 @@
 /* eslint-disable @next/next/no-html-link-for-pages */
 
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { Loading } from "@/components/ui-states";
 import { createPortal, flushSync } from "react-dom";
 import { useHomepageEditor, type LibraryImage } from "@/hooks/use-homepage-editor";
 import {
@@ -310,7 +311,7 @@ export function HomepageEditor() {
     void editor.saveDraft();
   };
 
-  if (status === "loading") return <p role="status">Loading homepage content…</p>;
+  if (status === "loading") return <Loading label="Loading homepage content…" />;
   // Without the saved state the form would show built-in content and wrongly
   // claim nothing is published, so a failed first load shows only this panel.
   if (status === "error") {

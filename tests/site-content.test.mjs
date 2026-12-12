@@ -695,7 +695,7 @@ test('the handle, stats, and photo greeting are editable and older content keeps
     stats: [{ value: '10+', label: 'projects' }, { value: '5', label: 'roles' }, { value: '12', label: 'years served' }],
     greeting: 'Hi "there"',
   }));
-  assert.match(html, /<!--home:handle--><a class="sp-handle" href="\/" aria-label="Gem &amp; Co portfolio home">gem\.forge<\/a><!--\/home:handle-->/);
+  assert.match(html, /<!--home:handle--><a class="site-handle" href="\/" aria-label="Gem &amp; Co portfolio home">gem\.forge<\/a><!--\/home:handle-->/);
   assert.match(html, /<!--home:stats--><li><strong>10\+<\/strong> projects<\/li><li><strong>5<\/strong> roles<\/li><li><strong>12<\/strong> years served<\/li><!--\/home:stats-->/);
   assert.match(html, /<span class="sp-hello-text" data-hello-text="Hi &quot;there&quot;"><\/span>/);
   // Drafts, versions, and packages saved before these fields existed read as the defaults.

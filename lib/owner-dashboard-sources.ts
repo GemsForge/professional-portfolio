@@ -17,6 +17,7 @@
  */
 
 import { dayKey } from "./owner-dashboard.ts";
+import { splitDue } from "./owner-dashboard-status.ts";
 
 /* ---------- Configuration from the Sheet ---------- */
 
@@ -24,6 +25,8 @@ import { dayKey } from "./owner-dashboard.ts";
 export interface ProjectRow {
   NotionPageId: string; GitHubRepo: string; GitHubProjectId: string;
   ProductionHostname: string; CloudflareWorker: string; CloudflareAccountId: string;
+  /** Where a site without a Cloudflare Worker is hosted (#300): a provider name or its CNAME target. */
+  HostProvider: string;
 }
 /** One enabled NotionTasks tab row. */
 export interface TaskSourceRow {
@@ -52,9 +55,17 @@ export interface DashboardConfig {
   /** Calendars and Drive folders; empty in mappings saved by the former Apps Script push (#210) until the next Sheet read. */
   calendars: CalendarRow[];
   folders: FolderRow[];
+  /**
+   * Status panels (#300), from the Sheet's Settings tab: the Goals data
+   * source and board link (defaulting to "GemsForge Goals"), and the
+   * "GemsForge Time Log" Sheet ID (empty: dev time is estimated from commits).
+   */
+  status: { goalsSource: string; goalsBoard: string; timeLogSheetId: string; cronLimit: number };
 }
 
 const LIMITS = { rows: 200, text: 300 } as const;
+/** Cron Triggers allowed per account on Workers Free (#336); the Settings tab's `CronLimit` overrides it. */
+export const WORKERS_FREE_CRON_LIMIT = 5;
 /** Reads a nested field from untyped API JSON; a missing step gives undefined. */
 export const pick = (value: unknown, ...path: (string | number)[]): unknown =>
   path.reduce<unknown>((node, key) => (node !== null && typeof node === "object" ? (node as Record<string | number, unknown>)[key] : undefined), value);
@@ -72,6 +83,22 @@ function rowsOf<T>(raw: unknown, fields: readonly string[], name: string): T[] {
 
 const safeLink = (value: unknown) => (typeof value === "string" && /^https:\/\//.test(value) ? value.slice(0, LIMITS.text) : "");
 
+/** Status panel settings (#300); a malformed ID is dropped so the default or the commit fallback applies. */
+function statusSettings(raw: unknown): DashboardConfig["status"] {
+  const value = isRecord(raw) ? raw : {};
+  const text = (key: string) => (typeof value[key] === "string" ? (value[key] as string).trim() : "");
+  const goals = text("goalsSource");
+  const sheet = text("timeLogSheetId");
+  // Cron limit per Cloudflare account (#336): Workers Free allows 5; a paid account can raise it from the Settings tab.
+  const limit = Number(typeof value.cronLimit === "number" ? value.cronLimit : text("cronLimit"));
+  return {
+    goalsSource: /^[0-9a-f-]{32,36}$/i.test(goals) ? goals : "44e4b010-fc9d-4cd0-870f-469f0b92afde",
+    goalsBoard: safeLink(value.goalsBoard) || "https://www.notion.so/11aaeadaba7780629e36f04e9043352c",
+    timeLogSheetId: /^[\w-]{20,100}$/.test(sheet) ? sheet : "",
+    cronLimit: Number.isInteger(limit) && limit >= 1 && limit <= 1000 ? limit : WORKERS_FREE_CRON_LIMIT,
+  };
+}
+
 /** Validates saved or freshly read mappings; unknown fields are dropped and links must be https. */
 export function validateConfig(raw: unknown): { ok: true; config: DashboardConfig } | { ok: false; error: string } {
   try {
@@ -84,11 +111,12 @@ export function validateConfig(raw: unknown): { ok: true; config: DashboardConfi
       config: {
         notionProjectSource: source,
         sourceLinks: { projects: safeLink(links.projects), tasks: safeLink(links.tasks), cloudflare: safeLink(links.cloudflare) || "https://dash.cloudflare.com/" },
-        projects: rowsOf<ProjectRow>(raw.projects, ["NotionPageId", "GitHubRepo", "GitHubProjectId", "ProductionHostname", "CloudflareWorker", "CloudflareAccountId"], "projects"),
+        projects: rowsOf<ProjectRow>(raw.projects, ["NotionPageId", "GitHubRepo", "GitHubProjectId", "ProductionHostname", "CloudflareWorker", "CloudflareAccountId", "HostProvider"], "projects"),
         taskSources: rowsOf<TaskSourceRow>(raw.taskSources, ["DataSourceId", "Label", "AssigneeProperty", "StatusProperty", "DueProperty", "TitleProperty", "DoneStatuses"], "taskSources"),
         highlights: rowsOf<HighlightRow>(raw.highlights, ["Date", "Title", "Category", "URL", "Pinned"], "highlights"),
         calendars: rowsOf<CalendarRow>(raw.calendars, ["CalendarId", "Label"], "calendars"),
         folders: rowsOf<FolderRow>(raw.folders, ["FolderId", "Label"], "folders"),
+        status: statusSettings(raw.status),
       },
     };
   } catch (error) {
@@ -185,15 +213,21 @@ export async function loadNotionProjects(fetcher: Fetcher, budget: Budget, env: 
 /** Completed task, kept for the activity feed. */
 export interface CompletedTask { id: string; title: string; at: string; url: string }
 
-/** Reproduces the My Tasks set for the owner: open tasks due within 7 days (overdue included) and completed ones. */
+/** Notion IDs compared without dashes or case. */
+const sameNotionId = (a: string, b: string) => a.replace(/-/g, "").toLowerCase() === b.replace(/-/g, "").toLowerCase();
+
+/**
+ * Reproduces the My Tasks set for the owner: open tasks due within 7 days (overdue included) and completed ones.
+ * The Goals board is never read as a task list (#300), even if a NotionTasks row still names it.
+ */
 export async function loadTasks(fetcher: Fetcher, budget: Budget, env: SourceEnv, config: DashboardConfig, now: Date) {
-  if (!config.taskSources.length) throw new Error("Configure the Notion My Tasks source databases.");
+  const taskSources = config.taskSources.filter((source) => !sameNotionId(source.DataSourceId, config.status.goalsSource));
+  if (!taskSources.length) throw new Error("Configure the Notion My Tasks source databases.");
   const userId = env.NOTION_USER_ID;
   if (!userId) throw new Error("Set NOTION_USER_ID for the My Tasks assignee.");
-  const nextWeek = now.getTime() + 7 * 86_400_000;
   const found: { id: string; title: string; status: string; due: string; url: string; source: string }[] = [];
   const completed: CompletedTask[] = [];
-  for (const source of config.taskSources) {
+  for (const source of taskSources) {
     const done = (source.DoneStatuses ? source.DoneStatuses.split(",") : ["done", "complete", "completed"]).map((value) => value.trim().toLowerCase()).filter(Boolean);
     for (const row of await notionRows(fetcher, budget, env, source.DataSourceId, 500)) {
       const props = row.properties ?? {};
@@ -207,10 +241,16 @@ export async function loadTasks(fetcher: Fetcher, budget: Budget, env: SourceEnv
       found.push({ id: row.id, title, status, due, url: row.url, source: source.Label || "Notion" });
     }
   }
-  found.sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999"));
-  const soon = found.filter((task) => task.due && Date.parse(task.due) <= nextWeek);
+  // #300: overdue and this week are counted apart, every counted task is kept for the card's list, and the sources are named.
+  const { overdue, week } = splitDue(found, now);
+  const counted = [...overdue, ...week];
   return {
-    value: { dueCount: soon.length, tasks: soon.slice(0, 8), completed: completed.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 10), sourceUrl: config.sourceLinks.tasks },
+    value: {
+      dueCount: counted.length, overdueCount: overdue.length, weekCount: week.length,
+      sources: taskSources.map((source) => source.Label || "Notion"),
+      tasks: counted.slice(0, 8), dueTasks: counted.slice(0, 50),
+      completed: completed.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 10), sourceUrl: config.sourceLinks.tasks,
+    },
     completed: completed.slice(0, 100),
   };
 }
@@ -226,6 +266,18 @@ export async function loadTasks(fetcher: Fetcher, budget: Budget, env: SourceEnv
  */
 export interface GitHubProgress {
   open?: Record<string, number>;
+  /**
+   * Budget-aware runs (#343). `projectIds`: each repository's GitHub Project id as resolved
+   * (`""` when it has none), with when it was resolved, saved so later runs skip the lookup.
+   * `countedRepos`: repositories whose Project was read in full this run, so their `counts` replace the saved ones.
+   * `readRepos`: repositories whose merged and open pull requests were read in full this run.
+   * `cursor`: where the next run starts reading pull requests. `stopped`: the run reached its request budget.
+   */
+  projectIds?: Record<string, { id: string; at: string }>;
+  countedRepos?: string[];
+  readRepos?: string[];
+  cursor?: number;
+  stopped?: boolean;
   counts: Record<string, Record<string, number>>;
   unreadable: Record<string, string>;
   merges: { at: string; title: string; url: string; repo: string }[];
@@ -234,13 +286,38 @@ export interface GitHubProgress {
 
 const ITEMS_QUERY = "query($id:ID!,$after:String){node(id:$id){... on ProjectV2{items(first:100,after:$after){pageInfo{hasNextPage endCursor}nodes{fieldValues(first:20){nodes{... on ProjectV2ItemFieldSingleSelectValue{name field{... on ProjectV2FieldCommon{name}}}}}content{... on Issue{repository{nameWithOwner}} ... on PullRequest{repository{nameWithOwner}}}}}}}}";
 
+/** How long a looked-up Project id (or "no Project") is reused before it is looked up again (#343). */
+export const PROJECT_ID_MAX_AGE_MS = 86_400_000;
+
 /**
  * Reads GitHub Project V2 Status counts for each mapped repository, merged
  * pull requests since `sinceDay` (YYYY-MM-DD), and the open pull request count. One unreadable repository is
  * recorded and skipped; it never hides the others.
+ *
+ * Budget-aware (#343): with nine or more repositories one run cannot read everything inside the
+ * Workers Free limit, so it no longer throws at the limit. It reuses `saved.projectIds` (looked up
+ * again after a day), reads whole Projects, then pull requests repository by repository from
+ * `saved.cursor`, and stops cleanly when the budget runs out. A Project or repository cut off
+ * part-way is left out of `countedRepos` / `readRepos`, so the caller keeps its last good values.
  */
-export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEnv, config: DashboardConfig, sinceDay: string): Promise<GitHubProgress> {
-  const progress: GitHubProgress = { counts: {}, unreadable: {}, merges: [], partialRepos: [], open: {} };
+export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEnv, config: DashboardConfig, sinceDay: string,
+  saved: { projectIds?: Record<string, { id: string; at: string }>; cursor?: number; now?: Date } = {}): Promise<GitHubProgress> {
+  const now = saved.now ?? new Date();
+  const projectIds: Record<string, { id: string; at: string }> = { ...(saved.projectIds ?? {}) };
+  // A run that stops before its pull request reads keeps the saved cursor, so the same repositories are not read first again.
+  const progress: GitHubProgress = { counts: {}, unreadable: {}, merges: [], partialRepos: [], open: {}, projectIds, countedRepos: [], readRepos: [], cursor: saved.cursor ?? 0, stopped: false };
+  try {
+    await readGitHub(fetcher, budget, env, config, sinceDay, saved.cursor ?? 0, now, progress);
+  } catch (error) {
+    if (!(error instanceof BudgetExceeded)) throw error;
+    progress.stopped = true;
+  }
+  return progress;
+}
+
+/** The body of {@link loadGitHub}; throws {@link BudgetExceeded} at the limit, which the caller turns into `stopped`. */
+async function readGitHub(fetcher: Fetcher, budget: Budget, env: SourceEnv, config: DashboardConfig, sinceDay: string, cursor: number, now: Date, progress: GitHubProgress) {
+  const projectIds = progress.projectIds!;
   const repos = config.projects.filter((row) => row.GitHubRepo);
   const graphql = async (token: string | undefined, query: string, variables: Record<string, unknown>) =>
     (await jsonRequest(fetcher, budget, "https://api.github.com/graphql", token, { method: "POST", body: { query, variables }, headers: { Accept: "application/vnd.github+json" } })).data as unknown;
@@ -252,6 +329,12 @@ export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEn
     const [owner, name] = repo.split("/");
     const token = githubToken(env, owner);
     const ref = row.GitHubProjectId.trim();
+    // A saved lookup (#343) stands for a day; "" means the repository had no Project.
+    const known = projectIds[repo];
+    if (!/^PVT_/.test(ref) && known && now.getTime() - Date.parse(known.at) < PROJECT_ID_MAX_AGE_MS) {
+      if (known.id) projectFor[repo] = known.id;
+      continue;
+    }
     try {
       if (/^PVT_/.test(ref)) { projectFor[repo] = ref; continue; }
       if (/^\d+$/.test(ref)) {
@@ -259,12 +342,14 @@ export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEn
         const id = pick(data, "repositoryOwner", "projectV2", "id");
         if (typeof id !== "string") throw new Error(`GitHub Project ${ref} is inaccessible for ${repo}.`);
         projectFor[repo] = id;
+        projectIds[repo] = { id, at: now.toISOString() };
         continue;
       }
       const data = await graphql(token, "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){projectsV2(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{id}}}}", { owner, name });
       if (!pick(data, "repository")) throw new Error(`Repository ${repo} is not readable.`);
       const id = pick(data, "repository", "projectsV2", "nodes", 0, "id");
       if (typeof id === "string") projectFor[repo] = id;
+      projectIds[repo] = { id: typeof id === "string" ? id : "", at: now.toISOString() };
     } catch (error) {
       if (error instanceof BudgetExceeded) throw error;
       progress.unreadable[repo] = error instanceof Error ? error.message : String(error);
@@ -293,9 +378,14 @@ export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEn
       } while (after);
     } catch (error) {
       if (error instanceof BudgetExceeded) throw error;
-      for (const [repo, project] of Object.entries(projectFor)) if (project === id) progress.unreadable[repo] = error instanceof Error ? error.message : String(error);
+      for (const [repo, project] of Object.entries(projectFor)) if (project === id) {
+        progress.unreadable[repo] = error instanceof Error ? error.message : String(error);
+        // A saved id may be out of date; look it up again next run (#343).
+        delete projectIds[repo];
+      }
       continue;
     }
+    for (const [repo, project] of Object.entries(projectFor)) if (project === id) progress.countedRepos!.push(repo);
     for (const [repo, stages] of Object.entries(counts)) {
       progress.counts[repo] ??= {};
       for (const [stage, count] of Object.entries(stages)) progress.counts[repo][stage] = (progress.counts[repo][stage] ?? 0) + count;
@@ -303,8 +393,14 @@ export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEn
   }
 
   const since = Date.parse(`${sinceDay}T00:00:00Z`) - 86_400_000;
-  for (const repo of new Set(repos.map((row) => row.GitHubRepo))) {
+  // Pull requests round-robin from the saved cursor (#343), so every repository gets its turn.
+  const unique = [...new Set(repos.map((row) => row.GitHubRepo))];
+  const start = unique.length ? cursor % unique.length : 0;
+  const order = [...unique.slice(start), ...unique.slice(0, start)];
+  for (const [step, repo] of order.entries()) {
+    progress.cursor = (start + step) % unique.length;
     let complete = false;
+    const mergesBefore = progress.merges.length;
     try {
       for (let page = 1; page <= 3; page += 1) {
         const pulls = await jsonRequest(fetcher, budget, `https://api.github.com/repos/${repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${page}`, githubToken(env, repo.split("/")[0]), { headers: { Accept: "application/vnd.github+json" } }) as unknown as { merged_at: string | null; title: string; html_url: string; updated_at: string }[];
@@ -312,7 +408,8 @@ export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEn
         if (pulls.length < 100 || Date.parse(pulls[pulls.length - 1].updated_at) < since) { complete = true; break; }
       }
     } catch (error) {
-      if (error instanceof BudgetExceeded) throw error;
+      // A repository cut off at the limit keeps its saved pull requests: drop this run's part.
+      if (error instanceof BudgetExceeded) { progress.merges.length = mergesBefore; throw error; }
     }
     if (!complete) progress.partialRepos.push(repo);
     // Open pull requests (#269): one request per repository. A failed read leaves no count.
@@ -320,10 +417,15 @@ export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEn
       const open = await jsonRequest(fetcher, budget, `https://api.github.com/repos/${repo}/pulls?state=open&per_page=100`, githubToken(env, repo.split("/")[0]), { headers: { Accept: "application/vnd.github+json" } }) as unknown;
       if (Array.isArray(open)) progress.open![repo] = open.length;
     } catch (error) {
-      if (error instanceof BudgetExceeded) throw error;
+      if (error instanceof BudgetExceeded) {
+        progress.merges.length = mergesBefore;
+        if (!complete) progress.partialRepos.pop();
+        throw error;
+      }
     }
+    progress.readRepos!.push(repo);
   }
-  return progress;
+  progress.cursor = 0;
 }
 
 /* ---------- Cloudflare and uptime ---------- */
@@ -387,4 +489,90 @@ export async function loadCloudflare(fetcher: Fetcher, budget: Budget, env: Sour
     sites: results,
     sourceUrl: config.sourceLinks.cloudflare,
   };
+}
+
+/* ---------- Cron usage (#336) ---------- */
+
+/** One Worker script on an account, as the account's script list returns it. */
+export interface WorkerScriptRef { name: string; modifiedOn: string }
+
+/** The last schedules read of one Worker, kept in the Worker state between ticks. */
+export interface CronCacheEntry { crons: string[]; modifiedOn: string; readAt: string }
+/** Saved schedules, keyed by account then Worker name. Lives in the Worker state, never in the snapshot. */
+export type CronCache = Record<string, Record<string, CronCacheEntry>>;
+
+/**
+ * Cron usage of one Cloudflare account, as the Site health panel shows it.
+ * `used` is null when the count is unknown (a failed read with nothing saved);
+ * `pending` counts Workers not read yet, so `used` is then a lower bound.
+ * The account is named by `label`, never by its ID.
+ */
+export interface CronUsage {
+  label: string; used: number | null; limit: number; pending: number;
+  workers: { name: string; crons: string[] }[]; note: string | null;
+}
+
+/** A saved schedules read older than this is read again, so a cron changed in the dashboard shows within the hour. */
+export const CRON_MAX_AGE_MS = 3_600_000;
+/** Shown when cron usage can't be counted; the rest of Site health still shows. */
+export const CRON_UNAVAILABLE = "Cron usage unavailable";
+
+/**
+ * Counts Cron Triggers per Cloudflare account against `limit` (#336).
+ *
+ * `scripts` holds each account's script list, already read this tick by
+ * `loadHosted` (an account missing from it could not be listed). Reading
+ * schedules costs one request per Worker, so only Workers that are new,
+ * redeployed (`modified_on` changed) or read more than {@link CRON_MAX_AGE_MS}
+ * ago are read, oldest first, and only while the run's {@link Budget} has room.
+ * The rest use `cache`. A failed read keeps the saved value; with none saved,
+ * that account shows {@link CRON_UNAVAILABLE}. Never throws.
+ *
+ * Returns the usage per account and the cache to save for the next tick.
+ */
+export async function loadCronUsage(fetcher: Fetcher, budget: Budget, env: SourceEnv, accounts: { id: string; label: string }[], scripts: Map<string, WorkerScriptRef[]>, cache: CronCache, options: { now: Date; limit: number }): Promise<{ usage: CronUsage[]; cache: CronCache }> {
+  const now = options.now.getTime();
+  const next: CronCache = {};
+  const failed = new Set<string>();
+  // Workers to read this tick: unread first, then redeployed, then the oldest reads.
+  const due = [...scripts.entries()].flatMap(([account, list]) => list.map((script) => ({ account, script, saved: cache[account]?.[script.name] })))
+    .filter(({ script, saved }) => !saved || saved.modifiedOn !== script.modifiedOn || now - Date.parse(saved.readAt) > CRON_MAX_AGE_MS)
+    .sort((a, b) => Number(Boolean(a.saved)) - Number(Boolean(b.saved)) || (a.saved?.readAt ?? "").localeCompare(b.saved?.readAt ?? ""));
+  const fresh = new Map<string, string[]>();
+  for (const { account, script } of due) {
+    if (budget.used >= budget.max) break;
+    try {
+      const result = await jsonRequest(fetcher, budget, `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/workers/scripts/${encodeURIComponent(script.name)}/schedules`, env.CLOUDFLARE_TOKEN);
+      const schedules = (pick(result, "result", "schedules") as { cron?: unknown }[] | undefined) ?? [];
+      fresh.set(`${account}\n${script.name}`, schedules.map((item) => (typeof item.cron === "string" ? item.cron.slice(0, 60) : "")).filter(Boolean));
+    } catch (error) {
+      if (error instanceof BudgetExceeded) break;
+      failed.add(`${account}\n${script.name}`);
+    }
+  }
+  const usage = accounts.map(({ id, label }): CronUsage => {
+    const list = scripts.get(id);
+    if (!list) {
+      // The account could not be listed this tick: keep its saved reads for the next one.
+      if (cache[id]) next[id] = cache[id];
+      return { label, used: null, limit: options.limit, pending: 0, workers: [], note: CRON_UNAVAILABLE };
+    }
+    next[id] = {};
+    const workers: CronUsage["workers"] = [];
+    let pending = 0;
+    let unknown = false;
+    for (const script of list) {
+      const key = `${id}\n${script.name}`;
+      const read = fresh.get(key);
+      const saved = cache[id]?.[script.name];
+      const entry = read ? { crons: read, modifiedOn: script.modifiedOn, readAt: options.now.toISOString() } : saved;
+      if (entry) next[id][script.name] = entry;
+      if (!entry) { if (failed.has(key)) unknown = true; else pending += 1; continue; }
+      if (entry.crons.length) workers.push({ name: script.name, crons: entry.crons });
+    }
+    workers.sort((a, b) => b.crons.length - a.crons.length || a.name.localeCompare(b.name));
+    const used = workers.reduce((total, worker) => total + worker.crons.length, 0);
+    return unknown ? { label, used: null, limit: options.limit, pending: 0, workers, note: CRON_UNAVAILABLE } : { label, used, limit: options.limit, pending, workers, note: null };
+  });
+  return { usage, cache: next };
 }

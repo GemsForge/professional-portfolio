@@ -13,7 +13,7 @@ import { contentPromotionRequest } from "../lib/content-promotion-server";
 import { BOOKING_API } from "../lib/booking-content";
 import { bookingRequest, publishedContactPage } from "../lib/booking-server";
 import { STUDIO_THEME_API, renderSiteThemeCss } from "../lib/site-theme";
-import { savedStudioTheme, studioThemeRequest } from "../lib/studio-theme-server";
+import { PUBLIC_SITE_THEME_API, publicSiteThemeRequest, savedStudioTheme, studioThemeRequest } from "../lib/studio-theme-server";
 import { OWNER_PROFILE_API } from "../lib/owner-profile";
 import { ownerProfileRequest } from "../lib/owner-profile-server";
 import { BRAND_KIT_API } from "../lib/brand-kit-content";
@@ -23,7 +23,7 @@ import { OWNER_DASHBOARD_API } from "../lib/owner-dashboard";
 import { ownerDashboardRequest } from "../lib/owner-dashboard-server";
 import { REFRESH_CRON, groupForTime, refreshGroup, workerRefreshOn } from "../lib/owner-dashboard-refresh";
 import { googleConfigured } from "../lib/owner-dashboard-google";
-import { INQUIRY_API, OWNER_INQUIRY_API, contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from "../lib/inquiry-server";
+import { INQUIRY_API, OWNER_INQUIRY_API, contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries, retentionTickDue } from "../lib/inquiry-server";
 import { OWNER_MESSENGER_API, messengerOwnerRequest } from "../lib/messenger-server";
 import { confirmContactForm, syncMessengerGmail } from "../lib/messenger-gmail";
 import { MESSENGER_CRON } from "../lib/messenger-content";
@@ -107,6 +107,11 @@ const site = {
     // Keep the knowledge API out of static routes so authorization runs on every request.
     if(url.pathname === '/api/knowledge' || url.pathname.startsWith('/api/knowledge/')) {
       return knowledgeRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
+    // The Studio theme's name only, read-only, for the Dev Wiki (#308); writes stay on the owner API below.
+    if(url.pathname === PUBLIC_SITE_THEME_API) {
+      // publicSiteThemeRequest falls back to the default theme itself, so it needs no catch here.
+      return publicSiteThemeRequest(request,env);
     }
     // Owner-only Studio theme (#238); public pages never read it.
     if(url.pathname === STUDIO_THEME_API) {
@@ -261,8 +266,9 @@ export default {
    * Crons (`cronsFor` in scripts/deploy-target.mjs):
    * - Every 10 minutes, every target: the Messenger Gmail sync (#251). Does
    *   nothing until the Messenger Google grant and `INQUIRIES_DB` exist.
-   * - Daily: applies the #167 inbox retention rules. Does nothing until the
-   *   `INQUIRIES_DB` database exists.
+   * - Daily, production only: applies the #167 inbox retention rules. Does
+   *   nothing until the `INQUIRIES_DB` database exists. Staging has no cron for
+   *   it (#327) and runs it from the Messenger tick between 03:10 and 03:19 UTC.
    * - Every 5 minutes, production only: refreshes one owner dashboard source
    *   group in rotation (#211). Does nothing until `DASHBOARD_WORKER_REFRESH`
    *   is `on`. Since the Apps Script push is gone (#212), the Worker is the only
@@ -281,6 +287,10 @@ export default {
       return;
     }
     if (controller.cron === MESSENGER_CRON) {
+      // Staging's daily retention (#327), in its own waitUntil so a failure can't stop the Gmail sync.
+      if (env.INQUIRIES_DB && (env as unknown as DeployVars).DEPLOY_TARGET === 'staging' && retentionTickDue(controller.scheduledTime)) {
+        ctx.waitUntil(purgeExpiredInquiries(env.INQUIRIES_DB).then(() => undefined).catch((error) => console.error("Inbox retention failed", error instanceof Error ? error.message : error)));
+      }
       // Messenger Gmail channel (#251): reads newly labelled mail. Does nothing until the Messenger grant and INQUIRIES_DB exist.
       ctx.waitUntil(syncMessengerGmail(env)
         .then((result) => { if (result.stored || Object.keys(result.skipped).length || result.note) console.log("Messenger: Gmail sync", result); })

@@ -9,12 +9,11 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** Renders the owner-only Developer Wiki directory in the GemsForge Studio frame (#235) after the worker's identity gate. */
-export default async function KnowledgePage({ searchParams }: { searchParams: Promise<{ folder?: string }> }) {
-  const { folder } = await searchParams;
+/** Renders the owner-only Developer Wiki directory in the GemsForge Studio frame (#235) after the worker's identity gate. Folder-scoped uploads live in the Studio's Wiki uploader step (#285). */
+export default function KnowledgePage() {
   return (
     <StudioShell activeId="dev-wiki">
-      <KnowledgeDirectory key={folder ?? "all-folders"} initialFolder={folder} />
+      <KnowledgeDirectory />
     </StudioShell>
   );
 }

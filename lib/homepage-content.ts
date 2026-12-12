@@ -637,7 +637,7 @@ export function renderHomepageSlots(content: HomepageContent): Record<(typeof HO
     // Fixed dimensions keep the layout stable; CSS crops any aspect ratio to the circle.
     avatar: `<img class="sp-avatar" src="${escapeHtml(content.avatar.src)}" alt="${escapeHtml(content.avatar.alt)}" width="320" height="320" fetchpriority="high">`,
     // The whole home link, so its accessible name follows the name heading.
-    handle: `<a class="sp-handle" href="/" aria-label="${escapeHtml(content.name)} portfolio home">${escapeHtml(content.handle)}</a>`,
+    handle: `<a class="site-handle" href="/" aria-label="${escapeHtml(content.name)} portfolio home">${escapeHtml(content.handle)}</a>`,
     stats: content.stats.map(({ value, label }) => `<li><strong>${escapeHtml(value)}</strong> ${escapeHtml(label)}</li>`).join(""),
     // creator-profile.js types data-hello-text when the photo is hovered or tapped.
     greeting: `<span class="sp-hello-text" data-hello-text="${escapeHtml(content.greeting)}"></span>`,

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY } from '../lib/owner-dashboard-keys.ts';
-import { groupForTime, refreshGroup, REFRESH_CRON } from '../lib/owner-dashboard-refresh.ts';
-import { Budget, validateConfig, githubToken } from '../lib/owner-dashboard-sources.ts';
+import { cronAccounts, groupForTime, refreshGroup, REFRESH_CRON } from '../lib/owner-dashboard-refresh.ts';
+import { Budget, validateConfig, githubToken, loadCronUsage, CRON_MAX_AGE_MS, CRON_UNAVAILABLE, WORKERS_FREE_CRON_LIMIT } from '../lib/owner-dashboard-sources.ts';
 import { ownerDashboardRequest, OWNER_DASHBOARD_REFRESH_API } from '../lib/owner-dashboard-server.ts';
 import { cronsFor, dashboardRefreshVarsFor, DASHBOARD_REFRESH_CRON } from '../scripts/deploy-target.mjs';
 import { GOOGLE_SCOPES, allDayStart, configFromTabs, findGmailLabel, labelKey, plainLabel, tabRows } from '../lib/owner-dashboard-google.ts';
@@ -52,6 +52,25 @@ const notionTasks = [
   task('t6', 'Dropped', 'Cancelled', '2026-12-08'),
 ];
 
+const GOALS_DS = '44e4b010-fc9d-4cd0-870f-469f0b92afde';
+const goal = (id, name, state, milestone, edited = '2026-12-05T12:00:00Z', extra = {}) => ({
+  id, url: `https://www.notion.so/${id}`, last_edited_time: edited,
+  properties: { Name: title(name), Status: status(state), Scope: { type: 'select', select: { name: 'Studio' } }, 'GitHub milestone': { type: 'url', url: milestone }, Progress: { type: 'number', number: null }, 'Next step': { type: 'rich_text', rich_text: [] }, ...extra },
+});
+const notionGoals = [
+  goal('g1', 'Launch the Studio', 'In progress', 'https://github.com/example-org/lantern/milestone/2'),
+  goal('g2', 'Register the trademark', 'In progress', null, '2026-11-01T12:00:00Z'),
+  goal('g3', 'Write a book', 'Next', null),
+  goal('g4', 'Old plan', 'Blocked', null),
+];
+const gmailBatch = [
+  '--batch_x', 'Content-Type: application/http', '', 'HTTP/1.1 200 OK', 'Content-Type: application/json; charset=UTF-8', '',
+  '{\n  "id": "m1",\n  "internalDate": "1764943200000",\n  "payload": {\n    "headers": [\n      { "name": "Subject", "value": "Harbor recap: newsletter shipped" },\n      { "name": "To", "value": "Ana <ana@example-harbor.test>" }\n    ]\n  }\n}',
+  '--batch_x', 'Content-Type: application/http', '', 'HTTP/1.1 200 OK', 'Content-Type: application/json; charset=UTF-8', '',
+  '{\n  "id": "m2",\n  "internalDate": "1764943200000",\n  "payload": {\n    "headers": [\n      { "name": "Subject", "value": "Invoice 12" }\n    ]\n  }\n}',
+  '--batch_x--',
+].join('\r\n');
+
 /**
  * Fake upstream APIs. `overrides` maps a URL substring to a status code, so a
  * test can revoke one token. Every call is recorded.
@@ -61,7 +80,7 @@ function upstream(overrides = {}) {
   const fetcher = async (url, init = {}) => {
     calls.push({ url, init });
     for (const [part, code] of Object.entries(overrides)) if (url.includes(part)) return new Response('{}', { status: code });
-    const body = init.body ? JSON.parse(init.body) : {};
+    const body = (() => { try { return init.body ? JSON.parse(init.body) : {}; } catch { return {}; } })();
     if (url.includes(`/data_sources/${PROJECTS_DS}/query`)) return Response.json({ results: notionProjects, has_more: false });
     if (url.includes(`/data_sources/${TASKS_DS}/query`)) return Response.json({ results: notionTasks, has_more: false });
     if (url === 'https://api.github.com/graphql') {
@@ -83,6 +102,28 @@ function upstream(overrides = {}) {
     if (url === 'https://api.cloudflare.com/client/v4/graphql') return Response.json({ data: { viewer: { accounts: [{ workersInvocationsAdaptive: [{ sum: { errors: 4, requests: 5120 } }] }] } } });
     if (url === 'https://www.example-lantern.test') return new Response('ok', { status: 200 });
     if (url === 'https://app.example-legacy.test') return new Response('down', { status: 503 });
+    // Status panels (#300): fictional goals, pages, commits, milestones, hosted projects, Drive files and sent mail.
+    if (url.includes(`/data_sources/${GOALS_DS}/query`)) return Response.json({ results: notionGoals, has_more: false });
+    if (url.includes('/v1/blocks/')) return Response.json({ results: [{ type: 'to_do', to_do: { checked: true } }, { type: 'to_do', to_do: { checked: false } }, { type: 'paragraph' }] });
+    if (url.includes('/v1/pages/') && init.method === 'PATCH') return Response.json({ object: 'page' });
+    if (url === 'https://api.notion.com/v1/search') return Response.json({ results: [
+      { object: 'page', url: 'https://www.notion.so/pg1', last_edited_time: '2026-12-07T14:00:00Z', last_edited_by: { id: USER }, properties: { title: title('Kickoff notes') } },
+      { object: 'page', url: 'https://www.notion.so/pg2', last_edited_time: '2026-12-07T13:00:00Z', last_edited_by: { id: 'user-2' }, properties: { title: title('Not mine') } },
+    ] });
+    if (url.includes('/commits?since=')) return Response.json([{ commit: { author: { date: '2026-12-07T13:00:00Z' } } }, { commit: { author: { date: '2026-12-07T14:00:00Z' } } }]);
+    if (url.includes('/issues?milestone=')) return Response.json([
+      { number: 7, title: 'Closed one', state: 'closed', html_url: 'https://github.com/example-org/lantern/issues/7' },
+      { number: 8, title: 'Write the pricing page', state: 'open', html_url: 'https://github.com/example-org/lantern/issues/8' },
+      { number: 9, title: 'A pull request', state: 'open', pull_request: {}, html_url: 'https://github.com/example-org/lantern/pull/9' },
+    ]);
+    // Cron Triggers (#336): lantern-site has two, lantern-api one.
+    if (url.endsWith('/workers/scripts/lantern-site/schedules')) return Response.json({ success: true, result: { schedules: [{ cron: '*/5 * * * *' }, { cron: '0 8 * * *' }] } });
+    if (url.endsWith('/workers/scripts/lantern-api/schedules')) return Response.json({ success: true, result: { schedules: [{ cron: '0 * * * *' }] } });
+    if (url.endsWith('/workers/scripts')) return Response.json({ success: true, result: [{ id: 'lantern-site', modified_on: '2026-12-01T00:00:00Z' }, { id: 'lantern-api', modified_on: '2026-12-02T00:00:00Z' }] });
+    if (url.endsWith('/pages/projects')) return Response.json({ success: true, result: [{ name: 'harbor-docs', subdomain: 'harbor-docs.pages.dev', domains: ['harbor-docs.pages.dev', 'docs.example-harbor.test'], latest_deployment: { created_on: '2026-12-03T00:00:00Z' } }] });
+    if (url.startsWith('https://www.googleapis.com/drive/v3/files') && url.includes('modifiedByMeTime')) return Response.json({ files: [{ name: 'Proposal draft', webViewLink: 'https://docs.google.com/document/d/x', modifiedByMeTime: '2026-12-06T12:00:00Z' }, { name: 'Shared to me', webViewLink: 'https://docs.google.com/document/d/y' }] });
+    if (url.includes('/messages?labelIds=SENT')) return Response.json({ messages: [{ id: 'm1' }, { id: 'm2' }] });
+    if (url === 'https://www.googleapis.com/batch/gmail/v1') return new Response(gmailBatch, { status: 200 });
     throw new Error(`unexpected request ${url}`);
   };
   return { fetcher, calls };
@@ -110,15 +151,15 @@ const tokens = { NOTION_TOKEN: 'n-test', NOTION_USER_ID: USER, GITHUB_TOKEN: 'g-
 const envWith = (objects = { [CONFIG_KEY]: config }, extra = {}) => ({ BUCKET: new Bucket(objects), ...tokens, ...extra });
 const run = (group, env, fetcher) => refreshGroup(group, env, { fetcher, now: NOW });
 
-test('cron ticks rotate Notion, GitHub, Cloudflare so each refreshes every 15 minutes', () => {
+test('cron ticks rotate Notion, GitHub, Cloudflare, progress so each refreshes every 20 minutes (#343)', () => {
   const at = (minute) => groupForTime(Date.parse(`2026-12-07T15:${String(minute).padStart(2, '0')}:00Z`));
-  assert.deepEqual([0, 5, 10, 15, 20, 25, 30, 45, 55].map(at), ['notion', 'github', 'cloudflare', 'notion', 'github', 'cloudflare', 'notion', 'notion', 'cloudflare']);
+  assert.deepEqual([0, 5, 10, 15, 20, 25, 30, 45, 55].map(at), ['notion', 'github', 'cloudflare', 'progress', 'notion', 'github', 'cloudflare', 'github', 'progress']);
   assert.equal(REFRESH_CRON, DASHBOARD_REFRESH_CRON, 'the Worker and the deploy config agree on the cron');
 });
 
 test('the refresh cron is production-only and the switch is off unless production says on', () => {
   assert.deepEqual(cronsFor('production'), ['17 3 * * *', '*/5 * * * *', '*/10 * * * *']);
-  assert.deepEqual(cronsFor('staging'), ['17 3 * * *', '*/10 * * * *'], 'staging adds only the Messenger Gmail sync (#251)');
+  assert.deepEqual(cronsFor('staging'), ['*/10 * * * *'], 'staging has only the Messenger Gmail sync (#251, #327)');
   assert.deepEqual(dashboardRefreshVarsFor('production', { DASHBOARD_WORKER_REFRESH: 'on' }), { DASHBOARD_WORKER_REFRESH: 'on' });
   assert.deepEqual(dashboardRefreshVarsFor('production', {}), {});
   assert.deepEqual(dashboardRefreshVarsFor('staging', { DASHBOARD_WORKER_REFRESH: 'on' }), {});
@@ -145,7 +186,8 @@ test('Notion: projects and My Tasks match the Apps Script rules, and activity is
   const { fetcher } = upstream();
   const result = await run('notion', env, fetcher);
   assert.deepEqual(result.errors, {});
-  assert.equal(result.requests, 2);
+  // Projects and tasks (2), then #300: goals query, one checklist page, one write-back, recent pages search.
+  assert.equal(result.requests, 6);
   const { sections, refreshedAt } = env.BUCKET.json(SNAPSHOT_KEY);
   assert.equal(refreshedAt, NOW.toISOString());
   assert.equal(sections.projects.value.activeCount, 2);
@@ -218,6 +260,107 @@ test('Cloudflare: uptime, deployments and 24-hour errors per site', async () => 
   assert.deepEqual([legacy.up, legacy.httpStatus, legacy.errors, legacy.monitoring], [false, 503, null, 'Uptime check only']);
   assert.equal(JSON.stringify(value).includes('acct-a'), false, 'account IDs never reach the snapshot');
   assert.ok(env.BUCKET.json(SNAPSHOT_KEY).sections.activity.value.items.some((i) => i.title === 'Deployed www.example-lantern.test' && i.project === 'www.example-lantern.test'));
+});
+
+/* ---------- Cron usage (#336) ---------- */
+
+/** Fake schedules API: `crons` maps `account/worker` to its cron list, or to an HTTP status to fail with. */
+function schedulesUpstream(crons) {
+  const calls = [];
+  const fetcher = async (url) => {
+    calls.push(url);
+    const match = url.match(/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/schedules$/);
+    const entry = match && crons[`${match[1]}/${match[2]}`];
+    if (typeof entry === 'number') return new Response('{}', { status: entry });
+    if (!entry) throw new Error(`unexpected request ${url}`);
+    return Response.json({ success: true, result: { schedules: entry.map((cron) => ({ cron })) } });
+  };
+  return { fetcher, calls };
+}
+const scriptMap = (entries) => new Map(Object.entries(entries).map(([account, names]) => [account, names.map((name) => ({ name, modifiedOn: '2026-12-01T00:00:00Z' }))]));
+const cronOptions = { now: NOW, limit: WORKERS_FREE_CRON_LIMIT };
+
+test('#336 cron usage: counts every Cron Trigger per account against the Workers Free limit', async () => {
+  const { fetcher } = schedulesUpstream({
+    'acct-a/one': ['*/5 * * * *'], 'acct-a/two': ['0 * * * *', '0 8 * * *'], 'acct-a/quiet': [],
+    'acct-b/w1': ['* * * * *'], 'acct-b/w2': ['*/2 * * * *'], 'acct-b/w3': ['0 0 * * *', '0 12 * * *'], 'acct-b/w4': ['0 6 * * 1'],
+  });
+  const accounts = [{ id: 'acct-a', label: 'www.example-lantern.test' }, { id: 'acct-b', label: 'Account 2' }];
+  const { usage, cache } = await loadCronUsage(fetcher, new Budget(), tokens, accounts, scriptMap({ 'acct-a': ['one', 'two', 'quiet'], 'acct-b': ['w1', 'w2', 'w3', 'w4'] }), {}, cronOptions);
+  assert.deepEqual(usage.map((row) => [row.label, row.used, row.limit, row.pending, row.note]), [['www.example-lantern.test', 3, 5, 0, null], ['Account 2', 5, 5, 0, null]]);
+  assert.deepEqual(usage[0].workers, [{ name: 'two', crons: ['0 * * * *', '0 8 * * *'] }, { name: 'one', crons: ['*/5 * * * *'] }], 'Workers without crons are left out, busiest first');
+  assert.deepEqual(Object.keys(cache['acct-a']), ['one', 'two', 'quiet'], 'every read is saved for the next tick');
+  assert.equal(JSON.stringify(usage).includes('acct-'), false, 'no account ID in the panel value');
+});
+
+test('#336 cron usage: a failed read shows "Cron usage unavailable" for that account only, or keeps the saved count', async () => {
+  const { fetcher } = schedulesUpstream({ 'acct-a/one': 403, 'acct-b/w1': ['* * * * *'] });
+  const accounts = [{ id: 'acct-a', label: 'A' }, { id: 'acct-b', label: 'B' }];
+  const scripts = scriptMap({ 'acct-a': ['one'], 'acct-b': ['w1'] });
+  const first = await loadCronUsage(fetcher, new Budget(), tokens, accounts, scripts, {}, cronOptions);
+  assert.deepEqual(first.usage.map((row) => [row.used, row.note]), [[null, CRON_UNAVAILABLE], [1, null]]);
+  // With an earlier good read saved, the failure keeps that count.
+  const saved = { 'acct-a': { one: { crons: ['0 * * * *'], modifiedOn: '2026-11-01T00:00:00Z', readAt: '2026-12-07T10:00:00Z' } } };
+  const second = await loadCronUsage(fetcher, new Budget(), tokens, accounts, scripts, saved, cronOptions);
+  assert.deepEqual(second.usage.map((row) => [row.used, row.note]), [[1, null], [1, null]]);
+  // An account whose script list could not be read is unavailable, and its saved reads are kept.
+  const unlisted = await loadCronUsage(fetcher, new Budget(), tokens, accounts, scriptMap({ 'acct-b': ['w1'] }), saved, cronOptions);
+  assert.deepEqual([unlisted.usage[0].used, unlisted.usage[0].note], [null, CRON_UNAVAILABLE]);
+  assert.deepEqual(unlisted.cache['acct-a'], saved['acct-a']);
+});
+
+test('#336 cron usage: reads only new, redeployed or hour-old Workers, within the run budget', async () => {
+  const { fetcher, calls } = schedulesUpstream({ 'acct-a/one': ['* * * * *'], 'acct-a/two': ['0 * * * *'], 'acct-a/three': [] });
+  const accounts = [{ id: 'acct-a', label: 'A' }];
+  const scripts = scriptMap({ 'acct-a': ['one', 'two', 'three'] });
+  const recent = new Date(NOW.getTime() - 60_000).toISOString();
+  const old = new Date(NOW.getTime() - CRON_MAX_AGE_MS - 60_000).toISOString();
+  const cache = { 'acct-a': {
+    one: { crons: ['* * * * *'], modifiedOn: '2026-12-01T00:00:00Z', readAt: recent },
+    two: { crons: [], modifiedOn: '2026-11-01T00:00:00Z', readAt: recent },
+    three: { crons: [], modifiedOn: '2026-12-01T00:00:00Z', readAt: old },
+  } };
+  const { usage } = await loadCronUsage(fetcher, new Budget(), tokens, accounts, scripts, cache, cronOptions);
+  assert.deepEqual(calls.map((url) => url.split('/').at(-2)).sort(), ['three', 'two'], 'the fresh read of "one" is reused');
+  assert.equal(usage[0].used, 2, 'the redeployed Worker\'s new cron is counted');
+  // With no budget left, nothing is read: unread Workers are pending and the count is a lower bound.
+  const spent = new Budget(); spent.used = spent.max;
+  const empty = await loadCronUsage(fetcher, spent, tokens, accounts, scripts, { 'acct-a': { one: cache['acct-a'].one } }, cronOptions);
+  assert.deepEqual([empty.usage[0].used, empty.usage[0].pending, empty.usage[0].note], [1, 2, null]);
+});
+
+test('#336 cron usage: the Cloudflare tick saves cron usage in Site health without account IDs; a limit setting raises it', async () => {
+  const env = envWith();
+  const result = await run('cloudflare', env, upstream().fetcher);
+  assert.equal(result.errors.cloudflare, undefined);
+  const value = env.BUCKET.json(SNAPSHOT_KEY).sections.cloudflare.value;
+  assert.deepEqual(value.crons, [{ label: 'www.example-lantern.test', used: 3, limit: 5, pending: 0, note: null, workers: [{ name: 'lantern-site', crons: ['*/5 * * * *', '0 8 * * *'] }, { name: 'lantern-api', crons: ['0 * * * *'] }] }]);
+  assert.deepEqual([value.hostedCount, value.errorCount, value.downCount], [2, 4, 1], 'the summary counts are unchanged');
+  assert.equal(JSON.stringify(env.BUCKET.json(SNAPSHOT_KEY)).includes('acct-a'), false, 'account IDs never reach the snapshot');
+  assert.ok(env.BUCKET.json(STATE_KEY).crons['acct-a']['lantern-site'], 'reads are cached in the Worker state');
+  // The next tick within the hour reuses the cache: no schedules requests.
+  const again = upstream();
+  await refreshGroup('cloudflare', env, { fetcher: again.fetcher, now: new Date(NOW.getTime() + 900_000) });
+  assert.equal(again.calls.filter((call) => call.url.endsWith('/schedules')).length, 0);
+  // A failing schedules read leaves the rest of Site health intact.
+  const failing = envWith();
+  const broken = await run('cloudflare', failing, upstream({ '/schedules': 403 }).fetcher);
+  assert.equal(broken.errors.cloudflare, undefined);
+  const brokenValue = failing.BUCKET.json(SNAPSHOT_KEY).sections.cloudflare.value;
+  assert.deepEqual([brokenValue.crons[0].used, brokenValue.crons[0].note, brokenValue.sites.length], [null, CRON_UNAVAILABLE, 2]);
+  // CronLimit in the Settings tab (a paid plan) raises the limit; a bad value falls back to 5.
+  assert.equal(validateConfig({ ...config, status: { cronLimit: '250' } }).config.status.cronLimit, 250);
+  assert.equal(validateConfig({ ...config, status: { cronLimit: 'lots' } }).config.status.cronLimit, 5);
+  assert.equal(validateConfig(config).config.status.cronLimit, 5);
+});
+
+test('#336 cron accounts are named by a mapped site, never by ID', () => {
+  const projects = [
+    { ...config.projects[0], CloudflareAccountId: 'acct-a' },
+    { ...config.projects[0], ProductionHostname: 'www.example-tax.test', CloudflareWorker: 'tax', CloudflareAccountId: 'acct-b' },
+    { ...config.projects[0], ProductionHostname: '', CloudflareWorker: '', CloudflareAccountId: 'acct-c' },
+  ];
+  assert.deepEqual(cronAccounts({ ...config, projects }, { CLOUDFLARE_ACCOUNT_ID: 'acct-d' }).map((row) => row.label), ['www.example-lantern.test', 'www.example-tax.test', 'Account 3', 'Default account']);
 });
 
 test('a revoked token marks only its own section stale and keeps the last good value', async () => {
@@ -339,7 +482,7 @@ function googleUpstream({ grant = 'ok', tabs = sheetTabs, status = {}, labels = 
       base.calls.push({ url, init });
       for (const [part, code] of Object.entries(status)) if (url.includes(part)) return new Response('{}', { status: code });
       if (url.includes('/calendar/v3/calendars/work%40example.test/events')) return Response.json({ items: calendarItems });
-      if (url.includes('/drive/v3/files')) return Response.json({ files: driveFiles });
+      if (url.includes('/drive/v3/files') && !url.includes('modifiedByMeTime')) return Response.json({ files: driveFiles });
     }
     if (url.startsWith('https://gmail.googleapis.com/gmail/v1/users/me/labels')) {
       base.calls.push({ url, init });
@@ -417,6 +560,46 @@ test('Google: without a Settings tab, values Apps Script keeps in code come from
   assert.deepEqual(GOOGLE_SCOPES, CONSENT_SCOPES, 'the Worker and the consent helper ask for the same read-only scopes');
 });
 
+test('#304: a blank TimeLogSheetId switches the Time Log off; a missing row keeps the saved ID', () => {
+  const TIMELOG = 'timelog-sheet-0000000000';
+  const prior = { ...config, calendars: [], folders: [], status: { goalsSource: '', goalsBoard: '', timeLogSheetId: TIMELOG } };
+  const withSettings = (rows) => ({ ...Object.fromEntries(Object.entries(sheetTabs).map(([name, values]) => [name, tabRows(values)])), Settings: tabRows([...sheetTabs.Settings, ...rows]) });
+  // Sheets omits the trailing empty Value cell, and a blank cell reads as ''.
+  for (const rows of [[['TimeLogSheetId']], [['TimeLogSheetId', '']]]) {
+    const blank = configFromTabs(withSettings(rows), prior);
+    assert.equal(blank.ok, true, 'the saved config validates with an empty ID');
+    assert.equal(blank.config.status.timeLogSheetId, '', 'a blank value clears the saved ID');
+  }
+  const absent = configFromTabs(withSettings([]), prior);
+  assert.equal(absent.config.status.timeLogSheetId, TIMELOG, 'no row keeps the last saved ID');
+  const replaced = configFromTabs(withSettings([['TimeLogSheetId', 'timelog-sheet-1111111111']]), prior);
+  assert.equal(replaced.config.status.timeLogSheetId, 'timelog-sheet-1111111111');
+  // Other keys keep their behaviour: a blank value still falls back to the saved one.
+  const tasks = configFromTabs({ ...withSettings([]), Settings: tabRows([['Key', 'Value'], ['TasksLink', '']]) }, prior);
+  assert.equal(tasks.config.sourceLinks.tasks, config.sourceLinks.tasks);
+});
+
+test('#304: after the Time Log is switched off, the Cloudflare tick no longer reads it and the progress tick estimates from commits', async () => {
+  const TIMELOG = 'timelog-sheet-0000000000';
+  // A Time Log reading saved while the ID was set: two weeks old, so it would show "Over a week behind".
+  const oldLog = { value: { lastBlocks: '2026-11-20', lastManual: '', lastLogged: '2026-11-20', weeklyNote: '', sheetUrl: '', lastCommitDay: '2026-11-20' }, updatedAt: '2026-11-21T00:00:00.000Z', error: null };
+  const env = envWith({
+    [CONFIG_KEY]: { ...config, status: { goalsSource: '', goalsBoard: '', timeLogSheetId: TIMELOG } },
+    [SNAPSHOT_KEY]: { refreshedAt: '2026-11-21T00:00:00.000Z', sections: { timeLog: oldLog } },
+  }, google);
+  const tabs = { ...sheetTabs, Settings: [...sheetTabs.Settings, ['TimeLogSheetId']] };
+  // The Cloudflare tick reads the Settings tab first, then the Time Log only when an ID is set.
+  const cloud = googleUpstream({ tabs });
+  const result = await run('cloudflare', env, cloud.fetcher);
+  assert.equal(env.BUCKET.json(CONFIG_KEY).status.timeLogSheetId, '', 'the blank value is saved');
+  assert.equal(cloud.calls.filter((call) => call.url.includes(TIMELOG)).length, 0, 'the old Time Log is not read');
+  assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.timeLog, { value: null, updatedAt: NOW.toISOString(), error: null }, 'the old reading is cleared, so the line reads "Not set up"');
+  assert.equal(result.errors.timeLog, undefined, 'switching off is not reported as a refresh problem');
+  const repoCalls = [];
+  await run('progress', env, async (url) => { repoCalls.push(url); return Response.json([]); });
+  assert.ok(repoCalls.some((url) => /\/commits\?since=/.test(url)), 'dev time comes from commit estimates');
+});
+
 /* ---------- Calendar and Drive (#212, slice B) ---------- */
 
 test('Google: the Cloudflare tick fills calendar and work folders the way Apps Script does', async () => {
@@ -434,7 +617,7 @@ test('Google: the Cloudflare tick fills calendar and work folders the way Apps S
   assert.deepEqual(calendar.recentMilestones.map((event) => event.title), ['\u{1F4BC} Shipped Lantern v2'], 'only owner-marked past events');
   assert.ok(sections.activity.value.items.some((item) => item.title === '\u{1F4BC} Shipped Lantern v2'), 'milestones reach Recent progress');
   const query = new URL(calls.find((call) => call.url.includes('/calendar/v3/')).url).searchParams;
-  assert.deepEqual([query.get('singleEvents'), query.get('timeMin'), query.get('timeMax')], ['true', '2026-09-07T15:00:00.000Z', '2026-12-14T15:00:00.000Z']);
+  assert.deepEqual([query.get('singleEvents'), query.get('timeMin'), query.get('timeMax')], ['true', '2026-09-07T15:00:00.000Z', '2026-12-21T05:00:00.000Z'], 'timeMax is the end of next week (Sunday midnight New York) for the Calendar panel');
   assert.deepEqual(sections.documents.value.folders, [{ label: 'Dev Wiki', url: 'https://drive.google.com/drive/folders/folder-1', files: [
     { name: 'Roadmap', url: 'https://docs.google.com/document/d/doc1', modifiedAt: '2026-12-06T18:00:00Z' },
     { name: 'Notes', url: 'https://docs.google.com/document/d/doc2', modifiedAt: '2026-12-05T18:00:00Z' },
@@ -529,7 +712,8 @@ test('Google: the Cloudflare tick counts follow-up threads from label totals onl
   const result = await run('cloudflare', env, fetcher);
   assert.deepEqual(result.errors, {});
   assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.mail.value, { followUpCount: 4, sourceUrl: 'https://mail.google.com/mail/u/0/#label/Dashboard%2FFollow-up' });
-  const gmail = calls.filter((call) => call.url.includes('gmail.googleapis.com')).map((call) => new URL(call.url).pathname);
+  // The recap reader (#300) lists sent message IDs separately; the follow-up count itself uses label totals only.
+  const gmail = calls.filter((call) => call.url.includes('gmail.googleapis.com/gmail/v1/users/me/labels')).map((call) => new URL(call.url).pathname);
   assert.deepEqual(gmail, ['/gmail/v1/users/me/labels', '/gmail/v1/users/me/labels/Label_7'], 'labels only, never messages');
 });
 
@@ -607,7 +791,7 @@ test('Google: mail is read before calendars, so calendar paging cannot starve it
   const env = envWith(undefined, google);
   const { fetcher, calls } = googleUpstream();
   await run('cloudflare', env, fetcher);
-  const order = calls.map((call) => call.url).filter((url) => /gmail\.googleapis|calendar\/v3/.test(url)).map((url) => (url.includes('gmail') ? 'mail' : 'calendar'));
+  const order = calls.map((call) => call.url).filter((url) => /gmail\.googleapis\.com\/gmail\/v1\/users\/me\/labels|calendar\/v3/.test(url)).map((url) => (url.includes('gmail') ? 'mail' : 'calendar'));
   assert.deepEqual(order, ['mail', 'mail', 'calendar']);
 });
 
@@ -621,3 +805,300 @@ test('Google: a revoked grant marks mail stale too, and a failed Sheet read does
   assert.equal(sheetDown.errors.mail, undefined);
 });
 
+
+/* ---------- Status panels (#300) ---------- */
+
+test('#300 goals: Notion reads goals, the progress tick reads the milestone, the next Notion tick writes Progress and Next step back', async () => {
+  const env = envWith();
+  const first = upstream();
+  await run('notion', env, first.fetcher);
+  let goals = env.BUCKET.json(SNAPSHOT_KEY).sections.goals.value;
+  assert.deepEqual(goals.goals.map((g) => [g.name, g.progress, g.progressSource]), [
+    ['Launch the Studio', null, 'Milestone not read yet'],
+    ['Register the trademark', 0.5, '1 of 2 checklist items done'],
+  ], 'every In progress goal, no cap; an unread milestone is not shown as 0');
+  assert.deepEqual([goals.nextCount, goals.blockedCount, goals.stalledCount], [1, 1, 1]);
+  assert.equal(goals.goals[1].stalled, true, 'idle for 36 days');
+  const patch = first.calls.filter((call) => call.init.method === 'PATCH');
+  assert.deepEqual(patch.map((call) => [call.url, JSON.parse(call.init.body).properties]), [['https://api.notion.com/v1/pages/g2', { Progress: { number: 0.5 } }]]);
+
+  await run('progress', env, upstream().fetcher);
+  goals = env.BUCKET.json(SNAPSHOT_KEY).sections.goals.value;
+  assert.deepEqual([goals.goals[0].progress, goals.goals[0].nextStep, goals.goals[0].nextUrl], [0.5, '#8 Write the pricing page', 'https://github.com/example-org/lantern/issues/8'], 'pull requests are not counted');
+
+  const second = upstream();
+  await run('notion', env, second.fetcher);
+  const writes = second.calls.filter((call) => call.init.method === 'PATCH').map((call) => [call.url, JSON.parse(call.init.body).properties]);
+  assert.deepEqual(writes[0], ['https://api.notion.com/v1/pages/g1', { Progress: { number: 0.5 }, 'Next step': { rich_text: [{ type: 'text', text: { content: '#8 Write the pricing page' } }] } }]);
+});
+
+test('#300 goals: a failed milestone read keeps the goals but flags the section, so the panel warns', async () => {
+  const env = envWith();
+  await run('notion', env, upstream().fetcher);
+  const result = await run('progress', env, upstream({ '/issues?milestone=': 500 }).fetcher);
+  const goals = env.BUCKET.json(SNAPSHOT_KEY).sections.goals;
+  assert.ok(result.errors.goals, 'the run reports the milestone error');
+  assert.equal(goals.error, result.errors.goals, 'the saved section keeps the error');
+  assert.deepEqual(goals.value.goals.map((g) => g.name), ['Launch the Studio', 'Register the trademark'], 'goals still show');
+});
+
+test('#300 goals: a read-only Notion token keeps the goals and says the write-back failed', async () => {
+  const env = envWith();
+  const { fetcher } = upstream({ '/v1/pages/': 403 });
+  const result = await run('notion', env, fetcher);
+  assert.equal(result.errors.goals, undefined);
+  assert.match(env.BUCKET.json(SNAPSHOT_KEY).sections.goals.value.writeNote, /write Progress and Next step to 1 goal/);
+});
+
+test('#300 Notion pages: only pages the owner last edited are listed', async () => {
+  const env = envWith();
+  await run('notion', env, upstream().fetcher);
+  assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.notionPages.value.pages.map((p) => p.title), ['Kickoff notes']);
+});
+
+test('#300 dev time: without a Time Log Sheet the progress tick estimates hours from commits', async () => {
+  const env = envWith();
+  await run('progress', env, upstream().fetcher);
+  const devtime = env.BUCKET.json(SNAPSHOT_KEY).sections.devtime.value;
+  assert.match(devtime.source, /GitHub commits/);
+  assert.deepEqual(devtime.rows.find((row) => row.name === 'lantern'), { name: 'lantern', week: 0.5, month: 0.5 }, 'two commits an hour apart: two sessions, each only its 15 min lead-in');
+});
+
+test('#300 hosted, Drive and recaps ride on the Cloudflare tick', async () => {
+  const env = envWith(undefined, google);
+  const { fetcher, calls } = googleUpstream();
+  const result = await run('cloudflare', env, fetcher);
+  assert.deepEqual(result.errors, {});
+  const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
+  const driveQuery = calls.map((call) => new URL(call.url)).find((url) => url.pathname === '/drive/v3/files' && url.searchParams.get('orderBy') === 'modifiedByMeTime desc').searchParams.get('q');
+  assert.match(driveQuery, /^\('folder-1' in parents\) and trashed = false/, 'Recent Drive files come only from the watched folders');
+  assert.deepEqual(sections.hosted.value.projects.map((p) => [p.name, p.platform, p.kind, p.url, p.errors, p.up]), [
+    ['lantern-api', 'Worker', 'API', '', null, null],
+    ['app.example-legacy.test', 'Other host', 'UI', 'https://app.example-legacy.test', null, sections.hosted.value.projects.find((p) => p.name === 'app.example-legacy.test').up],
+    ['harbor-docs', 'Pages', 'UI', 'https://docs.example-harbor.test', null, null],
+    ['lantern-site', 'Worker', 'UI', 'https://www.example-lantern.test', 4, true],
+  ], 'a mapped hostname without a Worker is listed under its own host');
+  assert.deepEqual(sections.drive.value.files.map((f) => f.name), ['Proposal draft'], 'files never edited by the owner are left out');
+  assert.deepEqual(sections.recaps.value.recaps.map((r) => [r.project, r.summary]), [['Harbor', 'newsletter shipped']]);
+});
+
+test('#300 without Google access, Drive and recaps say so instead of looking current', async () => {
+  const env = envWith();
+  await run('cloudflare', env, upstream().fetcher);
+  const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
+  assert.equal(sections.drive.error, 'Google access is not set up.');
+  assert.equal(sections.recaps.error, 'Google access is not set up.');
+});
+
+test('#300 tasks: the Goals board is never read as a task list, even if a NotionTasks row names it', async () => {
+  const goalsRow = { ...config.taskSources[0], DataSourceId: GOALS_DS.replace(/-/g, ''), Label: 'TODO - GemsForge' };
+  const env = envWith({ [CONFIG_KEY]: { ...config, taskSources: [...config.taskSources, goalsRow] } });
+  await run('notion', env, upstream().fetcher);
+  assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.tasks.value.sources, ['Client work']);
+});
+
+test('#300 tasks: open milestone issues are saved per goal as stories', async () => {
+  const env = envWith();
+  await run('notion', env, upstream().fetcher);
+  await run('progress', env, upstream().fetcher);
+  const goal = env.BUCKET.json(SNAPSHOT_KEY).sections.goals.value.goals[0];
+  assert.ok(goal.stories.length > 0);
+  assert.match(goal.stories[0].ref, /^example-org\/lantern#\d+$/);
+});
+
+test('#300 hosted: the host comes from the Worker mapping, else the HostProvider name or CNAME target', async () => {
+  const { hostOf } = await import('../lib/owner-dashboard-status.ts');
+  assert.deepEqual([
+    { CloudflareWorker: 'site', HostProvider: '' },
+    { CloudflareWorker: '', HostProvider: 'Azure Static Web Apps' },
+    { CloudflareWorker: '', HostProvider: 'calm-sea-123.azurestaticapps.net' },
+    { CloudflareWorker: '', HostProvider: 'ghs.googlehosted.com' },
+    { CloudflareWorker: '', HostProvider: 'Google Sites' },
+    { CloudflareWorker: '', HostProvider: '' },
+  ].map(hostOf), ['cloudflare', 'azure', 'azure', 'google-sites', 'google-sites', 'other']);
+});
+
+/* ---------- Device ↔ cloud sync (#300) ---------- */
+
+test('#300 device sync: the ingest route takes only the device token, validates the report, and the dashboard returns it', async () => {
+  const { DEVICE_SYNC_API, DEVICES_KEY, devicesStale } = await import('../lib/owner-dashboard-devices.ts');
+  const TOKEN = 'synthetic-device-token-0123456789abcdef';
+  const env = envWith(undefined, { DEVICE_SYNC_TOKEN: TOKEN });
+  const report = { device: 'Test Mac', generatedAt: '2026-12-07T14:50:00Z', extra: 'dropped',
+    repos: [{ name: 'lantern', branch: 'main', uncommitted: 2, unpushed: 1, behind: 0, error: '' }],
+    providers: [{ name: 'OneDrive', pending: 3, failed: 1, note: '' }, { name: 'iCloud Drive', pending: null, failed: null, note: 'Folder not found on this Mac' }],
+    workbooks: [{ name: 'Budget', status: 'differs', note: '' }] };
+  const post = (headers, body = report) => ownerDashboardRequest(new Request(site + DEVICE_SYNC_API, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) }), env, NOW);
+
+  assert.equal((await post({})).status, 401, 'no token');
+  assert.equal((await post({ Authorization: 'Bearer wrong-token' })).status, 401, 'wrong token');
+  assert.equal((await post({ ...owner })).status, 401, 'a browser sign-in is not enough');
+  assert.equal((await post({ Authorization: `Bearer ${TOKEN}` }, '{bad')).status, 400);
+  assert.equal((await post({ Authorization: `Bearer ${TOKEN}` }, { ...report, generatedAt: 'never' })).status, 400);
+  assert.equal((await post({ Authorization: `Bearer ${TOKEN}` }, 'x'.repeat(70_000))).status, 413);
+  assert.equal((await post({ Authorization: `Bearer ${TOKEN}`, 'Content-Length': '999999' }, '{}')).status, 413, 'a declared oversize body is refused before it is read');
+  assert.equal((await post({ Authorization: `Bearer ${TOKEN}` }, `"${'é'.repeat(40_000)}"`)).status, 413, 'the limit counts UTF-8 bytes, not characters');
+  assert.equal(env.BUCKET.json(DEVICES_KEY), undefined, 'nothing stored by a refused report');
+
+  const ok = await post({ Authorization: `Bearer ${TOKEN}` });
+  assert.equal(ok.status, 200);
+  const saved = env.BUCKET.json(DEVICES_KEY);
+  assert.equal(saved.receivedAt, NOW.toISOString());
+  assert.equal(saved.report.extra, undefined, 'unknown fields are dropped');
+  assert.equal(saved.report.workbooks, undefined, 'the dropped Excel check is not stored');
+
+  const view = await (await ownerDashboardRequest(new Request(site + '/api/owner-dashboard', { headers: owner }), env, NOW)).json();
+  assert.equal(view.devices.value.repos[0].unpushed, 1);
+  assert.equal(devicesStale(view.devices, NOW), false);
+  assert.equal(devicesStale(view.devices, new Date(NOW.getTime() + 61 * 60_000)), true, 'stale after an hour');
+  assert.equal((await ownerDashboardRequest(new Request(site + DEVICE_SYNC_API, { method: 'POST', body: '{}', headers: { Authorization: `Bearer ${TOKEN}` } }), envWith(), NOW)).status, 503, 'no Worker token: not set up');
+});
+
+test('#300 Time Log behind: newest logged day from Blocks and Manual log, the Weekly note, and the tone against the newest commit', async () => {
+  const { newestLogDate, sheetDay, timeLogTone } = await import('../lib/owner-dashboard-status.ts');
+  assert.equal(sheetDay('12/9/2026'), '2026-12-09');
+  assert.equal(newestLogDate([['GemsForge Time Log'], ['Date', 'Project', 'Est. hours'], ['2026-12-03', 'Lantern', '2'], ['2026-12-05', 'Lantern', '1'], ['', '', '']]), '2026-12-05');
+  assert.equal(newestLogDate([['No dates here']]), '');
+  const now = new Date('2026-12-10T17:00:00Z');
+  assert.equal(timeLogTone({ lastLogged: '2026-12-09', lastCommitDay: '2026-12-09' }, now), 'ok');
+  assert.equal(timeLogTone({ lastLogged: '2026-12-09', lastCommitDay: '2026-12-10' }, now), 'warn', 'older than the newest commit');
+  assert.equal(timeLogTone({ lastLogged: '2026-12-07', lastCommitDay: '' }, now), 'warn', 'over 2 days');
+  assert.equal(timeLogTone({ lastLogged: '2026-12-02', lastCommitDay: '' }, now), 'bad', 'over 7 days');
+  assert.equal(timeLogTone({ lastLogged: '', lastCommitDay: '' }, now), 'bad');
+});
+
+test('#300 Time Log behind: the Google tick reads the three tabs in one request and joins the GitHub tick\'s newest commit day', async () => {
+  const { loadTimeLogStatus, loadLastCommitDay } = await import('../lib/owner-dashboard-status.ts');
+  const { Budget } = await import('../lib/owner-dashboard-sources.ts');
+  const urls = [];
+  const fetcher = async (url) => {
+    urls.push(url);
+    if (url.includes('values:batchGet')) return Response.json({ valueRanges: [
+      { values: [['Date', 'Est. hours'], ['2026-12-04', '1']] },
+      { values: [['Manual log'], ['Date', 'Note'], ['12/8/2026', 'call']] },
+      { values: [['Weekly'], ['Updated Dec 8, 2026']] },
+    ] });
+    return Response.json([{ commit: { author: { date: '2026-12-10T03:00:00Z' } } }]);
+  };
+  const log = await loadTimeLogStatus(fetcher, new Budget(10), 'token', 'sheet-id');
+  assert.deepEqual([log.lastBlocks, log.lastManual, log.lastLogged, log.weeklyNote], ['2026-12-04', '2026-12-08', '2026-12-08', 'Updated Dec 8, 2026']);
+  assert.equal(urls.length, 1);
+  assert.equal(await loadLastCommitDay(fetcher, new Budget(10), { GITHUB_TOKEN: 'g-test' }, ['example-org/lantern']), '2026-12-09', 'commit day in New York time');
+});
+
+test('#300 budget: the worst-case Cloudflare tick with every new source stays at 45 requests and keeps last good values', async () => {
+  const TIMELOG = 'timelog-sheet-0000000000';
+  const settings = [...sheetTabs.Settings, ['TimeLogSheetId', TIMELOG]];
+  const timeLogFetcher = (inner) => async (url, init = {}) => {
+    if (url.startsWith(`https://sheets.googleapis.com/v4/spreadsheets/${TIMELOG}`)) {
+      inner.calls.push({ url, init });
+      if (url.includes('values:batchGet')) return Response.json({ valueRanges: [{ values: [['Date', 'Est. hours'], ['2026-12-04', '1']] }, { values: [] }, { values: [['Updated Dec 4']] }] });
+      return Response.json({ values: [['Date', 'Project', 'Est. hours'], ['2026-12-04', 'Lantern', '1']] });
+    }
+    return inner.fetcher(url, init);
+  };
+  const env = envWith({}, google);
+  // A normal run first saves good values for every new section.
+  const first = googleUpstream({ tabs: { ...sheetTabs, Settings: settings } });
+  const ok = await run('cloudflare', env, timeLogFetcher(first));
+  assert.equal(ok.errors.hosted, undefined);
+  const good = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  for (const name of ['hosted', 'drive', 'recaps', 'timeLog', 'calendar']) assert.ok(good[name]?.value, `${name} saved`);
+
+  // Worst case: 40 sites on 40 accounts, so the site checks and account lists alone exceed the budget.
+  const projects = [sheetTabs.Projects[0], ...Array.from({ length: 40 }, (_, i) => [`aaaaaaaa-0000-0000-0000-0000000001${String(i).padStart(2, '0')}`, '', '', `worker-${i}`, `site${i}.example.test`, 'yes', '', `acct-${i}`])];
+  const worst = googleUpstream({ tabs: { ...sheetTabs, Projects: projects, Settings: settings } });
+  const later = new Date(NOW.getTime() + 900_000);
+  const result = await refreshGroup('cloudflare', env, { fetcher: timeLogFetcher(worst), now: later });
+  assert.equal(result.requests, 45, 'the budget is used up, not exceeded');
+  assert.ok(worst.calls.length <= 45, `sent ${worst.calls.length}`);
+  const after = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  const limited = ['hosted', 'drive', 'recaps', 'timeLog', 'calendar'].filter((name) => /subrequest limit/.test(after[name].error ?? ''));
+  assert.deepEqual(limited, ['hosted', 'drive', 'recaps', 'timeLog', 'calendar'], 'every new source past the limit says so');
+  for (const name of limited) {
+    assert.deepEqual(after[name].value, good[name].value, `${name} keeps its last good value`);
+    assert.equal(after[name].updatedAt, good[name].updatedAt, `${name} keeps its last good date`);
+  }
+});
+
+/* ---------- #343: stay inside the request budget, and one refused Cloudflare account ---------- */
+
+test('#343 GitHub: nine-plus repositories never exceed the budget; runs carry on from a cursor and keep what they read', async () => {
+  // Twelve fictional repositories, each on its own Project, with two closed and one open pull request.
+  const repos = Array.from({ length: 12 }, (_, index) => `example-org/repo-${index + 1}`);
+  const many = { ...config, projects: repos.map((repo, index) => ({ ...config.projects[0], NotionPageId: `aaaaaaaa-0000-0000-0000-0000000001${String(index).padStart(2, '0')}`, GitHubRepo: repo, GitHubProjectId: '', ProductionHostname: '', CloudflareWorker: '' })) };
+  const env = envWith({ [CONFIG_KEY]: many });
+  const calls = [];
+  const fetcher = async (url, init = {}) => {
+    calls.push(url + (init.body ? ` ${init.body}` : ''));
+    if (url === 'https://api.github.com/graphql') {
+      const body = JSON.parse(init.body);
+      if (body.query.includes('repository(owner')) return Response.json({ data: { repository: { projectsV2: { nodes: [{ id: `PVT_${body.variables.name}` }] } } } });
+      const repo = `example-org/${body.variables.id.slice(4)}`;
+      return Response.json({ data: { node: { items: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ fieldValues: { nodes: [{ name: 'Todo', field: { name: 'Status' } }] }, content: { repository: { nameWithOwner: repo } } }] } } } });
+    }
+    if (url.includes('state=open')) return Response.json([{ title: 'Open one' }]);
+    if (url.includes('/pulls')) return Response.json([{ merged_at: '2026-12-05T15:00:00Z', title: `Merged in ${url.split('/')[5]}`, html_url: 'https://github.com/example-org/x/pull/1', updated_at: '2026-12-05T15:00:00Z' }]);
+    return Response.json({});
+  };
+  const first = await refreshGroup('github', env, { fetcher, now: NOW });
+  assert.ok(first.requests <= 45, `first run used ${first.requests}`);
+  assert.deepEqual(first.errors, {}, 'stopping at the budget is not an error');
+  let state = env.BUCKET.json(STATE_KEY).github;
+  const readFirst = Object.keys(state.open).length;
+  assert.ok(readFirst > 0 && readFirst < repos.length, `first run read ${readFirst} repositories' pull requests`);
+  assert.equal(Object.keys(state.projectIds).length, repos.length, 'every Project id is saved');
+
+  calls.length = 0;
+  const second = await refreshGroup('github', env, { fetcher, now: new Date(NOW.getTime() + 1_200_000) });
+  assert.ok(second.requests <= 45, `second run used ${second.requests}`);
+  assert.equal(calls.filter((call) => call.includes('repository(owner')).length, 0, 'saved Project ids are reused, not looked up again');
+  state = env.BUCKET.json(STATE_KEY).github;
+  assert.deepEqual(Object.keys(state.open).sort(), [...repos].sort(), 'after two runs every repository has its open pull requests');
+  assert.equal(state.merges.length, repos.length, 'merged pull requests from both runs are kept, once each');
+  assert.equal(state.error, null);
+  const projects = env.BUCKET.json(SNAPSHOT_KEY).sections.activity.value.items.filter((item) => item.category === 'Merged PR');
+  assert.equal(projects.length, repos.length);
+});
+
+test('#343 hosted: a refused Cloudflare account is named by its site, and the other account still lists', async () => {
+  const two = { ...config, projects: [...config.projects, { ...config.projects[0], NotionPageId: 'aaaaaaaa-0000-0000-0000-000000000077', GitHubRepo: '', ProductionHostname: 'www.example-client.test', CloudflareWorker: 'client-site', CloudflareAccountId: 'acct-client' }] };
+  const env = envWith({ [CONFIG_KEY]: two });
+  const { fetcher } = upstream();
+  const refusing = async (url, init) => (url.includes('/accounts/acct-client/') && !url.includes('graphql') ? new Response('{}', { status: 403 }) : fetcher(url, init));
+  const result = await run('cloudflare', env, refusing);
+  assert.equal(result.errors.hosted, undefined, 'one refused account does not fail the panel');
+  const hosted = env.BUCKET.json(SNAPSHOT_KEY).sections.hosted.value;
+  assert.ok(hosted.projects.some((row) => row.name === 'lantern-site'), 'the readable account still lists');
+  assert.deepEqual(hosted.accountErrors, [{ label: 'www.example-client.test', error: 'Source API returned HTTP 403' }]);
+  assert.equal(JSON.stringify(env.BUCKET.json(SNAPSHOT_KEY)).includes('acct-client'), false, 'account ids never reach the snapshot');
+});
+
+test('#343 hosted: when every account is refused, the panel fails with the reason', async () => {
+  const env = envWith();
+  const { fetcher } = upstream();
+  const result = await run('cloudflare', env, async (url, init) => (/\/accounts\/[^/]+\/(workers\/scripts|pages\/projects)$/.test(url) ? new Response('{}', { status: 403 }) : fetcher(url, init)));
+  assert.equal(result.errors.hosted, 'Source API returned HTTP 403');
+});
+
+test('#343 GitHub: a run that stops before reading pull requests keeps the saved cursor', async () => {
+  const { loadGitHub } = await import('../lib/owner-dashboard-sources.ts');
+  const spent = new Budget(); spent.used = spent.max;
+  const fetcher = async (url) => { throw new Error(`unexpected request ${url}`); };
+  const run = await loadGitHub(fetcher, spent, tokens, validateConfig(config).config, '2026-12-01', { cursor: 5, now: NOW });
+  assert.equal(run.stopped, true);
+  assert.equal(run.cursor, 5, 'the next run starts where the last pull request read stopped, not at the first repository');
+});
+
+test('#345: a title band above a tab\'s column names is skipped; tabs without one read as before', () => {
+  const plain = Object.fromEntries(Object.entries(sheetTabs).map(([name, values]) => [name, tabRows(values)]));
+  // Budget-tracker style: a merged title row, a one-line description, then a blank spacer row.
+  const titled = Object.fromEntries(Object.entries(sheetTabs).map(([name, values]) => [name, tabRows([[name], ['What this tab is for.'], [], ...values])]));
+  assert.deepEqual(titled, plain);
+  assert.ok(plain.Projects.length > 0, 'the fixture has project rows');
+  assert.deepEqual(configFromTabs(titled, null), configFromTabs(plain, null));
+  // A title alone, with no columns under it, reads as an empty tab.
+  assert.deepEqual(tabRows([['Settings'], ['Key and Value rows go below.']]), []);
+  // A blank value in a data row still reads (the header is found by its own row, not by its data).
+  assert.deepEqual(tabRows([['Dashboard settings'], ['Key', 'Value'], ['TimeLogSheetId', '']]), [{ Key: 'TimeLogSheetId', Value: '' }]);
+});

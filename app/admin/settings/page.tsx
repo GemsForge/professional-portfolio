@@ -18,7 +18,7 @@ export default function SettingsPage() {
   return (
     <StudioShell activeId="settings">
       <div className="studio-intro">
-        <p className="eyebrow">Owner workspace</p>
+        <p className="eyebrow eyebrow-muted">Owner workspace</p>
         <h1>Settings</h1>
         <p className="lead">Set your owner profile once for every page, choose the Studio theme, and manage the booking link and other settings.</p>
       </div>

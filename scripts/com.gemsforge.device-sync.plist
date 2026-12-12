@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Device ↔ cloud sync reporter (#300): runs scripts/device-sync-reporter.mjs every 15 minutes.
+     Copy to ~/Library/LaunchAgents/, replace REPO_PATH and NODE_PATH, then load it (see docs/owner-dashboard-refresh.md). -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.gemsforge.device-sync</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>NODE_PATH</string>
+    <string>REPO_PATH/scripts/device-sync-reporter.mjs</string>
+  </array>
+  <key>StartInterval</key><integer>900</integer>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>/tmp/gemsforge-device-sync.log</string>
+  <key>StandardErrorPath</key><string>/tmp/gemsforge-device-sync.log</string>
+</dict>
+</plist>

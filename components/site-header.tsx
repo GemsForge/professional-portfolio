@@ -10,6 +10,11 @@ import { SITE_NAV_LINKS as links } from "@/lib/site-nav";
  *
  * The pathname is supplied by the catch-all route so nested project pages can
  * keep Projects active and wiki pages can return to the portfolio.
+ *
+ * Shared SiteHeader markup (#291, Figma 5:220): `site-header`, `site-handle`
+ * (36px ringed avatar + name) and `site-header-links`. The profile home and
+ * the static pages (scripts/site-redesign.mjs) render the same classes, and
+ * site.css styles them once.
  */
 export function SiteHeader({ pathname, handbookReader = false }: {
   /** Route used to determine the active primary navigation item. */
@@ -27,13 +32,13 @@ export function SiteHeader({ pathname, handbookReader = false }: {
   return (
     <>
       <a className="skip" href="#main">Skip to content</a>
-      <header className="sp-topbar">
-        <nav className="sp-topbar-inner" aria-label="Portfolio navigation">
-          <a className="sp-handle" href="/" aria-label="Diamond Brown portfolio home">
-            <Image className="sp-handle-avatar" src="/assets/profile-avatar-320.jpg" alt="" width={44} height={44} />
+      <header className="site-header">
+        <nav className="site-header-inner" aria-label="Portfolio navigation">
+          <a className="site-handle" href="/" aria-label="Diamond Brown portfolio home">
+            <Image className="avatar avatar-36 avatar-ring" src="/assets/profile-avatar-320.jpg" alt="" width={36} height={36} />
             <span>diamond.brown</span>
           </a>
-          <div className="sp-topbar-links">
+          <div className="site-header-links">
             {links.map(([href, label]) => (
               <a key={href} href={href} aria-current={isActive(href) ? "page" : undefined}>
                 {label}

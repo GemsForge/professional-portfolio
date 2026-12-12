@@ -30,14 +30,14 @@ function Story({ story, index, total, closeLabel }: { story: HighlightStory; ind
         {Array.from({ length: total }, (_, step) => <span key={step} className={step === index ? "is-active" : undefined} />)}
       </div>
       <header className="sp-story-head">
-        <span className={`sp-story-avatar sp-story-avatar-${story.avatar}`}>
+        <span className={`sp-story-avatar avatar avatar-36 sp-story-avatar-${story.avatar}`}>
           <img src={story.logo.src} alt="" aria-hidden="true" width={story.logo.width} height={story.logo.height} />
         </span>
         <div><h2 id={`story-${story.id}-org`}>{story.org}</h2><p>{story.period}</p></div>
         <button type="button" className="sp-story-close" data-close-highlight="" aria-label={closeLabel}>×</button>
       </header>
       <div className="sp-story-body">
-        <p className="sp-story-eyebrow">{story.eyebrow}</p>
+        <p className="eyebrow eyebrow-on-band sp-story-eyebrow">{story.eyebrow}</p>
         <h3 id={`story-${story.id}`}>{story.title}</h3>
         <p>{story.text}</p>
         {/* Several metrics share a row; a single metric stands alone. */}
@@ -56,17 +56,18 @@ function Story({ story, index, total, closeLabel }: { story: HighlightStory; ind
 /** Profile homepage. */
 export function HomePage({ content }: { content: HomeContent }) {
   const header = (
-    <header className="sp-topbar">
-      <nav className="sp-topbar-inner" aria-label="Portfolio navigation">
+    // Shared SiteHeader and SiteFooter classes (#291); the profile hero below carries the photo, so the handle has no avatar here.
+    <header className="site-header">
+      <nav className="site-header-inner" aria-label="Portfolio navigation">
         <Slot name="home:handle" />
-        <div className="sp-topbar-links">{content.topLinks.map((link) => <a key={link.href} href={link.href}>{link.label}</a>)}</div>
+        <div className="site-header-links">{content.topLinks.map((link) => <a key={link.href} href={link.href}>{link.label}</a>)}</div>
       </nav>
     </header>
   );
   const footer = (
-    <footer className="footer creator-footer">
-      <div className="wrap">
-        <div className="footer-brand"><img src="/assets/brandmark.png" alt="" width="45" height="45" /><span>{content.footer.copyright}</span></div>
+    <footer className="site-footer">
+      <div className="site-footer-inner">
+        <div className="site-footer-brand"><img className="avatar avatar-44" src="/assets/brandmark.png" alt="" width="44" height="44" /><span>{content.footer.copyright}</span></div>
         <nav aria-label="Footer navigation">{content.footer.links.map((link) => <a key={link.label} href={link.href}>{link.label}</a>)}</nav>
       </div>
     </footer>
@@ -80,13 +81,14 @@ export function HomePage({ content }: { content: HomeContent }) {
           <div className="post-view-story" id="post-story" tabIndex={-1}><div id="post-stories" /></div>
         </div>
       </dialog>
-      <dialog id="post-image-dialog" className="post-image-dialog" aria-labelledby="post-image-dialog-title" aria-describedby="post-image-dialog-help">
-        <div className="post-image-dialog-bar">
+      {/* Shared image dialog look (#290); creator-profile.js drives it through these ids and data-close-post-image. */}
+      <dialog id="post-image-dialog" className="image-dialog" aria-labelledby="post-image-dialog-title" aria-describedby="post-image-dialog-help">
+        <div className="image-dialog-bar">
           <span id="post-image-dialog-title">{content.imageDialog.title}</span>
-          <button type="button" className="post-image-dialog-close" data-close-post-image="">{content.imageDialog.closeLabel} <kbd>Esc</kbd></button>
+          <button type="button" className="image-dialog-close" data-close-post-image="">{content.imageDialog.closeLabel} <kbd>Esc</kbd></button>
         </div>
-        <p className="post-image-dialog-help" id="post-image-dialog-help">{content.imageDialog.help}</p>
-        <div className="post-image-dialog-viewport" tabIndex={0} aria-label={content.imageDialog.viewportLabel}><img id="post-image-dialog-preview" alt="" /></div>
+        <p className="image-dialog-help" id="post-image-dialog-help">{content.imageDialog.help}</p>
+        <div className="image-dialog-viewport" role="region" tabIndex={0} aria-label={content.imageDialog.viewportLabel}><img id="post-image-dialog-preview" alt="" /></div>
       </dialog>
       <dialog id="highlight-dialog" className="sp-story-dialog" aria-label={content.storyDialog.label}>
         {content.stories.map((story, index) => <Story key={story.id} story={story} index={index} total={content.stories.length} closeLabel={content.storyDialog.closeLabel} />)}

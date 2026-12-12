@@ -87,8 +87,8 @@ test('Manage Project Assets gives both upload steps the same panel and a clear W
   const ids = [...manager.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => id);
   assert.equal(new Set(ids).size, ids.length, 'admin workspace IDs must remain unique for label and description references');
   assert.doesNotMatch(manager, /separate tab/);
-  const uploaderView = directory.split('if (uploaderOnly) {')[1]?.split('async function deleteReference')[0] ?? '';
-  assert.doesNotMatch(uploaderView, /className="eyebrow"|<h1\b|Accepted files:/);
+  // #285: uploads live only in the Studio's Wiki uploader step; the directory has no uploader-only view.
+  assert.doesNotMatch(directory, /uploaderOnly/);
   assert.match(workflow, /fetch\("\/api\/knowledge", \{ method: "POST", body: new FormData\(wikiForm\)/);
   assert.match(workflow, /new URLSearchParams\(window\.location\.search\)\.get\("folder"\)/);
   assert.match(workflow, /\["handbooks\/git", "Git and GitHub"\]/);
@@ -283,7 +283,7 @@ test('every studio page shares the GemsForge Studio top bar with the portfolio l
   assert.match(workspace, /import "@\/components\/studio-shell\.css";/);
   // Manage Project Assets uses the studio app frame instead of the site header, card and footer.
   assert.match(manager, /<div class="studio-page studio-app">\s*<!--STUDIO_TOPBAR-->\s*<div class="studio-body">/);
-  assert.doesNotMatch(manager, /class="sp-topbar"|creator-footer|class="page-wrap"/);
+  assert.doesNotMatch(manager, /class="site-header"|class="site-footer|class="page-wrap"/);
   assert.match(worker, /\$\{studioNavCss\}\\n\$\{studioShellCss\}/);
   assert.match(worker, /renderStudioTopbar\("project-assets"\)/);
 });
@@ -354,4 +354,36 @@ test('the handbook reader uses the GemsForge Studio frame and panel layout for t
   assert.match(studioCss, /\.reader-pages\{grid-area:outline/);
   assert.match(ownerView, /\{download\}Markdown/);
   assert.match(studioCss, /\.ws-bar-optional\{position:absolute/);
+});
+
+test('the old standalone uploader URL opens the Wiki uploader step inside the Studio shell (#285)', () => {
+  const at = (path) => resolveStudioRoute(new URL(`https://www.gemsforge.com${path}`));
+  assert.deepEqual(at('/admin/knowledge/uploader'), { kind: 'redirect', location: 'https://www.gemsforge.com/admin/assets/?step=wiki-uploader' });
+  assert.deepEqual(at('/admin/knowledge/uploader/'), { kind: 'redirect', location: 'https://www.gemsforge.com/admin/assets/?step=wiki-uploader' });
+  assert.deepEqual(at('/admin/knowledge/uploader?folder=developer-notes&x=1'), { kind: 'redirect', location: 'https://www.gemsforge.com/admin/assets/?step=wiki-uploader&folder=developer-notes' });
+  // The destination is the gated asset manager, which the worker renders with the Wiki uploader marked current.
+  assert.equal(at('/admin/assets/?step=wiki-uploader').kind, 'assets');
+  // Follow the redirect the way the worker does (ownerWorkspaceRequest): resolve the new location, then gate it.
+  const hop = at('/admin/knowledge/uploader?folder=developer-notes');
+  const landing = resolveStudioRoute(new URL(hop.location));
+  assert.equal(landing.kind, 'assets');
+  const signedOut = adminPageRequest(new Request(hop.location), '<html></html>', landing.returnTo);
+  assert.equal(signedOut.status, 302, 'signed-out visits are sent to sign-in, not shown the uploader');
+  assert.equal(new URL(signedOut.headers.get('location')).searchParams.get('return_to'), '/admin/assets/?step=wiki-uploader&folder=developer-notes', 'sign-in returns to the Wiki uploader step');
+  // Other knowledge modules still render normally.
+  assert.equal(at('/admin/knowledge/handbooks').kind, 'app');
+});
+
+test('phones get readable top-bar labels and the portfolio links inside the Studio menu (#284)', async () => {
+  const nav = renderStudioNav('site-content');
+  const group = nav.match(/<ul class="studio-nav-list studio-nav-portfolio" aria-labelledby="studio-nav-portfolio">(.*?)<\/ul>/)?.[1] ?? '';
+  for (const label of ['Home', 'Projects', 'About', 'Contact', 'Dev Wiki']) assert.match(group, new RegExp(`>${label}</span></a>`), label);
+  assert.ok(nav.indexOf('studio-nav-portfolio') > nav.indexOf('<details class="studio-menu" open>'), 'the group sits inside the phone menu');
+  const shell = await readFile(new URL('../components/studio-shell.css', import.meta.url), 'utf8');
+  const phone = shell.slice(shell.lastIndexOf('@media (max-width:700px)'));
+  assert.match(phone, /\.studio-topbar \.studio-site-links\{display:none\}/);
+  assert.match(phone, /\.studio-topbar-brand span\{position:absolute;width:1px/);
+  assert.match(phone, /\.studio-topbar-actions:empty\{display:none\}/);
+  const menuCss = await readFile(new URL('../components/studio-nav.css', import.meta.url), 'utf8');
+  assert.match(menuCss, /\.studio-nav \.studio-nav-portfolio\{display:none\}/, 'hidden on wider screens, where the top bar shows the links');
 });

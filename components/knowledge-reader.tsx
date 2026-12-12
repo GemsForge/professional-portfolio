@@ -2,6 +2,7 @@
 
 // Intentional: use browser navigation because client-side route transitions are failing.
 import { useEffect, useRef, useState } from "react";
+import { Loading } from "@/components/ui-states";
 import type { KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { SiteHeader } from "@/components/site-header";
@@ -191,7 +192,7 @@ export function KnowledgeReader({ id, publicMode = false }: {
 
   // Reader pieces shared by the public page and the owner's studio panels.
   const status = <>
-    {loading && <p role="status" aria-live="polite">Loading reference…</p>}
+    {loading && <Loading label="Loading reference…" />}
     {error && <p className="note" role="alert">{error}</p>}
   </>;
   const htmlPreview = !loading && resource?.contentType === "text/html" && htmlPreviewUrl
@@ -214,7 +215,8 @@ export function KnowledgeReader({ id, publicMode = false }: {
       {tableOfContents.map((entry, index) => <li key={`${page}-${index}`} className={activeContentsTitle === entry.title ? "is-active" : ""} data-level={entry.level}><button type="button" onClick={() => { setActiveContentsTitle(entry.title); navigateToContents(entry.title); }}>{entry.title}</button></li>)}
     </ol>
   </section>;
-  const pageTabList = <div role="tablist" aria-label="Handbook pages" aria-orientation={studio ? "vertical" : undefined}>
+  // Shared Tabs (#289): the Studio reader lists pages as vertical tabs; the public reader shows underline tabs on its band header.
+  const pageTabList = <div role="tablist" className={studio ? "tabs tabs-vertical" : "tabs tabs-on-band"} aria-label="Handbook pages" aria-orientation={studio ? "vertical" : undefined}>
     {pageTabs.map((tab) => <button
       aria-controls="knowledge-page-panel"
       aria-selected={tab.index === page}

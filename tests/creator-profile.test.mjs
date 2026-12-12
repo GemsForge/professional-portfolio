@@ -229,7 +229,7 @@ test("pop-up keeps the walkthrough, swaps in real step screenshots, and meets ty
   assert.match(css, /@media\(prefers-reduced-motion:reduce\)\{#post-dialog \.post-visual-stage>img\.is-fading\{animation:none\}\}/);
   assert.match(css, /#post-dialog \.post-step-arrow\{[^}]*min-height:48px/);
   assert.match(css, /#post-dialog \.post-step-controls\{display:flex;justify-content:space-between;gap:12px;margin-top:12px\}/);
-  assert.match(html, /<dialog id="post-image-dialog" class="post-image-dialog" aria-labelledby="post-image-dialog-title" aria-describedby="post-image-dialog-help">/);
+  assert.match(html, /<dialog id="post-image-dialog" class="image-dialog" aria-labelledby="post-image-dialog-title" aria-describedby="post-image-dialog-help">/);
   assert.match(script, /imageDialog\.showModal\(\)/, "the enlarged image stays in the current page in a modal");
   assert.match(script, /imageDialog\?\.addEventListener\("close", \(\) => \{[\s\S]*?imageOpener\.focus/);
   assert.match(css, /#post-dialog \.post-story\{font-size:15px/);
