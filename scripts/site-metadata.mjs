@@ -106,9 +106,11 @@ export function renderSitemap(routes) {
 /**
  * Blocks the owner workspace and APIs from crawlers and points them at the
  * sitemap. Authorization still protects those routes; this only avoids noise.
+ * `/charts/` holds unlisted flowchart images for the owner's documents (#347),
+ * so crawlers are asked to stay out of it too.
  *
  * @returns {string} robots.txt contents.
  */
 export function renderRobots() {
-  return `User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /api/\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`;
+  return `User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /api/\nDisallow: /charts/\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`;
 }
