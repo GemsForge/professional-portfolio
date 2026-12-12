@@ -44,7 +44,7 @@
 .studio-button-secondary:hover{background:var(--surface-3);border-color:var(--accent-text)}
 
 /* Needs your attention (components/studio-next-actions.tsx): only work waiting on the owner. */
-.studio-attention{margin:0 0 32px;padding:18px 20px;border:1px solid var(--line);border-left:4px solid var(--studio-gold);border-radius:0 var(--radius-card) var(--radius-card) 0;background:var(--surface)}
+.studio-attention{--card-edge:var(--studio-gold);margin:0 0 32px;padding:18px 20px;border:1px solid var(--line);border-radius:0 var(--radius-card) var(--radius-card) 0;background:var(--surface)}
 .studio-attention h2{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .studio-heading-icon{color:var(--studio-planned-ink)}
 .studio-attention-status{display:flex;align-items:flex-start;gap:10px}
@@ -317,9 +317,7 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .booking-toggle input{width:20px;height:20px}
 .booking-toggle input:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 /* Messenger (#251), laid out like the Capital Tax Pros Messages inbox: a toolbar of status views and search, then one column of conversation cards that open in place to a chat thread and a composer. Colors use the studio theme tokens, so light and dark follow the site's theme switch. Status colors always sit beside status text, so color is never the only cue. Since #281 they come from the site theme tokens (gold ink, info, success, muted, danger), so every Studio theme and mode recolors them; tests/site-theme.test.mjs checks each pair meets 4.5:1. */
-.messenger{--st-new:var(--gold-ink);--st-new-bg:color-mix(in srgb,var(--gold-ink) 10%,var(--surface));--st-triaged:var(--info);--st-triaged-bg:color-mix(in srgb,var(--info) 10%,var(--surface));--st-replied:var(--success);--st-replied-bg:color-mix(in srgb,var(--success) 10%,var(--surface));--st-closed:var(--muted);--st-closed-bg:var(--surface-2);--st-spam:var(--danger);--st-spam-bg:color-mix(in srgb,var(--danger) 10%,var(--surface));--msgr-shadow:0 1px 2px rgba(20,24,20,.06);--msgr-shadow-open:0 1px 2px rgba(20,24,20,.06),0 6px 16px -6px rgba(20,24,20,.16);display:grid;gap:14px}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .messenger{--msgr-shadow:none;--msgr-shadow-open:0 8px 22px -8px rgba(0,0,0,.6)}}
-:root[data-theme="dark"] .messenger{--msgr-shadow:none;--msgr-shadow-open:0 8px 22px -8px rgba(0,0,0,.6)}
+.messenger{--st-new:var(--gold-ink);--st-new-bg:color-mix(in srgb,var(--gold-ink) 10%,var(--surface));--st-triaged:var(--info);--st-triaged-bg:color-mix(in srgb,var(--info) 10%,var(--surface));--st-replied:var(--success);--st-replied-bg:color-mix(in srgb,var(--success) 10%,var(--surface));--st-closed:var(--muted);--st-closed-bg:var(--surface-2);--st-spam:var(--danger);--st-spam-bg:color-mix(in srgb,var(--danger) 10%,var(--surface));display:grid;gap:14px}
 .messenger .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .messenger :is(button,select,input,textarea,a):focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .msgr-ico{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px}
@@ -341,12 +339,14 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .msgr-find select{width:auto;flex:0 0 auto}
 /* Conversation cards: the left edge carries the status color. */
 .msgr-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}
-.msgr-conv{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--st,var(--line));border-radius:12px;box-shadow:var(--msgr-shadow);overflow:hidden;transition:box-shadow .15s,border-color .15s}
-.msgr-conv.is-open{border-color:var(--line-strong);border-left-color:var(--st,var(--line-strong));box-shadow:var(--msgr-shadow-open)}
+/* Conversation cards use the shared card shadow and a left accent edge (.card-edge-left, #290) in the status colour. */
+.msgr-conv{--card-edge:var(--st,var(--line));background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card);box-shadow:var(--shadow-card);overflow:hidden;transition:box-shadow .15s,border-color .15s}
+.msgr-conv.is-open{border-color:var(--line-strong);border-left-color:var(--st,var(--line-strong));box-shadow:var(--shadow-lift)}
 .msgr-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:12px;align-items:center;width:100%;min-height:44px;padding:12px 14px;background:none;border:0;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
 .messenger .msgr-head:focus-visible{outline-offset:-3px}
 .msgr-head:hover{background:var(--surface-2)}
-.msgr-avatar{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--st-bg,var(--surface-3));color:var(--st,var(--ink));font-size:13px;font-weight:700;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--st,var(--line)) 45%,transparent)}
+/* Size and ring come from .avatar-36.avatar-ring (#290), tinted by the status colour. */
+.msgr-avatar{--avatar-ring-gap:var(--surface);--avatar-ring:color-mix(in srgb,var(--st,var(--line)) 45%,transparent);background:var(--st-bg,var(--surface-3));color:var(--st,var(--ink));font-weight:700}
 .msgr-main{display:grid;gap:2px;min-width:0}
 .msgr-top{display:flex;align-items:center;gap:8px;min-width:0}
 .msgr-top b{font-size:15px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -360,7 +360,6 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .msgr-head time{color:var(--muted);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .msgr-chev{color:var(--muted);transition:transform .2s}
 .msgr-head[aria-expanded="true"] .msgr-chev{transform:rotate(180deg)}
-.msgr-empty{margin:0;padding:24px;border:1px dashed var(--line-strong);border-radius:var(--radius-card);color:var(--muted);text-align:center}
 .msgr-more{justify-self:center}
 /* Open card: contact bar, thread, composer. */
 .msgr-body{border-top:1px solid var(--line)}
@@ -783,7 +782,8 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .brand-rules-title{font-size:14px;font-weight:700}
 .brand-rules-description{margin:0}
 .brand-rules-list{display:grid;gap:4px;margin:0;padding:10px 12px 10px 28px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface);font-size:15px}
-.brand-rules-empty{margin:0;padding:10px 12px;border:1px dashed var(--line-strong);border-radius:8px;color:var(--muted,inherit);font-size:14px}
+/* Rule lists use the shared EmptyState (#290); this class only trims its padding inside the field. */
+.brand-rules-empty{padding:12px 0}
 /* Contact identities read view (#240): address and its use side by side, stacked in a narrow form. */
 .brand-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .brand-section-head h2{margin:0}

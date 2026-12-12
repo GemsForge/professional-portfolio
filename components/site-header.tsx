@@ -30,7 +30,7 @@ export function SiteHeader({ pathname, handbookReader = false }: {
       <header className="sp-topbar">
         <nav className="sp-topbar-inner" aria-label="Portfolio navigation">
           <a className="sp-handle" href="/" aria-label="Diamond Brown portfolio home">
-            <Image className="sp-handle-avatar" src="/assets/profile-avatar-320.jpg" alt="" width={44} height={44} />
+            <Image className="sp-handle-avatar avatar avatar-44 avatar-ring" src="/assets/profile-avatar-320.jpg" alt="" width={44} height={44} />
             <span>diamond.brown</span>
           </a>
           <div className="sp-topbar-links">

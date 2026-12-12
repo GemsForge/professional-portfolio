@@ -11,7 +11,7 @@ import { CaseStudyDocument, ProjectSequenceNav, type CaseStudyProps } from "./ca
 export function AuralogbookCaseStudy({ project, projects }: CaseStudyProps) {
   const { hero, story, snapshot, imageDialog } = content;
   const [firstSlide] = story.slides;
-  // auralogbook-image-dialog.js finds the dialog's title, help, and preview by these ids.
+  // The dialog's title and help ids label it; image-dialog.js fills the data-image-dialog-* hooks.
   const dialogTitleId = `${imageDialog.id}-title`;
   const dialogHelpId = `${imageDialog.id}-help`;
   return (
@@ -20,8 +20,8 @@ export function AuralogbookCaseStudy({ project, projects }: CaseStudyProps) {
       description={content.description}
       // The query string busts caches for the recruiter-first case study styles.
       siteStylesheet="/assets/site.css?v=auralogbook-recruiter-case-20261112"
-      stylesheets={["/assets/auralogbook-image-dialog.css", "/assets/redesign.css"]}
-      scripts={["/assets/projects-redesign.js", "/assets/auralogbook-image-dialog.js"]}
+      stylesheets={["/assets/redesign.css"]}
+      scripts={["/assets/projects-redesign.js", "/assets/image-dialog.js"]}
       bodyClassName="rd"
     >
       {/* #131 redesign: dark story hero leads with real phone screens, then the recruiter snapshot and detail. */}
@@ -94,18 +94,18 @@ export function AuralogbookCaseStudy({ project, projects }: CaseStudyProps) {
         <CaseStudyArticle
           sections={content.sections}
           afterSection={{
-            // One dialog serves every screen; auralogbook-image-dialog.js fills it from the clicked trigger.
+            // One shared image dialog (#290) serves every screen; image-dialog.js fills it from the clicked trigger.
             [imageDialog.afterSection]: (
-              <dialog id={imageDialog.id} className="aura-image-dialog" aria-labelledby={dialogTitleId} aria-describedby={dialogHelpId}>
-                <div className="aura-image-dialog-bar">
-                  <span id={dialogTitleId}>{imageDialog.defaultTitle}</span>{" "}
-                  <button className="aura-image-dialog-close" type="button" data-aura-image-close="">
+              <dialog id={imageDialog.id} className="image-dialog" aria-labelledby={dialogTitleId} aria-describedby={dialogHelpId}>
+                <div className="image-dialog-bar">
+                  <span id={dialogTitleId} data-image-dialog-title="">{imageDialog.defaultTitle}</span>{" "}
+                  <button className="image-dialog-close" type="button" data-image-dialog-close="">
                     Close <kbd>Esc</kbd>
                   </button>
                 </div>
-                <p className="aura-image-dialog-help" id={dialogHelpId}>{imageDialog.help}</p>
-                <div className="aura-image-dialog-viewport" role="region" tabIndex={0} aria-label={imageDialog.viewportLabel}>
-                  <img id={`${imageDialog.id}-preview`} alt="" width="1600" height="1100" />
+                <p className="image-dialog-help" id={dialogHelpId}>{imageDialog.help}</p>
+                <div className="image-dialog-viewport" role="region" tabIndex={0} aria-label={imageDialog.viewportLabel}>
+                  <img id={`${imageDialog.id}-preview`} data-image-dialog-preview="" alt="" width="1600" height="1100" />
                 </div>
               </dialog>
             ),

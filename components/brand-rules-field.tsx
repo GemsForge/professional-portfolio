@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { EmptyState } from "@/components/ui-states";
 
 /** Props for {@link BrandRulesField}. */
 export interface BrandRulesFieldProps {
@@ -64,7 +65,7 @@ export function BrandRulesField({ id, label, description, hint, rules, onChange,
         <p className="home-hint" id={`${id}-hint`}>{hint}</p>
       </> : shown.length
         ? <ul className="brand-rules-list" aria-labelledby={`${id}-title`}>{shown.map((rule, index) => <li key={index}>{rule}</li>)}</ul>
-        : <p className="brand-rules-empty">No rules yet. Choose Edit to add them.</p>}
+        : <EmptyState className="brand-rules-empty" message="No rules yet." hint="Choose Edit to add them." />}
       {errors}
     </div>
   );

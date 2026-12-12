@@ -2,6 +2,7 @@
 
 // Intentional: use browser navigation because client-side route transitions are failing.
 import { useEffect, useRef, useState } from "react";
+import { Loading } from "@/components/ui-states";
 import type { KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { SiteHeader } from "@/components/site-header";
@@ -191,7 +192,7 @@ export function KnowledgeReader({ id, publicMode = false }: {
 
   // Reader pieces shared by the public page and the owner's studio panels.
   const status = <>
-    {loading && <p role="status" aria-live="polite">Loading reference…</p>}
+    {loading && <Loading label="Loading reference…" />}
     {error && <p className="note" role="alert">{error}</p>}
   </>;
   const htmlPreview = !loading && resource?.contentType === "text/html" && htmlPreviewUrl

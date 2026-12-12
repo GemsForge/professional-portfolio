@@ -8,6 +8,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { EmptyState, Loading } from "@/components/ui-states";
 import { createPortal } from "react-dom";
 import {
   siDotnet,
@@ -524,16 +525,14 @@ export function KnowledgeDirectory({
         })}
       </div>
       {!isLoading && visibleHandbooks.length === 0 && (
-        <p className="handbook-empty" role="status">
-          {libraryHandbooks.length === 0
-            ? "No handbooks are published yet."
-            : "No handbook matches that search. Try a broader term or choose All."}
-        </p>
+        <EmptyState
+          role="status"
+          message={libraryHandbooks.length === 0 ? "No handbooks are published yet." : "No handbook matches that search."}
+          hint={libraryHandbooks.length === 0 ? undefined : "Try a broader term or choose All."}
+        />
       )}
       {isLoading && (
-        <p className="handbook-status" aria-live="polite">
-          Loading handbook references…
-        </p>
+        <Loading label="Loading handbook references…" />
       )}
       {isError && (
         <p className="note" role="alert">

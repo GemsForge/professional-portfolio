@@ -301,6 +301,6 @@ test('the Messenger is one column of cards that open in place, like the Capital 
   assert.doesNotMatch(component, /ws-grid-inbox|ws-inspector/, 'no three-column layout');
   assert.doesNotMatch(css, /ws-grid-inbox|\.inbox-item/, 'old inbox styles are gone');
   // Dark colors are set for both the system preference and the theme switch.
-  assert.match(css, /prefers-color-scheme:dark\)\{:root:not\(\[data-theme="light"\]\) \.messenger\{/);
-  assert.match(css, /:root\[data-theme="dark"\] \.messenger\{/);
+  // #290: cards take the shared --shadow-card (dark-aware in site.css) and a .card-edge-left status edge.
+  assert.match(css, /\.msgr-conv\{--card-edge:var\(--st,var\(--line\)\);[^}]*box-shadow:var\(--shadow-card\)/);
 });

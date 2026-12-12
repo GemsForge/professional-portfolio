@@ -45,8 +45,8 @@ test("AuraLogbook page includes one accessible data-to-API-to-UI architecture di
   assert.match(page, /aria-describedby="architecture-description architecture-tech-list"/);
   assert.match(page, /id="data-sources"/);
   assert.match(page, /src="\/assets\/auralogbook-tour\/aura-logbook-approved\.webp" alt=""/);
-  assert.equal((page.match(/data-aura-image-trigger/g) ?? []).length, 10, "the hero and nine screen captures open in the closer-look dialog");
-  assert.match(page, /<dialog id="aura-image-dialog" class="aura-image-dialog"/);
+  assert.equal((page.match(/data-image-dialog-trigger/g) ?? []).length, 10, "the hero and nine screen captures open in the closer-look dialog");
+  assert.match(page, /<dialog id="aura-image-dialog" class="image-dialog"/);
   assert.match(page, /aria-label="Enlarged Aura Logbook screen\. Swipe or scroll sideways to view the full image\."/);
   for (const screen of ["public-home", "login", "home", "check-in", "individual-record", "gallery", "appearance", "spotify"]) {
     assert.ok(page.includes(`/assets/auralogbook-tour/${screen}-pair.png`), `walkthrough includes the ${screen} capture`);
@@ -145,13 +145,15 @@ test("AuraLogbook dependency badges come from the typed registry with inline bra
   assert.match(heroBadges, /href="https:\/\/react\.dev\/"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
   assert.match(heroBadges, /aria-label="Open React source in a new tab"/);
 
-  const imageDialogScript = await readFile(new URL("../static-source/assets/auralogbook-image-dialog.js", import.meta.url), "utf8");
-  const imageDialogStyles = await readFile(new URL("../static-source/assets/auralogbook-image-dialog.css", import.meta.url), "utf8");
+  // #290: Aura screens use the shared image dialog script and site.css styles.
+  const imageDialogScript = await readFile(new URL("../static-source/assets/image-dialog.js", import.meta.url), "utf8");
+  const siteStyles = await readFile(new URL("../static-source/assets/site.css", import.meta.url), "utf8");
   assert.match(imageDialogScript, /dialog\.showModal\(\)/);
-  assert.match(imageDialogScript, /lastTrigger\.focus\(\)/);
+  assert.match(imageDialogScript, /opener\.focus\(\)/, "closing returns focus to the opener");
   assert.match(imageDialogScript, /event\.target === dialog/);
-  assert.match(imageDialogStyles, /\.aura-image-dialog-viewport img\{width:200vw/);
-  assert.match(imageDialogStyles, /\.aura-image-dialog\{position:fixed;inset:0;width:100dvw;height:100dvh/);
+  assert.match(siteStyles, /\.image-dialog-viewport img\{width:200vw/);
+  assert.match(siteStyles, /\.image-dialog\{position:fixed;inset:0;width:100dvw;height:100dvh/);
+  assert.match(siteStyles, /\.image-dialog\{[^}]*background:var\(--surface\);color:var\(--ink\)/, "the dialog follows light and dark through tokens");
 
   const workflowTools = renderDependencyGroup("workflowTools");
   for (const id of ["notion", "apple_shortcuts", "apple_numbers", "apple_notes", "apple_freeform", "apple_reminders", "apple_calendar", "apple_siri", "apple_icloud"]) {
