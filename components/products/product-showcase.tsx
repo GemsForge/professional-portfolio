@@ -113,7 +113,7 @@ export function ProductShowcase({ products }: { products: ProductListing[] }) {
   if (!products.length) return null;
   return (
     <section className="rd-products" aria-labelledby="products-heading">
-      <div className="rd-eyebrow">Shipped &amp; selling</div>
+      <div className="eyebrow">Shipped &amp; selling</div>
       <h2 id="products-heading">Live products you can buy</h2>
       <div className="rd-product-list">
         {products.map((product) => <ProductCard key={product.slug} product={product} />)}
