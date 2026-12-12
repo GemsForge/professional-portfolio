@@ -1080,3 +1080,12 @@ test('#343 hosted: when every account is refused, the panel fails with the reaso
   const result = await run('cloudflare', env, async (url, init) => (/\/accounts\/[^/]+\/(workers\/scripts|pages\/projects)$/.test(url) ? new Response('{}', { status: 403 }) : fetcher(url, init)));
   assert.equal(result.errors.hosted, 'Source API returned HTTP 403');
 });
+
+test('#343 GitHub: a run that stops before reading pull requests keeps the saved cursor', async () => {
+  const { loadGitHub } = await import('../lib/owner-dashboard-sources.ts');
+  const spent = new Budget(); spent.used = spent.max;
+  const fetcher = async (url) => { throw new Error(`unexpected request ${url}`); };
+  const run = await loadGitHub(fetcher, spent, tokens, validateConfig(config).config, '2026-12-01', { cursor: 5, now: NOW });
+  assert.equal(run.stopped, true);
+  assert.equal(run.cursor, 5, 'the next run starts where the last pull request read stopped, not at the first repository');
+});

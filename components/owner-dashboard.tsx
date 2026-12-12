@@ -14,7 +14,7 @@ import {
   CALENDAR_WEEKS_AROUND,
   dateText,
   field,
-  friendlyError,
+  hostedAccountNote,
   kpiCards,
   leadsSection,
   leadsSummary,
@@ -616,11 +616,11 @@ export function OwnerDashboard() {
           </Panel>
 
           {/* Hosted projects (#300): every Worker and Pages project on the Cloudflare accounts. */}
-          <Panel id="dash-hosted" title="Hosted projects" wide summaryHint="Cloudflare Workers and Pages projects, plus mapped sites hosted elsewhere." summary={summaryFor(hosted, `${hostedRows.length} hosted`)} summaryTone={hosted.error || hostedRows.some((row) => row.up === false) ? "warn" : undefined}
+          <Panel id="dash-hosted" title="Hosted projects" wide summaryHint="Cloudflare Workers and Pages projects, plus mapped sites hosted elsewhere." summary={summaryFor(hosted, `${hostedRows.length} hosted`)} summaryTone={hosted.error || list(field(hosted.value, "accountErrors")).length || hostedRows.some((row) => row.up === false) ? "warn" : undefined}
             part={hosted} name="Cloudflare" source={{ href: safeUrl(field(hosted.value, "sourceUrl")), label: "Open Cloudflare" }}>
             {/* One account the token cannot read (#343) is named here; the other accounts' projects still list below. */}
             {list(field(hosted.value, "accountErrors")).map((row) => (
-              <p key={str(row.label)} className="dash-note dash-note-stale">{friendlyError(str(row.error), `The Cloudflare account for ${str(row.label)}`)} Its projects are missing below. To fix it, give the dashboard’s Cloudflare token Workers Scripts Read and Pages Read on that account.</p>
+              <p key={str(row.label)} className="dash-note dash-note-stale">{hostedAccountNote(str(row.label), str(row.error))}</p>
             ))}
             <div className="dash-table-wrap">
               <table className="dash-table">

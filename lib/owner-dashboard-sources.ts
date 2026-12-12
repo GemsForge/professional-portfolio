@@ -304,7 +304,8 @@ export async function loadGitHub(fetcher: Fetcher, budget: Budget, env: SourceEn
   saved: { projectIds?: Record<string, { id: string; at: string }>; cursor?: number; now?: Date } = {}): Promise<GitHubProgress> {
   const now = saved.now ?? new Date();
   const projectIds: Record<string, { id: string; at: string }> = { ...(saved.projectIds ?? {}) };
-  const progress: GitHubProgress = { counts: {}, unreadable: {}, merges: [], partialRepos: [], open: {}, projectIds, countedRepos: [], readRepos: [], cursor: 0, stopped: false };
+  // A run that stops before its pull request reads keeps the saved cursor, so the same repositories are not read first again.
+  const progress: GitHubProgress = { counts: {}, unreadable: {}, merges: [], partialRepos: [], open: {}, projectIds, countedRepos: [], readRepos: [], cursor: saved.cursor ?? 0, stopped: false };
   try {
     await readGitHub(fetcher, budget, env, config, sinceDay, saved.cursor ?? 0, now, progress);
   } catch (error) {

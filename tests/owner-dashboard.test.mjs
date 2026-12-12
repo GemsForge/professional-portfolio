@@ -441,3 +441,15 @@ test('#339 dashboard density: phones stay one column, targets keep their size, p
   assert.match(component, /aria-labelledby=\{`\$\{id\}-title`\}/);
   assert.equal((component.match(/<span id=\{`\$\{id\}-title`\}>\{title\}<\/span>/g) ?? []).length, 2, 'linked and plain titles both carry the region name');
 });
+
+test('#343 Hosted: an unreadable Cloudflare account is named by its site or label, never its id, with the fix', async () => {
+  const { hostedAccountNote } = await import('../lib/owner-dashboard.ts');
+  assert.equal(hostedAccountNote('www.example-client.test', 'Source API returned HTTP 403'),
+    'The Cloudflare account behind www.example-client.test refused access, so its projects are missing below. To fix it, give the dashboard’s Cloudflare token Workers Scripts Read and Pages Read on that account.');
+  assert.match(hostedAccountNote('Default account', 'Source API returned HTTP 500'), /^The Cloudflare account “Default account” couldn’t be read, so its projects are missing below\./);
+});
+
+test('#343 Hosted: a missing account turns the summary chip amber', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  assert.match(component, /summaryTone=\{hosted\.error \|\| list\(field\(hosted\.value, "accountErrors"\)\)\.length \|\| /);
+});

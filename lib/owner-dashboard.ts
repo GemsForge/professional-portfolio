@@ -143,6 +143,17 @@ export function friendlyError(error: string, name: string): string {
   return `Couldn’t refresh ${name}. Showing the last saved data.`;
 }
 
+/**
+ * Note for one Cloudflare account Hosted projects could not read (#343). The account is named by
+ * its label: a mapped hostname ("the account behind www.example.test") or "Default account" /
+ * "Account 2", never its id. It says what happened, that its projects are missing, and the fix.
+ */
+export function hostedAccountNote(label: string, error: string): string {
+  const account = label.includes(".") ? `The Cloudflare account behind ${label}` : `The Cloudflare account “${label}”`;
+  const what = /\b(?:HTTP|status|code)\s*:?\s*40[134]\b/i.test(error) ? "refused access" : "couldn’t be read";
+  return `${account} ${what}, so its projects are missing below. To fix it, give the dashboard’s Cloudflare token Workers Scripts Read and Pages Read on that account.`;
+}
+
 /** Freshness line for a card: when the data was loaded, and whether it is stale. */
 export function freshness(part: Section): string {
   if (part.error) return part.updatedAt ? `Last good ${dateText(part.updatedAt)}` : "No saved data";
