@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { EmptyState } from "@/components/ui-states";
 import { createPortal, flushSync } from "react-dom";
 import { BrandDriveUpdate } from "@/components/brand-drive-update";
 import { BrandRulesField } from "@/components/brand-rules-field";
@@ -631,7 +632,7 @@ export function BrandKit() {
                     <div key={index}><dt>{contact.address || "No address"}</dt><dd>{contact.role || "No use given"}</dd></div>
                   ))}
                 </dl>
-              ) : <p className="brand-rules-empty">No addresses yet. Choose Edit to add them.</p>}
+              ) : <EmptyState className="brand-rules-empty" message="No addresses yet." hint="Choose Edit to add them." />}
               {content.contactNote.trim() ? <p className="brand-contact-note"><strong>Note:</strong> {content.contactNote}</p> : null}
             </>}
           </section>

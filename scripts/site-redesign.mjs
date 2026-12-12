@@ -33,7 +33,7 @@ export function renderTopBar(route) {
   const links = NAV_LINKS.map(([href, label, isActive]) =>
     `<a href="${href}"${isActive(route) ? ' aria-current="page"' : ""}>${label}</a>`,
   ).join("");
-  return `<header><div class="rd-topbar"><a class="rd-handle" href="/" aria-label="Diamond Brown portfolio home"><img src="/assets/profile-avatar-320.jpg" alt="" width="36" height="36"><span>diamond.brown</span></a><nav class="rd-links" aria-label="Portfolio navigation">${links}</nav></div></header>`;
+  return `<header><div class="rd-topbar"><a class="rd-handle" href="/" aria-label="Diamond Brown portfolio home"><img class="avatar avatar-36 avatar-ring" src="/assets/profile-avatar-320.jpg" alt="" width="36" height="36"><span>diamond.brown</span></a><nav class="rd-links" aria-label="Portfolio navigation">${links}</nav></div></header>`;
 }
 
 /**

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Loading } from "@/components/ui-states";
 import { createPortal } from "react-dom";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { blankItem, isPlainList, pageApi, usePageTextEditor } from "@/hooks/use-page-text-editor";
@@ -145,7 +146,7 @@ export function PageTextEditor() {
     return () => { active = false; };
   }, []);
 
-  if (!pages) return <p className="home-status" role="status">{loadError || "Loading site pages…"}</p>;
+  if (!pages) return loadError ? <p className="home-status" role="status">{loadError}</p> : <Loading label="Loading site pages…" />;
 
   return (
     <div className="page-text-editor">

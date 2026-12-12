@@ -12,7 +12,7 @@ import { StudioIcon } from "@/components/studio-icon";
 export function StudioNextActions() {
   const next = useStudioNextActions();
   return (
-    <section className="studio-attention" aria-labelledby="studio-attention-heading">
+    <section className="studio-attention card-edge-left" aria-labelledby="studio-attention-heading">
       <h2 id="studio-attention-heading"><StudioIcon name="attention" className="studio-icon studio-heading-icon" />Needs your attention</h2>
       <div aria-live="polite">
         {next.status === "loading" ? (

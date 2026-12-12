@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Loading } from "@/components/ui-states";
 import { createPortal } from "react-dom";
 import {
   MESSENGER_URL,
@@ -337,7 +338,7 @@ export function OwnerDashboard() {
     setRefreshing(false);
   };
 
-  if (state === "loading" || !now) return <p className="home-status" role="status">Loading the latest saved view…</p>;
+  if (state === "loading" || !now) return <Loading label="Loading the latest saved view…" lines={4} />;
   if (state === "error") {
     return (
       <div className="home-load-error" role="alert">
