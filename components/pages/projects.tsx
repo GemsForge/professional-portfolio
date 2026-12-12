@@ -20,7 +20,7 @@ export function ProjectsPage({ content, projects }: SitePageProps<ProjectsConten
       <div className="wrap">
         <section className="rd-intro" aria-labelledby="projects-heading">
           <div>
-            <div className="rd-eyebrow">{intro.eyebrow}</div>
+            <div className="eyebrow">{intro.eyebrow}</div>
             <h1 id="projects-heading">{intro.heading.before}<em>{intro.heading.emphasis}</em>{intro.heading.after}</h1>
             <p>{intro.text}</p>
           </div>
@@ -33,7 +33,7 @@ export function ProjectsPage({ content, projects }: SitePageProps<ProjectsConten
         </section>
         <section className="rd-featured" aria-labelledby="featured-heading">
           <div className="rd-featured-copy">
-            <div className="rd-eyebrow">{featured.eyebrow}</div>
+            <div className="eyebrow">{featured.eyebrow}</div>
             <h2 id="featured-heading">{featured.heading}</h2>
             <p>{featured.text}</p>
             {featured.chips.length ? (
