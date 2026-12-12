@@ -99,12 +99,31 @@ export function weekStart(now: Date): string {
 
 /** Hours per repository or project for this week and the last 30 days. */
 export interface DevTimeRow { name: string; week: number; month: number }
-export interface DevTimeValue { rows: DevTimeRow[]; weekTotal: number; monthTotal: number; source: string; sourceUrl: string }
+/** Total hours in one Monday-start week (#298), `week` as `YYYY-MM-DD`. */
+export interface DevTimeWeek { week: string; hours: number }
+/** `weeks` (#298): the last {@link DEV_TIME_WEEKS} weeks, oldest first, this week last; absent in snapshots older than #298. */
+export interface DevTimeValue { rows: DevTimeRow[]; weekTotal: number; monthTotal: number; source: string; sourceUrl: string; weeks?: DevTimeWeek[] }
+
+/** Weeks of history behind the Hours per project chart (#298). */
+export const DEV_TIME_WEEKS = 8;
 
 const round = (hours: number) => Math.round(hours * 100) / 100;
-function devTimeValue(rows: DevTimeRow[], source: string, sourceUrl: string): DevTimeValue {
+
+/** Mondays (`YYYY-MM-DD`) of the last {@link DEV_TIME_WEEKS} weeks, oldest first, ending with this week. */
+export function devTimeMondays(now: Date): string[] {
+  const monday = Date.parse(`${weekStart(now)}T12:00:00Z`);
+  return Array.from({ length: DEV_TIME_WEEKS }, (_, index) => new Date(monday - (DEV_TIME_WEEKS - 1 - index) * 7 * DAY_MS).toISOString().slice(0, 10));
+}
+
+/** Monday (`YYYY-MM-DD`) of the week a day (`YYYY-MM-DD`) falls in. */
+function mondayOfDay(day: string): string {
+  const date = new Date(`${day}T12:00:00Z`);
+  return new Date(date.getTime() - ((date.getUTCDay() + 6) % 7) * DAY_MS).toISOString().slice(0, 10);
+}
+
+function devTimeValue(rows: DevTimeRow[], source: string, sourceUrl: string, weeks: DevTimeWeek[]): DevTimeValue {
   const kept = rows.filter((row) => row.month > 0).sort((a, b) => b.week - a.week || b.month - a.month || a.name.localeCompare(b.name));
-  return { rows: kept, weekTotal: round(kept.reduce((sum, row) => sum + row.week, 0)), monthTotal: round(kept.reduce((sum, row) => sum + row.month, 0)), source, sourceUrl };
+  return { rows: kept, weekTotal: round(kept.reduce((sum, row) => sum + row.week, 0)), monthTotal: round(kept.reduce((sum, row) => sum + row.month, 0)), source, sourceUrl, weeks };
 }
 
 /** Dev time from commit timestamps per repository (fallback when no Time Log Sheet is set). */
@@ -115,7 +134,12 @@ export function devTimeFromCommits(commits: Record<string, string[]>, now: Date)
     const recent = times.filter((time) => Date.parse(time) >= since);
     return { name: repo.split("/")[1] ?? repo, week: estimateHours(recent.filter((time) => dayKey(new Date(time)) >= monday)), month: estimateHours(recent) };
   });
-  return devTimeValue(rows, "GitHub commits (60 min gap, 15 min lead-in)", "https://github.com/");
+  // Weekly totals (#298): each repository's commits are estimated per week, then the repositories are added.
+  const weeks = devTimeMondays(now).map((week) => ({
+    week,
+    hours: round(Object.values(commits).reduce((sum, times) => sum + estimateHours(times.filter((time) => mondayOfDay(dayKey(new Date(time))) === week)), 0)),
+  }));
+  return devTimeValue(rows, "GitHub commits (60 min gap, 15 min lead-in)", "https://github.com/", weeks);
 }
 
 /**
@@ -128,17 +152,22 @@ export function devTimeFromLog(rows: Record<string, string>[], now: Date, sheetI
   const today = dayKey(now);
   const first = dayKey(new Date(now.getTime() - 30 * DAY_MS));
   const totals = new Map<string, DevTimeRow>();
+  const mondays = devTimeMondays(now);
+  const weekly = new Map(mondays.map((week) => [week, 0]));
   for (const row of rows) {
     const date = (row.Date ?? "").trim();
     const hours = Number(row["Est. hours"]);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(hours) || hours <= 0 || date < first || date > today) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(hours) || hours <= 0 || date > today) continue;
+    const week = mondayOfDay(date);
+    if (weekly.has(week)) weekly.set(week, round((weekly.get(week) ?? 0) + hours));
+    if (date < first) continue;
     const name = (row.Project ?? "").trim() || "Unassigned";
     const total = totals.get(name) ?? { name, week: 0, month: 0 };
     total.month = round(total.month + hours);
     if (date >= monday) total.week = round(total.week + hours);
     totals.set(name, total);
   }
-  return devTimeValue([...totals.values()], "GemsForge Time Log Sheet", `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/edit`);
+  return devTimeValue([...totals.values()], "GemsForge Time Log Sheet", `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/edit`, mondays.map((week) => ({ week, hours: weekly.get(week) ?? 0 })));
 }
 
 /** Pages of 100 commits read per repository for dev time; a busy month is read up to 300 commits. */
@@ -156,13 +185,14 @@ export function isBotCommit(item: unknown): boolean {
 }
 
 /**
- * Reads each mapped repository's default-branch commits for the last 30 days:
+ * Reads each mapped repository's default-branch commits for the last 8 weeks (the weekly chart; #298):
  * one request per 100 commits, following pages only while a page is full, up
  * to {@link COMMIT_PAGES}. Bot commits are skipped (see {@link isBotCommit}).
  */
 export async function loadCommitDevTime(fetcher: Fetcher, budget: Budget, env: SourceEnv, repos: string[], now: Date): Promise<DevTimeValue> {
   if (!repos.length) throw new Error("Map at least one GitHub repository.");
-  const since = new Date(now.getTime() - 30 * DAY_MS).toISOString();
+  // From the first Monday of the weekly chart (#298), which also covers the 30-day total.
+  const since = new Date(`${devTimeMondays(now)[0]}T00:00:00Z`).toISOString();
   const commits: Record<string, string[]> = {};
   for (const repo of repos) {
     const times: string[] = [];

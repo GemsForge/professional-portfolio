@@ -264,7 +264,7 @@ test('the dashboard keeps its status in the top bar and reference panels in a si
   const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
   const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
   assert.match(component, /actionsSlot \? createPortal\(statusLine, actionsSlot\) : statusLine/);
-  assert.match(component, /className="ws-grid ws-grid-aside dash-layout"/);
+  assert.match(component, /"ws-grid ws-grid-aside dash-layout"/, "the layout keeps its grid classes (plus dash-fit in one-screen mode, #298)");
   const aside = component.slice(component.indexOf('className="dash-aside"'));
   assert.match(aside, /id="dash-sites"[\s\S]*id="dash-folders"/, 'Site health and Work folders sit in the side panel');
   // The side-panel areas must come after the .ws-grid breakpoints, which would otherwise reorder them.
@@ -347,4 +347,14 @@ test('#269 answers: the activity grid, week comparison, requests and task status
   const [first, , event] = nextUpRows(data, now);
   assert.equal(first.status, 'In progress');
   assert.equal(event.status, '', 'calendar events carry no status');
+});
+
+test('#298: on desktops the dashboard fits one screen, each column scrolling on its own with keyboard access', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
+  assert.match(component, /className="dash-grid ws-pane" role="region" aria-label="Main panels" tabIndex=\{0\}/);
+  assert.match(component, /className="dash-aside" role="region" aria-label="Side panels" tabIndex=\{0\}/);
+  assert.match(css, /\.dash-fit\{height:var\(--dash-fit-h\)/, 'height comes from the measured space under the summary cards');
+  assert.match(css, /\.dash-fit>\.dash-grid,\.dash-fit>\.dash-aside\{position:relative;top:auto;height:100%;min-height:0;overflow-y:auto/, 'columns scroll and contain their hidden text');
+  assert.match(component, /dash-hours-cols/, 'Hours per project has the 8-week chart');
 });

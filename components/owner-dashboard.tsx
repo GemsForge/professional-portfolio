@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   MESSENGER_URL,
@@ -247,6 +247,12 @@ const fetchView = () => requestJson<{ snapshot: DashboardSnapshot | null; leads?
  * Hours per project (just above Recent progress, following its project filter); Recaps, Recent Drive files and Recent Notion pages join
  * the side panel. The Tasks due card opens the tasks it counted.
  */
+/** One-screen mode (#298) needs a desktop-width window and room for a useful panel area. */
+const FIT_MIN_WIDTH = 1280;
+const FIT_MIN_HEIGHT = 320;
+/** Space kept below the panels: the studio page's bottom padding plus a small margin. */
+const FIT_BOTTOM_GAP = 32;
+
 export function OwnerDashboard() {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
   /** Calendar week shown (#300): 0 is this week; Previous and Next move one week within the saved range. */
@@ -260,6 +266,21 @@ export function OwnerDashboard() {
   /** Outcome of the last "Refresh now", announced above the Today line; `problems` lists sections that failed. */
   const [refreshNote, setRefreshNote] = useState<{ text: string; problems: string[] } | null>(null);
   const loaded = useRef(false);
+  // One screen (owner, 10 Dec 2026; #298): on desktops the panel area takes exactly the height left under the summary cards,
+  // and the main and side columns each scroll inside themselves (.dash-fit in studio.css). Smaller screens scroll the page.
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const [fitHeight, setFitHeight] = useState<number | null>(null);
+  useEffect(() => {
+    const fit = () => {
+      const layout = layoutRef.current;
+      if (!layout) return;
+      const height = Math.floor(window.innerHeight - (layout.getBoundingClientRect().top + window.scrollY) - FIT_BOTTOM_GAP);
+      setFitHeight(window.innerWidth >= FIT_MIN_WIDTH && height >= FIT_MIN_HEIGHT ? height : null);
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  });
   const [state, setState] = useState<"loading" | "ready" | "empty" | "error">("loading");
   const [message, setMessage] = useState("");
   const [now, setNow] = useState<Date | null>(null);
@@ -344,6 +365,9 @@ export function OwnerDashboard() {
   const goalRows = list(field(goals.value, "goals"));
   const stalled = num(field(goals.value, "stalledCount")) ?? 0;
   const devRows = list(field(devtime.value, "rows"));
+  // Weekly totals for the 8-week chart (#298); absent in snapshots written before it.
+  const devWeeks = list(field(devtime.value, "weeks")).map((row) => ({ week: str(row.week), hours: num(row.hours) ?? 0 })).filter((row) => /^\d{4}-\d{2}-\d{2}$/.test(row.week));
+  const devPeak = Math.max(0, ...devWeeks.map((row) => row.hours));
   const hostedRows = list(field(hosted.value, "projects"));
   const recapRows = list(field(recaps.value, "recaps"));
 
@@ -370,7 +394,7 @@ export function OwnerDashboard() {
   const statusText = !snapshot ? "No snapshot saved yet · the dashboard fills in after the first refresh" : reloadError ? `${status.text} · couldn’t reload just now, showing the view loaded earlier` : status.text;
   const statusLine = (
     <div className="ws-actions">
-      <p className={status.failures || status.overdue || reloadError ? "ws-draft-state dash-status dash-status-warn" : "ws-draft-state dash-status"} role="status">{refreshing ? "Refreshing every source…" : statusText}</p>
+      <p className={status.failures || status.overdue || reloadError ? "ws-draft-state dash-status dash-status-warn" : "ws-draft-state dash-status"} role="status" title={refreshing ? undefined : statusText}>{refreshing ? "Refreshing every source…" : statusText}</p>
       <button type="button" className="ws-bar-button" disabled={refreshing} onClick={() => void refreshNow()}>{refreshing ? "Refreshing…" : "Refresh now"}</button>
     </div>
   );
@@ -436,8 +460,10 @@ export function OwnerDashboard() {
         ))}
       </ul>
 
-      <div className="ws-grid ws-grid-aside dash-layout">
-        <div className="dash-grid ws-pane">
+      <div className={fitHeight ? "ws-grid ws-grid-aside dash-layout dash-fit" : "ws-grid ws-grid-aside dash-layout"} ref={layoutRef}
+        style={fitHeight ? ({ "--dash-fit-h": `${fitHeight}px` } as CSSProperties) : undefined}>
+        {/* In one-screen mode each column scrolls on its own, so both take keyboard focus and a name. */}
+        <div className="dash-grid ws-pane" role="region" aria-label="Main panels" tabIndex={0}>
           {/* Goals (#300): every In progress goal from "GemsForge Goals", with milestone or checklist progress. */}
           <Panel id="dash-goals" title="Goals" summaryHint="Goals on the Notion goals board whose Status is In progress; stalled means no edit for 14 days." summary={summaryFor(goals, countText(num(field(goals.value, "activeCount")), "in progress") + (stalled ? ` · ${stalled} stalled` : ""))} summaryTone={goals.error || stalled ? "warn" : undefined}
             part={goals} name="The Notion goals board" source={{ href: safeUrl(field(goals.value, "sourceUrl")), label: "Open the goals board" }}>
@@ -567,6 +593,21 @@ export function OwnerDashboard() {
             part={devtime} name="Hours per project" source={{ href: safeUrl(field(devtime.value, "sourceUrl")), label: "Open source" }}>
             {str(field(devtime.value, "source")) ? <p className="dash-muted">From {str(field(devtime.value, "source"))} · 30 days: {num(field(devtime.value, "monthTotal")) ?? "—"} h</p> : null}
             {current ? <p className="dash-muted">Recent progress is filtered to {current}{devRows.some((row) => str(row.name).toLowerCase() === current.toLowerCase()) ? "; its row is highlighted." : "; it has no hours logged."}</p> : null}
+            {/* 8-week chart (#298): weekly totals, oldest first. Bars are decoration; each week's hours are in its text (visually hidden but the first and last labels). */}
+            {devWeeks.length ? (
+              <>
+                <h3 id="dash-devtime-weeks-heading" className="visually-hidden">Hours by week, last {devWeeks.length} weeks</h3>
+                <ul className="dash-hours-cols" aria-labelledby="dash-devtime-weeks-heading">
+                  {devWeeks.map((row, index) => (
+                    <li key={row.week} title={`Week of ${dateText(row.week)}: ${row.hours} h`}>
+                      <span className="dash-hours-col" aria-hidden="true"><span style={{ height: `${devPeak ? Math.max(row.hours ? 4 : 0, Math.round((row.hours / devPeak) * 100)) : 0}%` }} /></span>
+                      <span className={index === 0 || index === devWeeks.length - 1 ? "dash-hours-label" : "dash-hours-label visually-hidden"}>{index === devWeeks.length - 1 ? "This week" : dateText(row.week)}</span>
+                      <span className="visually-hidden">: {row.hours} h</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
             <table className="dash-table">
               <caption className="visually-hidden">Hours per project</caption>
               <thead><tr><th scope="col">Project</th><th scope="col">This week</th><th scope="col">30 days</th></tr></thead>
@@ -624,7 +665,7 @@ export function OwnerDashboard() {
           </Panel>
         </div>
         {/* Status of the running sites and the work folders: reference panels beside the main lists. */}
-        <div className="dash-aside">
+        <div className="dash-aside" role="region" aria-label="Side panels" tabIndex={0}>
           <DeviceSyncPanel part={devicesData ?? { value: null, updatedAt: null, error: "Not set up" }} timeLog={section(snapshot, "timeLog")} now={now} />
           {/* Leads (#269): open Messenger conversations, read live with every load. */}
           <Panel id="dash-leads" title="Leads" summaryHint="Open Messenger conversations, read live from the inquiries database." summary={summaryFor(leads, leadsSummary(leads))} summaryTone={leads.error ? "warn" : num(field(leads.value, "newCount")) ? "warn" : undefined}

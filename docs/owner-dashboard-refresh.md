@@ -240,7 +240,7 @@ from commits, Claude sessions and sent mail with the same invoice hours
 standard (60-minute gap, 15-minute lead-in). When `TimeLogSheetId` is set, the panel sums its `Blocks` tab
 (`Date`, `Est. hours`, `Project`) per project for this week (from Monday,
 New York time) and the last 30 days. Without it, the GitHub tick estimates
-from each mapped repository's commits in the last 30 days (up to 300 per
+from each mapped repository's commits in the last 30 days for the table (up to 300 per
 repository, bot commits left out), using the invoice hours standard: commits
 under 60 minutes apart are one session, and each session gets a 15-minute
 lead-in.
@@ -248,6 +248,18 @@ The panel, titled **Hours per project**, names which source it used. It sits
 directly above Recent progress (whose activity grid is unchanged) and
 follows its project filter: picking a project highlights that project's
 hours row. On wider screens Projects in motion fills the left column and Hours sits above Recent progress on the right.
+
+**8-week chart (#298).** Above the table, a small column chart shows total
+hours for each of the last 8 weeks (Monday start, oldest first, this week
+last), from the same source. The Time Log counts every `Blocks` row in those
+weeks; the commit estimate reads commits from the chart's first Monday (still
+up to 300 per repository). Each week's hours are in text for screen readers.
+
+**One screen (#298).** On desktops (at least 1280 px wide) the panels take the
+height left under the summary cards, and the main and side columns each scroll
+on their own (both take keyboard focus). The title and lead share a line, each
+summary card puts its number beside its detail, and the refresh status in the
+top bar stays on one line (full text on hover). Smaller screens scroll the page.
 
 **Scrolling.** Goals and Next up show their first two items (goals, or
 days) and scroll the rest inside the card, so every card keeps a steady
