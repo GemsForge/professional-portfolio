@@ -92,8 +92,8 @@ body:hover [${EDITABLE_ATTRIBUTE}]{outline-color:rgba(127,127,127,.45)}
 [${EDITABLE_ATTRIBUTE}]:hover{outline:2px dashed #c9a227}
 [${EDITABLE_ATTRIBUTE}]:focus{outline:3px solid #c9a227;background:rgba(201,162,39,.12)}
 [${EDITABLE_ATTRIBUTE}][data-changed]{box-shadow:inset 0 -2px 0 #c9a227}
-[${EDITABLE_ATTRIBUTE}][aria-invalid=true]{outline:3px solid #b3261e}
-[${EDITABLE_ATTRIBUTE}]:empty{display:inline-block;min-width:6ch;min-height:1em;outline:2px dashed #b3261e}
+[${EDITABLE_ATTRIBUTE}][aria-invalid=true]{outline:3px solid var(--danger)}
+[${EDITABLE_ATTRIBUTE}]:empty{display:inline-block;min-width:6ch;min-height:1em;outline:2px dashed var(--danger)}
 [${EDITABLE_ATTRIBUTE}]:empty::before{content:"Type here";opacity:.55;font-style:italic}
 `;
 

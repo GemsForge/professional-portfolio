@@ -14,6 +14,8 @@ body.rd{
   --rd-forest:#1e2823;--rd-on-forest:#f4f2e8;--rd-on-forest-muted:#b8cdb4;--rd-sage-soft:#dfe6dc;
   --rd-gold:#e3c48a;--rd-gold-ink:#8a6526;--rd-shadow:0 18px 45px rgba(30,40,35,.10);
   --rd-display:"Avenir Next",Avenir,"Segoe UI Variable Display","Segoe UI",Arial,sans-serif;
+  /* #280: only h1-h3 switch to Georgia; numbers, counts, ring labels and the handle keep --rd-display. */
+  --rd-heading:Georgia,"Times New Roman",serif;
   --rd-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   background:var(--rd-bg);color:var(--rd-ink)
 }
@@ -21,7 +23,7 @@ body.rd{
    the OS setting applies unless <html data-theme> holds the visitor's choice. */
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) body.rd{--rd-bg:#121915;--rd-surface:#1b241f;--rd-ink:#e8e5da;--rd-muted:#a3b1a7;--rd-line:#2c3832;--rd-sage-soft:#28352e;--rd-gold-ink:#e3c48a;--rd-shadow:0 18px 45px rgba(0,0,0,.35)}}
 :root[data-theme="dark"] body.rd{--rd-bg:#121915;--rd-surface:#1b241f;--rd-ink:#e8e5da;--rd-muted:#a3b1a7;--rd-line:#2c3832;--rd-sage-soft:#28352e;--rd-gold-ink:#e3c48a;--rd-shadow:0 18px 45px rgba(0,0,0,.35)}
-body.rd h1,body.rd h2,body.rd h3{font-family:var(--rd-display);text-wrap:balance}
+body.rd h1,body.rd h2,body.rd h3{font-family:var(--rd-heading);text-wrap:balance}
 body.rd :focus-visible{outline:3px solid var(--rd-gold-ink);outline-offset:3px}
 /* The story hero is dark in both themes, so its focus ring uses the light gold (>=3:1, WCAG 1.4.11). */
 body.rd .rd-hero :focus-visible{outline-color:#e3c48a}
@@ -59,7 +61,7 @@ body.rd .rd-featured,body.rd .rd-hero,body.rd .rd-story,body.rd .rd-grid-section
 .rd-counts dt{font-size:13px;color:var(--rd-muted)}
 .rd-counts div{display:flex;flex-direction:column-reverse;gap:4px}
 
-.rd-featured{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);min-height:450px;overflow:hidden;border-radius:28px;background:var(--rd-forest);color:var(--rd-on-forest);box-shadow:var(--rd-shadow)}
+.rd-featured{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);min-height:450px;overflow:hidden;border-radius:var(--radius-card);background:var(--rd-forest);color:var(--rd-on-forest);box-shadow:var(--rd-shadow)}
 .rd-featured::before{content:"";position:absolute;inset:auto -10% -40% 30%;height:120%;background:radial-gradient(closest-side,rgba(227,196,138,.22),transparent);pointer-events:none}
 .rd-featured-copy{position:relative;z-index:1;display:flex;flex-direction:column;gap:16px;min-width:0;padding:46px 42px}
 .rd-featured .rd-eyebrow{color:var(--rd-gold)}
@@ -86,7 +88,7 @@ body.rd .rd-featured,body.rd .rd-hero,body.rd .rd-story,body.rd .rd-grid-section
 
 /* Post-style project cards (markup from renderProjectCard). */
 body.rd .projects.rd-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;padding:20px 0 76px}
-body.rd .project.rd-post{display:flex;flex-direction:column;min-width:0;padding:0;overflow:hidden;border:1px solid var(--rd-line);border-radius:20px;background:var(--rd-surface);box-shadow:none;transition:transform .25s ease,box-shadow .25s ease}
+body.rd .project.rd-post{display:flex;flex-direction:column;min-width:0;padding:0;overflow:hidden;border:1px solid var(--rd-line);border-radius:var(--radius-card);background:var(--rd-surface);box-shadow:none;transition:transform .25s ease,box-shadow .25s ease}
 body.rd .project.rd-post:hover{transform:translateY(-4px);box-shadow:var(--rd-shadow)}
 body.rd .project.rd-post[hidden]{display:none}
 body.rd .rd-post .project-visual{position:relative;height:auto;aspect-ratio:4/3;padding:18px;border:0;border-radius:0;background:var(--rd-sage-soft)}
@@ -152,9 +154,9 @@ body.rd .case-nav a.is-current{color:var(--rd-ink);border-left-color:var(--rd-go
 body.rd .case-content h2{font-weight:700;letter-spacing:-.02em}
 /* Technical-approach cards: site.css gives them no side padding, so add breathing room and a real gap. */
 body.rd .engineering-highlights{gap:16px;margin-top:18px}
-body.rd .engineering-highlights article{padding:22px 24px;border:1px solid var(--rd-line);border-radius:16px;background:var(--rd-surface);box-shadow:0 10px 24px -18px rgba(30,40,35,.35)}
+body.rd .engineering-highlights article{padding:22px 24px;border:1px solid var(--rd-line);border-radius:var(--radius-card);background:var(--rd-surface);box-shadow:0 10px 24px -18px rgba(30,40,35,.35)}
 body.rd .engineering-verification{margin-top:20px}
-body.rd .next-project{padding:22px 24px;border-radius:22px;background:var(--rd-forest)}
+body.rd .next-project{padding:22px 24px;border-radius:var(--radius-card);background:var(--rd-forest)}
 body.rd .next-project a{color:var(--rd-on-forest);font-weight:600}
 
 
@@ -190,15 +192,15 @@ body.rd .pagehero .button.secondary{border-color:rgba(244,242,232,.4);background
 body.rd .case-layout{padding-top:48px}
 body.rd .rd-case-body .case-layout{padding-top:0}
 body.rd .case-content h2{font-weight:700;letter-spacing:-.02em}
-body.rd .note,body.rd .evidence-note{border:1px solid var(--rd-line);border-left:3px solid var(--rd-gold-ink);border-radius:0 14px 14px 0;background:var(--rd-surface)}
-body.rd .case-content .code{border-radius:14px}
-body.rd .next-project{padding:22px 24px;border-radius:22px;background:var(--rd-forest)}
+body.rd .note,body.rd .evidence-note{border:1px solid var(--rd-line);border-left:3px solid var(--rd-gold-ink);border-radius:0 var(--radius-card) var(--radius-card) 0;background:var(--rd-surface)}
+body.rd .case-content .code{border-radius:var(--radius-card)}
+body.rd .next-project{padding:22px 24px;border-radius:var(--radius-card);background:var(--rd-forest)}
 body.rd .next-project a{color:var(--rd-on-forest);font-weight:600}
 
 /* Experience detail pages. */
 /* Impact cards on career pages: the headline figure leads, then what it means. */
 body.rd .rd-impact{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding:40px 0 0}
-body.rd .rd-impact article{padding:24px 26px;border:1px solid var(--rd-line);border-radius:20px;background:var(--rd-surface);box-shadow:0 18px 36px -24px rgba(30,40,35,.45)}
+body.rd .rd-impact article{padding:24px 26px;border:1px solid var(--rd-line);border-radius:var(--radius-card);background:var(--rd-surface);box-shadow:0 18px 36px -24px rgba(30,40,35,.45)}
 body.rd .rd-impact-figure{margin:0 0 6px;font:800 clamp(26px,3vw,34px)/1.1 var(--rd-display);letter-spacing:-.02em;color:var(--rd-gold-ink)}
 body.rd .rd-impact h2{margin:0 0 8px;font-size:19px;font-weight:700}
 body.rd .rd-impact p:last-child{margin:0;color:var(--rd-muted);font-size:16px}
@@ -209,7 +211,7 @@ body.rd .project-page .case h4{font:600 11px var(--rd-mono);letter-spacing:.12em
 
 /* Card grids outside the Projects index (Experience index) share the post-card look. */
 body.rd .projects:not(.rd-grid){gap:18px;padding-top:12px}
-body.rd .projects:not(.rd-grid) .project{padding:0 0 16px;overflow:hidden;border:1px solid var(--rd-line);border-radius:20px;background:var(--rd-surface);box-shadow:none;transition:transform .25s ease,box-shadow .25s ease}
+body.rd .projects:not(.rd-grid) .project{padding:0 0 16px;overflow:hidden;border:1px solid var(--rd-line);border-radius:var(--radius-card);background:var(--rd-surface);box-shadow:none;transition:transform .25s ease,box-shadow .25s ease}
 body.rd .projects:not(.rd-grid) .project:hover{transform:translateY(-4px);box-shadow:var(--rd-shadow)}
 body.rd .projects:not(.rd-grid) .project-visual{border:0;border-radius:0;background:var(--rd-sage-soft)}
 body.rd .projects:not(.rd-grid) .project-meta{margin:16px 16px 0;font:600 11px var(--rd-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--rd-gold-ink)}
@@ -222,7 +224,7 @@ body.rd .about-hero h1{font-size:clamp(40px,5.5vw,72px)}
 body.rd .dark .eyebrow{color:var(--rd-gold)}
 
 /* Contact card. */
-body.rd .contact-inner{border-color:var(--rd-line);border-radius:24px;background:var(--rd-surface)}
+body.rd .contact-inner{border-color:var(--rd-line);border-radius:var(--radius-card);background:var(--rd-surface)}
 
 /* Footer. */
 body.rd .footer{border-top:1px solid var(--rd-line);background:var(--rd-surface)}
@@ -281,7 +283,7 @@ body.rd .footer a:hover{color:var(--rd-ink);text-decoration:underline}
 body.rd .rd-products{padding:28px 0 8px}
 body.rd .rd-products h2{margin:6px 0 16px;font-size:28px}
 body.rd .rd-product-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:18px}
-body.rd .rd-product{display:flex;flex-direction:column;gap:12px;min-width:0;padding:22px;border:1px solid var(--rd-line);border-radius:20px;background:var(--rd-surface)}
+body.rd .rd-product{display:flex;flex-direction:column;gap:12px;min-width:0;padding:22px;border:1px solid var(--rd-line);border-radius:var(--radius-card);background:var(--rd-surface)}
 body.rd .rd-product h3{margin:0;font-size:23px;line-height:1.15}
 body.rd .rd-product p{margin:0;color:var(--rd-muted);line-height:1.5;overflow-wrap:anywhere}
 body.rd .rd-product-facts{display:grid;gap:6px;margin:0}

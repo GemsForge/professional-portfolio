@@ -39,7 +39,41 @@ test('Forest mirrors the built stylesheets, so the default injects nothing', asy
   const css = await readFile(new URL('../static-source/assets/site.css', import.meta.url), 'utf8');
   const forest = siteTheme('forest');
   for (const value of [forest.light.bg, forest.light.ink, forest.light.accent, forest.dark.bg, forest.dark.accent]) assert.ok(css.includes(value), value);
+  // The status and code tokens (#279) are declared with Forest's values for light, OS dark and chosen dark.
+  for (const mode of ['light', 'dark']) {
+    const p = forest[mode];
+    const declared = `--danger:${p.danger};--success:${p.success};--code-bg:${p.codeBg};--code-ink:${p.codeInk}`;
+    assert.equal(css.split(declared).length - 1, mode === 'light' ? 1 : 2, `${mode} status and code tokens`);
+  }
+  assert.match(css, /\.code\{[^}]*background:var\(--code-bg\);color:var\(--code-ink\)/, 'code blocks read the code tokens');
   assert.equal(renderSiteThemeCss('forest'), '');
+});
+
+test('every theme keeps danger, success and code text readable in light and dark (#279)', () => {
+  for (const theme of SITE_THEMES) {
+    for (const mode of ['light', 'dark']) {
+      const p = theme[mode];
+      for (const name of ['danger', 'success']) {
+        for (const [surface, bg] of [['bg', p.bg], ['surface', p.surface], ['surface-2', p.surface2], ['surface-3', p.surface3]]) {
+          assert.ok(contrastRatio(p[name], bg) >= 4.5, `${theme.id} ${mode} ${name} on ${surface}: ${contrastRatio(p[name], bg).toFixed(2)}`);
+        }
+      }
+      assert.ok(contrastRatio(p.codeInk, p.codeBg) >= 4.5, `${theme.id} ${mode} code: ${contrastRatio(p.codeInk, p.codeBg).toFixed(2)}`);
+    }
+    assert.equal(theme.light.codeBg, theme.band, `${theme.id} light code blocks use the band`);
+  }
+});
+
+test('a non-default theme emits the status and code tokens in every mode rule (#279)', () => {
+  const css = renderSiteThemeCss('ocean');
+  const ocean = siteTheme('ocean');
+  for (const mode of ['light', 'dark']) {
+    for (const [name, key] of [['--danger', 'danger'], ['--success', 'success'], ['--code-bg', 'codeBg'], ['--code-ink', 'codeInk']]) {
+      assert.ok(css.includes(`${name}:${ocean[mode][key]}`), `${mode} ${name}`);
+    }
+  }
+  // Light, OS dark and chosen dark each declare the tokens once.
+  assert.equal(css.split('--code-bg:').length - 1, 3);
 });
 
 test('every theme keeps WCAG AA text contrast and a visible focus ring in light and dark', () => {
@@ -140,4 +174,69 @@ test('Settings is an owner route in the studio with the Studio theme, owner prof
   assert.match(settings, /<input className="sr-only" type="radio" name="studio-theme"/, 'color buttons keep a real, focusable radio for keyboards and screen readers');
   assert.match(settings, /useEffect\(\(\) => \{ if \(loaded\) applyLiveTheme\(theme\); \}, \[loaded, theme\]\)/, 'Studio repaints on every pick, but not with the default while the saved theme loads');
   assert.match(settings, /else \{ setTheme\(saved\);/, 'a failed save puts the saved theme back');
+});
+
+/** Mixes `a` into `b` like CSS `color-mix(in srgb, a pct%, b)`. */
+function mix(a, pct, b) {
+  const ch = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const [x, y] = [ch(a), ch(b)];
+  return '#' + x.map((v, i) => Math.round(v * pct / 100 + y[i] * (1 - pct / 100)).toString(16).padStart(2, '0')).join('');
+}
+
+test('Messenger and dashboard status colours come from theme tokens and stay readable (#281)', async () => {
+  const studio = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(studio, /--st-[a-z]+(-bg)?:#|--dash-(warn|bad)(-bg)?:#|#b3261e|#c98a1b/, 'no hard-coded status colours');
+  for (const theme of SITE_THEMES) {
+    for (const mode of ['light', 'dark']) {
+      const p = theme[mode];
+      for (const [name, fg] of [['new/warn', p.goldInk], ['triaged', p.info], ['replied', p.success], ['spam/bad', p.danger]]) {
+        const bg = mix(fg, 10, p.surface);
+        assert.ok(contrastRatio(fg, bg) >= 4.5, `${theme.id} ${mode} ${name}: ${contrastRatio(fg, bg).toFixed(2)}`);
+      }
+      assert.ok(contrastRatio(p.muted, p.surface2) >= 4.5, `${theme.id} ${mode} closed`);
+    }
+  }
+});
+
+test('band surfaces outside the redesign layer follow the theme (#281)', async () => {
+  const css = await readFile(new URL('../static-source/assets/site.css', import.meta.url), 'utf8');
+  for (const sel of ['\\.dark', '\\.sp-tile-quote', '\\.sp-button-primary']) assert.match(css, new RegExp(`${sel}\\{background:var\\(--band\\);color:var\\(--on-band\\)\\}`), sel);
+  assert.doesNotMatch(css, /#b3261e|#aebbab|#f3ca70|rgba\(41,77,56/);
+  const ocean = renderSiteThemeCss('ocean');
+  assert.ok(ocean.includes('--band:#14232b;--on-band:#eef3f5'), 'non-default themes set the band tokens');
+});
+
+/** CIE76 colour difference between two hex colours; about 20 or more reads as a clearly different colour. */
+function deltaE(a, b) {
+  const lab = (hex) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+    const [x, y, z] = [(r * 0.4124 + g * 0.3576 + bl * 0.1805) / 0.95047, r * 0.2126 + g * 0.7152 + bl * 0.0722, (r * 0.0193 + g * 0.1192 + bl * 0.9505) / 1.08883].map(f);
+    return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+  };
+  const [p, q] = [lab(a), lab(b)];
+  return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+}
+
+test('the five Messenger statuses stay distinguishable in every theme and mode (#281 review)', async () => {
+  const studio = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
+  assert.match(studio, /--st-triaged:var\(--info\)/, 'Triaged uses its own hue, not the accent');
+  for (const theme of SITE_THEMES) {
+    for (const mode of ['light', 'dark']) {
+      const p = theme[mode];
+      const statuses = { new: p.goldInk, triaged: p.info, replied: p.success, closed: p.muted, spam: p.danger };
+      const names = Object.keys(statuses);
+      for (let i = 0; i < names.length; i++) {
+        for (let j = i + 1; j < names.length; j++) {
+          const d = deltaE(statuses[names[i]], statuses[names[j]]);
+          assert.ok(d >= 20, `${theme.id} ${mode} ${names[i]} vs ${names[j]}: deltaE ${d.toFixed(1)}`);
+        }
+      }
+    }
+  }
+  assert.match(renderSiteThemeCss('ocean'), /--info:#1f5aa6/);
+  const site = await readFile(new URL('../static-source/assets/site.css', import.meta.url), 'utf8');
+  assert.equal(site.split('--info:#1f5aa6').length - 1, 1, 'Forest light declares --info');
+  assert.equal(site.split('--info:#8fbfff').length - 1, 2, 'Forest OS dark and chosen dark declare --info');
+  assert.match(site, /::backdrop\{background:color-mix\(in srgb,var\(--band,#1e2823\)/, 'backdrops keep a literal fallback');
 });

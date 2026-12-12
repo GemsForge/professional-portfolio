@@ -21,7 +21,7 @@
 
 /* Tool cards */
 .studio-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin:0;padding:0;list-style:none}
-.studio-card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+.studio-card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:18px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface)}
 /* Planned cards recede: dashed stronger-line border, no fill, and a quieter link than available tools. */
 .studio-card.is-planned{border:1.5px dashed color-mix(in srgb,var(--muted) 70%,var(--bg));background:transparent}
 .studio-card.is-planned .studio-card-link{color:var(--muted);font-weight:600}
@@ -38,13 +38,13 @@
 .studio-card-link{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--accent-text);font-size:15px;font-weight:700;text-decoration:underline;text-underline-offset:4px}
 
 /* Verb-led buttons on the home: solid for waiting work, outlined on tool cards. */
-.studio-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;align-self:flex-start;min-height:44px;padding:10px 18px;border:1.5px solid var(--accent-text);border-radius:10px;background:var(--accent-text);color:var(--bg);font-size:15px;font-weight:700;line-height:1.2;text-align:center;text-decoration:none}
+.studio-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;align-self:flex-start;min-height:44px;padding:10px 18px;border:1.5px solid var(--accent-text);border-radius:var(--radius-pill);background:var(--accent-text);color:var(--bg);font-size:15px;font-weight:700;line-height:1.2;text-align:center;text-decoration:none}
 .studio-button:hover{background:color-mix(in srgb,var(--accent-text) 85%,var(--ink));border-color:color-mix(in srgb,var(--accent-text) 85%,var(--ink))}
 .studio-button-secondary{background:transparent;color:var(--accent-text)}
 .studio-button-secondary:hover{background:var(--surface-3);border-color:var(--accent-text)}
 
 /* Needs your attention (components/studio-next-actions.tsx): only work waiting on the owner. */
-.studio-attention{margin:0 0 32px;padding:18px 20px;border:1px solid var(--line);border-left:4px solid var(--studio-gold);border-radius:0 16px 16px 0;background:var(--surface)}
+.studio-attention{margin:0 0 32px;padding:18px 20px;border:1px solid var(--line);border-left:4px solid var(--studio-gold);border-radius:0 var(--radius-card) var(--radius-card) 0;background:var(--surface)}
 .studio-attention h2{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .studio-heading-icon{color:var(--studio-planned-ink)}
 .studio-attention-status{display:flex;align-items:flex-start;gap:10px}
@@ -61,7 +61,7 @@
 .studio-attention-list + .studio-attention-note{margin-top:10px}
 
 /* Planned-tool page */
-.studio-notice{display:flex;align-items:flex-start;gap:12px;margin-bottom:28px;padding:14px 16px;border-left:4px solid var(--studio-gold);border-radius:0 10px 10px 0;background:var(--surface)}
+.studio-notice{display:flex;align-items:flex-start;gap:12px;margin-bottom:28px;padding:14px 16px;border-left:4px solid var(--studio-gold);border-radius:0 var(--radius-card) var(--radius-card) 0;background:var(--surface)}
 .studio-notice p{margin:0;font-size:15px}
 .studio-scope{margin:0;padding-left:22px;color:var(--muted);font-size:16px}
 .studio-scope li{padding:3px 0}
@@ -84,7 +84,7 @@
 .home-editor{display:grid;gap:24px}
 .home-status{min-height:1.5em;margin:0;font-weight:600}
 /* Failed first load: replaces the form so it cannot show misleading built-in content. */
-.home-load-error{display:grid;gap:12px;justify-items:start;padding:16px 18px;border-left:4px solid #b3261e;border-radius:0 10px 10px 0;background:var(--surface)}
+.home-load-error{display:grid;gap:12px;justify-items:start;padding:16px 18px;border-left:4px solid var(--danger);border-radius:0 var(--radius-card) var(--radius-card) 0;background:var(--surface)}
 .home-load-error h2{font-size:20px}
 .home-load-error p{margin:0}
 .home-status:empty{min-height:0}
@@ -92,20 +92,20 @@
 .home-state div{display:grid;gap:2px}
 .home-state dt{color:var(--muted);font-size:14px}
 .home-state dd{margin:0;font-weight:600}
-.home-error-summary{padding:14px 16px;border-left:4px solid #b3261e;border-radius:0 10px 10px 0;background:var(--surface)}
+.home-error-summary{padding:14px 16px;border-left:4px solid var(--danger);border-radius:0 var(--radius-card) var(--radius-card) 0;background:var(--surface)}
 .home-error-summary h2{font-size:18px}
 .home-error-summary ul{margin:0;padding-left:20px}
-.home-error-summary a{color:#b3261e;font-weight:600}
+.home-error-summary a{color:var(--danger);font-weight:600}
 .home-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:28px;align-items:start}
 .home-form,.home-preview,.home-history{display:grid;gap:16px;min-width:0}
 .home-field{display:grid;gap:6px;min-width:0}
 .home-field label,.home-group legend{font-weight:700}
-.home-field input[type=text]{width:100%;min-height:44px;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit}
-.home-field input[aria-invalid=true]{border-color:#b3261e}
+.home-field input[type=text]{width:100%;min-height:44px;padding:8px 12px;border:1.5px solid var(--line);border-radius:var(--radius-ctl);background:var(--surface);color:var(--ink);font:inherit}
+.home-field input[aria-invalid=true]{border-color:var(--danger)}
 .home-field input:focus-visible,.home-editor button:focus-visible,.home-image-option:focus-within{outline:3px solid var(--focus);outline-offset:2px}
 .home-hint{margin:0;color:var(--muted);font-size:14px}
-.home-error{margin:0;color:#b3261e;font-size:14px;font-weight:600}
-.home-group{display:grid;gap:12px;margin:0;padding:14px;border:1px solid var(--line);border-radius:14px}
+.home-error{margin:0;color:var(--danger);font-size:14px;font-weight:600}
+.home-group{display:grid;gap:12px;margin:0;padding:14px;border:1px solid var(--line);border-radius:var(--radius-card)}
 .home-group > .studio-button{justify-self:start}
 /* Project post visibility checklist (#93): large touch targets, wraps to two columns when there is room. */
 .home-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin:0;padding:0;list-style:none}
@@ -113,7 +113,7 @@
 .home-checks input{width:20px;height:20px;flex:none}
 .home-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:end}
 .home-link-row{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto}
-.home-remove,.home-reset,.home-device button{min-height:44px;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:transparent;color:var(--ink);font:inherit;font-size:14px;cursor:pointer}
+.home-remove,.home-reset,.home-device button{min-height:44px;padding:8px 12px;border:1.5px solid var(--line);border-radius:var(--radius-pill);background:transparent;color:var(--ink);font:inherit;font-size:14px;cursor:pointer}
 .home-editor button:disabled{opacity:.55;cursor:not-allowed}
 .home-images{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
 .home-image-option{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;gap:6px 8px;align-items:center;padding:8px;border:1.5px solid var(--line);border-radius:12px;cursor:pointer;font-size:13px}
@@ -124,7 +124,7 @@
 .home-actions{display:flex;flex-wrap:wrap;gap:10px}
 .home-device{display:flex;gap:8px}
 .home-device button[aria-pressed=true]{border-color:var(--accent-text);background:var(--surface-3);font-weight:700}
-.home-frame{overflow:hidden;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.home-frame{overflow:hidden;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface)}
 .home-frame iframe{display:block;width:100%;height:720px;border:0}
 .home-frame-phone{width:min(100%,377px)}
 .home-history ol{display:grid;gap:8px;margin:0;padding:0;list-style:none}
@@ -145,11 +145,11 @@
 .ws-grid{display:grid;grid-template-columns:200px minmax(0,1fr) minmax(320px,400px);grid-template-areas:"outline preview inspector";gap:20px;align-items:start}
 .ws-outline{grid-area:outline;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px)}
 .ws-outline ul{display:grid;gap:2px;margin:0;padding:0;list-style:none}
-.ws-outline button{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 8px;width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:6px;background:transparent;color:var(--ink);font:inherit;font-size:15px;text-align:left;cursor:pointer}
+.ws-outline button{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 8px;width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:var(--radius-ctl);background:transparent;color:var(--ink);font:inherit;font-size:15px;text-align:left;cursor:pointer}
 .ws-outline button:hover{background:var(--surface-3)}
 .ws-outline button[aria-current]{background:var(--surface-3);font-weight:700;box-shadow:inset 3px 0 0 var(--accent-text)}
-.ws-outline-issue{color:#b3261e;font-size:12px;font-weight:700}
-.ws-inspector{grid-area:inspector;display:grid;gap:16px;padding:18px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.ws-outline-issue{color:var(--danger);font-size:12px;font-weight:700}
+.ws-inspector{grid-area:inspector;display:grid;gap:16px;padding:18px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface)}
 .ws-inspector-body{display:grid;gap:14px;min-width:0}
 .ws-inspector-body > h2{margin:0;font-size:20px}
 .ws-inspector .home-group{padding:0;border:0}
@@ -166,12 +166,12 @@
 /* Top bar actions: light controls on the forest bar; Publish is the one solid button. */
 .ws-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
 .ws-draft-state{margin:0 4px 0 0;color:var(--studio-on-muted);font-size:14px}
-.ws-bar-button{min-height:40px;padding:0 14px;border:1px solid rgba(201,216,197,.55);border-radius:4px;background:transparent;color:var(--studio-on);font:inherit;font-size:14px;cursor:pointer}
+.ws-bar-button{min-height:40px;padding:0 14px;border:1px solid rgba(201,216,197,.55);border-radius:var(--radius-pill);background:transparent;color:var(--studio-on);font:inherit;font-size:14px;cursor:pointer}
 .ws-bar-button:hover{background:rgba(255,255,255,.08)}
 .ws-bar-primary{border-color:var(--studio-on);background:var(--studio-on);color:var(--studio-forest);font-weight:700}
 .ws-bar-primary:hover{background:#ffffff}
 .ws-bar-button:disabled{opacity:.6;cursor:not-allowed}
-.ws-history{width:min(560px,calc(100vw - 32px));max-height:min(80vh,720px);padding:20px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+.ws-history{width:min(560px,calc(100vw - 32px));max-height:min(80vh,720px);padding:20px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface);color:var(--ink)}
 /* .home-history sets display:grid, which would override the closed dialog's hidden state. */
 .ws-history:not([open]){display:none}
 .ws-history::backdrop{background:rgba(18,25,21,.55)}
@@ -181,7 +181,7 @@
 .ws-grid-single{grid-template-columns:minmax(0,1fr) minmax(320px,420px);grid-template-areas:"preview inspector"}
 /* Read-only tools (Brand kit): the outline picks a section shown in .ws-pane; .ws-aside holds context that always applies. */
 .ws-pane{grid-area:preview;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
-.ws-aside{grid-area:inspector;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px);display:grid;gap:12px;padding:18px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.ws-aside{grid-area:inspector;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px);display:grid;gap:12px;padding:18px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface)}
 .ws-aside h2{margin:0;font-size:18px}
 @media (max-width:1279px){
   .ws-grid{grid-template-columns:minmax(0,1fr) minmax(300px,380px);grid-template-areas:"outline outline" "preview inspector"}
@@ -232,7 +232,7 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 /* Content promotion (#164): export, reviewed import as a draft, and import history. */
 .promo{display:grid;gap:24px}
 .promo-card,.promo-review{display:grid;gap:12px;justify-items:start;min-width:0}
-.promo-card{padding:18px 20px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.promo-card{padding:18px 20px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface)}
 .promo-card h2{font-size:20px;margin:0}
 .promo-card h3{font-size:16px;margin:0}
 .promo input[type=file]{font:inherit;min-height:44px}
@@ -264,9 +264,9 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .brand-source dl div,.brand-facts div{display:grid;grid-template-columns:minmax(120px,160px) minmax(0,1fr);gap:4px 12px}
 .brand-source dt,.brand-facts dt{font-weight:700}
 .brand-source dd,.brand-facts dd{margin:0;overflow-wrap:anywhere}
-.brand-source{padding:16px;border:1px solid var(--line);border-radius:16px}
+.brand-source{padding:16px;border:1px solid var(--line);border-radius:var(--radius-card)}
 .brand-audience{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;margin-top:12px}
-.brand-audience-card{display:grid;gap:8px;align-content:start;padding:16px;border:1px solid var(--line);border-left:6px solid #365e3c;border-radius:14px}
+.brand-audience-card{display:grid;gap:8px;align-content:start;padding:16px;border:1px solid var(--line);border-left:6px solid #365e3c;border-radius:var(--radius-card)}
 .brand-audience-review{border-left-style:double}
 .brand-audience-final{border-left-color:var(--muted)}
 .brand-audience-card p{margin:0}
@@ -282,11 +282,11 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .brand-previews{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;margin:12px 0}
 .brand-preview{display:grid;gap:8px;margin:0;align-content:start}
 .brand-preview figcaption{font-weight:700;font-size:14px}
-.bp-email,.bp-review,.bp-doc{overflow:hidden;border:1px solid #d7dbd8;border-radius:12px;background:#ffffff;color:#1f2a22;font-size:14px;line-height:1.5}
+.bp-email,.bp-review,.bp-doc{overflow:hidden;border:1px solid #d7dbd8;border-radius:var(--radius-card);background:#ffffff;color:#1f2a22;font-size:14px;line-height:1.5}
 .bp-email-banner{padding:16px;background:#1f2a22;color:#ffffff;font:600 19px/1.3 Georgia,serif}
 .bp-email-body{display:grid;gap:10px;padding:16px;font-family:Verdana,Geneva,sans-serif}
 .bp-email-body p{margin:0}
-.bp-button{justify-self:start;padding:8px 14px;border-radius:8px;background:#365e3c;color:#ffffff;font-weight:700}
+.bp-button{justify-self:start;padding:8px 14px;border-radius:var(--radius-pill);background:#365e3c;color:#ffffff;font-weight:700}
 .bp-review-head,.bp-review-foot{padding:10px 14px;background:#1f2a22;color:#ffffff;font-size:13px}
 .bp-review-foot{background:#f4f4f2;color:#1f2a22}
 .bp-review-client{display:grid;place-items:center;min-height:120px;margin:12px;border:2px dashed #5f6b66;border-radius:8px;background:#ffffff;color:#5f6b66;font-style:italic}
@@ -307,10 +307,10 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 /* Templates (#160): reuses the Site content editor layout (.home-*); these add the checkbox rows, subject line, and error status. */
 .email-check{display:flex;align-items:center;gap:10px;min-height:44px}
 .email-check input{width:20px;height:20px;flex:none}
-.email-subject{margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
-.email-status-error{color:#b3261e;font-weight:600}
+.email-subject{margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-ctl);overflow-wrap:anywhere}
+.email-status-error{color:var(--danger);font-weight:600}
 /* Templates opened from the Messenger (#251): who the reply is for and the Gmail draft link. */
-.email-reply-to{display:grid;gap:10px;margin:0;padding:10px 12px;border:1px solid var(--accent-text);border-radius:8px;overflow-wrap:anywhere}
+.email-reply-to{display:grid;gap:10px;margin:0;padding:10px 12px;border:1px solid var(--accent-text);border-radius:var(--radius-ctl);overflow-wrap:anywhere}
 .email-reply-to p{margin:0}
 .email-reply-to p a{color:var(--accent-text);font-weight:600}
 .email-reply-to .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -319,18 +319,18 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .booking-toggle{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}
 .booking-toggle input{width:20px;height:20px}
 .booking-toggle input:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
-/* Messenger (#251), laid out like the Capital Tax Pros Messages inbox: a toolbar of status views and search, then one column of conversation cards that open in place to a chat thread and a composer. Colors use the studio theme tokens, so light and dark follow the site's theme switch. Status colors always sit beside status text, so color is never the only cue; each pair meets 4.5:1 in both themes. */
-.messenger{--st-new:#7f5a17;--st-new-bg:#f6ecd6;--st-triaged:#3f6487;--st-triaged-bg:#e3ebf3;--st-replied:#2f6b3f;--st-replied-bg:#e0eee2;--st-closed:#5d655f;--st-closed-bg:#e9eae4;--st-spam:#9b2c1a;--st-spam-bg:#f6e2de;--msgr-shadow:0 1px 2px rgba(20,24,20,.06);--msgr-shadow-open:0 1px 2px rgba(20,24,20,.06),0 6px 16px -6px rgba(20,24,20,.16);display:grid;gap:14px}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .messenger{--st-new:#e3c48a;--st-new-bg:#3a2d12;--st-triaged:#a9c6e3;--st-triaged-bg:#1c2a36;--st-replied:#a8d0ae;--st-replied-bg:#1f3326;--st-closed:#b3bcb5;--st-closed-bg:#262d29;--st-spam:#f4a7a0;--st-spam-bg:#3d1f1c;--msgr-shadow:none;--msgr-shadow-open:0 8px 22px -8px rgba(0,0,0,.6)}}
-:root[data-theme="dark"] .messenger{--st-new:#e3c48a;--st-new-bg:#3a2d12;--st-triaged:#a9c6e3;--st-triaged-bg:#1c2a36;--st-replied:#a8d0ae;--st-replied-bg:#1f3326;--st-closed:#b3bcb5;--st-closed-bg:#262d29;--st-spam:#f4a7a0;--st-spam-bg:#3d1f1c;--msgr-shadow:none;--msgr-shadow-open:0 8px 22px -8px rgba(0,0,0,.6)}
+/* Messenger (#251), laid out like the Capital Tax Pros Messages inbox: a toolbar of status views and search, then one column of conversation cards that open in place to a chat thread and a composer. Colors use the studio theme tokens, so light and dark follow the site's theme switch. Status colors always sit beside status text, so color is never the only cue. Since #281 they come from the site theme tokens (gold ink, info, success, muted, danger), so every Studio theme and mode recolors them; tests/site-theme.test.mjs checks each pair meets 4.5:1. */
+.messenger{--st-new:var(--gold-ink);--st-new-bg:color-mix(in srgb,var(--gold-ink) 10%,var(--surface));--st-triaged:var(--info);--st-triaged-bg:color-mix(in srgb,var(--info) 10%,var(--surface));--st-replied:var(--success);--st-replied-bg:color-mix(in srgb,var(--success) 10%,var(--surface));--st-closed:var(--muted);--st-closed-bg:var(--surface-2);--st-spam:var(--danger);--st-spam-bg:color-mix(in srgb,var(--danger) 10%,var(--surface));--msgr-shadow:0 1px 2px rgba(20,24,20,.06);--msgr-shadow-open:0 1px 2px rgba(20,24,20,.06),0 6px 16px -6px rgba(20,24,20,.16);display:grid;gap:14px}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .messenger{--msgr-shadow:none;--msgr-shadow-open:0 8px 22px -8px rgba(0,0,0,.6)}}
+:root[data-theme="dark"] .messenger{--msgr-shadow:none;--msgr-shadow-open:0 8px 22px -8px rgba(0,0,0,.6)}
 .messenger .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .messenger :is(button,select,input,textarea,a):focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .msgr-ico{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px}
 .msgr-st-new{--st:var(--st-new);--st-bg:var(--st-new-bg)}.msgr-st-triaged{--st:var(--st-triaged);--st-bg:var(--st-triaged-bg)}.msgr-st-replied{--st:var(--st-replied);--st-bg:var(--st-replied-bg)}.msgr-st-closed{--st:var(--st-closed);--st-bg:var(--st-closed-bg)}.msgr-st-spam{--st:var(--st-spam);--st-bg:var(--st-spam-bg)}
 /* Toolbar: status views as pills, then search and the channel filter. */
 .msgr-bar{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center;justify-content:space-between}
-.msgr-views{display:flex;flex-wrap:wrap;gap:4px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
-.msgr-views button{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:0;border-radius:8px;background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
+.msgr-views{display:flex;flex-wrap:wrap;gap:4px;padding:4px;border:1px solid var(--line);border-radius:calc(var(--radius-ctl) + 4px);background:var(--surface)}
+.msgr-views button{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:0;border-radius:var(--radius-ctl);background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
 .msgr-views button:hover{background:var(--surface-2);color:var(--ink)}
 .msgr-views button[aria-pressed="true"]{background:var(--surface-3);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line-strong)}
 .msgr-views button:not([data-view="open"])::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--muted)}
@@ -339,7 +339,7 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .msgr-find{display:flex;gap:8px;flex:1 1 320px;max-width:520px}
 .msgr-search{position:relative;flex:1;min-width:0;margin:0}
 .msgr-search .msgr-ico{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}
-.msgr-find :is(input,select){min-height:40px;width:100%;padding:8px 12px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;font-size:14px}
+.msgr-find :is(input,select){min-height:40px;width:100%;padding:8px 12px;border:1px solid var(--line-strong);border-radius:var(--radius-ctl);background:var(--surface);color:var(--ink);font:inherit;font-size:14px}
 .msgr-search input{padding-left:36px}
 .msgr-find select{width:auto;flex:0 0 auto}
 /* Conversation cards: the left edge carries the status color. */
@@ -354,7 +354,7 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .msgr-top{display:flex;align-items:center;gap:8px;min-width:0}
 .msgr-top b{font-size:15px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .msgr-st-new .msgr-top b{font-weight:800}
-.msgr-count{flex:none;padding:0 7px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);color:var(--muted);font-size:12px;line-height:18px}
+.msgr-count{flex:none;padding:0 7px;border:1px solid var(--line);border-radius:var(--radius-pill);background:var(--surface-2);color:var(--muted);font-size:12px;line-height:18px}
 .msgr-badge{flex:none;padding:1px 9px;border-radius:999px;background:var(--st-bg);color:var(--st);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--st) 45%,transparent);font-size:12px;font-weight:700;white-space:nowrap}
 .msgr-sub{color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .msgr-topic{color:var(--ink);font-weight:600}
@@ -363,7 +363,7 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .msgr-head time{color:var(--muted);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .msgr-chev{color:var(--muted);transition:transform .2s}
 .msgr-head[aria-expanded="true"] .msgr-chev{transform:rotate(180deg)}
-.msgr-empty{margin:0;padding:24px;border:1px dashed var(--line-strong);border-radius:12px;color:var(--muted);text-align:center}
+.msgr-empty{margin:0;padding:24px;border:1px dashed var(--line-strong);border-radius:var(--radius-card);color:var(--muted);text-align:center}
 .msgr-more{justify-self:center}
 /* Open card: contact bar, thread, composer. */
 .msgr-body{border-top:1px solid var(--line)}
@@ -372,7 +372,7 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .msgr-contact{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--muted);font-size:13px;min-width:0}
 .msgr-contact span{display:inline-flex;align-items:center;gap:6px;overflow-wrap:anywhere}
 .msgr-status{display:inline-flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;font-weight:600}
-.msgr-status select{min-height:36px;padding:4px 10px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;font-size:14px}
+.msgr-status select{min-height:36px;padding:4px 10px;border:1px solid var(--line-strong);border-radius:var(--radius-ctl);background:var(--surface);color:var(--ink);font:inherit;font-size:14px}
 .msgr-thread{display:grid;gap:12px;margin:0;padding:16px;max-height:480px;overflow-y:auto;list-style:none;background:var(--bg)}
 .msgr-bubble{max-width:min(620px,88%);padding:10px 14px;border:1px solid var(--line-strong);border-radius:12px;background:var(--surface);font-size:15px;line-height:1.5}
 .msgr-bubble header{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;color:var(--muted);font-size:12px}
@@ -384,14 +384,14 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .msgr-out header b{color:var(--accent-text)}
 .msgr-note{justify-self:center;max-width:min(560px,92%);border-style:dashed}
 .msgr-sys{justify-self:center;display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:12px;text-align:center}
-.msgr-ibtn{display:inline-grid;place-items:center;width:30px;height:30px;padding:0;border:1px solid transparent;border-radius:8px;background:none;color:var(--muted);cursor:pointer}
+.msgr-ibtn{display:inline-grid;place-items:center;width:30px;height:30px;padding:0;border:1px solid transparent;border-radius:var(--radius-pill);background:none;color:var(--muted);cursor:pointer}
 .msgr-ibtn:hover{border-color:color-mix(in srgb,var(--st-spam) 40%,transparent);background:var(--st-spam-bg);color:var(--st-spam)}
 .msgr-composer{padding:0 16px 14px;border-top:1px solid var(--line)}
 .msgr-tabs{display:flex;flex-wrap:wrap;margin:0 0 12px;border-bottom:1px solid var(--line)}
 .msgr-tabs button{display:inline-flex;align-items:center;gap:6px;min-height:42px;margin-bottom:-1px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
 .msgr-tabs button:hover{color:var(--ink)}
 .msgr-tabs button[aria-pressed="true"]{border-bottom-color:var(--accent-text);color:var(--ink)}
-.msgr-pane{overflow:hidden;border:1px solid var(--line-strong);border-radius:12px;background:var(--surface)}
+.msgr-pane{overflow:hidden;border:1px solid var(--line-strong);border-radius:var(--radius-card);background:var(--surface)}
 .msgr-pane:focus-within{border-color:var(--accent-text);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent-text) 18%,transparent)}
 .msgr-pane-note{border-style:dashed}
 .msgr-to,.msgr-subj{display:flex;align-items:center;gap:0;margin:0;padding:8px 14px;border-bottom:1px solid var(--line);color:var(--ink);font-size:14px;overflow-wrap:anywhere}
@@ -418,28 +418,26 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .studio-intro-compact{padding-bottom:14px;margin-bottom:18px}
 .studio-main .studio-intro-compact h1{margin:0 0 6px;font-size:clamp(26px,2.6vw,32px);letter-spacing:-.6px}
 .studio-intro-compact .lead{font-size:15px}
-.dash{--dash-warn:#8a5a00;--dash-warn-bg:#fbf1dc;--dash-bad:#a8322b;--dash-bad-bg:#fbe9e7;--dash-quiet-bg:var(--surface-2);display:grid;gap:16px}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .dash{--dash-warn:#f2c46b;--dash-warn-bg:#3a2d12;--dash-bad:#f4a7a0;--dash-bad-bg:#3d1f1c}}
-:root[data-theme="dark"] .dash{--dash-warn:#f2c46b;--dash-warn-bg:#3a2d12;--dash-bad:#f4a7a0;--dash-bad-bg:#3d1f1c}
+.dash{--dash-warn:var(--gold-ink);--dash-warn-bg:color-mix(in srgb,var(--gold-ink) 10%,var(--surface));--dash-bad:var(--danger);--dash-bad-bg:color-mix(in srgb,var(--danger) 10%,var(--surface));--dash-quiet-bg:var(--surface-2);display:grid;gap:16px}
 .dash .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .dash a:focus-visible,.dash button:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
-.dash-banner{display:grid;gap:8px;padding:12px 18px;border-radius:16px;background:var(--forest,#294d38);color:#f5f4eb}
-.dash-banner a{color:#fff}
-.dash-status{margin:0;font-size:13px;color:#d6dcd6}
+.dash-banner{display:grid;gap:8px;padding:12px 18px;border-radius:var(--radius-card);background:var(--band);color:var(--on-band)}
+.dash-banner a{color:var(--on-band)}
+.dash-status{margin:0;font-size:13px;color:var(--on-band-muted)}
 .dash-status-warn::before{content:"● ";color:#f2b44c}
 .dash-today{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .dash-today-label{font-family:var(--serif);font-size:18px;font-weight:700;margin-right:4px}
 .dash-today ul{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
-.dash-today-item{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 12px;font-size:15px;border-radius:18px;background:rgba(255,255,255,.12);font-weight:600}
+.dash-today-item{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 12px;font-size:15px;border-radius:var(--radius-card);background:color-mix(in srgb,var(--on-band) 12%,transparent);font-weight:600}
 .dash-today-item a{text-decoration:underline;text-underline-offset:3px}
 .dash-dot{flex:none;width:9px;height:9px;border-radius:50%;background:#8fc79a}
 .dash-tone-warn .dash-dot{background:#f2b44c}
 .dash-tone-bad .dash-dot{background:#f08a83}
 .dash-tone-quiet .dash-dot{background:#b9c2bc}
-.dash-tone-quiet{font-weight:500;color:#d6dcd6}
+.dash-tone-quiet{font-weight:500;color:var(--on-band-muted)}
 .dash-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:0;padding:0;list-style:none}
-.dash-kpi{display:flex;flex-direction:column;gap:4px;min-width:0;padding:10px 14px;border:1px solid var(--line);border-top:3px solid var(--accent-text);border-radius:12px;background:var(--surface)}
-.dash-kpi-attention{border-top-color:#c98a1b}
+.dash-kpi{display:flex;flex-direction:column;gap:4px;min-width:0;padding:10px 14px;border:1px solid var(--line);border-top:3px solid var(--accent-text);border-radius:var(--radius-card);background:var(--surface)}
+.dash-kpi-attention{border-top-color:var(--gold-ink)}
 .dash-kpi-stale{border-top-color:var(--line-strong)}
 .dash-kpi-stale .dash-kpi-value{color:var(--muted)}
 .dash-kpi-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px}
@@ -453,9 +451,32 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .dash-chip-bad{background:var(--dash-bad-bg);color:var(--dash-bad)}
 .dash-chip-quiet{background:var(--dash-quiet-bg);color:var(--muted)}
 .dash-source{display:inline-flex;align-items:center;align-self:flex-start;justify-self:start;min-height:24px;font-size:14px;font-weight:600;color:var(--accent-text)}
-.dash-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
-.dash-panel{display:grid;gap:8px;min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+/* Cards in a row stretch to the tallest one so the grid has no gaps (#300); content stays at the top. */
+.dash-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch;grid-auto-flow:row dense}
+/* Recent progress (#300): one column, two rows tall, so it sits beside Projects in motion and Hours per project. */
+.dash-tall{grid-column:2;grid-row:span 2}
+/* #300: Projects in motion fills column 1 for two rows; Hours per project sits directly above Recent progress in column 2. */
+.dash-grid>[aria-labelledby="dash-projects-heading"]{grid-column:1;grid-row:span 2}
+.dash-grid>[aria-labelledby="dash-devtime-heading"],.dash-grid>[aria-labelledby="dash-recent-heading"]{grid-column:2}
+.dash-panel{display:grid;gap:8px;align-content:start;min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface)}
 .dash-wide{grid-column:1/-1}
+/* Hours per project, 8-week chart (#298): columns are decoration; each week's hours are in visually hidden text. */
+.dash-hours-cols{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;width:100%;min-width:0;box-sizing:border-box;margin:2px 0 4px;padding:0;list-style:none}
+.dash-hours-cols li{display:grid;grid-template-rows:44px auto;gap:2px;min-width:0}
+.dash-hours-col{display:flex;align-items:flex-end;height:44px;border-radius:3px;background:var(--surface-3);overflow:hidden}
+.dash-hours-col span{display:block;width:100%;border-radius:3px 3px 0 0;background:var(--accent-text)}
+.dash-hours-label{min-width:0;font-size:11.5px;color:var(--muted);white-space:nowrap}
+.dash-hours-cols li:last-child .dash-hours-label{justify-self:end;direction:rtl;font-weight:600;color:var(--ink)}
+.dash .dash-panel .dash-hours-subhead{margin:0;font-family:inherit;font-size:12.5px;font-weight:600;letter-spacing:0;color:var(--muted)}
+/* Tooltip on hover or keyboard focus (#298): the week and its hours; edge bars anchor it inward so it stays in the panel. */
+.dash-hours-cols li{position:relative;border-radius:4px;outline-offset:2px}
+.dash-hours-cols li:focus-visible{outline:2px solid var(--accent-text)}
+.dash-hours-tip{position:absolute;bottom:calc(100% - 14px);left:50%;z-index:2;padding:3px 8px;border-radius:6px;background:var(--ink);color:var(--surface);font-size:12px;font-weight:600;white-space:nowrap;transform:translateX(-50%);opacity:0;pointer-events:none;transition:opacity .12s}
+.dash-hours-cols li:first-child .dash-hours-tip,.dash-hours-cols li:nth-child(2) .dash-hours-tip{left:0;transform:none}
+.dash-hours-cols li:last-child .dash-hours-tip,.dash-hours-cols li:nth-last-child(2) .dash-hours-tip{left:auto;right:0;transform:none}
+.dash-hours-cols li:is(:hover,:focus-visible) .dash-hours-tip{opacity:1}
+.dash-hours-cols li:is(:hover,:focus-visible) .dash-hours-col span{filter:brightness(1.25)}
+@media (prefers-reduced-motion:reduce){.dash-hours-tip{transition:none}}
 /* Dashboard side panel (#235): Site health and Work folders, sticky beside the main lists on wide screens. */
 .dash-aside{grid-area:inspector;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px);display:grid;gap:16px;align-content:start;min-width:0}
 .dash-aside .dash-folders{grid-template-columns:minmax(0,1fr)}
@@ -493,7 +514,36 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-files{display:grid;gap:2px;margin:0;padding:0;list-style:none;font-size:13px;overflow-wrap:anywhere}
 .dash-files a{color:var(--accent-text)}
 .dash-folders{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.dash-folders>li{border-top:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px}
+/* Status panels (#300): goal progress bars, the tasks list on its KPI card, and compact tables. */
+.dash-goal-progress{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.dash-goal-progress progress{width:min(240px,100%);height:10px;accent-color:var(--accent-text)}
+.dash-kpi-items summary{min-height:24px;font-size:13px;font-weight:600;color:var(--accent-text);cursor:pointer}
+.dash-kpi-items ul{margin-top:4px}
+.dash-table-wrap{overflow-x:auto}
+.dash-table{width:100%;border-collapse:collapse;font-size:13px}
+.dash-table th,.dash-table td{padding:6px 8px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
+.dash-table thead th{border-top:0;color:var(--muted);font-weight:700}
+.dash-table tbody th{font-weight:700;color:var(--ink);overflow-wrap:anywhere}
+.dash-table a{color:var(--accent-text)}
+.dash-row-current th,.dash-row-current td{background:var(--surface-3)}
+/* Scroll inside the card past the first two items (#300). */
+.dash-scroll{min-width:0}
+.dash-scroll-on{overflow-y:auto;overscroll-behavior:contain;padding-right:6px;border-bottom:1px solid var(--line)}
+.dash-scroll-on:focus-visible{outline:2px solid var(--accent-text);outline-offset:2px}
+.dash-cal{display:grid;gap:0;margin:0;padding:0;list-style:none}
+/* Calendar agenda (#300): a date tile per day, then that day's events with a time column and an accent bar. */
+.dash-cal-day{display:grid;grid-template-columns:52px minmax(0,1fr);gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.dash-cal-day:first-child{border-top:0}
+.dash-cal-date{display:grid;align-self:start;justify-items:center;align-content:start;padding:6px 0;border:1px solid var(--line);border-radius:10px;background:var(--bg);line-height:1.1;text-transform:uppercase;font-size:11px;font-weight:700;letter-spacing:.04em}
+.dash-cal-date strong{font-size:22px;letter-spacing:0}
+.dash-cal-today .dash-cal-date{border-color:var(--accent-text);background:var(--accent-text);color:var(--bg)}
+.dash-cal-events ul{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.dash-cal-event{display:grid;gap:2px;padding:4px 0 4px 10px;border-left:3px solid var(--accent-text)}
+.dash-cal-task{border-left-style:dashed;border-left-color:var(--studio-gold)}
+.dash-cal-time{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+.dash-cal-name{font-size:12px;opacity:.75}
+.dash-row-current th{box-shadow:inset 3px 0 0 var(--accent-text)}
+.dash-folders>li{border-top:0;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-card)}
 .dash-folders>li:first-child{padding-top:10px}
 
 /* Five KPI cards never leave a gap or a lone card: one row of five when wide,
@@ -501,13 +551,13 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
    fifth spanning the row on phones. */
 @media (max-width:1100px){.dash-kpis{grid-template-columns:repeat(6,minmax(0,1fr))}.dash-kpi{grid-column:span 2}.dash-kpi:nth-child(n+4){grid-column:span 3}}
 /* Below 1280px the side panel sits under the main lists, so its two panels go side by side. */
-@media (max-width:1279px){.dash-aside{position:static;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}}
-@media (max-width:820px){.dash-grid,.dash-aside{grid-template-columns:1fr}.dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.dash-kpi,.dash-kpi:nth-child(n+4){grid-column:auto}.dash-kpi:nth-child(5){grid-column:1/-1}}
+@media (max-width:1279px){.dash-aside{position:static;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}}
+@media (max-width:820px){.dash-grid,.dash-aside{grid-template-columns:1fr}.dash-tall,.dash-grid>[aria-labelledby="dash-projects-heading"],.dash-grid>[aria-labelledby="dash-devtime-heading"],.dash-grid>[aria-labelledby="dash-recent-heading"]{grid-column:auto;grid-row:auto}.dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.dash-kpi,.dash-kpi:nth-child(n+4){grid-column:auto}.dash-kpi:nth-child(5){grid-column:1/-1}}
 /* Dark theme: the error red used on light surfaces is too dark on the dark surface, so outline issue counts use a lighter red. */
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .ws-outline-issue{color:#ff8a80}}
 :root[data-theme="dark"] .ws-outline-issue{color:#ff8a80}
 /* Studio Settings (#238): theme choices as color buttons, plus read-only link lists. */
-.settings-card{display:grid;gap:12px;min-width:0;padding:18px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.settings-card{display:grid;gap:12px;min-width:0;padding:18px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface)}
 .settings-card h2{margin:0;font-size:20px}
 .settings-card h3{margin:0;font-size:17px}
 /* Card title row with one action pinned top right (e.g. Site identity → Edit). */
@@ -520,7 +570,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .settings-actions{display:flex;flex-wrap:wrap;gap:8px}
 .theme-picker{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 20px}
 .theme-choices{display:flex;flex-wrap:wrap;gap:2px;margin:0;padding:0;border:0}
-.theme-choice{position:relative;display:grid;justify-items:center;gap:3px;min-width:52px;padding:4px 2px;border-radius:8px;cursor:pointer}
+.theme-choice{position:relative;display:grid;justify-items:center;gap:3px;min-width:52px;padding:4px 2px;border-radius:var(--radius-ctl);cursor:pointer}
 .theme-choice:hover{background:var(--surface-2)}
 .theme-chip{position:relative;width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,var(--chip-bg) 0 45%,var(--chip-accent) 45% 58%,var(--chip-band) 58%);box-shadow:0 0 0 1px var(--line-strong)}
 .theme-choice:has(input:checked) .theme-chip{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--accent-text)}
@@ -556,7 +606,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .wiki-shelves .library-panel{scroll-margin-top:0}
 .wiki-shelves .library-panel h2{font-size:18px}
 .wiki-module-nav ul{display:grid;gap:2px;margin:0;padding:0;list-style:none}
-.wiki-module-nav a{display:flex;align-items:center;min-height:44px;padding:8px 12px;border-radius:6px;color:var(--ink);text-decoration:none}
+.wiki-module-nav a{display:flex;align-items:center;min-height:44px;padding:8px 12px;border-radius:var(--radius-ctl);color:var(--ink);text-decoration:none}
 .wiki-module-nav a:hover{background:var(--surface-3)}
 .wiki-module-nav a[aria-current]{background:var(--surface-3);font-weight:700;box-shadow:inset 3px 0 0 var(--accent-text)}
 .wiki-module-grid .library-grid{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
@@ -584,7 +634,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .reader-pages{grid-area:outline;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px);display:grid;gap:8px;max-height:calc(100vh - var(--studio-topbar-h,56px) - 32px);overflow:auto}
 .reader-pages h2,.reader-contents .knowledge-toc h2{margin:0;font-size:15px;color:var(--muted)}
 .reader-pages [role="tablist"]{display:grid;gap:2px}
-.reader-pages [role="tab"]{width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:6px;background:transparent;color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.reader-pages [role="tab"]{width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:var(--radius-ctl);background:transparent;color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer}
 .reader-pages [role="tab"]:hover{background:var(--surface-3)}
 .reader-pages [role="tab"][aria-selected="true"]{background:var(--surface-3);font-weight:700;box-shadow:inset 3px 0 0 var(--accent-text)}
 .reader-pages [role="tab"]:focus-visible{outline:3px solid var(--focus);outline-offset:-2px}
@@ -606,9 +656,9 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 /* Editable Brand kit (#240): sections stack their fields; color and contact rows wrap; the aside holds the downloads. */
 .brand-pane,.brand-pane > section{display:grid;gap:16px;min-width:0}
 .brand-pane > section[hidden]{display:none}
-.brand-kit .home-field :is(input[type=email],textarea){width:100%;min-height:44px;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit}
+.brand-kit .home-field :is(input[type=email],textarea){width:100%;min-height:44px;padding:8px 12px;border:1.5px solid var(--line);border-radius:var(--radius-ctl);background:var(--surface);color:var(--ink);font:inherit}
 .brand-kit .home-field textarea{line-height:1.5;resize:vertical}
-.brand-kit .home-field :is(textarea,input)[aria-invalid=true]{border-color:#b3261e}
+.brand-kit .home-field :is(textarea,input)[aria-invalid=true]{border-color:var(--danger)}
 .brand-kit .home-field input[type=file]{max-width:100%;font:inherit;font-size:14px}
 .brand-kit .home-field :is(input,textarea):focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .brand-kit .home-remove{justify-self:start}
@@ -626,7 +676,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .brand-color-row{display:grid;grid-template-columns:48px minmax(140px,1fr) minmax(150px,180px) minmax(180px,2fr);gap:10px 12px;align-items:start;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
 .brand-color-row .brand-swatch{margin-top:26px}
 .brand-hex-inputs{display:flex;gap:6px;align-items:center}
-.brand-hex-inputs input[type=color]{flex:none;width:44px;height:44px;padding:2px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer}
+.brand-hex-inputs input[type=color]{flex:none;width:44px;height:44px;padding:2px;border:1.5px solid var(--line);border-radius:var(--radius-ctl);background:var(--surface);cursor:pointer}
 .brand-hex-inputs input[type=text]{min-width:0;font-family:ui-monospace,Menlo,Consolas,monospace}
 .brand-row-actions{grid-column:2 / -1;display:flex;flex-wrap:wrap;gap:8px}
 .brand-contact-row{display:grid;grid-template-columns:minmax(200px,1fr) minmax(0,2fr) auto;gap:10px 12px;align-items:end;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
@@ -678,7 +728,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .home-circle-swatch[data-fill="muted"]{background:var(--surface-3)}.home-circle-swatch[data-fill="mint"]{background:#b5d7b6}.home-circle-swatch[data-fill="forest"]{background:#2f4e39}.home-circle-swatch[data-fill="paper"]{background:var(--bg)}
 .home-circle-swatch[data-fill="mint"] .home-circle-icon{background:#1e2823}.home-circle-swatch[data-fill="forest"] .home-circle-icon{background:#f4f2e8}
 .home-circle-actions{display:flex;flex-wrap:wrap;gap:8px}
-.home-field select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit}
+.home-field select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:var(--radius-ctl);background:var(--surface);color:var(--ink);font:inherit}
 /* Compact studio scale (#240). The owner found the studio bulky, so every studio page uses this denser scale.
    It is one layer, declared last, that overrides the sizes above instead of editing each tool's rules.
    - Headers sit close to the content below them; an empty status line takes no row (it stays in the DOM for
@@ -693,13 +743,13 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .studio-main .home-field{gap:4px}
 .studio-main :is(.home-field label,.home-group legend){font-size:14px}
 .studio-main .home-hint{font-size:13px}
-.studio-main .home-field :is(input[type=text],input[type=email],input[type=url],input[type=number],input[type=date],input[type=time],input:not([type]),select,textarea){padding:6px 10px;border-radius:8px;font-size:15px}
+.studio-main .home-field :is(input[type=text],input[type=email],input[type=url],input[type=number],input[type=date],input[type=time],input:not([type]),select,textarea){padding:6px 10px;border-radius:var(--radius-ctl);font-size:15px}
 .studio-main input[type=file]{font-size:13px}
-.studio-main .home-group{gap:10px;padding:10px;border-radius:10px}
+.studio-main .home-group{gap:10px;padding:10px;border-radius:var(--radius-card)}
 .studio-main .home-columns{gap:20px}
 .studio-main :is(.home-remove,.home-reset,.home-device button){padding:6px 10px;font-size:14px}
 .studio-main .studio-button{padding:6px 14px;font-size:14px}
-.studio-main .studio-card{padding:14px;border-radius:12px}
+.studio-main .studio-card{padding:14px;border-radius:var(--radius-card)}
 .studio-main .studio-attention{margin-bottom:20px;padding:14px 16px}
 .studio-main .studio-notice{margin-bottom:16px;padding:10px 14px}
 .studio-main :is(.home-error-summary,.home-load-error){padding:10px 14px}
@@ -748,7 +798,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .brand-rules-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .brand-rules-title{font-size:14px;font-weight:700}
 .brand-rules-description{margin:0}
-.brand-rules-list{display:grid;gap:4px;margin:0;padding:10px 12px 10px 28px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-size:15px}
+.brand-rules-list{display:grid;gap:4px;margin:0;padding:10px 12px 10px 28px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface);font-size:15px}
 .brand-rules-empty{margin:0;padding:10px 12px;border:1px dashed var(--line-strong);border-radius:8px;color:var(--muted,inherit);font-size:14px}
 /* Contact identities read view (#240): address and its use side by side, stacked in a narrow form. */
 .brand-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -796,22 +846,22 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .site-content-tools{margin:0 0 16px}
 .page-text-picker{max-width:520px;margin:0 0 16px}
 .page-text-picker select{min-height:44px}
-.page-text-editor .home-field textarea{width:100%;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;line-height:1.5;resize:vertical}
-.page-text-editor .home-field textarea[aria-invalid=true]{border-color:#b3261e}
+.page-text-editor .home-field textarea{width:100%;padding:8px 12px;border:1.5px solid var(--line);border-radius:var(--radius-ctl);background:var(--surface);color:var(--ink);font:inherit;line-height:1.5;resize:vertical}
+.page-text-editor .home-field textarea[aria-invalid=true]{border-color:var(--danger)}
 .page-text-editor .home-field textarea:focus-visible,.page-text-picker select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 /* Click-to-edit page text (#257): the real page beside the text it does not show. */
 .page-text-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,360px);gap:20px;align-items:start}
 .page-text-canvas{display:grid;gap:10px;min-width:0}
 .page-text-canvas-head h2{margin:0 0 4px;font-size:20px}
-.page-text-selected{min-height:76px;box-sizing:border-box;padding:10px 14px;border-left:4px solid var(--accent-text);border-radius:0 10px 10px 0;background:var(--surface)}
+.page-text-selected{min-height:76px;box-sizing:border-box;padding:10px 14px;border-left:4px solid var(--accent-text);border-radius:0 var(--radius-card) var(--radius-card) 0;background:var(--surface)}
 .page-text-selected p{margin:0}
 .page-text-frame iframe{height:min(78vh,900px);background:#fff}
-.page-text-side{position:sticky;top:16px;display:grid;gap:12px;max-height:calc(100vh - 32px);overflow:auto;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.page-text-side{position:sticky;top:16px;display:grid;gap:12px;max-height:calc(100vh - 32px);overflow:auto;padding:16px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface)}
 .page-text-side h2{margin:0;font-size:18px}
 /* Editable lists (#258): item actions in the bar above the page and in the Lists panel. */
 .page-text-item-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .page-text-item-actions button:disabled{opacity:.45;cursor:not-allowed}
-.page-text-list{border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.page-text-list{border:1px solid var(--line);border-radius:var(--radius-card);padding:8px 12px}
 .page-text-list summary{min-height:36px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-weight:700;font-size:14px;cursor:pointer}
 .page-text-list summary:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .page-text-list ol{display:grid;gap:12px;margin:8px 0;padding:0;list-style:none}
@@ -828,3 +878,69 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .page-text-card-show input:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .page-text-announce{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (max-width:1100px){.page-text-layout{grid-template-columns:1fr}.page-text-side{position:static;max-height:none}}
+
+/* Compact dashboard (#300): tighter cards, spacing and agenda so more fits on one screen. */
+.studio-main .dash-grid,.studio-main .dash-aside{gap:12px}
+.studio-main .dash-panel{gap:6px;padding:10px 12px}
+.studio-main .dash-panel h2{font-size:16px}
+.studio-main .dash-list{gap:4px}
+.studio-main .dash-list>li{padding:6px 0}
+.studio-main .dash-list>li:first-child{padding-top:0}
+.studio-main .dash-cal-day{grid-template-columns:42px minmax(0,1fr);gap:10px;padding:6px 0}
+.studio-main .dash-cal-date{padding:4px 0;font-size:10px}
+.studio-main .dash-cal-date strong{font-size:18px}
+.studio-main .dash-cal-events ul{gap:4px}
+.studio-main .dash-cal-event{padding:2px 0 2px 8px}
+/* Card footers and status tags (#300): the routine "updated" note is small text at the card's base;
+   event kinds and Notion statuses get distinct colours so they read apart at a glance. */
+.studio-main .dash-updated{margin-top:auto;padding-top:6px;font-size:11px;opacity:.8}
+.dash-tag{display:inline-block;padding:0 7px;border-radius:999px;font-size:11px;font-weight:700;line-height:18px;white-space:nowrap;border:1px solid transparent}
+.dash-tag-event{background:var(--surface-3);color:var(--accent-text)}
+.dash-tag-task{background:transparent;border-color:var(--dash-warn);color:var(--dash-warn)}
+.dash-status-done{background:var(--dash-quiet-bg);color:var(--muted);text-decoration:line-through}
+.dash-status-blocked{background:var(--dash-bad-bg);color:var(--dash-bad)}
+.dash-status-active{background:var(--dash-warn-bg);color:var(--dash-warn)}
+.dash-status-todo{background:transparent;border-color:var(--line);color:var(--ink)}
+.dash-status-other{background:var(--dash-quiet-bg);color:var(--muted)}
+.studio-main .dash-panel{display:flex;flex-direction:column}
+/* Tasks due groups (#300): a goal or Notion list name above its stories or tasks. */
+.dash-task-group+.dash-task-group{margin-top:8px}
+.dash-task-group-name{margin:0 0 2px;font-size:12px;font-weight:700;color:var(--ink)}
+/* Hosted projects host cell (#300): a 16px logo beside the host's name. */
+.dash-host{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.dash-host img{flex:none}
+/* Calendar week navigation (#300): Previous, the week's dates, Next. */
+.dash-week-nav{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dash-week-label{margin:0;font-size:13px;font-weight:700;color:var(--ink)}
+.dash-week-button{min-height:28px;padding:2px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+.dash-week-button:disabled{opacity:.45;cursor:default}
+.dash-week-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.dash-cal-free{margin:0;font-size:12px}
+/* Device sync rows (#300): repository, sync client or workbook name. */
+.dash-item-title{font-size:15px;font-weight:700;overflow-wrap:anywhere}
+/* Time Log behind row (#300), above the Mac report. */
+.dash-timelog{display:grid;gap:2px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+/* Value tooltips (#300): a help cursor shows the value has an explanation on hover. */
+.dash-kpi-value [title],.dash-chip[title],.dash-tag[title]{cursor:help}
+
+/* One screen (owner, 10 Dec 2026; #298). The script sets .dash-fit and --dash-fit-h on desktops: the layout takes the height
+   left under the summary cards, and the main and side columns each scroll inside themselves. */
+.dash-fit{height:var(--dash-fit-h);grid-template-rows:minmax(0,1fr);align-items:stretch}
+.dash-fit>.dash-grid,.dash-fit>.dash-aside{position:relative;top:auto;height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain;align-content:start;scrollbar-gutter:stable}
+
+.dash-fit>.dash-grid:focus-visible,.dash-fit>.dash-aside:focus-visible{outline:2px solid var(--accent-text);outline-offset:2px}
+/* Top bar: on desktops the refresh status stays on one line beside its button (full text in its title), so the bar never wraps. */
+@media (min-width:701px){
+  .ws-actions:has(.dash-status){flex-wrap:nowrap;min-width:0}
+  .dash-status{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .ws-actions:has(.dash-status) .ws-bar-button{flex:none}
+}
+/* Dashboard intro: title and lead share a line on desktops. */
+@media (min-width:1100px){
+  .studio-main .dash-intro{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:16px;padding-bottom:10px;margin-bottom:12px}
+  .studio-main .dash-intro h1{margin:0;font-size:26px}
+  .dash-intro .lead{font-size:14px}
+}
+/* Summary cards: the number and its detail share a row, so each card is a line shorter. */
+.dash .dash-kpi{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;row-gap:2px;align-items:baseline;align-content:start}
+.dash .dash-kpi>:not(.dash-kpi-value):not(.dash-kpi-detail){grid-column:1/-1}

@@ -20,8 +20,16 @@ export const OWNER_DASHBOARD_API = "/api/owner-dashboard";
 /** Dates and "today" use the owner's time zone, as the Apps Script page did. */
 export const DASHBOARD_TIME_ZONE = "America/New_York";
 
-export const SECTION_NAMES = ["projects", "tasks", "calendar", "mail", "cloudflare", "documents", "activity"] as const;
+/** `goals`, `devtime`, `hosted`, `drive`, `notionPages` `recaps` and `timeLog` (Time Log behind) are the status panels (#300). */
+export const SECTION_NAMES = ["projects", "tasks", "calendar", "mail", "cloudflare", "documents", "activity", "goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog"] as const;
 export type SectionName = (typeof SECTION_NAMES)[number];
+/**
+ * Status panels (#300). Until their first refresh they are absent from older
+ * snapshots; the header counts them only once they have failed, so adding
+ * them does not report six "sources need attention" on every existing snapshot.
+ * Their panels still show "not set up" while absent.
+ */
+export const STATUS_SECTIONS: readonly SectionName[] = ["goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog"];
 
 export interface Section {
   value: unknown;
@@ -146,7 +154,21 @@ export function sectionNote(part: Section, name: string): { text: string; stale:
   if (part.error) {
     return { text: friendlyError(part.error, name) + (part.updatedAt ? ` Last good data: ${dateText(part.updatedAt)}.` : ""), stale: true, title: `Needs refresh: ${part.error}` };
   }
-  return { text: part.updatedAt ? `Updated ${dateText(part.updatedAt)}` : "No source data yet", stale: false };
+  return { text: part.updatedAt ? `Updated ${dateText(part.updatedAt)}` : "Not set up yet", stale: false };
+}
+
+/** True when a section has never been written (missing from the snapshot, or saved with no value and no date). */
+export const notSetUp = (part: Section) => part.value === null && !part.updatedAt && (!part.error || /Not configured/i.test(part.error));
+
+/**
+ * A panel's summary chip (#300): "Not set up" for a section never written,
+ * "Last good data" or "Unavailable" for a failed one, and `healthy` (a count)
+ * only when there is a value, so a missing source never reads as "0 hosted".
+ */
+export function panelSummary(part: Section, healthy: string): string {
+  if (notSetUp(part)) return "Not set up";
+  if (part.error) return part.updatedAt ? "Last good data" : "Unavailable";
+  return part.value === null ? "Not set up" : healthy;
 }
 
 /** A refresh older than this is overdue: the cron ticks every 5 minutes, so 20 allows three missed ticks. */
@@ -165,7 +187,7 @@ export const REFRESH_OVERDUE_MS = 20 * 60_000;
  * sections on every run, so it is left out of the oldest-source check.
  */
 export function refreshStatus(snapshot: DashboardSnapshot | null, now?: Date): { text: string; failures: number; overdue: boolean } {
-  const failures = snapshot ? SECTION_NAMES.filter((name) => section(snapshot, name).error).length : 0;
+  const failures = snapshot ? SECTION_NAMES.filter((name) => (STATUS_SECTIONS.includes(name) ? snapshot.sections[name]?.error : section(snapshot, name).error)).length : 0;
   const refreshed = snapshot?.refreshedAt ? Date.parse(snapshot.refreshedAt) : NaN;
   const overdue = Boolean(now) && !Number.isNaN(refreshed) && now!.getTime() - refreshed > REFRESH_OVERDUE_MS;
   const label = snapshot?.refreshedAt ? `Refreshed ${dateText(snapshot.refreshedAt)}` : "No snapshot saved yet";
@@ -304,6 +326,54 @@ export interface KpiCard {
    */
   staleNote: string | null;
   sourceUrl: string | null;
+  /** Tasks the card counted (#300), so it can open them: title, database, status, due and link. */
+  items?: DueItem[];
+  /** How the value is worked out (#300), shown as a tooltip and read by screen readers. */
+  hint?: string;
+}
+
+/** One counted task on the Tasks due card (#300). */
+export interface DueItem { title: string; source: string; status: string; due: string; url: string | null; overdue: boolean; group: string }
+
+/**
+ * Tasks due card detail and list (#300): "2 overdue · 3 this week · from My
+ * Tasks, Client work". Snapshots saved before #300 have no split, so the
+ * detail falls back to the old wording and the list is built from `tasks`.
+ */
+export function tasksDue(tasks: Section, now: Date, goals: Section = { value: null, updatedAt: null, error: null }): { detail: string; items: DueItem[]; count: number | null; storyOverdue: number } {
+  const overdue = num(field(tasks.value, "overdueCount"));
+  const week = num(field(tasks.value, "weekCount"));
+  const sources = (Array.isArray(field(tasks.value, "sources")) ? field(tasks.value, "sources") as unknown[] : []).map(str).filter(Boolean);
+  const today = dayKey(now);
+  const rows = list(field(tasks.value, "dueTasks"));
+  const items = (rows.length ? rows : list(field(tasks.value, "tasks"))).map((task) => {
+    const at = toDate(task.due);
+    const source = str(task.source) || "Notion";
+    return { title: str(task.title) || "Untitled", source, status: str(task.status), due: str(task.due), url: safeUrl(task.url), overdue: Boolean(at) && dayKey(at!.date) < today, group: source };
+  });
+  // GitHub stories (#300): open issues in each goal's milestone, grouped under the goal and named by repo#n.
+  // Each takes its milestone's due date, so it splits into overdue or this week like a Notion task.
+  // Stories due after this week are left out, so the count always equals overdue + this week + no due date,
+  // and a story is counted once even when two goals share its milestone (the first goal keeps it).
+  const weekEnd = dayKey(new Date(now.getTime() + 7 * DAY_MS));
+  const seen = new Set<string>();
+  const stories: DueItem[] = list(field(goals.value, "goals")).flatMap((goal) => list(goal.stories).map((story) => {
+    const due = /^\d{4}-\d{2}-\d{2}$/.test(str(story.due)) ? str(story.due) : "";
+    return { title: str(story.title) || "Untitled", source: str(story.ref) || "GitHub", status: "Open", due, url: safeUrl(story.url), overdue: Boolean(due) && due < today, group: str(goal.name) || "Goal" };
+  })).filter((story) => {
+    const key = story.source === "GitHub" ? `${story.url ?? ""}|${story.title}` : story.source;
+    if (seen.has(key) || (story.due && story.due > weekEnd)) return false;
+    seen.add(key);
+    return true;
+  });
+  const storyOverdue = stories.filter((story) => story.overdue).length;
+  const storyWeek = stories.filter((story) => story.due && story.due >= today).length;
+  const undated = stories.filter((story) => !story.due).length;
+  const notionCount = num(field(tasks.value, "dueCount"));
+  const count = notionCount === null && !stories.length ? null : (notionCount ?? 0) + stories.length;
+  const split = (overdue === null || week === null ? "Assigned to me" : `${overdue + storyOverdue} overdue · ${week + storyWeek} this week`) + (undated ? ` · ${undated} no due date` : "");
+  const from = [...(stories.length ? [`${stories.length} GitHub stor${stories.length === 1 ? "y" : "ies"}`] : []), ...sources];
+  return { detail: from.length ? `${split} · from ${from.join(", ")}` : split, items: [...stories, ...items], count, storyOverdue };
 }
 
 /** How old saved data is, in plain words ("2 days old"), or "no saved data". */
@@ -353,12 +423,20 @@ export function kpiCards(snapshot: DashboardSnapshot | null, now: Date = new Dat
   const partial = errors === null || down === null;
   const siteProblems = errors === null && down === null ? null : partial && known === 0 ? null : known;
   const siteDetail = !partial ? "Worker errors in 24 h plus sites down" : errors === null ? "Sites down · Worker errors unavailable" : "Worker errors in 24 h · sites down unavailable";
+  const due = tasksDue(tasks, now, section(snapshot, "goals"));
+  const stories = due.items.filter((item) => item.status === "Open" && /#\d+$/.test(item.source)).length;
+  const notionDue = num(field(tasks.value, "dueCount"));
   return [
-    card("projects", "Active projects", projects, num(field(projects.value, "activeCount")), "In progress", "Current", null, safeUrl(field(projects.value, "sourceUrl")), "Notion", now),
-    card("tasks", "Tasks due · 7 days", tasks, num(field(tasks.value, "dueCount")), "Assigned to me", "Clear", "Needs attention", safeUrl(field(tasks.value, "sourceUrl")), "Notion", now),
-    card("mail", "Mail follow-ups", mail, num(field(mail.value, "followUpCount")), "Labeled for action", "Clear", "Needs reply", safeUrl(field(mail.value, "sourceUrl")), "Gmail", now),
-    card("sites", "Hosted sites", cloud, num(field(cloud.value, "hostedCount")), "Production hostnames", "Tracked", null, cloudUrl, "Cloudflare", now),
-    card("site-errors", "Site errors", cloud, siteProblems, siteDetail, "Healthy", "Needs a look", cloudUrl, "Cloudflare", now),
+    { ...card("projects", "Active projects", projects, num(field(projects.value, "activeCount")), "In progress", "Current", null, safeUrl(field(projects.value, "sourceUrl")), "Notion", now),
+      hint: "Projects in the Notion project list whose Status is In progress." },
+    { ...card("tasks", "Tasks due", tasks, due.count, due.detail, "Clear", (num(field(tasks.value, "overdueCount")) ?? 0) > 0 || due.storyOverdue > 0 ? "Overdue" : "Needs attention", safeUrl(field(tasks.value, "sourceUrl")), "Notion", now), items: due.items,
+      hint: `${stories} open GitHub ${stories === 1 ? "story" : "stories"} in goal milestones (overdue, due within 7 days or with no due date) + ${notionDue ?? "unknown"} Notion ${notionDue === 1 ? "task" : "tasks"} assigned to you and due within 7 days (overdue included).` },
+    { ...card("mail", "Mail follow-ups", mail, num(field(mail.value, "followUpCount")), "Labeled for action", "Clear", "Needs reply", safeUrl(field(mail.value, "sourceUrl")), "Gmail", now),
+      hint: "Gmail threads carrying the follow-up label." },
+    { ...card("sites", "Hosted sites", cloud, num(field(cloud.value, "hostedCount")), "Production hostnames", "Tracked", null, cloudUrl, "Cloudflare", now),
+      hint: "Production hostnames mapped on the Projects tab of the configuration Sheet." },
+    { ...card("site-errors", "Site errors", cloud, siteProblems, siteDetail, "Healthy", "Needs a look", cloudUrl, "Cloudflare", now),
+      hint: `${errors ?? "Unknown"} Worker errors in the last 24 hours + ${down ?? "unknown"} ${down === 1 ? "site" : "sites"} failing the uptime check.` },
   ];
 }
 
@@ -468,8 +546,71 @@ export function weekTrend(snapshot: DashboardSnapshot | null, now: Date): { this
   return { thisWeek, lastWeek, text: `${thisWeek} in the last 7 days · ${lastWeek} the week before${change ? ` (${change > 0 ? "up" : "down"} ${Math.abs(change)})` : " (no change)"}` };
 }
 
+/** One day of the Calendar panel (#300). `time` is "9:00 AM – 10:00 AM" or "All day". */
+export interface CalendarDay { day: string; label: string; events: { title: string; time: string; calendar: string; category: string; url: string | null; kind: "event" | "task"; status: string }[] }
+
+/** The week shown on the Calendar panel (#300): its Monday, Sunday, a label and all seven days. */
+export interface CalendarWeek { start: string; end: string; label: string; days: CalendarDay[] }
+
+/** How many weeks either side of this one the refresh reads, so Previous and Next stay inside the saved data. */
+export const CALENDAR_WEEKS_AROUND = 1;
+
+/** A `YYYY-MM-DD` key moved by whole days (read at noon UTC, so it never slips a day). */
+const shiftDay = (key: string, days: number) => new Date(Date.parse(`${key}T12:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+
+/**
+ * The Calendar panel's week (#300): Monday to Sunday in the owner's time zone,
+ * `offset` weeks from this one. Every day is listed, empty or not. Each day
+ * has its calendar events (from the calendar section's `week` list, in start
+ * order, with start and end times) and then the Notion tasks due that day
+ * (`dueTasks`, falling back to `tasks`).
+ */
+export function calendarWeek(snapshot: DashboardSnapshot | null, now: Date, offset = 0): CalendarWeek {
+  const today = dayKey(now);
+  const back = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7;
+  const start = shiftDay(today, offset * 7 - back);
+  const keys = Array.from({ length: 7 }, (_, index) => shiftDay(start, index));
+  const label = (key: string) => (key === today ? "Today" : format(new Date(`${key}T12:00:00Z`), { weekday: "long", month: "short", day: "numeric" }));
+  const days = new Map<string, CalendarDay>(keys.map((key) => [key, { day: key, label: label(key), events: [] }]));
+  for (const event of list(field(section(snapshot, "calendar").value, "week"))) {
+    const at = toDate(event.at);
+    const end = toDate(event.end);
+    if (!at) continue;
+    const day = days.get(dayKey(at.date));
+    if (!day) continue;
+    const time = event.allDay === true ? "All day" : `${timeText(at.date)}${end ? ` – ${timeText(end.date)}` : ""}`;
+    day.events.push({ title: str(event.title) || "Untitled event", time, calendar: str(event.calendar), category: str(event.category) || "Meeting", url: safeUrl(event.url), kind: "event", status: "" });
+  }
+  const taskValue = section(snapshot, "tasks").value;
+  const due = Array.isArray(field(taskValue, "dueTasks")) ? list(field(taskValue, "dueTasks")) : list(field(taskValue, "tasks"));
+  for (const task of due) {
+    const date = toDate(task.due);
+    if (!date) continue;
+    const day = days.get(date.dateOnly ? str(task.due).slice(0, 10) : dayKey(date.date));
+    if (!day) continue;
+    day.events.push({ title: str(task.title) || "Untitled task", time: date.dateOnly ? "Due" : `Due ${timeText(date.date)}`, calendar: str(task.source) || "Task", category: "Task", url: safeUrl(task.url), kind: "task", status: str(task.status) });
+  }
+  const short = (key: string, options: Intl.DateTimeFormatOptions) => format(new Date(`${key}T12:00:00Z`), options);
+  const end = keys[6];
+  const sameMonth = start.slice(0, 7) === end.slice(0, 7);
+  return { start, end, label: `${short(start, { month: "short", day: "numeric" })} – ${sameMonth ? short(end, { day: "numeric" }) : short(end, { month: "short", day: "numeric" })}`, days: [...days.values()] };
+}
+
 /** "5,120 requests in 24 h", or "" when the site has no Worker analytics. */
 export function requestsText(site: Record<string, unknown>): string {
   const requests = num(site.requests);
   return requests === null ? "" : `${requests.toLocaleString("en-US")} request${requests === 1 ? "" : "s"} in 24 h`;
+}
+
+/**
+ * Colour group for a Notion status (#300), so statuses read apart at a glance:
+ * `done`, `blocked`, `active` (in progress or review), `todo` (not started), or `other`.
+ */
+export function statusTone(status: string): "done" | "blocked" | "active" | "todo" | "other" {
+  const text = status.toLowerCase();
+  if (/done|complete|shipped|closed/.test(text)) return "done";
+  if (/block|stuck|wait|hold/.test(text)) return "blocked";
+  if (/progress|doing|review|active|started/.test(text) && !/not started/.test(text)) return "active";
+  if (/not started|to ?do|backlog|next|planned|ready/.test(text)) return "todo";
+  return "other";
 }
