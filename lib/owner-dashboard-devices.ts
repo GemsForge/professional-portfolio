@@ -70,7 +70,7 @@ const json = (body: unknown, status = 200) => Response.json(body, { status, head
 /**
  * `POST /api/owner-dashboard/devices`: saves one report from the local
  * reporter. Answers 401 without the right bearer token, 503 when the Worker
- * has no token or storage, 413 for a body over 64 KB and 400 for an invalid
+ * has no token or storage, 413 for a body over 64 KB (checked from Content-Length before reading, then in bytes) and 400 for an invalid
  * report. Never returns stored data.
  */
 export async function deviceIngestRequest(request: Request, env: DeviceEnv, now = new Date()): Promise<Response> {
@@ -80,8 +80,12 @@ export async function deviceIngestRequest(request: Request, env: DeviceEnv, now 
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
   if (!token || !(await sameSecret(token, env.DEVICE_SYNC_TOKEN))) return json({ error: "Not authorized." }, 401);
   if (!env.BUCKET) return json({ error: "Dashboard storage is unavailable." }, 503);
-  const body = await request.text();
-  if (body.length > MAX_BODY) return json({ error: "The report is too large." }, 413);
+  // Refuse a declared oversize body before reading it, then check the bytes actually read (UTF-8, not characters).
+  const declared = Number(request.headers.get("Content-Length"));
+  if (Number.isFinite(declared) && declared > MAX_BODY) return json({ error: "The report is too large." }, 413);
+  const bytes = await request.arrayBuffer();
+  if (bytes.byteLength > MAX_BODY) return json({ error: "The report is too large." }, 413);
+  const body = new TextDecoder().decode(bytes);
   let raw: unknown;
   try { raw = JSON.parse(body); } catch { return json({ error: "The report is not JSON." }, 400); }
   const check = validateDeviceReport(raw);

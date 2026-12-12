@@ -10,12 +10,12 @@ import { calendarWeek, kpiCards, refreshStatus } from '../lib/owner-dashboard.ts
 
 const NOW = new Date('2026-12-10T17:00:00Z'); // Thursday noon in New York
 
-test('session estimation: commits under 2 h apart are one session, each with a 30 min lead-in', () => {
+test('session estimation follows the invoice standard: commits under 60 min apart are one session, each with a 15 min lead-in', () => {
   assert.equal(estimateHours([]), 0);
-  assert.equal(estimateHours(['2026-12-10T10:00:00Z']), 0.5, 'one commit is the lead-in only');
-  assert.equal(estimateHours(['2026-12-10T10:00:00Z', '2026-12-10T11:30:00Z']), 2, '90 min apart: one session');
-  assert.equal(estimateHours(['2026-12-10T10:00:00Z', '2026-12-10T12:00:00Z']), 1, 'exactly 2 h apart: two sessions');
-  assert.equal(estimateHours(['2026-12-10T11:30:00Z', 'not a date', '2026-12-10T10:00:00Z']), 2, 'order and bad values do not matter');
+  assert.equal(estimateHours(['2026-12-10T10:00:00Z']), 0.25, 'one commit is the lead-in only');
+  assert.equal(estimateHours(['2026-12-10T10:00:00Z', '2026-12-10T10:45:00Z']), 1, '45 min apart: one session (45 + 15 min)');
+  assert.equal(estimateHours(['2026-12-10T10:00:00Z', '2026-12-10T11:30:00Z']), 0.5, '90 min apart: two sessions, each only its lead-in');
+  assert.equal(estimateHours(['2026-12-10T10:45:00Z', 'not a date', '2026-12-10T10:00:00Z']), 1, 'order and bad values do not matter');
 });
 
 test('weekStart is Monday in the owner time zone', () => {
@@ -176,14 +176,20 @@ test('Tasks due card: GitHub stories are counted and grouped under their goal, N
 test('Tasks due card: a GitHub story takes its milestone due date and splits into overdue, this week, or no due date', () => {
   const now = new Date('2026-12-10T17:00:00Z');
   const at = now.toISOString();
-  const story = (title, due) => ({ title, ref: `example-org/lantern#${title.length}`, url: '', due });
+  const numbers = { Late: 1, Soon: 2, Open: 3, Later: 4 };
+  const story = (title, due) => ({ title, ref: `example-org/lantern#${numbers[title]}`, url: '', due });
   const snapshot = { refreshedAt: at, sections: {
     tasks: { value: { dueCount: 0, overdueCount: 0, weekCount: 0, sources: [], dueTasks: [] }, updatedAt: at, error: null },
-    goals: { value: { goals: [{ name: 'Launch', stories: [story('Late', '2026-12-08'), story('Soon', '2026-12-12'), story('Open', '')] }] }, updatedAt: at, error: null },
+    goals: { value: { goals: [
+      { name: 'Launch', stories: [story('Late', '2026-12-08'), story('Soon', '2026-12-12'), story('Open', ''), story('Later', '2026-12-30')] },
+      // A second goal on the same milestone: its stories are not counted again.
+      { name: 'Launch follow-up', stories: [story('Late', '2026-12-08'), story('Soon', '2026-12-12')] },
+    ] }, updatedAt: at, error: null },
   } };
   const card = kpiCards(snapshot, now).find((c) => c.id === 'tasks');
-  assert.deepEqual(card.items.map((i) => [i.title, i.due, i.overdue]), [['Late', '2026-12-08', true], ['Soon', '2026-12-12', false], ['Open', '', false]]);
+  assert.deepEqual(card.items.map((i) => [i.title, i.due, i.overdue]), [['Late', '2026-12-08', true], ['Soon', '2026-12-12', false], ['Open', '', false]], 'a story due after this week is left out');
   assert.match(card.detail, /^1 overdue · 1 this week · 1 no due date/);
+  assert.equal(card.value, 3, 'the count equals overdue + this week + no due date');
   assert.equal(card.chip.text, 'Overdue');
 });
 
@@ -205,13 +211,13 @@ test('not set up, never zero: a missing section says "Not set up" and its chip n
   assert.equal(panelSummary({ value: { projects: [] }, updatedAt: '2026-12-10T12:00:00Z', error: null }, '0 hosted'), '0 hosted', 'a real, read zero still shows');
 });
 
-test('estimateHours edges: the 2 h gap boundary, chained sessions, duplicates and a lead-in per session', () => {
+test('estimateHours edges: the 60 min gap boundary, chained sessions, duplicates and a lead-in per session', () => {
   const at = (minutes) => new Date(Date.parse('2026-12-10T10:00:00Z') + minutes * 60_000).toISOString();
-  assert.equal(estimateHours([at(0), at(119)]), 2.48, '1 min under 2 h: one session (119 min + 30 min lead-in)');
-  assert.equal(estimateHours([at(0), at(120)]), 1, 'exactly 2 h: two sessions, each only its lead-in');
-  assert.equal(estimateHours([at(0), at(100), at(200), at(300)]), 5.5, 'gaps under 2 h chain into one 300 min session');
-  assert.equal(estimateHours([at(0), at(0), at(0)]), 0.5, 'duplicate times are one commit');
-  assert.equal(estimateHours([at(0), at(30), at(300), at(330)]), 2, 'two sessions: 30 min + lead-in each');
+  assert.equal(estimateHours([at(0), at(59)]), 1.23, '1 min under 60: one session (59 min + 15 min lead-in)');
+  assert.equal(estimateHours([at(0), at(60)]), 0.5, 'exactly 60 min: two sessions, each only its lead-in');
+  assert.equal(estimateHours([at(0), at(50), at(100), at(150)]), 2.75, 'gaps under 60 min chain into one 150 min session');
+  assert.equal(estimateHours([at(0), at(0), at(0)]), 0.25, 'duplicate times are one commit');
+  assert.equal(estimateHours([at(0), at(30), at(300), at(330)]), 1.5, 'two sessions: 30 min + lead-in each');
   assert.equal(estimateHours(['', 'nope']), 0, 'no valid times: no hours');
 });
 
@@ -224,7 +230,46 @@ test('KPI values carry a hint that explains how they are worked out', () => {
     cloudflare: { value: { errorCount: 4, downCount: 1, hostedCount: 3 }, updatedAt: at, error: null },
   } };
   const cards = Object.fromEntries(kpiCards(snapshot, now).map((card) => [card.id, card]));
-  assert.equal(cards.tasks.hint, '1 open GitHub story in goal milestones + 2 Notion tasks assigned to you and due within 7 days (overdue included).');
+  assert.equal(cards.tasks.hint, '1 open GitHub story in goal milestones (overdue, due within 7 days or with no due date) + 2 Notion tasks assigned to you and due within 7 days (overdue included).');
   assert.equal(cards['site-errors'].hint, '4 Worker errors in the last 24 hours + 1 site failing the uptime check.');
   assert.ok(Object.values(cards).every((card) => card.hint), 'every card explains its value');
+});
+
+/* ---------- Review follow-ups (#300) ---------- */
+
+test('commit dev time pages past 100 commits and leaves bot commits out', async () => {
+  const { Budget } = await import('../lib/owner-dashboard-sources.ts');
+  const { loadCommitDevTime, isBotCommit } = await import('../lib/owner-dashboard-status.ts');
+  const owner = (minutes) => ({ commit: { author: { name: 'Gem Code', date: new Date(Date.parse('2026-12-08T14:00:00Z') + minutes * 60_000).toISOString() } }, author: { login: 'example-owner', type: 'User' } });
+  const bot = { commit: { author: { name: 'github-actions[bot]', date: '2026-12-09T14:00:00Z' } }, author: { login: 'github-actions[bot]', type: 'Bot' } };
+  const pages = { 1: [...Array.from({ length: 99 }, () => owner(0)), bot], 2: [owner(30)] };
+  const urls = [];
+  const fetcher = async (url) => { urls.push(url); return Response.json(pages[new URL(url).searchParams.get('page')] ?? []); };
+  const value = await loadCommitDevTime(fetcher, new Budget(), { GITHUB_TOKEN: 'synthetic' }, ['example-org/lantern'], NOW);
+  assert.equal(urls.length, 2, 'a full first page is followed by one more; a short page stops');
+  assert.deepEqual(value.rows, [{ name: 'lantern', week: 0.75, month: 0.75 }], 'one 30 min session plus lead-in; the bot commit adds nothing');
+  assert.equal(isBotCommit(bot), true);
+  assert.equal(isBotCommit({ commit: { author: { name: 'renovate[bot]' } } }), true, 'a bot named only in the commit author');
+  assert.equal(isBotCommit(owner(0)), false);
+});
+
+test('recaps read sent headers in Gmail batches of 50', async () => {
+  const { Budget } = await import('../lib/owner-dashboard-sources.ts');
+  const { loadRecaps, GMAIL_BATCH_SIZE } = await import('../lib/owner-dashboard-status.ts');
+  const batches = [];
+  const fetcher = async (url, init) => {
+    if (url.includes('/messages?labelIds=SENT')) return Response.json({ messages: Array.from({ length: 100 }, (_, index) => ({ id: `m${index}` })) });
+    batches.push((init.body.match(/GET \/gmail/g) ?? []).length);
+    return new Response('--batch\r\n--batch--', { status: 200 });
+  };
+  const value = await loadRecaps(fetcher, new Budget(), 'synthetic-token', NOW);
+  assert.equal(GMAIL_BATCH_SIZE, 50);
+  assert.deepEqual(batches, [50, 50]);
+  assert.equal(value.scanned, 100);
+});
+
+test('the device reporter runs git without a terminal prompt', async () => {
+  const { CHILD_ENV } = await import('../scripts/device-sync-reporter.mjs');
+  assert.equal(CHILD_ENV.GIT_TERMINAL_PROMPT, '0');
+  assert.match(CHILD_ENV.GIT_SSH_COMMAND, /BatchMode=yes/);
 });

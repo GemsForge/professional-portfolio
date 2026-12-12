@@ -24,6 +24,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { basename, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
@@ -31,9 +32,16 @@ const HOME = homedir();
 /** Expands a leading `~` to the home folder. */
 export const expand = (path) => (path.startsWith('~') ? join(HOME, path.slice(1)) : path);
 
+/**
+ * Environment for child commands. launchd runs without a terminal, so git must
+ * fail at once instead of waiting for a password or passphrase prompt that no
+ * one can answer (GIT_TERMINAL_PROMPT=0, no askpass, SSH in batch mode).
+ */
+export const CHILD_ENV = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '', GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? 'ssh -o BatchMode=yes' };
+
 /** Runs a command and returns its trimmed stdout, or null when it fails or times out. */
 async function out(command, args, options = {}) {
-  try { return (await run(command, args, { timeout: 60_000, maxBuffer: 8 * 1024 * 1024, ...options })).stdout.trim(); }
+  try { return (await run(command, args, { timeout: 60_000, maxBuffer: 8 * 1024 * 1024, env: CHILD_ENV, ...options })).stdout.trim(); }
   catch { return null; }
 }
 
@@ -167,4 +175,5 @@ async function main() {
   console.log(`Sent at ${report.generatedAt}: ${report.repos.length} repositories, ${report.providers.length} sync clients.`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main().catch((error) => { console.error(error.message); process.exit(1); });
+// Compare as file URLs so a path with spaces or other escaped characters still runs main().
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((error) => { console.error(error.message); process.exit(1); });

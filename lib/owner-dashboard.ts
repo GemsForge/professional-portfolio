@@ -353,13 +353,21 @@ export function tasksDue(tasks: Section, now: Date, goals: Section = { value: nu
   });
   // GitHub stories (#300): open issues in each goal's milestone, grouped under the goal and named by repo#n.
   // Each takes its milestone's due date, so it splits into overdue or this week like a Notion task.
+  // Stories due after this week are left out, so the count always equals overdue + this week + no due date,
+  // and a story is counted once even when two goals share its milestone (the first goal keeps it).
   const weekEnd = dayKey(new Date(now.getTime() + 7 * DAY_MS));
+  const seen = new Set<string>();
   const stories: DueItem[] = list(field(goals.value, "goals")).flatMap((goal) => list(goal.stories).map((story) => {
     const due = /^\d{4}-\d{2}-\d{2}$/.test(str(story.due)) ? str(story.due) : "";
     return { title: str(story.title) || "Untitled", source: str(story.ref) || "GitHub", status: "Open", due, url: safeUrl(story.url), overdue: Boolean(due) && due < today, group: str(goal.name) || "Goal" };
-  }));
+  })).filter((story) => {
+    const key = story.source === "GitHub" ? `${story.url ?? ""}|${story.title}` : story.source;
+    if (seen.has(key) || (story.due && story.due > weekEnd)) return false;
+    seen.add(key);
+    return true;
+  });
   const storyOverdue = stories.filter((story) => story.overdue).length;
-  const storyWeek = stories.filter((story) => story.due && story.due >= today && story.due <= weekEnd).length;
+  const storyWeek = stories.filter((story) => story.due && story.due >= today).length;
   const undated = stories.filter((story) => !story.due).length;
   const notionCount = num(field(tasks.value, "dueCount"));
   const count = notionCount === null && !stories.length ? null : (notionCount ?? 0) + stories.length;
@@ -422,7 +430,7 @@ export function kpiCards(snapshot: DashboardSnapshot | null, now: Date = new Dat
     { ...card("projects", "Active projects", projects, num(field(projects.value, "activeCount")), "In progress", "Current", null, safeUrl(field(projects.value, "sourceUrl")), "Notion", now),
       hint: "Projects in the Notion project list whose Status is In progress." },
     { ...card("tasks", "Tasks due", tasks, due.count, due.detail, "Clear", (num(field(tasks.value, "overdueCount")) ?? 0) > 0 || due.storyOverdue > 0 ? "Overdue" : "Needs attention", safeUrl(field(tasks.value, "sourceUrl")), "Notion", now), items: due.items,
-      hint: `${stories} open GitHub ${stories === 1 ? "story" : "stories"} in goal milestones + ${notionDue ?? "unknown"} Notion ${notionDue === 1 ? "task" : "tasks"} assigned to you and due within 7 days (overdue included).` },
+      hint: `${stories} open GitHub ${stories === 1 ? "story" : "stories"} in goal milestones (overdue, due within 7 days or with no due date) + ${notionDue ?? "unknown"} Notion ${notionDue === 1 ? "task" : "tasks"} assigned to you and due within 7 days (overdue included).` },
     { ...card("mail", "Mail follow-ups", mail, num(field(mail.value, "followUpCount")), "Labeled for action", "Clear", "Needs reply", safeUrl(field(mail.value, "sourceUrl")), "Gmail", now),
       hint: "Gmail threads carrying the follow-up label." },
     { ...card("sites", "Hosted sites", cloud, num(field(cloud.value, "hostedCount")), "Production hostnames", "Tracked", null, cloudUrl, "Cloudflare", now),

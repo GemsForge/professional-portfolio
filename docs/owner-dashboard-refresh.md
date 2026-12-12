@@ -207,10 +207,10 @@ it has failed, so older snapshots don't report six sources needing attention.
 | --- | --- | --- | --- |
 | `goals` | Notion, then GitHub | Notion: 1 per 100 goals + 1 per In progress goal without a milestone + 1 write per changed goal. GitHub: 1 per milestone | Notion "GemsForge Goals" and GitHub milestones |
 | `notionPages` | Notion | 1 | Notion search (100 most recently edited pages; kept if the owner edited them last) |
-| `devtime` | Google (Cloudflare tick) when `TimeLogSheetId` is set, else GitHub | 1, or 1 per mapped repository | Time Log Sheet, or commit timestamps |
+| `devtime` | Google (Cloudflare tick) when `TimeLogSheetId` is set, else GitHub | 1, or 1 per mapped repository (up to 3 when a repository has more than 100 commits in 30 days) | Time Log Sheet, or commit timestamps (bot commits left out) |
 | `hosted` | Cloudflare | 2 per account | Workers scripts and Pages projects |
 | `drive` | Google (Cloudflare tick) | 1 | Drive files ordered by "modified by me" |
-| `recaps` | Google (Cloudflare tick) | 2 | Sent Gmail headers |
+| `recaps` | Google (Cloudflare tick) | 3 (list + two batches of 50) | Sent Gmail headers |
 
 Settings tab keys (all optional):
 
@@ -240,8 +240,10 @@ from commits, Claude sessions and sent mail (30-minute gap, 15-minute
 lead-in). When `TimeLogSheetId` is set, the panel sums its `Blocks` tab
 (`Date`, `Est. hours`, `Project`) per project for this week (from Monday,
 New York time) and the last 30 days. Without it, the GitHub tick estimates
-from each mapped repository's newest 100 commits in 30 days: commits under
-2 hours apart are one session, and each session gets a 30-minute lead-in.
+from each mapped repository's commits in the last 30 days (up to 300 per
+repository, bot commits left out), using the invoice hours standard: commits
+under 60 minutes apart are one session, and each session gets a 15-minute
+lead-in.
 The panel, titled **Hours per project**, names which source it used. It sits
 directly above Recent progress (whose activity grid is unchanged) and
 follows its project filter: picking a project highlights that project's
@@ -274,7 +276,8 @@ instead of listing all of Drive.
 **Recaps.** The latest sent email per project or client with "Recap" in the
 subject. The `gmail.metadata` grant reads headers only and cannot search,
 so the Worker lists the newest 100 sent messages and reads their Subject, To
-and Date headers in one Gmail batch request. A recap older than the last 100
+and Date headers in two Gmail batch requests of 50 (Gmail rate-limits parts
+of larger batches). A recap older than the last 100
 sent emails is not found. The one-line summary is the subject's text, not
 the body. The project is taken from the subject: in "Aura Logbook recap:
 sync shipped" it is Aura Logbook, with "sync shipped" as the summary. A

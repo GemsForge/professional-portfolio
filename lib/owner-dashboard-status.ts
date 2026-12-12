@@ -60,15 +60,19 @@ export function splitDue(tasks: DueTask[], now: Date): { overdue: DueTask[]; wee
 
 /* ---------- Dev time ---------- */
 
-/** Commits less than this apart belong to one working session. */
-export const SESSION_GAP_MS = 2 * HOUR_MS;
-/** Time added before each session's first commit, for the work that led to it. */
-export const SESSION_LEAD_IN_MS = 30 * 60_000;
+/**
+ * Commits less than this apart belong to one working session. Matches the
+ * owner's invoice hours standard (60-minute gap, 15-minute lead-in), so the
+ * dashboard, the calendar time log and invoices count the same hours.
+ */
+export const SESSION_GAP_MS = 60 * 60_000;
+/** Time added before each session's first commit, for the work that led to it (invoice standard). */
+export const SESSION_LEAD_IN_MS = 15 * 60_000;
 
 /**
- * Estimated hours from commit times: commits under two hours apart form one
- * session, and each session counts from 30 minutes before its first commit
- * to its last commit. A single commit is therefore half an hour.
+ * Estimated hours from commit times: commits under 60 minutes apart form one
+ * session, and each session counts from 15 minutes before its first commit
+ * to its last commit. A single commit is therefore a quarter hour.
  */
 export function estimateHours(times: string[]): number {
   const stamps = times.map((time) => Date.parse(time)).filter((time) => !Number.isNaN(time)).sort((a, b) => a - b);
@@ -111,7 +115,7 @@ export function devTimeFromCommits(commits: Record<string, string[]>, now: Date)
     const recent = times.filter((time) => Date.parse(time) >= since);
     return { name: repo.split("/")[1] ?? repo, week: estimateHours(recent.filter((time) => dayKey(new Date(time)) >= monday)), month: estimateHours(recent) };
   });
-  return devTimeValue(rows, "GitHub commits (2 h gap, 30 min lead-in)", "https://github.com/");
+  return devTimeValue(rows, "GitHub commits (60 min gap, 15 min lead-in)", "https://github.com/");
 }
 
 /**
@@ -137,14 +141,41 @@ export function devTimeFromLog(rows: Record<string, string>[], now: Date, sheetI
   return devTimeValue([...totals.values()], "GemsForge Time Log Sheet", `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/edit`);
 }
 
-/** Reads each mapped repository's commits for the last 30 days (one request per repository, newest 100). */
+/** Pages of 100 commits read per repository for dev time; a busy month is read up to 300 commits. */
+export const COMMIT_PAGES = 3;
+
+/**
+ * True for a commit made by automation rather than the owner: a GitHub App or
+ * bot account (`type: "Bot"`, a `[bot]` login) or an author name ending in `[bot]`.
+ * Such commits are left out of dev time so sync and release bots don't add hours.
+ */
+export function isBotCommit(item: unknown): boolean {
+  const login = pick(item, "author", "login");
+  const name = pick(item, "commit", "author", "name");
+  return pick(item, "author", "type") === "Bot" || (typeof login === "string" && /\[bot\]$/i.test(login)) || (typeof name === "string" && /\[bot\]$/i.test(name));
+}
+
+/**
+ * Reads each mapped repository's default-branch commits for the last 30 days:
+ * one request per 100 commits, following pages only while a page is full, up
+ * to {@link COMMIT_PAGES}. Bot commits are skipped (see {@link isBotCommit}).
+ */
 export async function loadCommitDevTime(fetcher: Fetcher, budget: Budget, env: SourceEnv, repos: string[], now: Date): Promise<DevTimeValue> {
   if (!repos.length) throw new Error("Map at least one GitHub repository.");
   const since = new Date(now.getTime() - 30 * DAY_MS).toISOString();
   const commits: Record<string, string[]> = {};
   for (const repo of repos) {
-    const list = await request(fetcher, budget, `https://api.github.com/repos/${repo}/commits?since=${encodeURIComponent(since)}&per_page=100`, githubToken(env, repo.split("/")[0]), { headers: { Accept: "application/vnd.github+json" } });
-    commits[repo] = (Array.isArray(list) ? list : []).map((item) => pick(item, "commit", "author", "date")).filter((value): value is string => typeof value === "string");
+    const times: string[] = [];
+    for (let page = 1; page <= COMMIT_PAGES; page += 1) {
+      const list = await request(fetcher, budget, `https://api.github.com/repos/${repo}/commits?since=${encodeURIComponent(since)}&per_page=100&page=${page}`, githubToken(env, repo.split("/")[0]), { headers: { Accept: "application/vnd.github+json" } });
+      const items = Array.isArray(list) ? list : [];
+      for (const item of items) {
+        const date = pick(item, "commit", "author", "date");
+        if (typeof date === "string" && !isBotCommit(item)) times.push(date);
+      }
+      if (items.length < 100) break;
+    }
+    commits[repo] = times;
   }
   return devTimeFromCommits(commits, now);
 }
@@ -514,9 +545,12 @@ export function parseGmailBatch(text: string): { subject: string; to: string; da
   return out;
 }
 
+/** Messages per Gmail batch call; Gmail rate-limits parts of larger batches. */
+export const GMAIL_BATCH_SIZE = 50;
+
 /**
- * Latest sent recap per project (two requests): the newest 100 sent
- * messages, then their Subject, To and Date headers in one Gmail batch call.
+ * Latest sent recap per project (three requests): the newest 100 sent
+ * messages, then their Subject, To and Date headers in two Gmail batch calls of 50.
  * The `gmail.metadata` grant reads headers only and cannot search, so recaps
  * older than the last 100 sent messages are not seen, and the summary is the
  * subject's text, not the body.
@@ -524,15 +558,16 @@ export function parseGmailBatch(text: string): { subject: string; to: string; da
 export async function loadRecaps(fetcher: Fetcher, budget: Budget, token: string, now: Date) {
   const list = await googleJson(fetcher, budget, "https://gmail.googleapis.com/gmail/v1/users/me/messages?labelIds=SENT&maxResults=100", token);
   const ids = ((list.messages as { id?: string }[] | undefined) ?? []).map((message) => message.id).filter((id): id is string => Boolean(id));
-  let messages: { subject: string; to: string; date: string }[] = [];
-  if (ids.length) {
+  const messages: { subject: string; to: string; date: string }[] = [];
+  // Gmail rate-limits parts of batches over 50, so the headers are read in batches of GMAIL_BATCH_SIZE.
+  for (let index = 0; index < ids.length; index += GMAIL_BATCH_SIZE) {
     const boundary = "dashboard_batch";
-    const body = ids.map((id) => `--${boundary}\r\nContent-Type: application/http\r\n\r\nGET /gmail/v1/users/me/messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=Subject&metadataHeaders=To&metadataHeaders=Date\r\n`).join("") + `--${boundary}--`;
+    const body = ids.slice(index, index + GMAIL_BATCH_SIZE).map((id) => `--${boundary}\r\nContent-Type: application/http\r\n\r\nGET /gmail/v1/users/me/messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=Subject&metadataHeaders=To&metadataHeaders=Date\r\n`).join("") + `--${boundary}--`;
     budget.take();
     const response = await fetcher("https://www.googleapis.com/batch/gmail/v1", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": `multipart/mixed; boundary=${boundary}` }, body });
     if (response.status === 401) throw new Error("Google access has expired or was revoked. Run the consent helper again.");
     if (!response.ok) throw new Error(`Google API returned HTTP ${response.status}`);
-    messages = parseGmailBatch(await response.text());
+    messages.push(...parseGmailBatch(await response.text()));
   }
   return { recaps: latestRecaps(messages, now), scanned: ids.length, sourceUrl: "https://mail.google.com/mail/u/0/#sent" };
 }

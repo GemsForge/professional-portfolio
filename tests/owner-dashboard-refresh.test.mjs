@@ -717,7 +717,7 @@ test('#300 dev time: without a Time Log Sheet the GitHub tick estimates hours fr
   await run('github', env, upstream().fetcher);
   const devtime = env.BUCKET.json(SNAPSHOT_KEY).sections.devtime.value;
   assert.match(devtime.source, /GitHub commits/);
-  assert.deepEqual(devtime.rows.find((row) => row.name === 'lantern'), { name: 'lantern', week: 1.5, month: 1.5 }, 'two commits an hour apart: one session plus 30 min lead-in');
+  assert.deepEqual(devtime.rows.find((row) => row.name === 'lantern'), { name: 'lantern', week: 0.5, month: 0.5 }, 'two commits an hour apart: two sessions, each only its 15 min lead-in');
 });
 
 test('#300 hosted, Drive and recaps ride on the Cloudflare tick', async () => {
@@ -792,6 +792,8 @@ test('#300 device sync: the ingest route takes only the device token, validates 
   assert.equal((await post({ Authorization: `Bearer ${TOKEN}` }, '{bad')).status, 400);
   assert.equal((await post({ Authorization: `Bearer ${TOKEN}` }, { ...report, generatedAt: 'never' })).status, 400);
   assert.equal((await post({ Authorization: `Bearer ${TOKEN}` }, 'x'.repeat(70_000))).status, 413);
+  assert.equal((await post({ Authorization: `Bearer ${TOKEN}`, 'Content-Length': '999999' }, '{}')).status, 413, 'a declared oversize body is refused before it is read');
+  assert.equal((await post({ Authorization: `Bearer ${TOKEN}` }, `"${'é'.repeat(40_000)}"`)).status, 413, 'the limit counts UTF-8 bytes, not characters');
   assert.equal(env.BUCKET.json(DEVICES_KEY), undefined, 'nothing stored by a refused report');
 
   const ok = await post({ Authorization: `Bearer ${TOKEN}` });
