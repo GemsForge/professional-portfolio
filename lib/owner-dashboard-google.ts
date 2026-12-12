@@ -138,6 +138,12 @@ export function configFromTabs(tabs: Record<string, Row[]>, prior: DashboardConf
     calendars: enabled(tabs.Calendars ?? []),
     folders: enabled(tabs.DriveFolders ?? []),
     highlights: tabs.Highlights ?? [],
+    // Status panels (#300): GoalsSource, GoalsBoardLink, TimeLogSheetId.
+    status: {
+      goalsSource: settings.GoalsSource || prior?.status?.goalsSource || "",
+      goalsBoard: settings.GoalsBoardLink || prior?.status?.goalsBoard || "",
+      timeLogSheetId: settings.TimeLogSheetId || prior?.status?.timeLogSheetId || "",
+    },
   });
 }
 
@@ -170,6 +176,8 @@ export const MILESTONE_PREFIX = "\u{1F4BC}";
 const CALENDAR_URL = "https://calendar.google.com/calendar/u/0/r";
 
 export interface CalendarEvent { id: string; title: string; at: string; category: string; url: string }
+/** An event in the Calendar panel's next seven days (#300): end time, all-day flag and the event's own link. */
+export interface WeekEvent { title: string; at: string; end: string; allDay: boolean; calendar: string; url: string }
 
 /**
  * Start of an all-day event: midnight on that date in the owner's time zone,
@@ -194,21 +202,27 @@ export function isMilestone(event: Pick<CalendarEvent, "title" | "category">): b
 }
 
 /**
- * Reads the enabled calendars (one request per page, usually one each) from 13 weeks back to 7 days
- * ahead. Returns the next 8 upcoming events and every past milestone, with
+ * Reads the enabled calendars (one request per page, usually one each) from 13 weeks back to the end
+ * of next week. `week` holds last, this and next week's events for the Calendar panel (#300). Returns the next 8 upcoming events and every past milestone, with
  * booking slots titled "Available" or "Busy" left out.
  */
 export async function loadCalendar(fetcher: Fetcher, budget: Budget, accessToken: string, config: DashboardConfig, now: Date) {
   if (!config.calendars.length) throw new Error("Select at least one work calendar.");
   const timeMin = new Date(now.getTime() - ACTIVITY_WEEKS * 7 * 86_400_000).toISOString();
-  const timeMax = new Date(now.getTime() + 7 * 86_400_000).toISOString();
+  // Calendar panel (#300): this week, plus one week either side so Previous and Next have data.
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: DASHBOARD_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  const monday = new Date(Date.parse(`${today}T12:00:00Z`) - ((new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7) * 86_400_000).toISOString().slice(0, 10);
+  const windowStart = Date.parse(allDayStart(new Date(Date.parse(`${monday}T12:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10)));
+  const windowEnd = Date.parse(allDayStart(new Date(Date.parse(`${monday}T12:00:00Z`) + 14 * 86_400_000).toISOString().slice(0, 10)));
+  const timeMax = new Date(Math.max(windowEnd, now.getTime() + 7 * 86_400_000)).toISOString();
   const events: CalendarEvent[] = [];
+  const week: WeekEvent[] = [];
   for (const source of config.calendars) {
     // Google may page well below maxResults, so follow nextPageToken; each page is one budgeted request.
-    const items: { id?: string; summary?: string; start?: { dateTime?: string; date?: string } }[] = [];
+    const items: { id?: string; summary?: string; htmlLink?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } }[] = [];
     let pageToken = "";
     do {
-      const query = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", maxResults: "2500", fields: "items(id,summary,start),nextPageToken" });
+      const query = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", maxResults: "2500", fields: "items(id,summary,start,end,htmlLink),nextPageToken" });
       if (pageToken) query.set("pageToken", pageToken);
       const result = await googleGet(fetcher, budget, `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(source.CalendarId)}/events?${query}`, accessToken, `Selected calendar is inaccessible: ${source.Label}`);
       items.push(...((result.items as typeof items | undefined) ?? []));
@@ -221,12 +235,19 @@ export async function loadCalendar(fetcher: Fetcher, budget: Budget, accessToken
       const at = item.start?.dateTime ? new Date(item.start.dateTime).toISOString() : item.start?.date ? allDayStart(item.start.date) : "";
       if (!at) continue;
       events.push({ id: item.id ?? "", title, at, category: source.Label, url: CALENDAR_URL });
+      // Calendar panel (#300): events in the previous, current or next Monday-to-Sunday week, from the same response.
+      const allDay = !item.start?.dateTime;
+      const end = item.end?.dateTime ? new Date(item.end.dateTime).toISOString() : item.end?.date ? allDayStart(item.end.date) : at;
+      if (Date.parse(end) > windowStart && Date.parse(at) < windowEnd) {
+        week.push({ title, at, end, allDay, calendar: source.Label, url: typeof item.htmlLink === "string" && item.htmlLink.startsWith("https://") ? item.htmlLink : CALENDAR_URL });
+      }
     }
   }
   events.sort((a, b) => a.at.localeCompare(b.at));
   return {
     events: events.filter((event) => Date.parse(event.at) >= now.getTime()).slice(0, 8),
     recentMilestones: events.filter((event) => Date.parse(event.at) < now.getTime() && isMilestone(event)),
+    week: week.sort((a, b) => a.at.localeCompare(b.at)).slice(0, 200),
     sourceUrl: CALENDAR_URL,
   };
 }

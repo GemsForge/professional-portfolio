@@ -52,6 +52,25 @@ const notionTasks = [
   task('t6', 'Dropped', 'Cancelled', '2026-12-08'),
 ];
 
+const GOALS_DS = '44e4b010-fc9d-4cd0-870f-469f0b92afde';
+const goal = (id, name, state, milestone, edited = '2026-12-05T12:00:00Z', extra = {}) => ({
+  id, url: `https://www.notion.so/${id}`, last_edited_time: edited,
+  properties: { Name: title(name), Status: status(state), Scope: { type: 'select', select: { name: 'Studio' } }, 'GitHub milestone': { type: 'url', url: milestone }, Progress: { type: 'number', number: null }, 'Next step': { type: 'rich_text', rich_text: [] }, ...extra },
+});
+const notionGoals = [
+  goal('g1', 'Launch the Studio', 'In progress', 'https://github.com/example-org/lantern/milestone/2'),
+  goal('g2', 'Register the trademark', 'In progress', null, '2026-11-01T12:00:00Z'),
+  goal('g3', 'Write a book', 'Next', null),
+  goal('g4', 'Old plan', 'Blocked', null),
+];
+const gmailBatch = [
+  '--batch_x', 'Content-Type: application/http', '', 'HTTP/1.1 200 OK', 'Content-Type: application/json; charset=UTF-8', '',
+  '{\n  "id": "m1",\n  "internalDate": "1764943200000",\n  "payload": {\n    "headers": [\n      { "name": "Subject", "value": "Harbor recap: newsletter shipped" },\n      { "name": "To", "value": "Ana <ana@example-harbor.test>" }\n    ]\n  }\n}',
+  '--batch_x', 'Content-Type: application/http', '', 'HTTP/1.1 200 OK', 'Content-Type: application/json; charset=UTF-8', '',
+  '{\n  "id": "m2",\n  "internalDate": "1764943200000",\n  "payload": {\n    "headers": [\n      { "name": "Subject", "value": "Invoice 12" }\n    ]\n  }\n}',
+  '--batch_x--',
+].join('\r\n');
+
 /**
  * Fake upstream APIs. `overrides` maps a URL substring to a status code, so a
  * test can revoke one token. Every call is recorded.
@@ -61,7 +80,7 @@ function upstream(overrides = {}) {
   const fetcher = async (url, init = {}) => {
     calls.push({ url, init });
     for (const [part, code] of Object.entries(overrides)) if (url.includes(part)) return new Response('{}', { status: code });
-    const body = init.body ? JSON.parse(init.body) : {};
+    const body = (() => { try { return init.body ? JSON.parse(init.body) : {}; } catch { return {}; } })();
     if (url.includes(`/data_sources/${PROJECTS_DS}/query`)) return Response.json({ results: notionProjects, has_more: false });
     if (url.includes(`/data_sources/${TASKS_DS}/query`)) return Response.json({ results: notionTasks, has_more: false });
     if (url === 'https://api.github.com/graphql') {
@@ -83,6 +102,25 @@ function upstream(overrides = {}) {
     if (url === 'https://api.cloudflare.com/client/v4/graphql') return Response.json({ data: { viewer: { accounts: [{ workersInvocationsAdaptive: [{ sum: { errors: 4, requests: 5120 } }] }] } } });
     if (url === 'https://www.example-lantern.test') return new Response('ok', { status: 200 });
     if (url === 'https://app.example-legacy.test') return new Response('down', { status: 503 });
+    // Status panels (#300): fictional goals, pages, commits, milestones, hosted projects, Drive files and sent mail.
+    if (url.includes(`/data_sources/${GOALS_DS}/query`)) return Response.json({ results: notionGoals, has_more: false });
+    if (url.includes('/v1/blocks/')) return Response.json({ results: [{ type: 'to_do', to_do: { checked: true } }, { type: 'to_do', to_do: { checked: false } }, { type: 'paragraph' }] });
+    if (url.includes('/v1/pages/') && init.method === 'PATCH') return Response.json({ object: 'page' });
+    if (url === 'https://api.notion.com/v1/search') return Response.json({ results: [
+      { object: 'page', url: 'https://www.notion.so/pg1', last_edited_time: '2026-12-07T14:00:00Z', last_edited_by: { id: USER }, properties: { title: title('Kickoff notes') } },
+      { object: 'page', url: 'https://www.notion.so/pg2', last_edited_time: '2026-12-07T13:00:00Z', last_edited_by: { id: 'user-2' }, properties: { title: title('Not mine') } },
+    ] });
+    if (url.includes('/commits?since=')) return Response.json([{ commit: { author: { date: '2026-12-07T13:00:00Z' } } }, { commit: { author: { date: '2026-12-07T14:00:00Z' } } }]);
+    if (url.includes('/issues?milestone=')) return Response.json([
+      { number: 7, title: 'Closed one', state: 'closed', html_url: 'https://github.com/example-org/lantern/issues/7' },
+      { number: 8, title: 'Write the pricing page', state: 'open', html_url: 'https://github.com/example-org/lantern/issues/8' },
+      { number: 9, title: 'A pull request', state: 'open', pull_request: {}, html_url: 'https://github.com/example-org/lantern/pull/9' },
+    ]);
+    if (url.endsWith('/workers/scripts')) return Response.json({ success: true, result: [{ id: 'lantern-site', modified_on: '2026-12-01T00:00:00Z' }, { id: 'lantern-api', modified_on: '2026-12-02T00:00:00Z' }] });
+    if (url.endsWith('/pages/projects')) return Response.json({ success: true, result: [{ name: 'harbor-docs', subdomain: 'harbor-docs.pages.dev', domains: ['harbor-docs.pages.dev', 'docs.example-harbor.test'], latest_deployment: { created_on: '2026-12-03T00:00:00Z' } }] });
+    if (url.startsWith('https://www.googleapis.com/drive/v3/files') && url.includes('modifiedByMeTime')) return Response.json({ files: [{ name: 'Proposal draft', webViewLink: 'https://docs.google.com/document/d/x', modifiedByMeTime: '2026-12-06T12:00:00Z' }, { name: 'Shared to me', webViewLink: 'https://docs.google.com/document/d/y' }] });
+    if (url.includes('/messages?labelIds=SENT')) return Response.json({ messages: [{ id: 'm1' }, { id: 'm2' }] });
+    if (url === 'https://www.googleapis.com/batch/gmail/v1') return new Response(gmailBatch, { status: 200 });
     throw new Error(`unexpected request ${url}`);
   };
   return { fetcher, calls };
@@ -145,7 +183,8 @@ test('Notion: projects and My Tasks match the Apps Script rules, and activity is
   const { fetcher } = upstream();
   const result = await run('notion', env, fetcher);
   assert.deepEqual(result.errors, {});
-  assert.equal(result.requests, 2);
+  // Projects and tasks (2), then #300: goals query, one checklist page, one write-back, recent pages search.
+  assert.equal(result.requests, 6);
   const { sections, refreshedAt } = env.BUCKET.json(SNAPSHOT_KEY);
   assert.equal(refreshedAt, NOW.toISOString());
   assert.equal(sections.projects.value.activeCount, 2);
@@ -339,7 +378,7 @@ function googleUpstream({ grant = 'ok', tabs = sheetTabs, status = {}, labels = 
       base.calls.push({ url, init });
       for (const [part, code] of Object.entries(status)) if (url.includes(part)) return new Response('{}', { status: code });
       if (url.includes('/calendar/v3/calendars/work%40example.test/events')) return Response.json({ items: calendarItems });
-      if (url.includes('/drive/v3/files')) return Response.json({ files: driveFiles });
+      if (url.includes('/drive/v3/files') && !url.includes('modifiedByMeTime')) return Response.json({ files: driveFiles });
     }
     if (url.startsWith('https://gmail.googleapis.com/gmail/v1/users/me/labels')) {
       base.calls.push({ url, init });
@@ -434,7 +473,7 @@ test('Google: the Cloudflare tick fills calendar and work folders the way Apps S
   assert.deepEqual(calendar.recentMilestones.map((event) => event.title), ['\u{1F4BC} Shipped Lantern v2'], 'only owner-marked past events');
   assert.ok(sections.activity.value.items.some((item) => item.title === '\u{1F4BC} Shipped Lantern v2'), 'milestones reach Recent progress');
   const query = new URL(calls.find((call) => call.url.includes('/calendar/v3/')).url).searchParams;
-  assert.deepEqual([query.get('singleEvents'), query.get('timeMin'), query.get('timeMax')], ['true', '2026-09-07T15:00:00.000Z', '2026-12-14T15:00:00.000Z']);
+  assert.deepEqual([query.get('singleEvents'), query.get('timeMin'), query.get('timeMax')], ['true', '2026-09-07T15:00:00.000Z', '2026-12-21T05:00:00.000Z'], 'timeMax is the end of next week (Sunday midnight New York) for the Calendar panel');
   assert.deepEqual(sections.documents.value.folders, [{ label: 'Dev Wiki', url: 'https://drive.google.com/drive/folders/folder-1', files: [
     { name: 'Roadmap', url: 'https://docs.google.com/document/d/doc1', modifiedAt: '2026-12-06T18:00:00Z' },
     { name: 'Notes', url: 'https://docs.google.com/document/d/doc2', modifiedAt: '2026-12-05T18:00:00Z' },
@@ -529,7 +568,8 @@ test('Google: the Cloudflare tick counts follow-up threads from label totals onl
   const result = await run('cloudflare', env, fetcher);
   assert.deepEqual(result.errors, {});
   assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.mail.value, { followUpCount: 4, sourceUrl: 'https://mail.google.com/mail/u/0/#label/Dashboard%2FFollow-up' });
-  const gmail = calls.filter((call) => call.url.includes('gmail.googleapis.com')).map((call) => new URL(call.url).pathname);
+  // The recap reader (#300) lists sent message IDs separately; the follow-up count itself uses label totals only.
+  const gmail = calls.filter((call) => call.url.includes('gmail.googleapis.com/gmail/v1/users/me/labels')).map((call) => new URL(call.url).pathname);
   assert.deepEqual(gmail, ['/gmail/v1/users/me/labels', '/gmail/v1/users/me/labels/Label_7'], 'labels only, never messages');
 });
 
@@ -607,7 +647,7 @@ test('Google: mail is read before calendars, so calendar paging cannot starve it
   const env = envWith(undefined, google);
   const { fetcher, calls } = googleUpstream();
   await run('cloudflare', env, fetcher);
-  const order = calls.map((call) => call.url).filter((url) => /gmail\.googleapis|calendar\/v3/.test(url)).map((url) => (url.includes('gmail') ? 'mail' : 'calendar'));
+  const order = calls.map((call) => call.url).filter((url) => /gmail\.googleapis\.com\/gmail\/v1\/users\/me\/labels|calendar\/v3/.test(url)).map((url) => (url.includes('gmail') ? 'mail' : 'calendar'));
   assert.deepEqual(order, ['mail', 'mail', 'calendar']);
 });
 
@@ -621,3 +661,218 @@ test('Google: a revoked grant marks mail stale too, and a failed Sheet read does
   assert.equal(sheetDown.errors.mail, undefined);
 });
 
+
+/* ---------- Status panels (#300) ---------- */
+
+test('#300 goals: Notion reads goals, GitHub reads the milestone, the next Notion tick writes Progress and Next step back', async () => {
+  const env = envWith();
+  const first = upstream();
+  await run('notion', env, first.fetcher);
+  let goals = env.BUCKET.json(SNAPSHOT_KEY).sections.goals.value;
+  assert.deepEqual(goals.goals.map((g) => [g.name, g.progress, g.progressSource]), [
+    ['Launch the Studio', null, 'Milestone not read yet'],
+    ['Register the trademark', 0.5, '1 of 2 checklist items done'],
+  ], 'every In progress goal, no cap; an unread milestone is not shown as 0');
+  assert.deepEqual([goals.nextCount, goals.blockedCount, goals.stalledCount], [1, 1, 1]);
+  assert.equal(goals.goals[1].stalled, true, 'idle for 36 days');
+  const patch = first.calls.filter((call) => call.init.method === 'PATCH');
+  assert.deepEqual(patch.map((call) => [call.url, JSON.parse(call.init.body).properties]), [['https://api.notion.com/v1/pages/g2', { Progress: { number: 0.5 } }]]);
+
+  await run('github', env, upstream().fetcher);
+  goals = env.BUCKET.json(SNAPSHOT_KEY).sections.goals.value;
+  assert.deepEqual([goals.goals[0].progress, goals.goals[0].nextStep, goals.goals[0].nextUrl], [0.5, '#8 Write the pricing page', 'https://github.com/example-org/lantern/issues/8'], 'pull requests are not counted');
+
+  const second = upstream();
+  await run('notion', env, second.fetcher);
+  const writes = second.calls.filter((call) => call.init.method === 'PATCH').map((call) => [call.url, JSON.parse(call.init.body).properties]);
+  assert.deepEqual(writes[0], ['https://api.notion.com/v1/pages/g1', { Progress: { number: 0.5 }, 'Next step': { rich_text: [{ type: 'text', text: { content: '#8 Write the pricing page' } }] } }]);
+});
+
+test('#300 goals: a failed milestone read keeps the goals but flags the section, so the panel warns', async () => {
+  const env = envWith();
+  await run('notion', env, upstream().fetcher);
+  const result = await run('github', env, upstream({ '/issues?milestone=': 500 }).fetcher);
+  const goals = env.BUCKET.json(SNAPSHOT_KEY).sections.goals;
+  assert.ok(result.errors.goals, 'the run reports the milestone error');
+  assert.equal(goals.error, result.errors.goals, 'the saved section keeps the error');
+  assert.deepEqual(goals.value.goals.map((g) => g.name), ['Launch the Studio', 'Register the trademark'], 'goals still show');
+});
+
+test('#300 goals: a read-only Notion token keeps the goals and says the write-back failed', async () => {
+  const env = envWith();
+  const { fetcher } = upstream({ '/v1/pages/': 403 });
+  const result = await run('notion', env, fetcher);
+  assert.equal(result.errors.goals, undefined);
+  assert.match(env.BUCKET.json(SNAPSHOT_KEY).sections.goals.value.writeNote, /write Progress and Next step to 1 goal/);
+});
+
+test('#300 Notion pages: only pages the owner last edited are listed', async () => {
+  const env = envWith();
+  await run('notion', env, upstream().fetcher);
+  assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.notionPages.value.pages.map((p) => p.title), ['Kickoff notes']);
+});
+
+test('#300 dev time: without a Time Log Sheet the GitHub tick estimates hours from commits', async () => {
+  const env = envWith();
+  await run('github', env, upstream().fetcher);
+  const devtime = env.BUCKET.json(SNAPSHOT_KEY).sections.devtime.value;
+  assert.match(devtime.source, /GitHub commits/);
+  assert.deepEqual(devtime.rows.find((row) => row.name === 'lantern'), { name: 'lantern', week: 0.5, month: 0.5 }, 'two commits an hour apart: two sessions, each only its 15 min lead-in');
+});
+
+test('#300 hosted, Drive and recaps ride on the Cloudflare tick', async () => {
+  const env = envWith(undefined, google);
+  const { fetcher, calls } = googleUpstream();
+  const result = await run('cloudflare', env, fetcher);
+  assert.deepEqual(result.errors, {});
+  const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
+  const driveQuery = calls.map((call) => new URL(call.url)).find((url) => url.pathname === '/drive/v3/files' && url.searchParams.get('orderBy') === 'modifiedByMeTime desc').searchParams.get('q');
+  assert.match(driveQuery, /^\('folder-1' in parents\) and trashed = false/, 'Recent Drive files come only from the watched folders');
+  assert.deepEqual(sections.hosted.value.projects.map((p) => [p.name, p.platform, p.kind, p.url, p.errors, p.up]), [
+    ['lantern-api', 'Worker', 'API', '', null, null],
+    ['app.example-legacy.test', 'Other host', 'UI', 'https://app.example-legacy.test', null, sections.hosted.value.projects.find((p) => p.name === 'app.example-legacy.test').up],
+    ['harbor-docs', 'Pages', 'UI', 'https://docs.example-harbor.test', null, null],
+    ['lantern-site', 'Worker', 'UI', 'https://www.example-lantern.test', 4, true],
+  ], 'a mapped hostname without a Worker is listed under its own host');
+  assert.deepEqual(sections.drive.value.files.map((f) => f.name), ['Proposal draft'], 'files never edited by the owner are left out');
+  assert.deepEqual(sections.recaps.value.recaps.map((r) => [r.project, r.summary]), [['Harbor', 'newsletter shipped']]);
+});
+
+test('#300 without Google access, Drive and recaps say so instead of looking current', async () => {
+  const env = envWith();
+  await run('cloudflare', env, upstream().fetcher);
+  const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
+  assert.equal(sections.drive.error, 'Google access is not set up.');
+  assert.equal(sections.recaps.error, 'Google access is not set up.');
+});
+
+test('#300 tasks: the Goals board is never read as a task list, even if a NotionTasks row names it', async () => {
+  const goalsRow = { ...config.taskSources[0], DataSourceId: GOALS_DS.replace(/-/g, ''), Label: 'TODO - GemsForge' };
+  const env = envWith({ [CONFIG_KEY]: { ...config, taskSources: [...config.taskSources, goalsRow] } });
+  await run('notion', env, upstream().fetcher);
+  assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.tasks.value.sources, ['Client work']);
+});
+
+test('#300 tasks: open milestone issues are saved per goal as stories', async () => {
+  const env = envWith();
+  await run('notion', env, upstream().fetcher);
+  await run('github', env, upstream().fetcher);
+  const goal = env.BUCKET.json(SNAPSHOT_KEY).sections.goals.value.goals[0];
+  assert.ok(goal.stories.length > 0);
+  assert.match(goal.stories[0].ref, /^example-org\/lantern#\d+$/);
+});
+
+test('#300 hosted: the host comes from the Worker mapping, else the HostProvider name or CNAME target', async () => {
+  const { hostOf } = await import('../lib/owner-dashboard-status.ts');
+  assert.deepEqual([
+    { CloudflareWorker: 'site', HostProvider: '' },
+    { CloudflareWorker: '', HostProvider: 'Azure Static Web Apps' },
+    { CloudflareWorker: '', HostProvider: 'calm-sea-123.azurestaticapps.net' },
+    { CloudflareWorker: '', HostProvider: 'ghs.googlehosted.com' },
+    { CloudflareWorker: '', HostProvider: 'Google Sites' },
+    { CloudflareWorker: '', HostProvider: '' },
+  ].map(hostOf), ['cloudflare', 'azure', 'azure', 'google-sites', 'google-sites', 'other']);
+});
+
+/* ---------- Device ↔ cloud sync (#300) ---------- */
+
+test('#300 device sync: the ingest route takes only the device token, validates the report, and the dashboard returns it', async () => {
+  const { DEVICE_SYNC_API, DEVICES_KEY, devicesStale } = await import('../lib/owner-dashboard-devices.ts');
+  const TOKEN = 'synthetic-device-token-0123456789abcdef';
+  const env = envWith(undefined, { DEVICE_SYNC_TOKEN: TOKEN });
+  const report = { device: 'Test Mac', generatedAt: '2026-12-07T14:50:00Z', extra: 'dropped',
+    repos: [{ name: 'lantern', branch: 'main', uncommitted: 2, unpushed: 1, behind: 0, error: '' }],
+    providers: [{ name: 'OneDrive', pending: 3, failed: 1, note: '' }, { name: 'iCloud Drive', pending: null, failed: null, note: 'Folder not found on this Mac' }],
+    workbooks: [{ name: 'Budget', status: 'differs', note: '' }] };
+  const post = (headers, body = report) => ownerDashboardRequest(new Request(site + DEVICE_SYNC_API, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) }), env, NOW);
+
+  assert.equal((await post({})).status, 401, 'no token');
+  assert.equal((await post({ Authorization: 'Bearer wrong-token' })).status, 401, 'wrong token');
+  assert.equal((await post({ ...owner })).status, 401, 'a browser sign-in is not enough');
+  assert.equal((await post({ Authorization: `Bearer ${TOKEN}` }, '{bad')).status, 400);
+  assert.equal((await post({ Authorization: `Bearer ${TOKEN}` }, { ...report, generatedAt: 'never' })).status, 400);
+  assert.equal((await post({ Authorization: `Bearer ${TOKEN}` }, 'x'.repeat(70_000))).status, 413);
+  assert.equal((await post({ Authorization: `Bearer ${TOKEN}`, 'Content-Length': '999999' }, '{}')).status, 413, 'a declared oversize body is refused before it is read');
+  assert.equal((await post({ Authorization: `Bearer ${TOKEN}` }, `"${'é'.repeat(40_000)}"`)).status, 413, 'the limit counts UTF-8 bytes, not characters');
+  assert.equal(env.BUCKET.json(DEVICES_KEY), undefined, 'nothing stored by a refused report');
+
+  const ok = await post({ Authorization: `Bearer ${TOKEN}` });
+  assert.equal(ok.status, 200);
+  const saved = env.BUCKET.json(DEVICES_KEY);
+  assert.equal(saved.receivedAt, NOW.toISOString());
+  assert.equal(saved.report.extra, undefined, 'unknown fields are dropped');
+  assert.equal(saved.report.workbooks, undefined, 'the dropped Excel check is not stored');
+
+  const view = await (await ownerDashboardRequest(new Request(site + '/api/owner-dashboard', { headers: owner }), env, NOW)).json();
+  assert.equal(view.devices.value.repos[0].unpushed, 1);
+  assert.equal(devicesStale(view.devices, NOW), false);
+  assert.equal(devicesStale(view.devices, new Date(NOW.getTime() + 61 * 60_000)), true, 'stale after an hour');
+  assert.equal((await ownerDashboardRequest(new Request(site + DEVICE_SYNC_API, { method: 'POST', body: '{}', headers: { Authorization: `Bearer ${TOKEN}` } }), envWith(), NOW)).status, 503, 'no Worker token: not set up');
+});
+
+test('#300 Time Log behind: newest logged day from Blocks and Manual log, the Weekly note, and the tone against the newest commit', async () => {
+  const { newestLogDate, sheetDay, timeLogTone } = await import('../lib/owner-dashboard-status.ts');
+  assert.equal(sheetDay('12/9/2026'), '2026-12-09');
+  assert.equal(newestLogDate([['GemsForge Time Log'], ['Date', 'Project', 'Est. hours'], ['2026-12-03', 'Lantern', '2'], ['2026-12-05', 'Lantern', '1'], ['', '', '']]), '2026-12-05');
+  assert.equal(newestLogDate([['No dates here']]), '');
+  const now = new Date('2026-12-10T17:00:00Z');
+  assert.equal(timeLogTone({ lastLogged: '2026-12-09', lastCommitDay: '2026-12-09' }, now), 'ok');
+  assert.equal(timeLogTone({ lastLogged: '2026-12-09', lastCommitDay: '2026-12-10' }, now), 'warn', 'older than the newest commit');
+  assert.equal(timeLogTone({ lastLogged: '2026-12-07', lastCommitDay: '' }, now), 'warn', 'over 2 days');
+  assert.equal(timeLogTone({ lastLogged: '2026-12-02', lastCommitDay: '' }, now), 'bad', 'over 7 days');
+  assert.equal(timeLogTone({ lastLogged: '', lastCommitDay: '' }, now), 'bad');
+});
+
+test('#300 Time Log behind: the Google tick reads the three tabs in one request and joins the GitHub tick\'s newest commit day', async () => {
+  const { loadTimeLogStatus, loadLastCommitDay } = await import('../lib/owner-dashboard-status.ts');
+  const { Budget } = await import('../lib/owner-dashboard-sources.ts');
+  const urls = [];
+  const fetcher = async (url) => {
+    urls.push(url);
+    if (url.includes('values:batchGet')) return Response.json({ valueRanges: [
+      { values: [['Date', 'Est. hours'], ['2026-12-04', '1']] },
+      { values: [['Manual log'], ['Date', 'Note'], ['12/8/2026', 'call']] },
+      { values: [['Weekly'], ['Updated Dec 8, 2026']] },
+    ] });
+    return Response.json([{ commit: { author: { date: '2026-12-10T03:00:00Z' } } }]);
+  };
+  const log = await loadTimeLogStatus(fetcher, new Budget(10), 'token', 'sheet-id');
+  assert.deepEqual([log.lastBlocks, log.lastManual, log.lastLogged, log.weeklyNote], ['2026-12-04', '2026-12-08', '2026-12-08', 'Updated Dec 8, 2026']);
+  assert.equal(urls.length, 1);
+  assert.equal(await loadLastCommitDay(fetcher, new Budget(10), { GITHUB_TOKEN: 'g-test' }, ['example-org/lantern']), '2026-12-09', 'commit day in New York time');
+});
+
+test('#300 budget: the worst-case Cloudflare tick with every new source stays at 45 requests and keeps last good values', async () => {
+  const TIMELOG = 'timelog-sheet-0000000000';
+  const settings = [...sheetTabs.Settings, ['TimeLogSheetId', TIMELOG]];
+  const timeLogFetcher = (inner) => async (url, init = {}) => {
+    if (url.startsWith(`https://sheets.googleapis.com/v4/spreadsheets/${TIMELOG}`)) {
+      inner.calls.push({ url, init });
+      if (url.includes('values:batchGet')) return Response.json({ valueRanges: [{ values: [['Date', 'Est. hours'], ['2026-12-04', '1']] }, { values: [] }, { values: [['Updated Dec 4']] }] });
+      return Response.json({ values: [['Date', 'Project', 'Est. hours'], ['2026-12-04', 'Lantern', '1']] });
+    }
+    return inner.fetcher(url, init);
+  };
+  const env = envWith({}, google);
+  // A normal run first saves good values for every new section.
+  const first = googleUpstream({ tabs: { ...sheetTabs, Settings: settings } });
+  const ok = await run('cloudflare', env, timeLogFetcher(first));
+  assert.equal(ok.errors.hosted, undefined);
+  const good = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  for (const name of ['hosted', 'drive', 'recaps', 'timeLog', 'calendar']) assert.ok(good[name]?.value, `${name} saved`);
+
+  // Worst case: 40 sites on 40 accounts, so the site checks and account lists alone exceed the budget.
+  const projects = [sheetTabs.Projects[0], ...Array.from({ length: 40 }, (_, i) => [`aaaaaaaa-0000-0000-0000-0000000001${String(i).padStart(2, '0')}`, '', '', `worker-${i}`, `site${i}.example.test`, 'yes', '', `acct-${i}`])];
+  const worst = googleUpstream({ tabs: { ...sheetTabs, Projects: projects, Settings: settings } });
+  const later = new Date(NOW.getTime() + 900_000);
+  const result = await refreshGroup('cloudflare', env, { fetcher: timeLogFetcher(worst), now: later });
+  assert.equal(result.requests, 45, 'the budget is used up, not exceeded');
+  assert.ok(worst.calls.length <= 45, `sent ${worst.calls.length}`);
+  const after = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  const limited = ['hosted', 'drive', 'recaps', 'timeLog', 'calendar'].filter((name) => /subrequest limit/.test(after[name].error ?? ''));
+  assert.deepEqual(limited, ['hosted', 'drive', 'recaps', 'timeLog', 'calendar'], 'every new source past the limit says so');
+  for (const name of limited) {
+    assert.deepEqual(after[name].value, good[name].value, `${name} keeps its last good value`);
+    assert.equal(after[name].updatedAt, good[name].updatedAt, `${name} keeps its last good date`);
+  }
+});
