@@ -53,3 +53,40 @@ export async function studioThemeRequest(request: Request, env: Cloudflare.Env):
   await bucket.put(KEY, JSON.stringify(record));
   return json({ saved: true, ...record });
 }
+
+/** Public, read-only address of the Studio theme name (#308). */
+export const PUBLIC_SITE_THEME_API = "/api/public/site-theme";
+
+/** Local Dev Wiki dev servers (GemsForge/dev-wiki-api `npm run dev`), always allowed. */
+const LOCAL_DEV_WIKI_ORIGINS = ["http://localhost:5174", "http://127.0.0.1:5174"];
+
+/**
+ * Origins allowed to read the theme cross-origin: the local Dev Wiki servers
+ * plus the comma-separated `DEV_WIKI_ORIGINS` Worker variable (the deployed
+ * Dev Wiki's origin is added there, not in code).
+ */
+export function allowedSiteThemeOrigins(env: Cloudflare.Env): string[] {
+  const configured = String((env as { DEV_WIKI_ORIGINS?: unknown }).DEV_WIKI_ORIGINS ?? "")
+    .split(",").map((origin) => origin.trim()).filter(Boolean);
+  return [...LOCAL_DEV_WIKI_ORIGINS, ...configured];
+}
+
+/**
+ * Handles `GET`/`OPTIONS /api/public/site-theme` (#308): shares only the
+ * Studio theme's name, `{ theme }`, so the Dev Wiki (GemsForge/dev-wiki-api#99)
+ * can follow the owner's one picker. Nothing else from the stored record is
+ * returned, and changing the theme still goes through the owner-only
+ * `/api/studio/theme`. CORS is granted only to allowed Dev Wiki origins;
+ * other browsers' cross-origin reads are refused by the missing header.
+ */
+export async function publicSiteThemeRequest(request: Request, env: Cloudflare.Env): Promise<Response> {
+  const origin = request.headers.get("Origin");
+  const headers: Record<string, string> = { "Cache-Control": "public, max-age=60", "Vary": "Origin", "X-Robots-Tag": "noindex, nofollow" };
+  if (origin && allowedSiteThemeOrigins(env).includes(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+    headers["Access-Control-Allow-Methods"] = "GET, OPTIONS";
+  }
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
+  if (request.method !== "GET") return Response.json({ error: "Method not allowed." }, { status: 405, headers: { ...headers, Allow: "GET, OPTIONS" } });
+  return Response.json({ theme: await savedStudioTheme(env) }, { headers });
+}

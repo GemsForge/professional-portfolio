@@ -13,7 +13,7 @@ import { contentPromotionRequest } from "../lib/content-promotion-server";
 import { BOOKING_API } from "../lib/booking-content";
 import { bookingRequest, publishedContactPage } from "../lib/booking-server";
 import { STUDIO_THEME_API, renderSiteThemeCss } from "../lib/site-theme";
-import { savedStudioTheme, studioThemeRequest } from "../lib/studio-theme-server";
+import { PUBLIC_SITE_THEME_API, publicSiteThemeRequest, savedStudioTheme, studioThemeRequest } from "../lib/studio-theme-server";
 import { OWNER_PROFILE_API } from "../lib/owner-profile";
 import { ownerProfileRequest } from "../lib/owner-profile-server";
 import { BRAND_KIT_API } from "../lib/brand-kit-content";
@@ -107,6 +107,10 @@ const site = {
     // Keep the knowledge API out of static routes so authorization runs on every request.
     if(url.pathname === '/api/knowledge' || url.pathname.startsWith('/api/knowledge/')) {
       return knowledgeRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}}));
+    }
+    // The Studio theme's name only, read-only, for the Dev Wiki (#308); writes stay on the owner API below.
+    if(url.pathname === PUBLIC_SITE_THEME_API) {
+      return publicSiteThemeRequest(request,env).catch(()=>Response.json({theme:'forest'},{headers:{'Cache-Control':'no-store'}}));
     }
     // Owner-only Studio theme (#238); public pages never read it.
     if(url.pathname === STUDIO_THEME_API) {
