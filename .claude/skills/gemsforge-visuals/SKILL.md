@@ -69,6 +69,7 @@ flowchart LR
 | **Small** | 12 boxes at most (12 events for timelines); split bigger ones | `check-visual.mjs` |
 | **Short labels** | Each label line 6 words or fewer, 3 lines at most; first line is the label in `<b>`, second line is where it lives or what it is | `check-visual.mjs` |
 | **Plain layout** | Rectangles (a cylinder only for a data store; no rounded or pill shapes), straight lines, top to bottom for anything with levels; show real items (story numbers, names) rather than generic labels (owner decision, 12 Dec 2026, #88) | Your look at the image |
+| **Text equivalent** | In a Google Doc or any page that can't render Mermaid, a From / To / How table (one row per arrow) sits right below the chart | Your look at the doc |
 | **One lead** | Exactly one `:::key` box: where the reader starts | Your look at the image |
 | **Readable** | Text at least 13 px at the size it's shown; no overlaps or crossing tangles | Your look at the image |
 | **Safe to share** | No secrets, account IDs, client data or personal details; images may sit at a public-if-you-know-the-link URL | You |
@@ -81,7 +82,7 @@ flowchart LR
 |---|---|
 | **GitHub (PR, issue, README, repo docs)** | A `mermaid` code block with the init line, a bold title above and **Caption:** below. No image |
 | **Notion** | The same `mermaid` code block (Notion renders it); title as bold text, caption below |
-| **Google Docs** | Render the PNG (no `--with-title`; the Doc carries the bold title and caption as text). Publish it at the portfolio Worker's unguessable `/charts/<id>.png` route (owner decision 12 Dec 2026, scannability standard §3), insert it at 482 pt wide, and keep the `.mmd` source beside the doc (repo or Notion copy) so it can be edited. Until the route is live, use a From / To / How table instead and say the image is pending |
+| **Google Docs** | Render the PNG (no `--with-title`; the Doc carries the bold title and caption as text). Publish it at the portfolio Worker's unguessable `/charts/<id>.png` route (owner decision 12 Dec 2026, scannability standard §3), insert it at 482 pt wide, and keep the `.mmd` source beside the doc (repo or Notion copy) so it can be edited. **Always** add the chart's text equivalent right below it: a From / To / How table with one row per arrow (for example: *Pick a pattern* → *Write the Mermaid* → "Copy a pattern file so the theme line comes with it"). Docs can't render Mermaid, so the table is the chart's readable copy; until the route is live it stands alone, with a note above it saying the image is pending (owner rule, 12 Dec 2026, #92) |
 | **Chat, email or a standalone image** | Render with `--with-title` so the title and caption are in the picture; attach the PNG |
 | **An app or code-built asset** | React + TypeScript with `@gemsforge/ui` and tokens: `references/react.md` and `templates/BrandMermaid.tsx` |
 | **Client deliverable** | The client's brand, not this one (BRAND.md, "Branding by audience"). Use these patterns with the client's palette |
