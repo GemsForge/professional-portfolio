@@ -60,7 +60,7 @@ async function loadLeads(env: OwnerDashboardEnv, now: Date): Promise<Section> {
 export const OWNER_DASHBOARD_REFRESH_API = `${OWNER_DASHBOARD_API}/refresh`;
 
 /**
- * `POST /api/owner-dashboard/refresh` with `{ "group": "notion" | "github" | "cloudflare" }`.
+ * `POST /api/owner-dashboard/refresh` with `{ "group": "notion" | "github" | "cloudflare" | "progress" }`.
  * Owner-only and same-origin; answers the run summary (request count and
  * per-section errors), never the data itself.
  */

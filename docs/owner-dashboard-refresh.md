@@ -73,11 +73,21 @@ How it runs (`lib/owner-dashboard-refresh.ts`):
 - One cron, `*/5 * * * *`, on production only (`cronsFor` in
   `scripts/deploy-target.mjs`). Each tick runs one group: Notion (projects and
   My Tasks), then GitHub (Project stage counts and merged PRs), then Cloudflare
-  (deployments, 24-hour Worker errors and an uptime check). Each group
-  refreshes every 15 minutes.
+  (deployments, 24-hour Worker errors and an uptime check), then progress
+  (goal milestones and, without a Time Log, hours estimated from commits). Each
+  group refreshes every 20 minutes. The progress group (#343) used to ride on
+  the GitHub tick; with nine mapped repositories that tick used its whole
+  budget, so Hours and goal progress never loaded.
 - A run stops at 45 outbound requests, under the Workers Free limit of 50. If
   a group needs more, its section shows "Refresh stopped at the Workers
   subrequest limit." and keeps its last good value.
+- The GitHub group (#343) saves each repository's Project id for a day and
+  stops cleanly at the limit: the next run carries on from the repository it
+  stopped at, and repositories not read yet keep their last good counts and
+  pull requests. It only reports the limit when a run could read nothing.
+- Hosted projects (#343): an account the Cloudflare token can't read is named
+  on the panel by its site, and the other accounts still list. The fix is to
+  give the token Workers Scripts Read and Pages Read on that account.
 - Each section fails on its own and keeps its last good value. A revoked token
   shows a stale note on that section only.
 - `activity` is rebuilt after every run from what is saved.
@@ -97,7 +107,7 @@ Turning it on (owner):
    browser console on `/admin/dashboard`:
 
    ```javascript
-   for (const group of ['notion', 'github', 'cloudflare']) console.log(await (await fetch('/api/owner-dashboard/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ group }) })).json());
+   for (const group of ['notion', 'github', 'cloudflare', 'progress']) console.log(await (await fetch('/api/owner-dashboard/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ group }) })).json());
    ```
 
    Each result lists the request count and any section errors, never data.

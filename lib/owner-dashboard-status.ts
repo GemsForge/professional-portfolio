@@ -437,13 +437,29 @@ export const hostedKind = (name: string): "UI" | "API" => (/(^|[-_.])api($|[-_.]
  *
  * `scripts` (#336), when given, receives each listed account's Worker names
  * and `modified_on`, so the cron count reuses this list instead of reading it again.
+ *
+ * One account that cannot be read (#343), for example a token without access to a
+ * client's account, no longer fails the panel: its rows are left out and
+ * `accountErrors` names it by its label (never its id). The section fails only
+ * when every account fails. Accounts are ids or `{ id, label }` from `cronAccounts`.
  */
-export async function loadHosted(fetcher: Fetcher, budget: Budget, env: SourceEnv, accounts: string[], sites: { hostname: string; worker: string; up: boolean; errors: number | null; deployedAt?: string | null }[], external: { ProductionHostname: string; CloudflareWorker: string; HostProvider: string }[] = [], scripts?: Map<string, WorkerScriptRef[]>) {
+export async function loadHosted(fetcher: Fetcher, budget: Budget, env: SourceEnv, accounts: (string | { id: string; label: string })[], sites: { hostname: string; worker: string; up: boolean; errors: number | null; deployedAt?: string | null }[], external: { ProductionHostname: string; CloudflareWorker: string; HostProvider: string }[] = [], scripts?: Map<string, WorkerScriptRef[]>) {
   if (!accounts.length) throw new Error("Map a Cloudflare account in the Projects tab or set CLOUDFLARE_ACCOUNT_ID.");
   const rows: HostedRow[] = [];
-  for (const account of new Set(accounts)) {
+  const accountErrors: { label: string; error: string }[] = [];
+  const list = [...new Map(accounts.map((item, index) => typeof item === "string" ? [item, { id: item, label: `Account ${index + 1}` }] : [item.id, item])).values()];
+  for (const { id: account, label } of list) {
     const base = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}`;
-    const listed = await request(fetcher, budget, `${base}/workers/scripts`, env.CLOUDFLARE_TOKEN);
+    let listed: unknown;
+    let pages: unknown;
+    try {
+      listed = await request(fetcher, budget, `${base}/workers/scripts`, env.CLOUDFLARE_TOKEN);
+      pages = await request(fetcher, budget, `${base}/pages/projects`, env.CLOUDFLARE_TOKEN);
+    } catch (error) {
+      if (error instanceof BudgetExceeded) throw error;
+      accountErrors.push({ label, error: error instanceof Error ? error.message : String(error) });
+      continue;
+    }
     const refs: WorkerScriptRef[] = [];
     scripts?.set(account, refs);
     for (const script of (pick(listed, "result") as Record<string, unknown>[] | undefined) ?? []) {
@@ -452,7 +468,6 @@ export async function loadHosted(fetcher: Fetcher, budget: Budget, env: SourceEn
       const site = sites.find((item) => item.worker === name);
       rows.push({ name, platform: "Worker", kind: hostedKind(name), url: site ? `https://${site.hostname}` : "", deployedAt: site?.deployedAt ?? (typeof script.modified_on === "string" ? script.modified_on : null), errors: site?.errors ?? null, up: site ? site.up : null, host: "cloudflare" });
     }
-    const pages = await request(fetcher, budget, `${base}/pages/projects`, env.CLOUDFLARE_TOKEN);
     for (const project of (pick(pages, "result") as Record<string, unknown>[] | undefined) ?? []) {
       const domains = (Array.isArray(project.domains) ? project.domains : []).filter((domain): domain is string => typeof domain === "string");
       const custom = domains.find((domain) => !domain.endsWith(".pages.dev")) ?? domains[0] ?? (typeof project.subdomain === "string" ? project.subdomain : "");
@@ -468,8 +483,9 @@ export async function loadHosted(fetcher: Fetcher, budget: Budget, env: SourceEn
     const site = sites.find((item) => item.hostname === row.ProductionHostname);
     rows.push({ name: row.ProductionHostname, platform: HOST_NAMES[host], kind: "UI", url: `https://${row.ProductionHostname}`, deployedAt: null, errors: null, up: site ? site.up : null, host });
   }
+  if (list.length && accountErrors.length === list.length) throw new Error(accountErrors[0].error);
   rows.sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
-  return { projects: rows, sourceUrl: "https://dash.cloudflare.com/" };
+  return { projects: rows, sourceUrl: "https://dash.cloudflare.com/", ...(accountErrors.length ? { accountErrors } : {}) };
 }
 
 /* ---------- Google: recent Drive files, recaps, Time Log ---------- */
