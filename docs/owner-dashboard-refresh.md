@@ -236,8 +236,8 @@ the idle days. That only happens when progress or the next step really
 moved. The footer counts goals in Next and Blocked and links to the board.
 
 **Dev time.** The owner's "GemsForge Time Log" Sheet already estimates hours
-from commits, Claude sessions and sent mail (30-minute gap, 15-minute
-lead-in). When `TimeLogSheetId` is set, the panel sums its `Blocks` tab
+from commits, Claude sessions and sent mail with the same invoice hours
+standard (60-minute gap, 15-minute lead-in). When `TimeLogSheetId` is set, the panel sums its `Blocks` tab
 (`Date`, `Est. hours`, `Project`) per project for this week (from Monday,
 New York time) and the last 30 days. Without it, the GitHub tick estimates
 from each mapped repository's commits in the last 30 days (up to 300 per
