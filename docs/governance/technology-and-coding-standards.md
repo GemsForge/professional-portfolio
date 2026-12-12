@@ -12,7 +12,7 @@ For the detailed UI checklist, read `docs/governance/accessibility-and-responsiv
 | Concern | React/TypeScript | SwiftUI/Swift/Vapor | C#/.NET/SQL |
 | --- | --- | --- | --- |
 | Screens/routes | pages, routes, app | SwiftUI views/navigation | controllers/endpoints |
-| Reusable UI | components/ui, components | views/modifiers | client component layer |
+| Reusable UI | components | views/modifiers | client component layer |
 | Temporary state | hooks, local state, reducers | observable models | client state |
 | Server state | API layer, RTK Query where adopted | API client/repositories | services/API clients |
 | Business rules | domain/application modules | services | application services |

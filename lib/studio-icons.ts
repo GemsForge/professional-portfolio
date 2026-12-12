@@ -3,8 +3,8 @@
  * (`lib/studio-nav.ts`, also used by the static asset manager) and the React
  * studio pages, so one icon set serves both without a client bundle.
  *
- * Path data is copied from Lucide (ISC license, the same icons the
- * `lucide-react` dependency ships). Icons are decorative: every icon sits next
+ * Path data is copied from Lucide (ISC license; the site carries no
+ * `lucide-react` dependency since #286). Icons are decorative: every icon sits next
  * to a visible text label and is hidden from assistive technology.
  */
 
