@@ -1,6 +1,6 @@
 # Portfolio ownership and the shared Studio plan (#319)
 
-- **Status:** decided by the owner, 12 Dec 2026 (ownership). The sharing direction is agreed, but the first step is still open.
+- **Status:** decided by the owner, 12 Dec 2026: ownership, the sharing direction, and #580 as the first step.
 - **Story:** #319. The owner decided in the GemsForge API project on 12 Dec 2026, after the GemsForge API gap review ([review](https://claude.ai/artifact/TYZ8nK1imjdaapsFrxKLB6)).
 
 ## Decision
@@ -23,4 +23,4 @@
 ## Consequences
 - No extraction starts without its own story. A full extraction (new repository and Worker, Access app, storage move, secrets, tests) is roughly 6 to 10 stories.
 - GemsForgeAPI keeps the owner's personal data local-first. Any shared service must not make a third-party service the only copy of that data.
-- The first sharing step is open. GemsForge/GemsForgeAPI#580 (the dashboard reads and writes GemLife) and #581 (hosting GemLife) already point the dashboard at GemLife as its data source. The owner will choose whether #580 is that first step.
+- **First step: GemsForge/GemsForgeAPI#580** (owner, 12 Dec 2026). The dashboard reads and writes GemLife through its API, so GemLife is the data source and the dashboard is a client. That needs #581 (hosting GemLife) first. No separate story makes GemLife read the dashboard snapshot, because that would create a loop and a second copy of the data.
