@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { DEFAULT_SITE_THEME, SITE_THEMES, SITE_THEME_IDS, STUDIO_THEME_API, contrastRatio, renderSiteThemeCss, siteTheme, validateSiteThemeContent } from '../lib/site-theme.ts';
-import { savedStudioTheme, studioThemeRequest } from '../lib/studio-theme-server.ts';
+import { PUBLIC_SITE_THEME_API, allowedSiteThemeOrigins, publicSiteThemeRequest, savedStudioTheme, studioThemeRequest } from '../lib/studio-theme-server.ts';
 import { isStudioAppRoute } from '../lib/studio-routes.ts';
 import { AVAILABLE_STUDIO_TOOLS } from '../lib/studio-tools.ts';
 
@@ -174,6 +174,43 @@ test('Settings is an owner route in the studio with the Studio theme, owner prof
   assert.match(settings, /<input className="sr-only" type="radio" name="studio-theme"/, 'color buttons keep a real, focusable radio for keyboards and screen readers');
   assert.match(settings, /useEffect\(\(\) => \{ if \(loaded\) applyLiveTheme\(theme\); \}, \[loaded, theme\]\)/, 'Studio repaints on every pick, but not with the default while the saved theme loads');
   assert.match(settings, /else \{ setTheme\(saved\);/, 'a failed save puts the saved theme back');
+});
+
+/** #308: the Dev Wiki reads the Studio theme's name, read-only, from a public endpoint. */
+test('the public site-theme endpoint shares only the theme name, with CORS for Dev Wiki origins', async () => {
+  const wiki = 'https://wiki.example.test';
+  const read = (env, origin, method = 'GET') => publicSiteThemeRequest(new Request(site + PUBLIC_SITE_THEME_API, { method, headers: origin ? { Origin: origin } : {} }), env);
+  const bucket = new Bucket();
+  const env = { BUCKET: bucket, DEV_WIKI_ORIGINS: ` ${wiki}/ , https://other.example.test/path, not a url, ftp://files.example.test` };
+
+  let response = await read(env, wiki);
+  assert.deepEqual(await response.json(), { theme: DEFAULT_SITE_THEME });
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'), wiki);
+  assert.equal(response.headers.get('Vary'), 'Origin');
+
+  await bucket.put('studio/theme.json', JSON.stringify({ theme: 'ocean', savedAt: '2026-12-12T00:00:00.000Z' }));
+  response = await read(env, 'http://localhost:5174');
+  assert.deepEqual(await response.json(), { theme: 'ocean' }, 'no saved time or other record fields');
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'http://localhost:5174');
+
+  assert.deepEqual(allowedSiteThemeOrigins(env), ['http://localhost:5174', 'http://127.0.0.1:5174', wiki, 'https://other.example.test'], 'configured origins are normalized; a trailing slash or path still matches, and invalid entries are dropped');
+
+  response = await read(env, 'https://evil.example.test');
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'), null);
+  assert.deepEqual(await response.json(), { theme: 'ocean' });
+
+  await bucket.put('studio/theme.json', JSON.stringify({ theme: 'neon' }));
+  assert.deepEqual(await (await read(env, wiki)).json(), { theme: DEFAULT_SITE_THEME });
+
+  response = await read(env, wiki, 'OPTIONS');
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get('Access-Control-Allow-Methods'), 'GET, OPTIONS');
+  assert.equal((await read(env, wiki, 'PUT')).status, 405);
+  assert.deepEqual(await (await read({}, wiki)).json(), { theme: DEFAULT_SITE_THEME }, 'no storage still answers Forest');
+
+  const worker = await readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8');
+  assert.match(worker, /if\(url\.pathname === PUBLIC_SITE_THEME_API\)/);
+  assert.doesNotMatch(worker, /theme:'forest'/, 'the worker uses the endpoint\'s own default, not a hard-coded theme');
 });
 
 /** Mixes `a` into `b` like CSS `color-mix(in srgb, a pct%, b)`. */
