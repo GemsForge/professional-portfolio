@@ -270,23 +270,28 @@ export function OwnerDashboard() {
   // and the main and side columns each scroll inside themselves (.dash-fit in studio.css). Smaller screens scroll the page.
   const layoutRef = useRef<HTMLDivElement>(null);
   const [fitHeight, setFitHeight] = useState<number | null>(null);
+  /** Measures the space left under the summary cards; stable, so the resize listener below is added only once. */
+  const fit = useCallback(() => {
+    const layout = layoutRef.current;
+    if (!layout) return;
+    const height = Math.floor(window.innerHeight - (layout.getBoundingClientRect().top + window.scrollY) - FIT_BOTTOM_GAP);
+    setFitHeight(window.innerWidth >= FIT_MIN_WIDTH && height >= FIT_MIN_HEIGHT ? height : null);
+  }, []);
+  // One resize listener for the dashboard's lifetime (#304): added on mount, removed on unmount.
   useEffect(() => {
-    const fit = () => {
-      const layout = layoutRef.current;
-      if (!layout) return;
-      const height = Math.floor(window.innerHeight - (layout.getBoundingClientRect().top + window.scrollY) - FIT_BOTTOM_GAP);
-      setFitHeight(window.innerWidth >= FIT_MIN_WIDTH && height >= FIT_MIN_HEIGHT ? height : null);
-    };
-    fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
-  });
+  }, [fit]);
   const [state, setState] = useState<"loading" | "ready" | "empty" | "error">("loading");
   const [message, setMessage] = useState("");
   const [now, setNow] = useState<Date | null>(null);
   const [pick, setPick] = useState("");
   const [showAll, setShowAll] = useState(false);
   const actionsSlot = useStudioActionsSlot();
+  // Re-measure when what sits above the panels can change height: the first load (the layout
+  // only exists once `state` is ready), a reload (`now`, `snapshot`: Today and the KPI cards)
+  // and the "Refresh now" note.
+  useEffect(() => { fit(); }, [fit, state, now, snapshot, refreshNote]);
 
   /** Shows a loaded view. The first failure shows the error page; later ones keep the data and add a note. */
   const show = useCallback(({ data, error }: Awaited<ReturnType<typeof fetchView>>) => {

@@ -456,6 +456,39 @@ test('Google: without a Settings tab, values Apps Script keeps in code come from
   assert.deepEqual(GOOGLE_SCOPES, CONSENT_SCOPES, 'the Worker and the consent helper ask for the same read-only scopes');
 });
 
+test('#304: a blank TimeLogSheetId switches the Time Log off; a missing row keeps the saved ID', () => {
+  const TIMELOG = 'timelog-sheet-0000000000';
+  const prior = { ...config, calendars: [], folders: [], status: { goalsSource: '', goalsBoard: '', timeLogSheetId: TIMELOG } };
+  const withSettings = (rows) => ({ ...Object.fromEntries(Object.entries(sheetTabs).map(([name, values]) => [name, tabRows(values)])), Settings: tabRows([...sheetTabs.Settings, ...rows]) });
+  // Sheets omits the trailing empty Value cell, and a blank cell reads as ''.
+  for (const rows of [[['TimeLogSheetId']], [['TimeLogSheetId', '']]]) {
+    const blank = configFromTabs(withSettings(rows), prior);
+    assert.equal(blank.ok, true, 'the saved config validates with an empty ID');
+    assert.equal(blank.config.status.timeLogSheetId, '', 'a blank value clears the saved ID');
+  }
+  const absent = configFromTabs(withSettings([]), prior);
+  assert.equal(absent.config.status.timeLogSheetId, TIMELOG, 'no row keeps the last saved ID');
+  const replaced = configFromTabs(withSettings([['TimeLogSheetId', 'timelog-sheet-1111111111']]), prior);
+  assert.equal(replaced.config.status.timeLogSheetId, 'timelog-sheet-1111111111');
+  // Other keys keep their behaviour: a blank value still falls back to the saved one.
+  const tasks = configFromTabs({ ...withSettings([]), Settings: tabRows([['Key', 'Value'], ['TasksLink', '']]) }, prior);
+  assert.equal(tasks.config.sourceLinks.tasks, config.sourceLinks.tasks);
+});
+
+test('#304: after the Time Log is switched off, the Cloudflare tick no longer reads it and the GitHub tick estimates from commits', async () => {
+  const TIMELOG = 'timelog-sheet-0000000000';
+  const env = envWith({ [CONFIG_KEY]: { ...config, status: { goalsSource: '', goalsBoard: '', timeLogSheetId: TIMELOG } } }, google);
+  const tabs = { ...sheetTabs, Settings: [...sheetTabs.Settings, ['TimeLogSheetId']] };
+  // The Cloudflare tick reads the Settings tab first, then the Time Log only when an ID is set.
+  const cloud = googleUpstream({ tabs });
+  await run('cloudflare', env, cloud.fetcher);
+  assert.equal(env.BUCKET.json(CONFIG_KEY).status.timeLogSheetId, '', 'the blank value is saved');
+  assert.equal(cloud.calls.filter((call) => call.url.includes(TIMELOG)).length, 0, 'the old Time Log is not read');
+  const repoCalls = [];
+  await run('github', env, async (url) => { repoCalls.push(url); return Response.json([]); });
+  assert.ok(repoCalls.some((url) => /\/commits\?since=/.test(url)), 'dev time comes from commit estimates');
+});
+
 /* ---------- Calendar and Drive (#212, slice B) ---------- */
 
 test('Google: the Cloudflare tick fills calendar and work folders the way Apps Script does', async () => {

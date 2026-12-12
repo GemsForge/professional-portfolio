@@ -359,6 +359,14 @@ test('#298: on desktops the dashboard fits one screen, each column scrolling on 
   assert.match(component, /dash-hours-cols/, 'Hours per project has the 8-week chart');
 });
 
+test('#304: the fit-to-screen resize listener is added once and removed on unmount', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  assert.equal(component.match(/addEventListener\("resize"/g)?.length, 1, 'one resize listener');
+  assert.match(component, /const fit = useCallback\(\(\) => \{[\s\S]*?\}, \[\]\);/, 'the measure function is stable');
+  assert.match(component, /useEffect\(\(\) => \{\n\s*window\.addEventListener\("resize", fit\);\n\s*return \(\) => window\.removeEventListener\("resize", fit\);\n\s*\}, \[fit\]\);/, 'the listener effect has a dependency list, so it runs on mount only');
+  assert.match(component, /useEffect\(\(\) => \{ fit\(\); \}, \[fit, state, now, snapshot, refreshNote\]\);/, 're-measures when the content above the panels changes');
+});
+
 test('#298: each week of the Hours chart shows its hours on hover and keyboard focus', async () => {
   const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
   const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
