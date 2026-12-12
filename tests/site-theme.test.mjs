@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import vm from 'node:vm';
+import { VISITOR_THEME_ATTRIBUTE, VISITOR_THEME_STORAGE_KEY, renderThemeBootScript, renderVisitorThemesCss } from '../lib/site-theme.ts';
 import { DEFAULT_SITE_THEME, SITE_THEMES, SITE_THEME_IDS, STUDIO_THEME_API, contrastRatio, renderSiteThemeCss, siteTheme, validateSiteThemeContent } from '../lib/site-theme.ts';
 import { PUBLIC_SITE_THEME_API, allowedSiteThemeOrigins, publicSiteThemeRequest, savedStudioTheme, studioThemeRequest } from '../lib/studio-theme-server.ts';
 import { isStudioAppRoute } from '../lib/studio-routes.ts';
@@ -276,4 +278,71 @@ test('the five Messenger statuses stay distinguishable in every theme and mode (
   assert.equal(site.split('--info:#1f5aa6').length - 1, 1, 'Forest light declares --info');
   assert.equal(site.split('--info:#8fbfff').length - 1, 2, 'Forest OS dark and chosen dark declare --info');
   assert.match(site, /::backdrop\{background:color-mix\(in srgb,var\(--band,#1e2823\)/, 'backdrops keep a literal fallback');
+});
+
+/* Visitor theme picker (#287): generated stylesheet, pre-paint boot, static-page picker. */
+
+test('the visitor theme stylesheet is generated from the catalog and both copies are current (#287)', async () => {
+  const expected = renderVisitorThemesCss();
+  assert.equal(await readFile(new URL('../static-source/assets/site-themes.css', import.meta.url), 'utf8'), expected, 'run the prebuild to regenerate');
+  assert.equal(await readFile(new URL('../public/assets/site-themes.css', import.meta.url), 'utf8'), expected);
+  for (const theme of SITE_THEMES) {
+    const root = `html[${VISITOR_THEME_ATTRIBUTE}="${theme.id}"]`;
+    if (theme.id === DEFAULT_SITE_THEME) { assert.ok(!expected.includes(root), 'Forest emits nothing'); continue; }
+    // Light, OS dark and chosen dark, for the site tokens and the redesign layer.
+    assert.ok(expected.includes(`${root}:root{--bg:${theme.light.bg};`), `${theme.id} light`);
+    assert.ok(expected.includes(`${root}:root:not([data-theme="light"]){--bg:${theme.dark.bg};`), `${theme.id} OS dark`);
+    assert.ok(expected.includes(`${root}:root[data-theme="dark"]{--bg:${theme.dark.bg};`), `${theme.id} chosen dark`);
+    assert.ok(expected.includes(`${root} body.rd{--rd-bg:${theme.light.bg};`), `${theme.id} redesign light`);
+    assert.ok(expected.includes(`${root}:root[data-theme="dark"] body.rd{--rd-bg:${theme.dark.bg};`), `${theme.id} redesign dark`);
+  }
+  // The visitor rules never recolour the Studio chrome.
+  assert.ok(!expected.includes('.studio-nav') && !expected.includes('.studio-page'));
+});
+
+test('static pages link the visitor theme stylesheet and the React layout imports it (#287)', async () => {
+  const prepare = await readFile(new URL('../scripts/prepare-pages.mjs', import.meta.url), 'utf8');
+  assert.match(prepare, /<link rel="stylesheet" href="\/assets\/site-themes\.css">/);
+  assert.match(prepare, /writeFile\("static-source\/assets\/site-themes\.css", renderVisitorThemesCss\(\)\)/);
+  const layout = await readFile(new URL('../app/layout.tsx', import.meta.url), 'utf8');
+  assert.match(layout, /import "\.\.\/static-source\/assets\/site-themes\.css"/);
+  assert.match(layout, /renderThemeBootScript\(\)/);
+});
+
+/**
+ * Runs a boot script against a fake document and storage.
+ * @param {string} script Script source.
+ * @param {{ stored?: Record<string,string>, path?: string, blocked?: boolean }} options
+ */
+function runBoot(script, { stored = {}, path = '/', blocked = false } = {}) {
+  const attributes = {};
+  const root = { dataset: {}, setAttribute(name, value) { attributes[name] = value; } };
+  const storage = { getItem: (key) => { if (blocked) throw new Error('blocked'); return stored[key] ?? null; }, setItem() {}, removeItem() {} };
+  vm.runInNewContext(script, {
+    document: { documentElement: root, addEventListener() {}, querySelector: () => null },
+    window: { matchMedia: () => ({ matches: false, addEventListener() {} }) },
+    location: { pathname: path },
+    localStorage: storage,
+  });
+  return attributes[VISITOR_THEME_ATTRIBUTE] ?? root.dataset.visitorTheme ?? null;
+}
+
+test('the boot scripts apply a saved visitor theme before paint, never in the Studio, and ignore bad values (#287)', async () => {
+  const staticScript = await readFile(new URL('../static-source/assets/theme.js', import.meta.url), 'utf8');
+  for (const [name, script] of [['React layout', renderThemeBootScript()], ['static theme.js', staticScript]]) {
+    assert.equal(runBoot(script, { stored: { [VISITOR_THEME_STORAGE_KEY]: 'ocean' } }), 'ocean', `${name}: saved theme`);
+    assert.equal(runBoot(script), null, `${name}: first visit is Forest`);
+    assert.equal(runBoot(script, { stored: { [VISITOR_THEME_STORAGE_KEY]: 'forest' } }), null, `${name}: Forest sets nothing`);
+    assert.equal(runBoot(script, { stored: { [VISITOR_THEME_STORAGE_KEY]: '"><script>' } }), null, `${name}: tampered value`);
+    assert.equal(runBoot(script, { stored: { [VISITOR_THEME_STORAGE_KEY]: 'ocean' }, path: '/admin/settings' }), null, `${name}: Studio keeps the owner theme`);
+    assert.doesNotThrow(() => runBoot(script, { blocked: true }), `${name}: blocked storage`);
+  }
+});
+
+test('the static picker lists the catalog themes in order with their labels (#287)', async () => {
+  const staticScript = await readFile(new URL('../static-source/assets/theme.js', import.meta.url), 'utf8');
+  const listed = /var SITE_THEMES = (\[[^;]*\]);/.exec(staticScript)?.[1];
+  assert.ok(listed, 'theme.js lists the themes');
+  assert.deepEqual(JSON.parse(listed), SITE_THEMES.map((theme) => [theme.id, theme.label]));
+  assert.match(staticScript, new RegExp(`var SITE_THEME_KEY = "${VISITOR_THEME_STORAGE_KEY}"`));
 });

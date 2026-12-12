@@ -547,3 +547,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var
 .breadcrumb a{color:var(--accent-text);text-decoration:underline;text-underline-offset:3px}
 .breadcrumb-on-band,.dark .breadcrumb,.rd-hero .breadcrumb,body.rd .pagehero .breadcrumb{color:var(--on-band-muted)}
 .breadcrumb-on-band a,.dark .breadcrumb a,.rd-hero .breadcrumb a,body.rd .pagehero .breadcrumb a{color:var(--on-band)}
+/* Visitor theme picker (#287): a quiet labelled select at the end of the footer row; theme.js or components/site-theme-picker.tsx adds it, so it never shows without JavaScript. */
+.site-theme-picker{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.site-theme-picker select{min-height:32px;padding:2px 28px 2px 10px;border:1px solid var(--line-strong);border-radius:var(--radius-ctl);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+.site-theme-picker select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
