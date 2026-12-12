@@ -14,16 +14,17 @@ export const metadata: Metadata = {
 /**
  * Renders one owner-only library module in the GemsForge Studio frame (#235)
  * after the worker verifies the owner identity; `read` opens the handbook
- * reader in the same frame.
+ * reader in the same frame. Folder links open the Studio's Wiki uploader
+ * step (#285), so this page takes no folder parameter.
  */
 export default async function KnowledgeModulePage({
   params,
   searchParams,
 }: {
   params: Promise<{ module: string }>;
-  searchParams: Promise<{ folder?: string; id?: string }>;
+  searchParams: Promise<{ id?: string }>;
 }) {
-  const [{ module }, { folder, id }] = await Promise.all([params, searchParams]);
+  const [{ module }, { id }] = await Promise.all([params, searchParams]);
   if (module === "read") {
     if (!id) notFound();
     return (
@@ -36,11 +37,7 @@ export default async function KnowledgeModulePage({
 
   return (
     <StudioShell activeId="dev-wiki">
-      <KnowledgeDirectory
-        key={`${module}:${folder ?? "all-folders"}`}
-        initialModule={module as KnowledgeModule}
-        initialFolder={folder}
-      />
+      <KnowledgeDirectory key={module} initialModule={module as KnowledgeModule} />
     </StudioShell>
   );
 }

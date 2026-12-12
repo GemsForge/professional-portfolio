@@ -298,7 +298,8 @@ test('knowledge page gate redirects anonymous users and denies non-owners', asyn
   assert.match(route, /robots: \{ index: false, follow: false \}/);
   assert.match(component, /export function KnowledgeDirectory/);
   assert.match(component, /publicMode \? "\/api\/public\/knowledge" : "\/api\/knowledge"/);
-  assert.match(component, /File name/);
+  // #285: the file table moved to the Studio's Wiki uploader step; the directory keeps backup download.
+  assert.doesNotMatch(component, /File name/);
   assert.match(component, /Download/);
   assert.match(reader, /Render Markdown/);
   assert.match(reader, /Markdown source/);
@@ -325,7 +326,8 @@ test('public and owner directories share the existing reader while keeping owner
   assert.match(ownerHandbooks, /initialModule="handbooks"/);
   assert.deepEqual(resolveStudioRoute(new URL('https://www.gemsforge.com/admin/handbooks')), { kind: 'app', returnTo: '/admin/handbooks' });
   assert.match(directory, /publicMode \? "\/api\/public\/knowledge" : "\/api\/knowledge"/);
-  assert.match(directory, /if \(uploaderOnly\)/);
+  // #285: the Studio Project assets step is the only uploader; the embedded uploader-only mode is gone.
+  assert.doesNotMatch(directory, /uploaderOnly|knowledge-uploader-embed/);
   assert.doesNotMatch(directory, /initialModule && !publicMode/);
   assert.match(directory, /href="\/admin\/assets\/\?step=wiki-uploader"/);
   // #285: the old standalone uploader URL now opens the shelled Wiki uploader step instead.
@@ -333,16 +335,11 @@ test('public and owner directories share the existing reader while keeping owner
   assert.doesNotMatch(uploaderPage, /<KnowledgeDirectory/);
   assert.equal(isStudioPath('/admin/knowledge/handbooks'), true);
   assert.match(worker, /if\(isStudioPath\(url\.pathname\)\)/);
-  assert.match(directory, /aria-label="Saved reference documents table"/);
-  assert.match(directory, /onClick=\{\(\) => void deleteReference\(resource\)\}/);
-  assert.match(directory, /href=\{readerHref\(resource\.id, true\)\}[\s\S]*?target="_top"[\s\S]*?View/);
-  assert.match(directory, /target\.location\.assign\(readerHref\(data\.resource\.id, true\)\)/);
-  assert.doesNotMatch(directory, /id="saved-references"/);
+  // #285: saved references (list, edit, delete) live in the Studio's Wiki uploader step, not in this directory.
+  assert.doesNotMatch(directory, /id="saved-references"|Saved reference documents table|deleteReference/);
   assert.match(reader, /MY DEVELOPER NOTES/);
   assert.match(directory, /Developer Wiki/);
-  assert.match(directory, /<time dateTime=\{resource\.createdAt\}>/);
   assert.match(directory, /href="\/api\/knowledge\/export">Download backup/);
-  assert.match(directory, /<th scope="col">Date created<\/th>/);
   assert.match(reader, /const PUBLIC_LIBRARY_HREF = "\/knowledge\/";/);
   assert.match(reader, /<a href=\{PUBLIC_LIBRARY_HREF\}>Developer Wiki<\/a>/);
   assert.match(reader, /className="reader-heading is-collapsed"/);

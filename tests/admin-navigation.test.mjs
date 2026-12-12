@@ -87,8 +87,8 @@ test('Manage Project Assets gives both upload steps the same panel and a clear W
   const ids = [...manager.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => id);
   assert.equal(new Set(ids).size, ids.length, 'admin workspace IDs must remain unique for label and description references');
   assert.doesNotMatch(manager, /separate tab/);
-  const uploaderView = directory.split('if (uploaderOnly) {')[1]?.split('async function deleteReference')[0] ?? '';
-  assert.doesNotMatch(uploaderView, /className="eyebrow"|<h1\b|Accepted files:/);
+  // #285: uploads live only in the Studio's Wiki uploader step; the directory has no uploader-only view.
+  assert.doesNotMatch(directory, /uploaderOnly/);
   assert.match(workflow, /fetch\("\/api\/knowledge", \{ method: "POST", body: new FormData\(wikiForm\)/);
   assert.match(workflow, /new URLSearchParams\(window\.location\.search\)\.get\("folder"\)/);
   assert.match(workflow, /\["handbooks\/git", "Git and GitHub"\]/);
