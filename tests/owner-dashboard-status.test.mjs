@@ -214,3 +214,17 @@ test('estimateHours edges: the 2 h gap boundary, chained sessions, duplicates an
   assert.equal(estimateHours([at(0), at(30), at(300), at(330)]), 2, 'two sessions: 30 min + lead-in each');
   assert.equal(estimateHours(['', 'nope']), 0, 'no valid times: no hours');
 });
+
+test('KPI values carry a hint that explains how they are worked out', () => {
+  const now = new Date('2026-12-10T17:00:00Z');
+  const at = now.toISOString();
+  const snapshot = { refreshedAt: at, sections: {
+    tasks: { value: { dueCount: 2, overdueCount: 0, weekCount: 2, sources: ['Content Calendar'], dueTasks: [] }, updatedAt: at, error: null },
+    goals: { value: { goals: [{ name: 'Launch', stories: [{ title: 'A', ref: 'o/r#1', url: '', due: '' }] }] }, updatedAt: at, error: null },
+    cloudflare: { value: { errorCount: 4, downCount: 1, hostedCount: 3 }, updatedAt: at, error: null },
+  } };
+  const cards = Object.fromEntries(kpiCards(snapshot, now).map((card) => [card.id, card]));
+  assert.equal(cards.tasks.hint, '1 open GitHub story in goal milestones + 2 Notion tasks assigned to you and due within 7 days (overdue included).');
+  assert.equal(cards['site-errors'].hint, '4 Worker errors in the last 24 hours + 1 site failing the uptime check.');
+  assert.ok(Object.values(cards).every((card) => card.hint), 'every card explains its value');
+});

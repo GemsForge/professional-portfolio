@@ -328,6 +328,8 @@ export interface KpiCard {
   sourceUrl: string | null;
   /** Tasks the card counted (#300), so it can open them: title, database, status, due and link. */
   items?: DueItem[];
+  /** How the value is worked out (#300), shown as a tooltip and read by screen readers. */
+  hint?: string;
 }
 
 /** One counted task on the Tasks due card (#300). */
@@ -414,12 +416,19 @@ export function kpiCards(snapshot: DashboardSnapshot | null, now: Date = new Dat
   const siteProblems = errors === null && down === null ? null : partial && known === 0 ? null : known;
   const siteDetail = !partial ? "Worker errors in 24 h plus sites down" : errors === null ? "Sites down · Worker errors unavailable" : "Worker errors in 24 h · sites down unavailable";
   const due = tasksDue(tasks, now, section(snapshot, "goals"));
+  const stories = due.items.filter((item) => item.status === "Open" && /#\d+$/.test(item.source)).length;
+  const notionDue = num(field(tasks.value, "dueCount"));
   return [
-    card("projects", "Active projects", projects, num(field(projects.value, "activeCount")), "In progress", "Current", null, safeUrl(field(projects.value, "sourceUrl")), "Notion", now),
-    { ...card("tasks", "Tasks due", tasks, due.count, due.detail, "Clear", (num(field(tasks.value, "overdueCount")) ?? 0) > 0 || due.storyOverdue > 0 ? "Overdue" : "Needs attention", safeUrl(field(tasks.value, "sourceUrl")), "Notion", now), items: due.items },
-    card("mail", "Mail follow-ups", mail, num(field(mail.value, "followUpCount")), "Labeled for action", "Clear", "Needs reply", safeUrl(field(mail.value, "sourceUrl")), "Gmail", now),
-    card("sites", "Hosted sites", cloud, num(field(cloud.value, "hostedCount")), "Production hostnames", "Tracked", null, cloudUrl, "Cloudflare", now),
-    card("site-errors", "Site errors", cloud, siteProblems, siteDetail, "Healthy", "Needs a look", cloudUrl, "Cloudflare", now),
+    { ...card("projects", "Active projects", projects, num(field(projects.value, "activeCount")), "In progress", "Current", null, safeUrl(field(projects.value, "sourceUrl")), "Notion", now),
+      hint: "Projects in the Notion project list whose Status is In progress." },
+    { ...card("tasks", "Tasks due", tasks, due.count, due.detail, "Clear", (num(field(tasks.value, "overdueCount")) ?? 0) > 0 || due.storyOverdue > 0 ? "Overdue" : "Needs attention", safeUrl(field(tasks.value, "sourceUrl")), "Notion", now), items: due.items,
+      hint: `${stories} open GitHub ${stories === 1 ? "story" : "stories"} in goal milestones + ${notionDue ?? "unknown"} Notion ${notionDue === 1 ? "task" : "tasks"} assigned to you and due within 7 days (overdue included).` },
+    { ...card("mail", "Mail follow-ups", mail, num(field(mail.value, "followUpCount")), "Labeled for action", "Clear", "Needs reply", safeUrl(field(mail.value, "sourceUrl")), "Gmail", now),
+      hint: "Gmail threads carrying the follow-up label." },
+    { ...card("sites", "Hosted sites", cloud, num(field(cloud.value, "hostedCount")), "Production hostnames", "Tracked", null, cloudUrl, "Cloudflare", now),
+      hint: "Production hostnames mapped on the Projects tab of the configuration Sheet." },
+    { ...card("site-errors", "Site errors", cloud, siteProblems, siteDetail, "Healthy", "Needs a look", cloudUrl, "Cloudflare", now),
+      hint: `${errors ?? "Unknown"} Worker errors in the last 24 hours + ${down ?? "unknown"} ${down === 1 ? "site" : "sites"} failing the uptime check.` },
   ];
 }
 
