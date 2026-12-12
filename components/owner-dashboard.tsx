@@ -146,7 +146,8 @@ function HostCell({ host, platform, kind }: { host: string; platform: string; ki
  * with uncommitted, unpushed or behind work, each sync client's pending and
  * failed files, and (cloud-side, from the Google tick) whether the GemsForge Time Log
  * is behind. Repositories are listed only when they need attention. A Mac report
- * over an hour old is stale.
+ * over an hour old is stale. A Time Log section saved empty without an error means
+ * no `TimeLogSheetId` is set (#304) and reads "Not set up".
  */
 function DeviceSyncPanel({ part, timeLog, now }: { part: Section; timeLog: Section; now: Date }) {
   const report = part.value as DeviceReport | null;
@@ -168,7 +169,7 @@ function DeviceSyncPanel({ part, timeLog, now }: { part: Section; timeLog: Secti
       <div className="dash-timelog">
         <span className="dash-item-title">{log?.sheetUrl ? <a href={log.sheetUrl} target="_blank" rel="noopener noreferrer">GemsForge Time Log<span className="visually-hidden"> (opens in a new tab)</span></a> : "GemsForge Time Log"}</span>
         <span className="dash-meta">
-          {log ? <Hint text={log.lastLogged ? `Last logged ${dateText(log.lastLogged)}${log.lastCommitDay ? `; last commit ${dateText(log.lastCommitDay)}` : ""}. Amber when older than the last commit or 2 days; red after 7 days.` : "Nothing logged yet in Blocks or Manual log."} className={`dash-tag dash-status-${logTone === "bad" ? "blocked" : logTone === "warn" ? "active" : "other"}`}>{logTone === "ok" ? "Up to date" : logTone === "bad" ? "Over a week behind" : "Behind"}</Hint> : <span className="dash-tag dash-status-other">{timeLog.error ? "Unavailable" : "Not read yet"}</span>}
+          {log ? <Hint text={log.lastLogged ? `Last logged ${dateText(log.lastLogged)}${log.lastCommitDay ? `; last commit ${dateText(log.lastCommitDay)}` : ""}. Amber when older than the last commit or 2 days; red after 7 days.` : "Nothing logged yet in Blocks or Manual log."} className={`dash-tag dash-status-${logTone === "bad" ? "blocked" : logTone === "warn" ? "active" : "other"}`}>{logTone === "ok" ? "Up to date" : logTone === "bad" ? "Over a week behind" : "Behind"}</Hint> : <span className="dash-tag dash-status-other">{timeLog.error ? "Unavailable" : timeLog.updatedAt ? "Not set up" : "Not read yet"}</span>}
           {log ? <span className="dash-muted">Last logged {log.lastLogged ? dateText(log.lastLogged) : "never"}{log.lastCommitDay ? ` · last commit ${dateText(log.lastCommitDay)}` : ""}{log.weeklyNote ? ` · Weekly: ${log.weeklyNote}` : ""}</span> : null}
         </span>
       </div>
@@ -270,23 +271,28 @@ export function OwnerDashboard() {
   // and the main and side columns each scroll inside themselves (.dash-fit in studio.css). Smaller screens scroll the page.
   const layoutRef = useRef<HTMLDivElement>(null);
   const [fitHeight, setFitHeight] = useState<number | null>(null);
+  /** Measures the space left under the summary cards; stable, so the resize listener below is added only once. */
+  const fit = useCallback(() => {
+    const layout = layoutRef.current;
+    if (!layout) return;
+    const height = Math.floor(window.innerHeight - (layout.getBoundingClientRect().top + window.scrollY) - FIT_BOTTOM_GAP);
+    setFitHeight(window.innerWidth >= FIT_MIN_WIDTH && height >= FIT_MIN_HEIGHT ? height : null);
+  }, []);
+  // One resize listener for the dashboard's lifetime (#304): added on mount, removed on unmount.
   useEffect(() => {
-    const fit = () => {
-      const layout = layoutRef.current;
-      if (!layout) return;
-      const height = Math.floor(window.innerHeight - (layout.getBoundingClientRect().top + window.scrollY) - FIT_BOTTOM_GAP);
-      setFitHeight(window.innerWidth >= FIT_MIN_WIDTH && height >= FIT_MIN_HEIGHT ? height : null);
-    };
-    fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
-  });
+  }, [fit]);
   const [state, setState] = useState<"loading" | "ready" | "empty" | "error">("loading");
   const [message, setMessage] = useState("");
   const [now, setNow] = useState<Date | null>(null);
   const [pick, setPick] = useState("");
   const [showAll, setShowAll] = useState(false);
   const actionsSlot = useStudioActionsSlot();
+  // Re-measure when what sits above the panels can change height: the first load (the layout
+  // only exists once `state` is ready), a reload (`now`, `snapshot`: Today and the KPI cards)
+  // and the "Refresh now" note.
+  useEffect(() => { fit(); }, [fit, state, now, snapshot, refreshNote]);
 
   /** Shows a loaded view. The first failure shows the error page; later ones keep the data and add a note. */
   const show = useCallback(({ data, error }: Awaited<ReturnType<typeof fetchView>>) => {
