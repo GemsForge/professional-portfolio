@@ -526,3 +526,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var
 .sp-highlight-ring[data-fill="mint"] svg{stroke:#1e2823}.sp-highlight-ring[data-fill="forest"] svg{stroke:#f4f2e8}
 /* Phone heading size (#283): the base h1 is clamp(54px,6vw,86px), so on a 320-390px phone long words such as "conversation" in the Contact hero no longer fit the column and the global overflow-wrap:break-word split them mid-word. Every h1 without its own size now scales with the viewport on phones: the Contact hero, case-study titles, the Work and Text pages, and the expanded Dev Wiki reader heading. Headings with a more specific size rule (home profile name, About, Projects, the Dev Wiki index, Studio pages) keep theirs. break-word stays as a last resort. */
 @media(max-width:650px){h1{font-size:clamp(34px,10.5vw,54px);letter-spacing:-1.5px}}
+/* Visitor theme picker (#287): a quiet labelled select at the end of the footer row; theme.js or components/site-theme-picker.tsx adds it, so it never shows without JavaScript. */
+.site-theme-picker{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.site-theme-picker select{min-height:32px;padding:2px 28px 2px 10px;border:1px solid var(--line-strong);border-radius:var(--radius-ctl);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+.site-theme-picker select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}

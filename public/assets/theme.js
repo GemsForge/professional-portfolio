@@ -4,14 +4,35 @@
  * adds the same three-state (System / Light / Dark) toggle the React
  * ThemeToggle renders. Shares the "gf-theme" key with
  * components/theme-toggle.tsx and app/layout.tsx; System stores nothing.
+ *
+ * Visitor theme picker (#287): also applies a stored footer theme
+ * ("gf-site-theme") as html[data-visitor-theme] before first paint, outside the
+ * Studio only, and adds a small "Theme" select under the footer navigation.
+ * The ids and labels copy SITE_THEMES in lib/site-theme.ts;
+ * tests/theme-toggle.test.mjs checks they agree. Without JavaScript the picker
+ * never appears and the page stays Forest.
  */
 (function () {
   var KEY = "gf-theme";
+  var SITE_THEME_KEY = "gf-site-theme";
+  /** Footer picker options: [id, label]; Forest (the default) stores nothing. */
+  var SITE_THEMES = [["forest", "Forest"], ["ocean", "Ocean"], ["sunset", "Sunset"], ["amethyst", "Amethyst"], ["midnight", "Midnight"]];
   var root = document.documentElement;
+  var inStudio = typeof location !== "undefined" && location.pathname.indexOf("/admin") === 0;
+
+  /** True for a stored value naming a non-default theme; anything else means Forest. */
+  function isVisitorTheme(value) {
+    for (var i = 1; i < SITE_THEMES.length; i++) if (SITE_THEMES[i][0] === value) return true;
+    return false;
+  }
+
   try {
     var stored = localStorage.getItem(KEY);
     if (stored === "light" || stored === "dark") root.dataset.theme = stored;
-  } catch { /* Storage can be blocked; the OS setting still applies. */ }
+    var storedSite = localStorage.getItem(SITE_THEME_KEY);
+    // The Studio always keeps the owner's Studio theme (#238), whatever a visitor picked.
+    if (!inStudio && isVisitorTheme(storedSite)) root.dataset.visitorTheme = storedSite;
+  } catch { /* Storage can be blocked; the OS setting and Forest still apply. */ }
 
   var media = window.matchMedia("(prefers-color-scheme: dark)");
   var LABELS = { system: "System", light: "Light", dark: "Dark" };
@@ -46,7 +67,45 @@
     button.dataset.themeMode = current;
   }
 
+  /**
+   * Adds the visitor theme select after the footer navigation (#287). Skipped
+   * in the Studio, and when a picker is already there (React pages render
+   * their own, components/site-theme-picker.tsx).
+   */
+  function addSiteThemePicker() {
+    if (inStudio || document.querySelector(".site-theme-picker")) return;
+    var nav = document.querySelector('footer nav[aria-label="Footer navigation"]');
+    if (!nav || !nav.parentNode) return;
+    var wrapper = document.createElement("div");
+    wrapper.className = "site-theme-picker";
+    var label = document.createElement("label");
+    label.htmlFor = "site-theme-select";
+    label.textContent = "Theme";
+    var select = document.createElement("select");
+    select.id = "site-theme-select";
+    for (var i = 0; i < SITE_THEMES.length; i++) {
+      var option = document.createElement("option");
+      option.value = SITE_THEMES[i][0];
+      option.textContent = SITE_THEMES[i][1];
+      select.appendChild(option);
+    }
+    select.value = isVisitorTheme(root.dataset.visitorTheme) ? root.dataset.visitorTheme : "forest";
+    select.addEventListener("change", function () {
+      var next = isVisitorTheme(select.value) ? select.value : "forest";
+      try {
+        if (next === "forest") localStorage.removeItem(SITE_THEME_KEY);
+        else localStorage.setItem(SITE_THEME_KEY, next);
+      } catch { /* Applies to this page only. */ }
+      if (next === "forest") delete root.dataset.visitorTheme;
+      else root.dataset.visitorTheme = next;
+    });
+    wrapper.appendChild(label);
+    wrapper.appendChild(select);
+    nav.parentNode.insertBefore(wrapper, nav.nextSibling);
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
+    addSiteThemePicker();
     if (document.querySelector(".sp-theme-toggle")) return;
     // Studio top bar (lib/studio-nav.ts renderStudioTopbar) gives the toggle its own slot; site headers use their link row.
     var links = document.querySelector("[data-theme-toggle-slot]") || document.querySelector("header .sp-topbar-links, header nav .links, header nav");
