@@ -27,7 +27,6 @@ body.rd h1,body.rd h2,body.rd h3{font-family:var(--rd-heading);text-wrap:balance
 body.rd :focus-visible{outline:3px solid var(--rd-gold-ink);outline-offset:3px}
 /* The story hero is dark in both themes, so its focus ring uses the light gold (>=3:1, WCAG 1.4.11). */
 body.rd .rd-hero :focus-visible{outline-color:#e3c48a}
-body.rd .rd-eyebrow,body.rd .eyebrow{font:600 11px/1.4 var(--rd-mono);letter-spacing:.14em;text-transform:uppercase;color:var(--rd-gold-ink)}
 
 /* Shared top bar: the same handle and avatar ring as the profile page. */
 body.rd header{position:sticky;top:0;z-index:10;border-bottom:1px solid var(--rd-line);background:color-mix(in srgb,var(--rd-surface) 90%,transparent);backdrop-filter:blur(12px)}
@@ -64,7 +63,6 @@ body.rd .rd-featured,body.rd .rd-hero,body.rd .rd-story,body.rd .rd-grid-section
 .rd-featured{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);min-height:450px;overflow:hidden;border-radius:var(--radius-card);background:var(--rd-forest);color:var(--rd-on-forest);box-shadow:var(--rd-shadow)}
 .rd-featured::before{content:"";position:absolute;inset:auto -10% -40% 30%;height:120%;background:radial-gradient(closest-side,rgba(227,196,138,.22),transparent);pointer-events:none}
 .rd-featured-copy{position:relative;z-index:1;display:flex;flex-direction:column;gap:16px;min-width:0;padding:46px 42px}
-.rd-featured .rd-eyebrow{color:var(--rd-gold)}
 .rd-featured h2{margin:0;font-size:clamp(38px,4.6vw,60px);line-height:1;font-weight:800;letter-spacing:-.03em;color:var(--rd-on-forest)}
 .rd-featured p{margin:0;max-width:42ch;font-size:17px;color:var(--rd-on-forest-muted)}
 .rd-cta{display:flex;flex-wrap:wrap;gap:10px;margin-top:auto;padding-top:8px}
@@ -112,11 +110,8 @@ body.rd .rd-hero .case-banner{padding:0;border:0;background:none;box-shadow:none
 body.rd .rd-hero .button{border-color:var(--rd-gold);background:var(--rd-gold);color:#1e2823}
 body.rd .rd-hero .button.secondary{border-color:rgba(244,242,232,.4);background:transparent;color:var(--rd-on-forest)}
 body.rd .rd-hero .button:hover{border-color:var(--rd-on-forest);background:var(--rd-on-forest);color:#1e2823}
-body.rd .rd-hero .breadcrumb{color:var(--rd-on-forest-muted);font:13px var(--rd-mono)}
-body.rd .rd-hero .breadcrumb a{color:var(--rd-on-forest)}
 /* Inline padding enlarges the breadcrumb tap area to 24px+ without changing line height. */
 .breadcrumb a{padding-block:5px}
-body.rd .rd-hero .eyebrow{color:var(--rd-gold)}
 body.rd .rd-hero h1{font-size:clamp(46px,7vw,92px);line-height:.95;font-weight:800;letter-spacing:-.04em;color:var(--rd-on-forest)}
 body.rd .rd-hero .case-brand-title img{border-radius:20px;background:rgba(244,242,232,.08)}
 body.rd .rd-hero .lead{max-width:46ch;color:var(--rd-on-forest-muted);font-size:19px}
@@ -170,8 +165,6 @@ body.rd .pagehero{position:relative;padding-top:52px;padding-bottom:56px;backgro
 body.rd .rd-hero .pagehero{background:none;box-shadow:none;clip-path:none}
 body.rd .pagehero h1{font-weight:800;letter-spacing:-.04em;line-height:1;color:var(--rd-on-forest)}
 body.rd .pagehero .lead,body.rd .pagehero p{color:var(--rd-on-forest-muted)}
-body.rd .pagehero .eyebrow{color:var(--rd-gold)}
-body.rd .pagehero .breadcrumb{color:var(--rd-on-forest-muted);font:13px var(--rd-mono)}
 body.rd .pagehero a{color:var(--rd-on-forest)}
 body.rd .pagehero .tags{color:var(--rd-gold);font:13px var(--rd-mono)}
 body.rd .pagehero .pagehero-employer-logo{margin:0 0 14px}
@@ -221,7 +214,6 @@ body.rd .projects:not(.rd-grid) .project h3{font-weight:700;letter-spacing:-.02e
 /* About: the portrait gets the profile's gold avatar ring. */
 body.rd .about-portrait{border:0;border-radius:50%;aspect-ratio:1;max-width:340px;box-shadow:0 0 0 6px var(--rd-forest),0 0 0 10px var(--rd-gold),0 30px 60px rgba(0,0,0,.4)}
 body.rd .about-hero h1{font-size:clamp(40px,5.5vw,72px)}
-body.rd .dark .eyebrow{color:var(--rd-gold)}
 
 /* Contact card. */
 body.rd .contact-inner{border-color:var(--rd-line);border-radius:var(--radius-card);background:var(--rd-surface)}
