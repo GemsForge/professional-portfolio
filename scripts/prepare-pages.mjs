@@ -9,6 +9,7 @@ import { HOME_PROJECT_SLUGS, PORTFOLIO_POSTS, PROJECTS, PROJECT_FOCUS_LABELS, re
 import { renderCaseStudyPages, renderProductMarkup, renderSitePages } from "./render-case-studies.mjs";
 import { applySiteRedesign } from "./site-redesign.mjs";
 import { SITE_CONFIG, assertValidSiteConfig } from "../lib/site-config.mjs";
+import { renderVisitorThemesCss } from "../lib/site-theme.ts";
 
 // Stop the build (this runs as `prebuild`) before anything is written when the
 // active site configuration is invalid or carries a secret (#165).
@@ -275,6 +276,8 @@ function finalizePage(route, html) {
   // Social previews run last so they read the final title and description.
   text = applySocialMetadata(text, route);
 
+  // Visitor theme rules (#287): scoped under html[data-visitor-theme], so Forest pages are unchanged.
+  if (!text.includes("/assets/site-themes.css")) text = text.replace("</head>", '<link rel="stylesheet" href="/assets/site-themes.css"></head>');
   // Theme boot + toggle for static pages; it must run in <head> so a stored choice applies before paint.
   if (!text.includes("/assets/theme.js")) text = text.replace("</head>", '<script src="/assets/theme.js"></script></head>');
 
@@ -386,6 +389,8 @@ await writeFile("lib/page-templates.json", JSON.stringify(pageTemplates));
 // The owner asset manager lists these step titles so an upload can target a walkthrough step.
 const walkthroughSteps = Object.fromEntries(GRID_POSTS.filter((post) => post.walkthrough?.length).map((post) => [post.slug, post.walkthrough.map((step) => step.title)]));
 await writeFile("lib/walkthrough-steps.json", `${JSON.stringify(walkthroughSteps, null, 2)}\n`);
+// Visitor theme stylesheet (#287), regenerated from the catalog so it can never drift from lib/site-theme.ts.
+await writeFile("static-source/assets/site-themes.css", renderVisitorThemesCss());
 await cp("static-source/assets", "public/assets", { recursive: true });
 // Static crawler files are served from public/ ahead of the page fallback.
 await writeFile("public/robots.txt", renderRobots());
