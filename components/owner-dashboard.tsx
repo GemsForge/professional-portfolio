@@ -22,7 +22,6 @@ import {
   projectFilters,
   recentActivity,
   refreshStatus,
-  requestsText,
   siteHealthSummary,
   safeUrl,
   section,
@@ -252,21 +251,21 @@ function SiteCarousel({ slides }: { slides: { key: string; label: string; conten
         if (event.key === "ArrowLeft") { event.preventDefault(); go(current - 1); }
         if (event.key === "ArrowRight") { event.preventDefault(); go(current + 1); }
       }}>
-      <div className="dash-carousel-controls">
-        <button type="button" className="dash-week-button" onClick={() => go(current - 1)} aria-label="Previous site"><span aria-hidden="true">‹ </span>Previous</button>
-        <button type="button" className="dash-week-button" onClick={() => setChoice(playing ? "pause" : "play")} aria-pressed={!playing}>{playing ? "Pause" : "Play"}</button>
-        <button type="button" className="dash-week-button" onClick={() => go(current + 1)} aria-label="Next site">Next<span aria-hidden="true"> ›</span></button>
-      </div>
       <div aria-live={playing ? "off" : "polite"} aria-atomic="true">
-        <div role="group" aria-roledescription="slide" aria-label={`Site ${current + 1} of ${count}`} key={slide.key}>
+        {/* Not keyed by site: the slide updates in place, so focus on its link survives an arrow key. */}
+        <div role="group" aria-roledescription="slide" aria-label={`Site ${current + 1} of ${count}`}>
           <ul className="dash-list">{slide.content}</ul>
         </div>
       </div>
-      <div className="dash-carousel-dots">
+      {/* One compact row: previous, a dot per site, next, then pause or play. */}
+      <div className="dash-carousel-controls">
+        <button type="button" className="dash-carousel-step" onClick={() => go(current - 1)} aria-label="Previous site">‹</button>
         {slides.map((item, at) => (
           <button key={item.key} type="button" className="dash-carousel-dot" aria-current={at === current ? "true" : undefined}
             aria-label={`Show site ${at + 1} of ${count}: ${item.label}`} onClick={() => go(at)} />
         ))}
+        <button type="button" className="dash-carousel-step" onClick={() => go(current + 1)} aria-label="Next site">›</button>
+        <button type="button" className="dash-carousel-toggle" onClick={() => setChoice(playing ? "pause" : "play")}>{playing ? "Pause" : "Play"}</button>
       </div>
     </section>
   );
@@ -804,33 +803,40 @@ export function OwnerDashboard() {
           <Panel id="dash-sites" title="Site health" summaryTone={down ? "bad" : cloud.error || workerErrors ? "warn" : undefined}
             summary={summaryFor(cloud, down ? `${down} down` : workerErrors ? `${workerErrors} Worker error${workerErrors === 1 ? "" : "s"}` : siteHealthSummary(cloud))}
             part={cloud} name="Cloudflare" source={{ href: safeUrl(field(cloud.value, "sourceUrl")), label: "Open Cloudflare" }}>
-            {/* Cron usage per Cloudflare account (#336), red at the plan's limit. */}
+            {/* Cron Triggers (#336): a labelled group with one chip per account, red at the plan's limit.
+                Which Workers hold the crons sits behind the disclosure so the card stays short. */}
             {crons.length ? (
-              <ul className="dash-crons" aria-label="Cron Triggers per Cloudflare account">
-                {crons.map((line, index) => (
-                  <li key={`${line.label}-${index}`}>
-                    <span className={line.tone ? `dash-chip dash-chip-${line.tone}` : "dash-chip"}>{line.text}</span>
-                    <span className="dash-muted">{crons.length > 1 ? <strong>{line.label}</strong> : null}{crons.length > 1 ? " · " : ""}{line.detail}</span>
-                  </li>
-                ))}
-              </ul>
+              <details className="dash-crons">
+                <summary>
+                  <span className="dash-crons-label">Cron Triggers</span>
+                  {crons.map((line, index) => (
+                    <span key={`${line.label}-${index}`} className={line.tone ? `dash-chip dash-chip-${line.tone}` : "dash-chip"}>
+                      {crons.length > 1 ? `${line.label.replace(/^www\./, "")} · ` : ""}{line.text}
+                    </span>
+                  ))}
+                </summary>
+                <ul className="dash-crons-detail">
+                  {crons.map((line, index) => <li key={`${line.label}-${index}`}>{crons.length > 1 ? <strong>{line.label}: </strong> : null}{line.detail}</li>)}
+                </ul>
+              </details>
             ) : null}
             {sites.length ? <SiteCarousel slides={sites.map((site, index) => {
                 const errors = num(site.errors);
                 const http = num(site.httpStatus);
                 const health = site.up === true ? { text: `Up${http ? ` · ${http}` : ""}`, tone: "" } : site.up === false ? { text: `Down${http ? ` · ${http}` : ""}`, tone: "dash-chip-bad" } : { text: "Not checked", tone: "dash-chip-quiet" };
+                const deployed = toDate(site.deployedAt) ? `Deployed ${dateText(site.deployedAt)}` : str(site.worker) ? "" : "Not on Workers";
+                const facts = [errors === null ? (str(site.worker) ? "Errors unavailable" : "") : `${errors} error${errors === 1 ? "" : "s"} in 24 h`, deployed].filter(Boolean).join(" · ");
                 return {
                   key: str(site.hostname) || String(index),
                   label: str(site.hostname) || "Untitled",
+                  // Two short lines (#336): the site and its status, then errors and deploy date.
                   content: (
                     <li>
-                      <ItemTitle title={str(site.hostname)} url={safeUrl(site.url)} />
                       <span className="dash-meta">
+                        <ItemTitle title={str(site.hostname)} url={safeUrl(site.url)} />
                         <span className={`dash-chip ${health.tone}`}>{health.text}</span>
-                        <span>{errors === null ? str(site.monitoring) || "Worker errors unavailable" : `${errors} Worker error${errors === 1 ? "" : "s"} in 24 h`}</span>
-                        {requestsText(site) ? <span>{requestsText(site)}</span> : null}
-                        <span>{toDate(site.deployedAt) ? `Deployed ${dateText(site.deployedAt)}` : str(site.worker) ? "Deployment time unavailable" : "Hosted outside Cloudflare Workers"}</span>
                       </span>
+                      {facts ? <span className="dash-muted">{facts}</span> : null}
                     </li>
                   ),
                 };
