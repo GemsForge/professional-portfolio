@@ -5,6 +5,7 @@ This note sets one model for the editable portfolio and the brand kit studio, so
 - **Status:** proposed for architecture review. Nothing here changes bindings, auth, data, or deployment.
 - **Verified against:** `staging` at `1734d8c` (December 7, 2026), the Capital Tax Pro client admin source, the GemsForge `platform`, `ui`, and `repo-template` repositories, and the Drive `GemsForge Templates/BRAND.md` revision recorded in `lib/brand-guide.ts` (lands with PR #193; not yet on `staging`).
 - **Related docs:**
+  - [decisions/0002-portfolio-ownership-and-shared-studio.md](decisions/0002-portfolio-ownership-and-shared-studio.md): what the portfolio owns and how the personal tools will be shared (#319)
   - [release-flow.md](release-flow.md) and [staging-deployment.md](staging-deployment.md): code promotion
   - [cloudflare-deployment.md](cloudflare-deployment.md): hosting
   - [ui-development-workflow.md](ui-development-workflow.md): UI layers
