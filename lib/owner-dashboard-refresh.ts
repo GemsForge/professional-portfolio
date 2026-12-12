@@ -252,6 +252,9 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     }
   } else {
     updates.cloudflare = await attempt(() => loadCloudflare(fetcher, budget, env, config, now));
+    // Time Log switched off or never set (#304): clear its status so the Device sync line reads
+    // "Not set up" instead of keeping the last Time Log reading, which would turn "behind" forever.
+    if (!config.status.timeLogSheetId) updates.timeLog = { value: null };
     // Hosted projects (#300): every Worker and Pages project per account, joined with this tick's site checks.
     const checked = "value" in updates.cloudflare ? (updates.cloudflare.value as { sites: { hostname: string; worker: string; up: boolean; errors: number | null; deployedAt?: string | null }[] }).sites : [];
     const accounts = [...config.projects.map((row) => row.CloudflareAccountId), env.CLOUDFLARE_ACCOUNT_ID ?? ""].filter(Boolean);

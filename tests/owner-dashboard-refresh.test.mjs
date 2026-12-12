@@ -477,13 +477,20 @@ test('#304: a blank TimeLogSheetId switches the Time Log off; a missing row keep
 
 test('#304: after the Time Log is switched off, the Cloudflare tick no longer reads it and the GitHub tick estimates from commits', async () => {
   const TIMELOG = 'timelog-sheet-0000000000';
-  const env = envWith({ [CONFIG_KEY]: { ...config, status: { goalsSource: '', goalsBoard: '', timeLogSheetId: TIMELOG } } }, google);
+  // A Time Log reading saved while the ID was set: two weeks old, so it would show "Over a week behind".
+  const oldLog = { value: { lastBlocks: '2026-11-20', lastManual: '', lastLogged: '2026-11-20', weeklyNote: '', sheetUrl: '', lastCommitDay: '2026-11-20' }, updatedAt: '2026-11-21T00:00:00.000Z', error: null };
+  const env = envWith({
+    [CONFIG_KEY]: { ...config, status: { goalsSource: '', goalsBoard: '', timeLogSheetId: TIMELOG } },
+    [SNAPSHOT_KEY]: { refreshedAt: '2026-11-21T00:00:00.000Z', sections: { timeLog: oldLog } },
+  }, google);
   const tabs = { ...sheetTabs, Settings: [...sheetTabs.Settings, ['TimeLogSheetId']] };
   // The Cloudflare tick reads the Settings tab first, then the Time Log only when an ID is set.
   const cloud = googleUpstream({ tabs });
-  await run('cloudflare', env, cloud.fetcher);
+  const result = await run('cloudflare', env, cloud.fetcher);
   assert.equal(env.BUCKET.json(CONFIG_KEY).status.timeLogSheetId, '', 'the blank value is saved');
   assert.equal(cloud.calls.filter((call) => call.url.includes(TIMELOG)).length, 0, 'the old Time Log is not read');
+  assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.timeLog, { value: null, updatedAt: NOW.toISOString(), error: null }, 'the old reading is cleared, so the line reads "Not set up"');
+  assert.equal(result.errors.timeLog, undefined, 'switching off is not reported as a refresh problem');
   const repoCalls = [];
   await run('github', env, async (url) => { repoCalls.push(url); return Response.json([]); });
   assert.ok(repoCalls.some((url) => /\/commits\?since=/.test(url)), 'dev time comes from commit estimates');

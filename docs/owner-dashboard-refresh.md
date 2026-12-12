@@ -218,7 +218,11 @@ Settings tab keys (all optional):
   (`44e4b010-fc9d-4cd0-870f-469f0b92afde`).
 - `GoalsBoardLink`: the board the panel footer links to.
 - `TimeLogSheetId`: the "GemsForge Time Log" Sheet ID (the part of its URL
-  after `/d/`). Without it, dev time is estimated from commits.
+  after `/d/`). Without it, dev time is estimated from commits. To switch the
+  Time Log off, keep the `TimeLogSheetId` row and clear its value: the next
+  Cloudflare tick clears the saved ID, Hours per project goes back to commit
+  estimates on the GitHub tick, and the Time Log line in Device ↔ cloud sync
+  reads "Not set up". Deleting the row instead keeps the last saved ID (#304).
 
 **Goals.** Every goal with Status "In progress" is shown, with no cap. For
 each one the panel shows its name, Scope, a progress bar, Next step and the

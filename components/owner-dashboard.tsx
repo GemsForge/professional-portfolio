@@ -146,7 +146,8 @@ function HostCell({ host, platform, kind }: { host: string; platform: string; ki
  * with uncommitted, unpushed or behind work, each sync client's pending and
  * failed files, and (cloud-side, from the Google tick) whether the GemsForge Time Log
  * is behind. Repositories are listed only when they need attention. A Mac report
- * over an hour old is stale.
+ * over an hour old is stale. A Time Log section saved empty without an error means
+ * no `TimeLogSheetId` is set (#304) and reads "Not set up".
  */
 function DeviceSyncPanel({ part, timeLog, now }: { part: Section; timeLog: Section; now: Date }) {
   const report = part.value as DeviceReport | null;
@@ -168,7 +169,7 @@ function DeviceSyncPanel({ part, timeLog, now }: { part: Section; timeLog: Secti
       <div className="dash-timelog">
         <span className="dash-item-title">{log?.sheetUrl ? <a href={log.sheetUrl} target="_blank" rel="noopener noreferrer">GemsForge Time Log<span className="visually-hidden"> (opens in a new tab)</span></a> : "GemsForge Time Log"}</span>
         <span className="dash-meta">
-          {log ? <Hint text={log.lastLogged ? `Last logged ${dateText(log.lastLogged)}${log.lastCommitDay ? `; last commit ${dateText(log.lastCommitDay)}` : ""}. Amber when older than the last commit or 2 days; red after 7 days.` : "Nothing logged yet in Blocks or Manual log."} className={`dash-tag dash-status-${logTone === "bad" ? "blocked" : logTone === "warn" ? "active" : "other"}`}>{logTone === "ok" ? "Up to date" : logTone === "bad" ? "Over a week behind" : "Behind"}</Hint> : <span className="dash-tag dash-status-other">{timeLog.error ? "Unavailable" : "Not read yet"}</span>}
+          {log ? <Hint text={log.lastLogged ? `Last logged ${dateText(log.lastLogged)}${log.lastCommitDay ? `; last commit ${dateText(log.lastCommitDay)}` : ""}. Amber when older than the last commit or 2 days; red after 7 days.` : "Nothing logged yet in Blocks or Manual log."} className={`dash-tag dash-status-${logTone === "bad" ? "blocked" : logTone === "warn" ? "active" : "other"}`}>{logTone === "ok" ? "Up to date" : logTone === "bad" ? "Over a week behind" : "Behind"}</Hint> : <span className="dash-tag dash-status-other">{timeLog.error ? "Unavailable" : timeLog.updatedAt ? "Not set up" : "Not read yet"}</span>}
           {log ? <span className="dash-muted">Last logged {log.lastLogged ? dateText(log.lastLogged) : "never"}{log.lastCommitDay ? ` · last commit ${dateText(log.lastCommitDay)}` : ""}{log.weeklyNote ? ` · Weekly: ${log.weeklyNote}` : ""}</span> : null}
         </span>
       </div>

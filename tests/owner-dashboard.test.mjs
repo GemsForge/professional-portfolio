@@ -359,6 +359,12 @@ test('#298: on desktops the dashboard fits one screen, each column scrolling on 
   assert.match(component, /dash-hours-cols/, 'Hours per project has the 8-week chart');
 });
 
+test('#304: a Time Log section saved empty reads "Not set up" in Device sync, not "Not read yet"', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  assert.match(component, /\{timeLog\.error \? "Unavailable" : timeLog\.updatedAt \? "Not set up" : "Not read yet"\}/);
+  assert.match(component, /const issues = [^;]*\(logTone && logTone !== "ok" \? 1 : 0\)/, 'no reading, no tone, so the chip does not count it');
+});
+
 test('#304: the fit-to-screen resize listener is added once and removed on unmount', async () => {
   const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
   assert.equal(component.match(/addEventListener\("resize"/g)?.length, 1, 'one resize listener');
