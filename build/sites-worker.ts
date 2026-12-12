@@ -110,7 +110,8 @@ const site = {
     }
     // The Studio theme's name only, read-only, for the Dev Wiki (#308); writes stay on the owner API below.
     if(url.pathname === PUBLIC_SITE_THEME_API) {
-      return publicSiteThemeRequest(request,env).catch(()=>Response.json({theme:'forest'},{headers:{'Cache-Control':'no-store'}}));
+      // publicSiteThemeRequest falls back to the default theme itself, so it needs no catch here.
+      return publicSiteThemeRequest(request,env);
     }
     // Owner-only Studio theme (#238); public pages never read it.
     if(url.pathname === STUDIO_THEME_API) {

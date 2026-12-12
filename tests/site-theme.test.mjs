@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { DEFAULT_SITE_THEME, SITE_THEMES, SITE_THEME_IDS, STUDIO_THEME_API, contrastRatio, renderSiteThemeCss, siteTheme, validateSiteThemeContent } from '../lib/site-theme.ts';
-import { PUBLIC_SITE_THEME_API, publicSiteThemeRequest, savedStudioTheme, studioThemeRequest } from '../lib/studio-theme-server.ts';
+import { PUBLIC_SITE_THEME_API, allowedSiteThemeOrigins, publicSiteThemeRequest, savedStudioTheme, studioThemeRequest } from '../lib/studio-theme-server.ts';
 import { isStudioAppRoute } from '../lib/studio-routes.ts';
 import { AVAILABLE_STUDIO_TOOLS } from '../lib/studio-tools.ts';
 
@@ -147,7 +147,7 @@ test('the public site-theme endpoint shares only the theme name, with CORS for D
   const wiki = 'https://wiki.example.test';
   const read = (env, origin, method = 'GET') => publicSiteThemeRequest(new Request(site + PUBLIC_SITE_THEME_API, { method, headers: origin ? { Origin: origin } : {} }), env);
   const bucket = new Bucket();
-  const env = { BUCKET: bucket, DEV_WIKI_ORIGINS: ` ${wiki} , https://other.example.test` };
+  const env = { BUCKET: bucket, DEV_WIKI_ORIGINS: ` ${wiki}/ , https://other.example.test/path, not a url, ftp://files.example.test` };
 
   let response = await read(env, wiki);
   assert.deepEqual(await response.json(), { theme: DEFAULT_SITE_THEME });
@@ -158,6 +158,8 @@ test('the public site-theme endpoint shares only the theme name, with CORS for D
   response = await read(env, 'http://localhost:5174');
   assert.deepEqual(await response.json(), { theme: 'ocean' }, 'no saved time or other record fields');
   assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'http://localhost:5174');
+
+  assert.deepEqual(allowedSiteThemeOrigins(env), ['http://localhost:5174', 'http://127.0.0.1:5174', wiki, 'https://other.example.test'], 'configured origins are normalized; a trailing slash or path still matches, and invalid entries are dropped');
 
   response = await read(env, 'https://evil.example.test');
   assert.equal(response.headers.get('Access-Control-Allow-Origin'), null);
@@ -174,4 +176,5 @@ test('the public site-theme endpoint shares only the theme name, with CORS for D
 
   const worker = await readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8');
   assert.match(worker, /if\(url\.pathname === PUBLIC_SITE_THEME_API\)/);
+  assert.doesNotMatch(worker, /theme:'forest'/, 'the worker uses the endpoint\'s own default, not a hard-coded theme');
 });
