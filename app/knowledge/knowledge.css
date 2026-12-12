@@ -92,10 +92,6 @@
 .library-management summary{cursor:pointer;font-weight:700;min-height:44px;padding:10px 0}
 .library-management summary:focus-visible{outline:3px solid var(--focus);outline-offset:4px}
 /* Let the embedded form use the same width and padding as its outer workspace panel. */
-.knowledge-uploader-embed.wrap{max-width:none;padding:0 0 20px}
-.knowledge-uploader-embed .library-management{border-top:0;padding:0 0 18px}
-.knowledge-uploader-embed .knowledge-form{max-width:720px}
-.knowledge-uploader-embed .knowledge-form button{min-height:48px}
 /* Give private documents a responsive reading surface without changing library cards. */
 .knowledge-reader{padding-top:32px;padding-bottom:64px}
 .knowledge-reader .library-location{gap:12px;align-items:center;margin-bottom:22px}

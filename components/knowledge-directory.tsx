@@ -7,7 +7,6 @@ import {
   useEffect,
   useMemo,
   useState,
-  type FormEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -291,56 +290,33 @@ function readerHref(resourceId: string, publicMode = false) {
     : `/admin/knowledge/read?id=${encodeURIComponent(resourceId)}`;
 }
 
-/** Formats the stored creation time for the owner's reference tools. */
-function formatCreatedAt(createdAt: string) {
-  const date = new Date(createdAt);
-  return Number.isNaN(date.getTime())
-    ? "Date unavailable"
-    : new Intl.DateTimeFormat(undefined, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }).format(date);
-}
-
 /**
  * Renders the existing directory view for public read-only browsing and owner
  * management and backup export. Native anchors preserve route behavior; owner
  * routes and APIs enforce authorization independently of this presentation mode.
  *
- * Owner views (not `publicMode`, not `uploaderOnly`) render inside the
+ * Owner views (not `publicMode`) render inside the
  * GemsForge Studio frame (#235): the calling page wraps them in
  * `<StudioShell activeId="dev-wiki">`, which supplies the `main` landmark, and
  * this component lays the catalog out as panels (browse rail, handbooks,
  * shelves) or a module page as folders beside a module switcher, with the
  * library tools portalled into the studio top bar. Public views keep the site
  * header, hero and footer.
+ *
+ * Uploading new references happens in the Studio's Project assets "Dev Wiki
+ * uploader" step, the one upload surface since #285; the old embedded
+ * uploader-only mode of this component was removed.
  */
 export function KnowledgeDirectory({
   initialModule,
-  initialFolder,
   publicMode = false,
-  uploaderOnly = false,
 }: {
   /** Selects a dedicated module page; omit it to render the module index. */
   initialModule?: KnowledgeModule;
-  /** Optionally narrows a module page to one of its folders. */
-  initialFolder?: string;
   /** Loads public-safe metadata and omits every owner mutation or download action. */
   publicMode?: boolean;
-  /** Renders the owner-gated Wiki uploader and saved-reference table in Manage Project Assets. */
-  uploaderOnly?: boolean;
 }) {
   const [resources, setResources] = useState<KnowledgeResource[]>([]);
-  const [activeFolder] = useState<string | null>(
-    folders.some(
-      (folder) =>
-        folder.path === initialFolder &&
-        (!initialModule || folder.group === initialModule),
-    )
-      ? initialFolder!
-      : null,
-  );
-  const [search, setSearch] = useState("");
   const [handbookSearch, setHandbookSearch] = useState("");
   const [activeHandbookCategory, setActiveHandbookCategory] = useState<
     HandbookCategory | "all"
@@ -348,7 +324,6 @@ export function KnowledgeDirectory({
   const [message, setMessage] = useState("");
   const [isError, setIsError] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [isSubmitting, setIsSubmitting] = useState(false);
   // The studio top bar's actions slot (owner views); null until hydrated, so the tools render in place until then.
   const actionsSlot = useStudioActionsSlot();
 
@@ -370,29 +345,6 @@ export function KnowledgeDirectory({
     setResources(Array.isArray(data.resources) ? data.resources : []);
   }, [publicMode]);
 
-  // Keep the parent Manage Project Assets step sized to the embedded uploader content.
-  useEffect(() => {
-    if (!uploaderOnly || window.parent === window) return;
-
-    const reportHeight = () => {
-      window.parent.postMessage(
-        {
-          type: "knowledge-uploader-resize",
-          height: Math.ceil(document.documentElement.scrollHeight),
-        },
-        window.location.origin,
-      );
-    };
-    const observer = new ResizeObserver(reportHeight);
-    observer.observe(document.documentElement);
-    window.addEventListener("load", reportHeight);
-    reportHeight();
-
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("load", reportHeight);
-    };
-  }, [uploaderOnly]);
 
   useEffect(() => {
     async function fetchResources() {
@@ -412,7 +364,6 @@ export function KnowledgeDirectory({
     void fetchResources();
   }, [loadResources]);
 
-  const selectedFolder = folders.find((folder) => folder.path === activeFolder);
   const activeModule = sections.find((section) => section.id === initialModule);
   const moduleFolders = folders.filter(
     (folder, index) =>
@@ -420,27 +371,6 @@ export function KnowledgeDirectory({
       folders.findIndex((candidate) => candidate.path === folder.path) ===
         index,
   );
-  const moduleResources = initialModule
-    ? resources.filter((resource) =>
-        folders.some(
-          (folder) =>
-            folder.group === initialModule && folder.path === resource.folder,
-        ),
-      )
-    : [];
-  const folderResources = selectedFolder
-    ? resources.filter((resource) => resource.folder === selectedFolder.path)
-    : initialModule
-      ? moduleResources
-      : resources;
-  const visibleResources = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
-    return folderResources.filter((resource) =>
-      [resource.title, resource.folder, resource.filename].some((value) =>
-        value.toLocaleLowerCase().includes(query),
-      ),
-    );
-  }, [folderResources, search]);
   /** Applies the landing-page category and text filters without altering the source list. */
   const libraryHandbooks = useMemo(() => {
     return resources
@@ -484,231 +414,6 @@ export function KnowledgeDirectory({
             .includes(query)),
     );
   }, [activeHandbookCategory, handbookSearch, libraryHandbooks]);
-
-  async function addReference(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    setIsSubmitting(true);
-    setIsError(false);
-    setMessage("Adding reference…");
-    try {
-      const response = await fetch("/api/knowledge", {
-        method: "POST",
-        body: new FormData(form),
-        cache: "no-store",
-      });
-      const data = (await response.json()) as {
-        error?: string;
-        resource?: KnowledgeResource;
-      };
-      if (!response.ok)
-        throw new Error(data.error || "Could not save this reference.");
-      form.reset();
-      // Markdown opens in the reader right away, so only refresh the list when staying here.
-      if (data.resource?.contentType === "text/markdown") {
-        const target =
-          uploaderOnly && window.parent !== window ? window.parent : window;
-        target.location.assign(readerHref(data.resource.id, true));
-        return;
-      }
-      await loadResources();
-      setMessage("Reference added to your library.");
-    } catch (error) {
-      setIsError(true);
-      setMessage(
-        error instanceof Error
-          ? error.message
-          : "Could not save this reference.",
-      );
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
-
-  if (uploaderOnly) {
-    return (
-      <main id="main" className="wrap knowledge-page knowledge-uploader-embed">
-        <section
-          id="manage-references"
-          className="library-management"
-          aria-label="Add a document to the Developer Wiki">
-          <form className="knowledge-form" onSubmit={addReference}>
-            <label htmlFor="knowledge-title">Title</label>
-            <input
-              id="knowledge-title"
-              name="title"
-              type="text"
-              maxLength={160}
-              required
-              autoComplete="off"
-            />
-            <label htmlFor="knowledge-folder">Library folder</label>
-            <select
-              id="knowledge-folder"
-              name="folder"
-              required
-              defaultValue={selectedFolder?.path ?? ""}>
-              <option value="" disabled>
-                Select a folder
-              </option>
-              {moduleFolders.map((folder) => (
-                <option value={folder.path} key={folder.path}>
-                  {folder.label}
-                </option>
-              ))}
-            </select>
-            <label htmlFor="knowledge-file">Reference file</label>
-            <input
-              id="knowledge-file"
-              name="file"
-              type="file"
-              accept=".pdf,.docx,.md,.markdown,.txt,.html,.htm,.png,.jpg,.jpeg,.webp,.tif,.tiff,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain,text/html,image/png,image/jpeg,image/webp,image/tiff"
-              required
-            />
-            <button className="button" type="submit" disabled={isSubmitting}>
-              {isSubmitting ? "Adding…" : "Add to directory"}
-            </button>
-          </form>
-          <p
-            className="knowledge-message"
-            role={isError ? "alert" : "status"}
-            aria-live="polite">
-            {message}
-          </p>
-        </section>
-        <section
-          className="library-section uploader-reference-list"
-          aria-labelledby="uploader-references-heading">
-          <div className="directory-toolbar">
-            <div>
-              <h2 id="uploader-references-heading">Saved references</h2>
-              <p aria-live="polite">
-                {isLoading
-                  ? "Loading references…"
-                  : `Showing ${visibleResources.length} of ${folderResources.length} references.`}
-              </p>
-            </div>
-            <div className="directory-search">
-              <label htmlFor="knowledge-uploader-search">
-                Filter references
-              </label>
-              <input
-                id="knowledge-uploader-search"
-                type="search"
-                autoComplete="off"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-          </div>
-          {!isLoading && !visibleResources.length && !isError && (
-            <p className="note" role="status">
-              No saved references yet. Add one using the uploader above.
-            </p>
-          )}
-          {visibleResources.length > 0 && (
-            <div
-              className="knowledge-table-scroll"
-              tabIndex={0}
-              role="region"
-              aria-label="Saved reference documents table">
-              <table className="knowledge-resource-table">
-                <caption className="sr-only">
-                  Saved knowledge references
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">File name</th>
-                    <th scope="col">Type</th>
-                    <th scope="col">Area</th>
-                    <th scope="col">Date created</th>
-                    <th scope="col">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleResources.map((resource) => {
-                    const folder = folders.find(
-                      (entry) => entry.path === resource.folder,
-                    );
-                    return (
-                      <tr key={resource.id}>
-                        <th scope="row">
-                          <span>{resource.filename}</span>
-                          <small>{resource.title}</small>
-                        </th>
-                        <td>
-                          {resource.contentType
-                            .replace("text/", "")
-                            .replace("application/", "")}
-                        </td>
-                        <td>{folder?.label || resource.folder}</td>
-                        <td>
-                          <time dateTime={resource.createdAt}>
-                            {formatCreatedAt(resource.createdAt)}
-                          </time>
-                        </td>
-                        <td className="knowledge-table-actions">
-                          {(resource.contentType === "text/html" ||
-                            resource.contentType === "text/markdown") && (
-                            <a
-                              href={readerHref(resource.id, true)}
-                              target="_top">
-                              View
-                            </a>
-                          )}
-                          <a
-                            href={`/api/knowledge/${encodeURIComponent(resource.id)}`}>
-                            Download
-                          </a>
-                          <button
-                            className="link-button"
-                            type="button"
-                            disabled={isSubmitting}
-                            onClick={() => void deleteReference(resource)}>
-                            Remove
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      </main>
-    );
-  }
-
-  /** Removes one owner-selected reference from the private library and refreshes its listing. */
-  async function deleteReference(resource: KnowledgeResource) {
-    setIsSubmitting(true);
-    setIsError(false);
-    setMessage(`Removing ${resource.filename}…`);
-    try {
-      const response = await fetch(
-        `/api/knowledge/${encodeURIComponent(resource.id)}`,
-        {
-          method: "DELETE",
-          cache: "no-store",
-        },
-      );
-      const data = (await response.json()) as { error?: string };
-      if (!response.ok)
-        throw new Error(data.error || "Could not remove this reference.");
-      await loadResources();
-      setMessage(`${resource.filename} removed from your library.`);
-    } catch (error) {
-      setIsError(true);
-      setMessage(
-        error instanceof Error
-          ? error.message
-          : "Could not remove this reference.",
-      );
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
 
   const title = activeModule ? activeModule.title : "Developer Wiki";
   const lead = activeModule

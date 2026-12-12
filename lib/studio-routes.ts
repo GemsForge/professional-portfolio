@@ -44,7 +44,8 @@ export type StudioRoute =
 /**
  * React owner routes that exist under `app/admin/`. Keep in step with that
  * folder: a path not matched here is answered with a private 404.
- * `/admin/knowledge/<module>` covers the `[module]` route and `uploader`.
+ * `/admin/knowledge/<module>` covers the `[module]` route. `/admin/knowledge/uploader` is matched too, but
+ * `resolveStudioRoute` redirects it to the Studio's Wiki uploader step first (#285).
  */
 const STUDIO_APP_ROUTES: readonly RegExp[] = [
   /^\/admin$/,
@@ -70,9 +71,25 @@ export function isStudioPath(pathname: string): boolean {
  *   it lived at `/admin/`, keep working by redirecting to `/admin/assets/` with
  *   the same query.
  * - `/admin/assets/` is the asset manager (trailing slash, like other static pages).
+ * - `/admin/knowledge/uploader` redirects to the asset manager's Wiki uploader step (#285).
  * - Known React routes (`isStudioAppRoute`) have no trailing slash, matching
  *   the established `/admin/knowledge` routes; any other path is `notFound`.
  */
+/** Old standalone uploader URL (#285); it rendered the uploader without the Studio shell. */
+export const LEGACY_WIKI_UPLOADER_PATH = "/admin/knowledge/uploader";
+
+/**
+ * Where the legacy uploader URL now goes: the Wiki uploader step of the asset manager, inside the Studio
+ * shell. A `folder` query is kept, because that step preselects it (public/assets/manage-project-assets.js).
+ */
+export function wikiUploaderLocation(url: URL): string {
+  const target = new URL(ASSETS_MANAGER_PATH, url);
+  target.searchParams.set("step", "wiki-uploader");
+  const folder = url.searchParams.get("folder");
+  if (folder) target.searchParams.set("folder", folder);
+  return target.toString();
+}
+
 export function resolveStudioRoute(url: URL): StudioRoute {
   const { pathname, search, searchParams } = url;
   const at = (path: string) => new URL(path + search, url).toString();
@@ -81,6 +98,8 @@ export function resolveStudioRoute(url: URL): StudioRoute {
     if (pathname === STUDIO_HOME_PATH) return { kind: "app", returnTo: STUDIO_HOME_PATH };
     return { kind: "redirect", location: at(STUDIO_HOME_PATH) };
   }
+  // One uploader page (#285): the old direct URL opens the shelled Wiki uploader step.
+  if (pathname === LEGACY_WIKI_UPLOADER_PATH || pathname === `${LEGACY_WIKI_UPLOADER_PATH}/`) return { kind: "redirect", location: wikiUploaderLocation(url) };
   if (pathname === "/admin/assets") return { kind: "redirect", location: at(ASSETS_MANAGER_PATH) };
   if (pathname === ASSETS_MANAGER_PATH) return { kind: "assets", returnTo: ASSETS_MANAGER_PATH + search };
   if (pathname.endsWith("/")) {
