@@ -175,7 +175,7 @@ export function ContentBlock({ block }: { block: Block }): ReactNode {
           {block.items.map((item, index) =>
             item.kind === "card" ? (
               <article key={index} className={`schema-card ${item.className}`}>
-                <p className="schema-kicker"><RichText text={item.kicker} /></p>
+                <p className="eyebrow schema-kicker"><RichText text={item.kicker} /></p>
                 <h3><RichText text={item.title} /></h3>
                 <FactList facts={item.facts} />
                 {item.note ? <p><RichText text={item.note} /></p> : null}

@@ -492,7 +492,7 @@ export function KnowledgeDirectory({
           const cardContent = (
             <>
               <h3>{handbook.title}</h3>
-              <div className="handbook-kicker">
+              <div className="eyebrow handbook-kicker">
                 {handbook.categoryLabel}
               </div>
               <p>{handbook.description}</p>
