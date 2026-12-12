@@ -17,11 +17,11 @@ html:has(.studio-app){scroll-padding-top:72px}
 .studio-topbar a:focus-visible,.studio-topbar button:focus-visible{outline:3px solid var(--studio-gold);outline-offset:2px}
 .studio-topbar-brand{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:700;text-decoration:none}
 .studio-topbar-brand img{flex:none;border-radius:5px}
-.studio-crumbs ol{display:flex;align-items:center;gap:8px;margin:0;padding:0;list-style:none;color:var(--studio-on-muted);font-size:15px}
+/* Studio breadcrumb = the shared Breadcrumb on its band surface (#288; site.css .breadcrumb-on-band): 14px, 8px gaps, underlined links, muted separators and current page. */
+.studio-crumbs ol{display:flex;align-items:center;gap:8px;margin:0;padding:0;list-style:none;color:var(--studio-on-muted);font-size:14px;line-height:1.5}
 .studio-crumbs li+li::before{content:"/";margin-right:8px;color:var(--studio-on-muted)}
-.studio-crumbs a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none}
-.studio-crumbs a:hover{text-decoration:underline}
-.studio-crumbs [aria-current]{color:var(--studio-on);font-weight:700}
+.studio-crumbs a{display:inline-flex;align-items:center;min-height:44px;color:var(--studio-on);text-decoration:underline;text-underline-offset:3px}
+.studio-crumbs [aria-current]{color:var(--studio-on-muted)}
 /* Page actions portalled in by a tool (see STUDIO_ACTIONS_SLOT_ID); empty for most tools. */
 .studio-topbar-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;flex:1;min-width:0}
 .studio-topbar .sp-theme-toggle{color:var(--studio-on);border-color:rgba(201,216,197,.4)}
