@@ -183,7 +183,8 @@ test('the shape scale and Georgia headings come from shared variables (#280)', a
   assert.match(studio, /\.brand-image-field\{[^}]*border-radius:var\(--radius-card\)/, 'the brand-kit image box is a card');
   assert.match(css, /#post-dialog \.is-step-screenshot \.post-visual-stage\{[^}]*border-radius:calc\(var\(--radius-card\) - 6px\)/, 'the screenshot frame matches the image stage');
   for (const file of [studio, css]) assert.doesNotMatch(file, /\.(dash-week-button|brand-image-field)\{[^}]*border-radius:\d+px/);
-  for (const sel of ['\\.sp-button', '\\.inquiry-field input,\\.inquiry-field select,\\.inquiry-field textarea', '\\.creator-page \\.post-dialog']) {
+  // Inquiry fields take the control radius from the shared Field rule (#289).
+  for (const sel of ['\\.sp-button', ':where\\(\\.home-field,\\.inquiry-field[^)]*\\) :is\\([^{]*', '\\.creator-page \\.post-dialog']) {
     assert.match(css, new RegExp(`${sel}\\{[^}]*border-radius:var\\(--radius-(pill|ctl|card)\\)`), sel);
   }
 });
