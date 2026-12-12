@@ -94,24 +94,33 @@ function Hint({ text, className, children }: { text: string; className?: string;
 }
 
 /**
- * One panel: heading, a summary chip, an optional source link, then its list. A stale warning stays at the top;
+ * One panel: heading, a summary chip, then its list. A stale warning stays at the top;
  * the routine "updated" note sits in small text at the card's base.
+ * When the panel has a source, its title is the link (#339: the owner found separate "Open …" links
+ * distracting); `source.label` becomes the link's hidden description, and `source.sameTab` keeps
+ * in-site links such as the Messenger in the same tab.
  * `wide` spans both grid columns; `tall` keeps one column and spans two rows (#300).
  */
 function Panel({ id, title, summary, summaryTone, summaryHint, part, name, source, wide, tall, children }: {
   id: string; title: string; summary: string; summaryTone?: "warn" | "bad"; summaryHint?: string; part: Section; name: string;
-  source?: { href: string | null; label: string }; wide?: boolean; tall?: boolean; children: ReactNode;
+  source?: { href: string | null; label: string; sameTab?: boolean }; wide?: boolean; tall?: boolean; children: ReactNode;
 }) {
   const note = sectionNote(part, name);
   return (
     <section className={wide ? "dash-panel dash-wide" : tall ? "dash-panel dash-tall" : "dash-panel"} aria-labelledby={`${id}-heading`}>
       <div className="dash-panel-head">
-        <h2 id={`${id}-heading`}>{title}</h2>
+        <h2 id={`${id}-heading`}>
+          {source?.href ? (
+            <a className="dash-title-link" href={source.href} {...(source.sameTab ? {} : { target: "_blank", rel: "noopener noreferrer" })}>
+              {title}<span className="dash-title-arrow" aria-hidden="true">{source.sameTab ? "→" : "↗"}</span>
+              <span className="visually-hidden">: {source.label}{source.sameTab ? "" : " (opens in a new tab)"}</span>
+            </a>
+          ) : title}
+        </h2>
         {/* The hint explains a count; a chip saying "Not set up" or "Unavailable" needs none. */}
         {summaryHint && !part.error && part.value !== null ? <Hint text={summaryHint} className={summaryTone ? `dash-chip dash-chip-${summaryTone}` : "dash-chip"}>{summary}</Hint>
           : <span className={summaryTone ? `dash-chip dash-chip-${summaryTone}` : "dash-chip"}>{summary}</span>}
       </div>
-      {source?.href ? <a className="dash-source" href={source.href} target="_blank" rel="noopener noreferrer">{source.label}<span className="visually-hidden"> (opens in a new tab)</span></a> : null}
       {note.stale ? <p className="dash-note dash-note-stale" title={note.title}>{note.text}</p> : null}
       {children}
       {note.stale ? null : <p className="dash-note dash-updated" title={note.title}>{note.text}</p>}
@@ -496,7 +505,9 @@ export function OwnerDashboard() {
           <li key={kpi.id} className={`dash-kpi dash-kpi-${kpi.tone}`}>
             {/* Compact card: label and status chip share the top row so five cards fit one short row. */}
             <span className="dash-kpi-head">
-              <span className="dash-kpi-label">{kpi.label}</span>
+              {/* The whole card opens its source (#339): the label link stretches over the card; the task list stays clickable above it. */}
+              {kpi.sourceUrl ? <a className="dash-kpi-label dash-kpi-link" href={kpi.sourceUrl} target="_blank" rel="noopener noreferrer">{kpi.label}<span className="dash-title-arrow" aria-hidden="true">↗</span><span className="visually-hidden">: open in {kpi.sourceName} (opens in a new tab)</span></a>
+                : <span className="dash-kpi-label">{kpi.label}</span>}
               <span className={`dash-chip dash-chip-${kpi.chip.tone}`}>{kpi.chip.text}</span>
             </span>
             <strong className="dash-kpi-value">{kpi.hint && kpi.value !== null ? <Hint text={kpi.hint}>{kpi.value ?? "—"}</Hint> : kpi.value ?? "—"}</strong>
@@ -523,7 +534,6 @@ export function OwnerDashboard() {
                 ))}
               </details>
             ) : null}
-            {kpi.sourceUrl ? <a className="dash-source" href={kpi.sourceUrl} target="_blank" rel="noopener noreferrer">Open source<span className="visually-hidden"> for {kpi.label.toLowerCase()} (opens in a new tab)</span></a> : null}
           </li>
         ))}
       </ul>
@@ -561,7 +571,7 @@ export function OwnerDashboard() {
             </CappedList>
             {goals.value ? (
               <p className="dash-muted">
-                {safeUrl(field(goals.value, "sourceUrl")) ? <a className="dash-source" href={safeUrl(field(goals.value, "sourceUrl"))!} target="_blank" rel="noopener noreferrer">Goals up next: {num(field(goals.value, "nextCount")) ?? 0} · Goals blocked: {num(field(goals.value, "blockedCount")) ?? 0}<span className="visually-hidden"> on the goals board (opens in a new tab)</span></a> : null}
+                Up next: {num(field(goals.value, "nextCount")) ?? 0} · Blocked: {num(field(goals.value, "blockedCount")) ?? 0}
               </p>
             ) : null}
           </Panel>
@@ -658,7 +668,7 @@ export function OwnerDashboard() {
           {/* Hours per project (#300): this week and 30 days, from the Time Log Sheet or estimated from commits. It sits right above
               Recent progress and follows its project filter, so hours and the activity grid read together. */}
           <Panel id="dash-devtime" title="Hours per project" summaryHint="Hours this week (from Monday) from the Time Log Blocks tab, or estimated from commits when no Time Log is set." summary={summaryFor(devtime, num(field(devtime.value, "weekTotal")) === null ? "Hours unavailable" : `${num(field(devtime.value, "weekTotal"))} h this week`)} summaryTone={devtime.error ? "warn" : undefined}
-            part={devtime} name="Hours per project" source={{ href: safeUrl(field(devtime.value, "sourceUrl")), label: "Open source" }}>
+            part={devtime} name="Hours per project" source={{ href: safeUrl(field(devtime.value, "sourceUrl")), label: "Open where these hours come from" }}>
             {str(field(devtime.value, "source")) ? <p className="dash-muted">From {str(field(devtime.value, "source"))} · 30 days: {num(field(devtime.value, "monthTotal")) ?? "—"} h</p> : null}
             {current ? <p className="dash-muted">Recent progress is filtered to {current}{devRows.some((row) => str(row.name).toLowerCase() === current.toLowerCase()) ? "; its row is highlighted." : "; it has no hours logged."}</p> : null}
             {/* 8-week chart (#298): weekly totals, oldest first. Bars are decoration; each week's hours are in its text (visually hidden but the first and last labels). */}
@@ -739,8 +749,7 @@ export function OwnerDashboard() {
           <DeviceSyncPanel part={devicesData ?? { value: null, updatedAt: null, error: "Not set up" }} timeLog={section(snapshot, "timeLog")} now={now} />
           {/* Leads (#269): open Messenger conversations, read live with every load. */}
           <Panel id="dash-leads" title="Leads" summaryHint="Open Messenger conversations, read live from the inquiries database." summary={summaryFor(leads, leadsSummary(leads))} summaryTone={leads.error ? "warn" : num(field(leads.value, "newCount")) ? "warn" : undefined}
-            part={leads} name="Messenger">
-            <a className="dash-source" href={MESSENGER_URL}>Open the Messenger</a>
+            part={leads} name="Messenger" source={{ href: MESSENGER_URL, label: "open the Messenger", sameTab: true }}>
             {waitingSince ? <p className="dash-muted">Oldest unanswered message: {dateText(field(leads.value, "waitingSince"))}</p> : null}
             <ul className="dash-list">
               {leadRows.length ? leadRows.map((row, index) => (
