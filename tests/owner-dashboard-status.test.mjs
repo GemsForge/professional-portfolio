@@ -273,3 +273,24 @@ test('the device reporter runs git without a terminal prompt', async () => {
   assert.equal(CHILD_ENV.GIT_TERMINAL_PROMPT, '0');
   assert.match(CHILD_ENV.GIT_SSH_COMMAND, /BatchMode=yes/);
 });
+
+test('#298: dev time carries 8 Monday-start weeks, oldest first, for the Hours chart', async () => {
+  const { devTimeFromCommits, devTimeMondays, DEV_TIME_WEEKS } = await import('../lib/owner-dashboard-status.ts');
+  const mondays = devTimeMondays(NOW);
+  assert.equal(mondays.length, DEV_TIME_WEEKS);
+  assert.ok(mondays.every((day) => new Date(`${day}T12:00:00Z`).getUTCDay() === 1), 'every week starts on a Monday');
+  assert.deepEqual([...mondays].sort(), mondays, 'oldest first');
+  // Time Log: hours older than 30 days still count in their week, but not in the 30-day rows.
+  const old = new Date(Date.parse(`${mondays[1]}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  const log = devTimeFromLog([
+    { Date: old, 'Est. hours': '2', Project: 'Lantern' },
+    { Date: mondays[7], 'Est. hours': '1.5', Project: 'Lantern' },
+    { Date: mondays[7], 'Est. hours': '0.25', Project: 'Harbor' },
+  ], NOW, 'sheet-id-0000000000000000');
+  assert.deepEqual(log.weeks.map((row) => row.hours), [0, 2, 0, 0, 0, 0, 0, 1.75]);
+  assert.equal(log.monthTotal, 1.75, 'the 30-day total is unchanged by the longer chart window');
+  // Commits: each week is estimated per repository (60 min gap, 15 min lead-in), then added.
+  const at = (day, hour) => `${day}T${String(hour).padStart(2, '0')}:00:00Z`;
+  const value = devTimeFromCommits({ 'example-org/lantern': [at(mondays[7], 15), at(mondays[7], 15)], 'example-org/harbor': [at(mondays[6], 15)] }, NOW);
+  assert.deepEqual(value.weeks.slice(-2).map((row) => row.hours), [0.25, 0.25]);
+});

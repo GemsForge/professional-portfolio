@@ -462,6 +462,23 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .dash-grid>[aria-labelledby="dash-devtime-heading"],.dash-grid>[aria-labelledby="dash-recent-heading"]{grid-column:2}
 .dash-panel{display:grid;gap:8px;align-content:start;min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
 .dash-wide{grid-column:1/-1}
+/* Hours per project, 8-week chart (#298): columns are decoration; each week's hours are in visually hidden text. */
+.dash-hours-cols{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;width:100%;min-width:0;box-sizing:border-box;margin:2px 0 4px;padding:0;list-style:none}
+.dash-hours-cols li{display:grid;grid-template-rows:44px auto;gap:2px;min-width:0}
+.dash-hours-col{display:flex;align-items:flex-end;height:44px;border-radius:3px;background:var(--surface-3);overflow:hidden}
+.dash-hours-col span{display:block;width:100%;border-radius:3px 3px 0 0;background:var(--accent-text)}
+.dash-hours-label{min-width:0;font-size:11.5px;color:var(--muted);white-space:nowrap}
+.dash-hours-cols li:last-child .dash-hours-label{justify-self:end;direction:rtl;font-weight:600;color:var(--ink)}
+.dash .dash-panel .dash-hours-subhead{margin:0;font-family:inherit;font-size:12.5px;font-weight:600;letter-spacing:0;color:var(--muted)}
+/* Tooltip on hover or keyboard focus (#298): the week and its hours; edge bars anchor it inward so it stays in the panel. */
+.dash-hours-cols li{position:relative;border-radius:4px;outline-offset:2px}
+.dash-hours-cols li:focus-visible{outline:2px solid var(--accent-text)}
+.dash-hours-tip{position:absolute;bottom:calc(100% - 14px);left:50%;z-index:2;padding:3px 8px;border-radius:6px;background:var(--ink);color:var(--surface);font-size:12px;font-weight:600;white-space:nowrap;transform:translateX(-50%);opacity:0;pointer-events:none;transition:opacity .12s}
+.dash-hours-cols li:first-child .dash-hours-tip,.dash-hours-cols li:nth-child(2) .dash-hours-tip{left:0;transform:none}
+.dash-hours-cols li:last-child .dash-hours-tip,.dash-hours-cols li:nth-last-child(2) .dash-hours-tip{left:auto;right:0;transform:none}
+.dash-hours-cols li:is(:hover,:focus-visible) .dash-hours-tip{opacity:1}
+.dash-hours-cols li:is(:hover,:focus-visible) .dash-hours-col span{filter:brightness(1.25)}
+@media (prefers-reduced-motion:reduce){.dash-hours-tip{transition:none}}
 /* Dashboard side panel (#235): Site health and Work folders, sticky beside the main lists on wide screens. */
 .dash-aside{grid-area:inspector;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px);display:grid;gap:16px;align-content:start;min-width:0}
 .dash-aside .dash-folders{grid-template-columns:minmax(0,1fr)}
@@ -907,3 +924,25 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-timelog{display:grid;gap:2px;padding-bottom:6px;border-bottom:1px solid var(--line)}
 /* Value tooltips (#300): a help cursor shows the value has an explanation on hover. */
 .dash-kpi-value [title],.dash-chip[title],.dash-tag[title]{cursor:help}
+
+/* One screen (owner, 10 Dec 2026; #298). The script sets .dash-fit and --dash-fit-h on desktops: the layout takes the height
+   left under the summary cards, and the main and side columns each scroll inside themselves. */
+.dash-fit{height:var(--dash-fit-h);grid-template-rows:minmax(0,1fr);align-items:stretch}
+.dash-fit>.dash-grid,.dash-fit>.dash-aside{position:relative;top:auto;height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain;align-content:start;scrollbar-gutter:stable}
+
+.dash-fit>.dash-grid:focus-visible,.dash-fit>.dash-aside:focus-visible{outline:2px solid var(--accent-text);outline-offset:2px}
+/* Top bar: on desktops the refresh status stays on one line beside its button (full text in its title), so the bar never wraps. */
+@media (min-width:701px){
+  .ws-actions:has(.dash-status){flex-wrap:nowrap;min-width:0}
+  .dash-status{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .ws-actions:has(.dash-status) .ws-bar-button{flex:none}
+}
+/* Dashboard intro: title and lead share a line on desktops. */
+@media (min-width:1100px){
+  .studio-main .dash-intro{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:16px;padding-bottom:10px;margin-bottom:12px}
+  .studio-main .dash-intro h1{margin:0;font-size:26px}
+  .dash-intro .lead{font-size:14px}
+}
+/* Summary cards: the number and its detail share a row, so each card is a line shorter. */
+.dash .dash-kpi{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;row-gap:2px;align-items:baseline;align-content:start}
+.dash .dash-kpi>:not(.dash-kpi-value):not(.dash-kpi-detail){grid-column:1/-1}
