@@ -586,3 +586,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var
 .avatar-44{--avatar-size:44px;font-size:15px}
 .avatar-90{--avatar-size:90px;font-size:28px}
 .avatar-ring{box-shadow:0 0 0 2px var(--avatar-ring-gap,var(--surface)),0 0 0 4px var(--avatar-ring,var(--gold))}
+/* Visitor theme picker (#287): a quiet labelled select at the end of the footer row; theme.js or components/site-theme-picker.tsx adds it, so it never shows without JavaScript. */
+.site-theme-picker{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.site-theme-picker select{min-height:32px;padding:2px 28px 2px 10px;border:1px solid var(--line-strong);border-radius:var(--radius-ctl);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+.site-theme-picker select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}

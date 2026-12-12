@@ -1,10 +1,9 @@
 /**
  * Theme catalog (#238): named palettes for GemsForge Studio, chosen in
- * Studio → Settings. Today a theme colors the Studio only (`lib/studio-theme-server.ts`
- * stores the owner's choice and the worker adds its CSS to Studio pages);
- * visitors always see the built-in look. The palettes already define the
- * public site's tokens too, so extending a theme to the site later is a
- * worker change, not a new catalog.
+ * Studio → Settings (`lib/studio-theme-server.ts` stores the owner's choice
+ * and the worker adds its CSS to Studio pages). Visitors can try the same
+ * palettes from the footer picker (#287): their choice lives in their own
+ * browser, applies to public pages only, and Forest stays the default.
  *
  * Pure and isomorphic: the worker renders the CSS and the Settings page
  * repaints with the same function when the owner picks a theme.
@@ -198,14 +197,12 @@ function redesignTokens(mode: SiteThemeModePalette): string {
 }
 
 /**
- * CSS that applies a theme on top of the built stylesheets, or "" for the
- * default theme. Selectors mirror the stylesheets' own light, OS-dark and
- * chosen-dark rules with one extra `html` type selector, so they win
- * regardless of where the style sits in the page.
+ * The theme rules for one palette, scoped under `root` (a selector for the
+ * `<html>` element). Selectors mirror the stylesheets' own light, OS-dark and
+ * chosen-dark rules with the extra `root` selector, so they win regardless of
+ * where the style sits in the page.
  */
-export function renderSiteThemeCss(id: unknown): string {
-  const theme = siteTheme(id);
-  if (theme.id === DEFAULT_SITE_THEME) return "";
+function themeRules(theme: SiteTheme, root: string, includeStudio: boolean): string[] {
   const { light, dark, brand } = theme;
   // Site-wide band tokens (#281) so `.dark` bands, quote tiles and the story dialog follow the theme outside `body.rd` too.
   const siteBand = `--band:${theme.band};--on-band:${theme.onBand};--on-band-muted:${theme.onBandMuted};--gold:${theme.gold}`;
@@ -214,15 +211,68 @@ export function renderSiteThemeCss(id: unknown): string {
   // GemsForge Studio's top bar and nav (components/studio-nav.css) take the theme's band colors.
   const studio = `--studio-forest:${theme.band};--studio-forest-2:${brand.forest};--studio-on:${theme.onBand};--studio-on-muted:${theme.onBandMuted};--studio-gold:${theme.gold}`;
   return [
-    `html :is(.studio-nav,.studio-page){${studio}}`,
-    `html:root{${siteTokens(light)};--forest:${brand.forest};--green:${brand.green};--mint:${brand.mint};${siteBand}}`,
-    `html body.rd{${redesignTokens(light)};${band}}`,
-    `@media (prefers-color-scheme:dark){html:root:not([data-theme="light"]){${darkSite}}html:root:not([data-theme="light"]) body.rd{${redesignTokens(dark)}}}`,
-    `html:root[data-theme="dark"]{${darkSite}}`,
-    `html:root[data-theme="dark"] body.rd{${redesignTokens(dark)}}`,
-  ].join("\n");
+    ...(includeStudio ? [`${root} :is(.studio-nav,.studio-page){${studio}}`] : []),
+    `${root}:root{${siteTokens(light)};--forest:${brand.forest};--green:${brand.green};--mint:${brand.mint};${siteBand}}`,
+    `${root} body.rd{${redesignTokens(light)};${band}}`,
+    `@media (prefers-color-scheme:dark){${root}:root:not([data-theme="light"]){${darkSite}}${root}:root:not([data-theme="light"]) body.rd{${redesignTokens(dark)}}}`,
+    `${root}:root[data-theme="dark"]{${darkSite}}`,
+    `${root}:root[data-theme="dark"] body.rd{${redesignTokens(dark)}}`,
+  ];
 }
 
+/**
+ * CSS that applies the owner's Studio theme on top of the built stylesheets,
+ * or "" for the default theme. The worker adds it to Studio pages only.
+ */
+export function renderSiteThemeCss(id: unknown): string {
+  const theme = siteTheme(id);
+  if (theme.id === DEFAULT_SITE_THEME) return "";
+  return themeRules(theme, "html", true).join("\n");
+}
+
+/**
+ * Visitor theme picker (#287): the browser storage key that remembers a
+ * visitor's footer choice. Separate from `gf-theme` (light/dark), so the two
+ * choices combine. Read before first paint by `static-source/assets/theme.js`
+ * and the boot script in `app/layout.tsx`.
+ */
+export const VISITOR_THEME_STORAGE_KEY = "gf-site-theme";
+
+/**
+ * Attribute the boot scripts set on `<html>` for a visitor's non-default theme
+ * (`data-visitor-theme="ocean"`). It is distinct from the worker's
+ * `data-site-theme` on Studio pages, and the boot scripts never set it under
+ * `/admin`, so Studio pages always keep the owner's Studio theme.
+ */
+export const VISITOR_THEME_ATTRIBUTE = "data-visitor-theme";
+
+/** Path prefix of the owner Studio, where the visitor theme never applies. */
+export const STUDIO_PATH_PREFIX = "/admin";
+
+/**
+ * The visitor theme stylesheet (#287), generated into
+ * `static-source/assets/site-themes.css` by `scripts/prepare-pages.mjs`: every
+ * non-default theme's rules scoped under `html[data-visitor-theme="<id>"]`.
+ * Forest emits nothing, so without a saved choice (or without JavaScript) the
+ * built Forest look is untouched.
+ */
+export function renderVisitorThemesCss(): string {
+  const header = "/* Generated from lib/site-theme.ts by scripts/prepare-pages.mjs (#287). Do not edit by hand. */";
+  const rules = SITE_THEMES.filter((theme) => theme.id !== DEFAULT_SITE_THEME)
+    .flatMap((theme) => themeRules(theme, `html[${VISITOR_THEME_ATTRIBUTE}="${theme.id}"]`, false));
+  return `${header}\n${rules.join("\n")}\n`;
+}
+
+/**
+ * Pre-paint boot script for React pages (`app/layout.tsx`): applies a stored
+ * light/dark choice and, outside the Studio, a stored visitor theme. Unknown
+ * or tampered values are ignored (Forest), and storage errors are caught.
+ * `static-source/assets/theme.js` does the same for static pages.
+ */
+export function renderThemeBootScript(): string {
+  const ids = JSON.stringify(SITE_THEME_IDS.filter((id) => id !== DEFAULT_SITE_THEME));
+  return `try{var d=document.documentElement,t=localStorage.getItem("gf-theme");if(t==="light"||t==="dark")d.dataset.theme=t;var s=localStorage.getItem(${JSON.stringify(VISITOR_THEME_STORAGE_KEY)});if(${ids}.indexOf(s)>-1&&location.pathname.indexOf(${JSON.stringify(STUDIO_PATH_PREFIX)})!==0)d.setAttribute(${JSON.stringify(VISITOR_THEME_ATTRIBUTE)},s)}catch(e){}`;
+}
 
 /** WCAG relative luminance of a `#rrggbb` color. */
 function luminance(hex: string): number {
