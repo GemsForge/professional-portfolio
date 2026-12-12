@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
-  OWNER_DASHBOARD_API, ageText, siteHealthSummary, dateText, freshness, friendlyError, kpiCards, nextUpRows, projectFilters, recentActivity,
+  OWNER_DASHBOARD_API, ageText, cronLines, siteHealthSummary, dateText, freshness, friendlyError, kpiCards, nextUpRows, projectFilters, recentActivity,
   activityGrid, leadsSection, leadsSummary, requestsText, weekTrend,
   mailProblem, refreshStatus, safeUrl, section, sectionNote, todayItems, validateSnapshot,
 } from '../lib/owner-dashboard.ts';
@@ -380,4 +380,49 @@ test('#298: each week of the Hours chart shows its hours on hover and keyboard f
   assert.match(component, /className="dash-hours-tip" aria-hidden="true">Week of \{dateText\(row\.week\)\}: \{row\.hours\} h</);
   assert.match(component, /Total hours per week · last \{devWeeks\.length\} weeks/, 'a visible caption says what the bars are');
   assert.match(css, /\.dash-hours-cols li:is\(:hover,:focus-visible\) \.dash-hours-tip\{opacity:1\}/);
+});
+
+test('#336 Site health: cron status lines, red at the limit', () => {
+  const cloud = (crons) => ({ value: { crons }, updatedAt: null, error: null });
+  const worker = (name, count) => ({ name, crons: Array.from({ length: count }, () => '* * * * *') });
+  assert.deepEqual(cronLines(cloud([{ label: 'A', used: 3, limit: 5, pending: 0, workers: [worker('site', 2), worker('api', 1)], note: null }])),
+    [{ label: 'A', text: 'Crons 3 of 5', tone: '', detail: 'site: 2 · api: 1' }]);
+  assert.equal(cronLines(cloud([{ label: 'A', used: 5, limit: 5, pending: 0, workers: [], note: null }]))[0].tone, 'bad', 'at the limit');
+  assert.equal(cronLines(cloud([{ label: 'A', used: 6, limit: 5, pending: 0, workers: [], note: null }]))[0].tone, 'bad', 'over the limit');
+  assert.deepEqual(cronLines(cloud([{ label: 'A', used: 2, limit: 5, pending: 3, workers: [worker('site', 2)], note: null }]))[0],
+    { label: 'A', text: 'Crons 2+ of 5', tone: '', detail: 'site: 2 · 3 Workers not read yet' });
+  assert.deepEqual(cronLines(cloud([{ label: 'A', used: null, limit: 5, pending: 0, workers: [], note: 'Cron usage unavailable' }]))[0],
+    { label: 'A', text: 'Cron usage unavailable', tone: 'quiet', detail: '' });
+  assert.deepEqual(cronLines(cloud([{ label: 'A', used: 0, limit: 5, pending: 0, workers: [], note: null }]))[0].detail, 'No Cron Triggers');
+  assert.deepEqual(cronLines({ value: { sites: [] }, updatedAt: null, error: null }), [], 'snapshots from before #336 show no cron line');
+});
+
+test('#336 Site health: sites rotate in an accessible carousel, with no controls for one site', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  const carousel = component.slice(component.indexOf('function SiteCarousel'), component.indexOf('/** Title that links out'));
+  assert.match(carousel, /aria-roledescription="carousel"/);
+  assert.match(carousel, /role="group" aria-roledescription="slide" aria-label=\{`Site \$\{current \+ 1\} of \$\{count\}`\}/, 'each slide is announced as "Site n of N"');
+  assert.match(carousel, /if \(count === 1\) return <ul className="dash-list">\{slides\[0\]\.content\}<\/ul>;/, 'one site: no controls');
+  assert.match(carousel, /aria-label="Previous site"[\s\S]*aria-label="Next site"[\s\S]*\{playing \? "Pause" : "Play"\}/, 'previous, next and a visible pause on one row');
+  assert.match(carousel, /aria-label=\{`Show site \$\{at \+ 1\} of \$\{count\}: \$\{item\.label\}`\}/, 'dot controls');
+  assert.match(carousel, /event\.key === "ArrowLeft"[\s\S]*event\.key === "ArrowRight"/, 'arrow keys');
+  assert.match(carousel, /choice === "auto" && !reduced/, 'no autoplay under reduced motion');
+  assert.match(carousel, /if \(!playing \|\| hovered \|\| count < 2\) return;/, 'hover pauses autoplay');
+  assert.match(carousel, /:focus-visible"\)\) setChoice\("pause"\)/, 'keyboard focus stops autoplay');
+  assert.match(carousel, /aria-live=\{playing \? "off" : "polite"\}/);
+  assert.doesNotMatch(carousel, /aria-pressed/, 'Pause and Play change their label, so no aria-pressed');
+  assert.doesNotMatch(carousel, /aria-roledescription="slide"[^>]*key=/, 'the slide is not remounted, so focus on its link survives');
+  const panel = component.slice(component.indexOf('id="dash-sites"'), component.indexOf('id="dash-folders"'));
+  assert.match(panel, /<SiteCarousel slides=/);
+  assert.match(panel, /siteHealthSummary\(cloud\)/, 'the summary count stays');
+  assert.match(panel, /<details className="dash-crons">\s*<summary>\s*<span className="dash-crons-label">Cron Triggers<\/span>/, 'a labelled Cron Triggers group, with the per-Worker breakdown behind a disclosure');
+  const hook = await readFile(new URL('../hooks/use-reduced-motion.ts', import.meta.url), 'utf8');
+  assert.match(hook, /useSyncExternalStore\(subscribe, \(\) => window\.matchMedia\(QUERY\)\.matches, \(\) => true\)/, 'the server render assumes reduced motion');
+});
+
+test('#336 Site health: a site without an error count keeps its monitoring note, and an unread account says why', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  const panel = component.slice(component.indexOf('id="dash-sites"'), component.indexOf('id="dash-folders"'));
+  assert.match(panel, /monitoring && monitoring !== "Worker analytics" \? monitoring : "Errors unavailable"/, 'a setup gap such as "Cloudflare account mapping needed" stays visible');
+  assert.match(panel, /\{line\.detail \|\| line\.text\}/, 'an account with no Worker detail repeats its status instead of an empty line');
 });

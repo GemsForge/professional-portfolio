@@ -13,7 +13,7 @@
  * the Goals section; it never fails the read.
  */
 import { dayKey } from "./owner-dashboard.ts";
-import { Budget, BudgetExceeded, githubToken, notionText, pick, type Fetcher, type SourceEnv } from "./owner-dashboard-sources.ts";
+import { Budget, BudgetExceeded, githubToken, notionText, pick, type Fetcher, type SourceEnv, type WorkerScriptRef } from "./owner-dashboard-sources.ts";
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -434,15 +434,21 @@ export const hostedKind = (name: string): "UI" | "API" => (/(^|[-_.])api($|[-_.]
  * per account) and joins the site checks the same tick already made, so a
  * mapped project shows its 24-hour errors and up or down. Unmapped projects
  * show no errors or status rather than a guessed one.
+ *
+ * `scripts` (#336), when given, receives each listed account's Worker names
+ * and `modified_on`, so the cron count reuses this list instead of reading it again.
  */
-export async function loadHosted(fetcher: Fetcher, budget: Budget, env: SourceEnv, accounts: string[], sites: { hostname: string; worker: string; up: boolean; errors: number | null; deployedAt?: string | null }[], external: { ProductionHostname: string; CloudflareWorker: string; HostProvider: string }[] = []) {
+export async function loadHosted(fetcher: Fetcher, budget: Budget, env: SourceEnv, accounts: string[], sites: { hostname: string; worker: string; up: boolean; errors: number | null; deployedAt?: string | null }[], external: { ProductionHostname: string; CloudflareWorker: string; HostProvider: string }[] = [], scripts?: Map<string, WorkerScriptRef[]>) {
   if (!accounts.length) throw new Error("Map a Cloudflare account in the Projects tab or set CLOUDFLARE_ACCOUNT_ID.");
   const rows: HostedRow[] = [];
   for (const account of new Set(accounts)) {
     const base = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}`;
-    const scripts = await request(fetcher, budget, `${base}/workers/scripts`, env.CLOUDFLARE_TOKEN);
-    for (const script of (pick(scripts, "result") as Record<string, unknown>[] | undefined) ?? []) {
+    const listed = await request(fetcher, budget, `${base}/workers/scripts`, env.CLOUDFLARE_TOKEN);
+    const refs: WorkerScriptRef[] = [];
+    scripts?.set(account, refs);
+    for (const script of (pick(listed, "result") as Record<string, unknown>[] | undefined) ?? []) {
       const name = String(script.id ?? "");
+      refs.push({ name, modifiedOn: typeof script.modified_on === "string" ? script.modified_on : "" });
       const site = sites.find((item) => item.worker === name);
       rows.push({ name, platform: "Worker", kind: hostedKind(name), url: site ? `https://${site.hostname}` : "", deployedAt: site?.deployedAt ?? (typeof script.modified_on === "string" ? script.modified_on : null), errors: site?.errors ?? null, up: site ? site.up : null, host: "cloudflare" });
     }

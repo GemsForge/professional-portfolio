@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY } from '../lib/owner-dashboard-keys.ts';
-import { groupForTime, refreshGroup, REFRESH_CRON } from '../lib/owner-dashboard-refresh.ts';
-import { Budget, validateConfig, githubToken } from '../lib/owner-dashboard-sources.ts';
+import { cronAccounts, groupForTime, refreshGroup, REFRESH_CRON } from '../lib/owner-dashboard-refresh.ts';
+import { Budget, validateConfig, githubToken, loadCronUsage, CRON_MAX_AGE_MS, CRON_UNAVAILABLE, WORKERS_FREE_CRON_LIMIT } from '../lib/owner-dashboard-sources.ts';
 import { ownerDashboardRequest, OWNER_DASHBOARD_REFRESH_API } from '../lib/owner-dashboard-server.ts';
 import { cronsFor, dashboardRefreshVarsFor, DASHBOARD_REFRESH_CRON } from '../scripts/deploy-target.mjs';
 import { GOOGLE_SCOPES, allDayStart, configFromTabs, findGmailLabel, labelKey, plainLabel, tabRows } from '../lib/owner-dashboard-google.ts';
@@ -116,6 +116,9 @@ function upstream(overrides = {}) {
       { number: 8, title: 'Write the pricing page', state: 'open', html_url: 'https://github.com/example-org/lantern/issues/8' },
       { number: 9, title: 'A pull request', state: 'open', pull_request: {}, html_url: 'https://github.com/example-org/lantern/pull/9' },
     ]);
+    // Cron Triggers (#336): lantern-site has two, lantern-api one.
+    if (url.endsWith('/workers/scripts/lantern-site/schedules')) return Response.json({ success: true, result: { schedules: [{ cron: '*/5 * * * *' }, { cron: '0 8 * * *' }] } });
+    if (url.endsWith('/workers/scripts/lantern-api/schedules')) return Response.json({ success: true, result: { schedules: [{ cron: '0 * * * *' }] } });
     if (url.endsWith('/workers/scripts')) return Response.json({ success: true, result: [{ id: 'lantern-site', modified_on: '2026-12-01T00:00:00Z' }, { id: 'lantern-api', modified_on: '2026-12-02T00:00:00Z' }] });
     if (url.endsWith('/pages/projects')) return Response.json({ success: true, result: [{ name: 'harbor-docs', subdomain: 'harbor-docs.pages.dev', domains: ['harbor-docs.pages.dev', 'docs.example-harbor.test'], latest_deployment: { created_on: '2026-12-03T00:00:00Z' } }] });
     if (url.startsWith('https://www.googleapis.com/drive/v3/files') && url.includes('modifiedByMeTime')) return Response.json({ files: [{ name: 'Proposal draft', webViewLink: 'https://docs.google.com/document/d/x', modifiedByMeTime: '2026-12-06T12:00:00Z' }, { name: 'Shared to me', webViewLink: 'https://docs.google.com/document/d/y' }] });
@@ -257,6 +260,107 @@ test('Cloudflare: uptime, deployments and 24-hour errors per site', async () => 
   assert.deepEqual([legacy.up, legacy.httpStatus, legacy.errors, legacy.monitoring], [false, 503, null, 'Uptime check only']);
   assert.equal(JSON.stringify(value).includes('acct-a'), false, 'account IDs never reach the snapshot');
   assert.ok(env.BUCKET.json(SNAPSHOT_KEY).sections.activity.value.items.some((i) => i.title === 'Deployed www.example-lantern.test' && i.project === 'www.example-lantern.test'));
+});
+
+/* ---------- Cron usage (#336) ---------- */
+
+/** Fake schedules API: `crons` maps `account/worker` to its cron list, or to an HTTP status to fail with. */
+function schedulesUpstream(crons) {
+  const calls = [];
+  const fetcher = async (url) => {
+    calls.push(url);
+    const match = url.match(/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/schedules$/);
+    const entry = match && crons[`${match[1]}/${match[2]}`];
+    if (typeof entry === 'number') return new Response('{}', { status: entry });
+    if (!entry) throw new Error(`unexpected request ${url}`);
+    return Response.json({ success: true, result: { schedules: entry.map((cron) => ({ cron })) } });
+  };
+  return { fetcher, calls };
+}
+const scriptMap = (entries) => new Map(Object.entries(entries).map(([account, names]) => [account, names.map((name) => ({ name, modifiedOn: '2026-12-01T00:00:00Z' }))]));
+const cronOptions = { now: NOW, limit: WORKERS_FREE_CRON_LIMIT };
+
+test('#336 cron usage: counts every Cron Trigger per account against the Workers Free limit', async () => {
+  const { fetcher } = schedulesUpstream({
+    'acct-a/one': ['*/5 * * * *'], 'acct-a/two': ['0 * * * *', '0 8 * * *'], 'acct-a/quiet': [],
+    'acct-b/w1': ['* * * * *'], 'acct-b/w2': ['*/2 * * * *'], 'acct-b/w3': ['0 0 * * *', '0 12 * * *'], 'acct-b/w4': ['0 6 * * 1'],
+  });
+  const accounts = [{ id: 'acct-a', label: 'www.example-lantern.test' }, { id: 'acct-b', label: 'Account 2' }];
+  const { usage, cache } = await loadCronUsage(fetcher, new Budget(), tokens, accounts, scriptMap({ 'acct-a': ['one', 'two', 'quiet'], 'acct-b': ['w1', 'w2', 'w3', 'w4'] }), {}, cronOptions);
+  assert.deepEqual(usage.map((row) => [row.label, row.used, row.limit, row.pending, row.note]), [['www.example-lantern.test', 3, 5, 0, null], ['Account 2', 5, 5, 0, null]]);
+  assert.deepEqual(usage[0].workers, [{ name: 'two', crons: ['0 * * * *', '0 8 * * *'] }, { name: 'one', crons: ['*/5 * * * *'] }], 'Workers without crons are left out, busiest first');
+  assert.deepEqual(Object.keys(cache['acct-a']), ['one', 'two', 'quiet'], 'every read is saved for the next tick');
+  assert.equal(JSON.stringify(usage).includes('acct-'), false, 'no account ID in the panel value');
+});
+
+test('#336 cron usage: a failed read shows "Cron usage unavailable" for that account only, or keeps the saved count', async () => {
+  const { fetcher } = schedulesUpstream({ 'acct-a/one': 403, 'acct-b/w1': ['* * * * *'] });
+  const accounts = [{ id: 'acct-a', label: 'A' }, { id: 'acct-b', label: 'B' }];
+  const scripts = scriptMap({ 'acct-a': ['one'], 'acct-b': ['w1'] });
+  const first = await loadCronUsage(fetcher, new Budget(), tokens, accounts, scripts, {}, cronOptions);
+  assert.deepEqual(first.usage.map((row) => [row.used, row.note]), [[null, CRON_UNAVAILABLE], [1, null]]);
+  // With an earlier good read saved, the failure keeps that count.
+  const saved = { 'acct-a': { one: { crons: ['0 * * * *'], modifiedOn: '2026-11-01T00:00:00Z', readAt: '2026-12-07T10:00:00Z' } } };
+  const second = await loadCronUsage(fetcher, new Budget(), tokens, accounts, scripts, saved, cronOptions);
+  assert.deepEqual(second.usage.map((row) => [row.used, row.note]), [[1, null], [1, null]]);
+  // An account whose script list could not be read is unavailable, and its saved reads are kept.
+  const unlisted = await loadCronUsage(fetcher, new Budget(), tokens, accounts, scriptMap({ 'acct-b': ['w1'] }), saved, cronOptions);
+  assert.deepEqual([unlisted.usage[0].used, unlisted.usage[0].note], [null, CRON_UNAVAILABLE]);
+  assert.deepEqual(unlisted.cache['acct-a'], saved['acct-a']);
+});
+
+test('#336 cron usage: reads only new, redeployed or hour-old Workers, within the run budget', async () => {
+  const { fetcher, calls } = schedulesUpstream({ 'acct-a/one': ['* * * * *'], 'acct-a/two': ['0 * * * *'], 'acct-a/three': [] });
+  const accounts = [{ id: 'acct-a', label: 'A' }];
+  const scripts = scriptMap({ 'acct-a': ['one', 'two', 'three'] });
+  const recent = new Date(NOW.getTime() - 60_000).toISOString();
+  const old = new Date(NOW.getTime() - CRON_MAX_AGE_MS - 60_000).toISOString();
+  const cache = { 'acct-a': {
+    one: { crons: ['* * * * *'], modifiedOn: '2026-12-01T00:00:00Z', readAt: recent },
+    two: { crons: [], modifiedOn: '2026-11-01T00:00:00Z', readAt: recent },
+    three: { crons: [], modifiedOn: '2026-12-01T00:00:00Z', readAt: old },
+  } };
+  const { usage } = await loadCronUsage(fetcher, new Budget(), tokens, accounts, scripts, cache, cronOptions);
+  assert.deepEqual(calls.map((url) => url.split('/').at(-2)).sort(), ['three', 'two'], 'the fresh read of "one" is reused');
+  assert.equal(usage[0].used, 2, 'the redeployed Worker\'s new cron is counted');
+  // With no budget left, nothing is read: unread Workers are pending and the count is a lower bound.
+  const spent = new Budget(); spent.used = spent.max;
+  const empty = await loadCronUsage(fetcher, spent, tokens, accounts, scripts, { 'acct-a': { one: cache['acct-a'].one } }, cronOptions);
+  assert.deepEqual([empty.usage[0].used, empty.usage[0].pending, empty.usage[0].note], [1, 2, null]);
+});
+
+test('#336 cron usage: the Cloudflare tick saves cron usage in Site health without account IDs; a limit setting raises it', async () => {
+  const env = envWith();
+  const result = await run('cloudflare', env, upstream().fetcher);
+  assert.equal(result.errors.cloudflare, undefined);
+  const value = env.BUCKET.json(SNAPSHOT_KEY).sections.cloudflare.value;
+  assert.deepEqual(value.crons, [{ label: 'www.example-lantern.test', used: 3, limit: 5, pending: 0, note: null, workers: [{ name: 'lantern-site', crons: ['*/5 * * * *', '0 8 * * *'] }, { name: 'lantern-api', crons: ['0 * * * *'] }] }]);
+  assert.deepEqual([value.hostedCount, value.errorCount, value.downCount], [2, 4, 1], 'the summary counts are unchanged');
+  assert.equal(JSON.stringify(env.BUCKET.json(SNAPSHOT_KEY)).includes('acct-a'), false, 'account IDs never reach the snapshot');
+  assert.ok(env.BUCKET.json(STATE_KEY).crons['acct-a']['lantern-site'], 'reads are cached in the Worker state');
+  // The next tick within the hour reuses the cache: no schedules requests.
+  const again = upstream();
+  await refreshGroup('cloudflare', env, { fetcher: again.fetcher, now: new Date(NOW.getTime() + 900_000) });
+  assert.equal(again.calls.filter((call) => call.url.endsWith('/schedules')).length, 0);
+  // A failing schedules read leaves the rest of Site health intact.
+  const failing = envWith();
+  const broken = await run('cloudflare', failing, upstream({ '/schedules': 403 }).fetcher);
+  assert.equal(broken.errors.cloudflare, undefined);
+  const brokenValue = failing.BUCKET.json(SNAPSHOT_KEY).sections.cloudflare.value;
+  assert.deepEqual([brokenValue.crons[0].used, brokenValue.crons[0].note, brokenValue.sites.length], [null, CRON_UNAVAILABLE, 2]);
+  // CronLimit in the Settings tab (a paid plan) raises the limit; a bad value falls back to 5.
+  assert.equal(validateConfig({ ...config, status: { cronLimit: '250' } }).config.status.cronLimit, 250);
+  assert.equal(validateConfig({ ...config, status: { cronLimit: 'lots' } }).config.status.cronLimit, 5);
+  assert.equal(validateConfig(config).config.status.cronLimit, 5);
+});
+
+test('#336 cron accounts are named by a mapped site, never by ID', () => {
+  const projects = [
+    { ...config.projects[0], CloudflareAccountId: 'acct-a' },
+    { ...config.projects[0], ProductionHostname: 'www.example-tax.test', CloudflareWorker: 'tax', CloudflareAccountId: 'acct-b' },
+    { ...config.projects[0], ProductionHostname: '', CloudflareWorker: '', CloudflareAccountId: 'acct-c' },
+  ];
+  assert.deepEqual(cronAccounts({ ...config, projects }, { CLOUDFLARE_ACCOUNT_ID: 'acct-d' }).map((row) => row.label), ['www.example-lantern.test', 'www.example-tax.test', 'Account 3', 'Default account']);
 });
 
 test('a revoked token marks only its own section stale and keeps the last good value', async () => {
