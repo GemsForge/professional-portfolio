@@ -98,7 +98,8 @@ function Hint({ text, className, children }: { text: string; className?: string;
  * the routine "updated" note sits in small text at the card's base.
  * When the panel has a source, its title is the link (#339: the owner found separate "Open …" links
  * distracting); `source.label` becomes the link's hidden description, and `source.sameTab` keeps
- * in-site links such as the Messenger in the same tab.
+ * in-site links such as the Messenger in the same tab. The panel's region is named by the title alone
+ * (`${id}-title`), so landmark lists don't repeat the link's description.
  * `wide` spans both grid columns; `tall` keeps one column and spans two rows (#300).
  */
 function Panel({ id, title, summary, summaryTone, summaryHint, part, name, source, wide, tall, children }: {
@@ -107,15 +108,15 @@ function Panel({ id, title, summary, summaryTone, summaryHint, part, name, sourc
 }) {
   const note = sectionNote(part, name);
   return (
-    <section className={wide ? "dash-panel dash-wide" : tall ? "dash-panel dash-tall" : "dash-panel"} aria-labelledby={`${id}-heading`}>
+    <section className={wide ? "dash-panel dash-wide" : tall ? "dash-panel dash-tall" : "dash-panel"} aria-labelledby={`${id}-title`}>
       <div className="dash-panel-head">
         <h2 id={`${id}-heading`}>
           {source?.href ? (
             <a className="dash-title-link" href={source.href} {...(source.sameTab ? {} : { target: "_blank", rel: "noopener noreferrer" })}>
-              {title}<span className="dash-title-arrow" aria-hidden="true">{source.sameTab ? "→" : "↗"}</span>
+              <span id={`${id}-title`}>{title}</span><span className="dash-title-arrow" aria-hidden="true">{source.sameTab ? "→" : "↗"}</span>
               <span className="visually-hidden">: {source.label}{source.sameTab ? "" : " (opens in a new tab)"}</span>
             </a>
-          ) : title}
+          ) : <span id={`${id}-title`}>{title}</span>}
         </h2>
         {/* The hint explains a count; a chip saying "Not set up" or "Unavailable" needs none. */}
         {summaryHint && !part.error && part.value !== null ? <Hint text={summaryHint} className={summaryTone ? `dash-chip dash-chip-${summaryTone}` : "dash-chip"}>{summary}</Hint>

@@ -962,14 +962,16 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .studio-main .dash-kpi-detail{font-size:12px;line-height:1.3}
 .studio-main .dash-chip{padding:0 7px;font-size:12px;line-height:18px}
 .studio-main .dash-source{font-size:13px}
-.studio-main .ws-grid.dash-layout{gap:12px;grid-template-columns:minmax(0,1fr) minmax(260px,320px)}
+.studio-main .ws-grid.dash-layout{gap:12px}
+/* The narrower side column applies only where the aside sits beside the main column (1280px and up, see .ws-grid-aside); below that the dashboard stays one column. */
+@media (min-width:1280px){.studio-main .ws-grid.dash-layout{grid-template-columns:minmax(0,1fr) minmax(260px,320px)}}
 .studio-main .dash-grid,.studio-main .dash-aside{gap:10px}
 .studio-main .dash-panel{gap:4px;padding:8px 10px}
 .studio-main .dash-panel h2{font-size:15px}
 .studio-main .dash-panel-head{gap:6px}
-.studio-main .dash-item-title{font-size:13.5px}
+.studio-main .dash-item-title{font-size:13.5px;line-height:24px}
 .studio-main .dash-list>li{gap:2px;padding:5px 0}
-.studio-main .dash-meta{gap:4px 8px;font-size:12.5px}
+.studio-main .dash-meta{gap:4px 8px;font-size:13px}
 .studio-main .dash-muted,.studio-main .dash-note,.studio-main .dash-files,.studio-main .dash-table{font-size:13px}
 .studio-main .dash-empty{font-size:13px}
 .studio-main .dash-table :is(th,td){padding-block:4px}
@@ -986,11 +988,15 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .studio-main .dash-heat-grid{gap:2px}
 .studio-main .dash-filter{min-height:28px;padding:2px 10px;font-size:12.5px}
 .studio-main .dash-folders>li{padding:6px 8px}
-@media (pointer:fine){.studio-main .dash-filter{min-height:28px}}
+/* Targets stay at least 24px; the "Show all" filter keeps the 36px mouse size of the compact studio scale (#339 acceptance criteria). */
+.studio-main .dash-crons summary{min-height:24px}
+@media (pointer:fine){.studio-main .dash-filter{min-height:36px}}
 /* Titles are the links (#339). The owner found separate "Open source" links distracting, so a panel's title
    and a summary card's label open the source instead; a small arrow marks them (↗ new tab, → same tab).
    The summary card's label link stretches over the whole card; its task list sits above that layer. */
 .dash-title-link{color:inherit;text-decoration:none}
+/* A title link is a 24px target, like every other dashboard control (#339 acceptance criteria). */
+.dash-panel h2 .dash-title-link{display:inline-flex;align-items:center;min-height:24px}
 .dash-title-link:hover,.dash-kpi-link:hover{text-decoration:underline;text-underline-offset:3px}
 .dash-title-arrow{margin-left:4px;font-family:var(--sans,inherit);font-size:.8em;font-weight:600;color:var(--muted)}
 .dash .dash-kpi{position:relative}
