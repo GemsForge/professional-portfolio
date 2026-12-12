@@ -2,7 +2,7 @@
 name: refine-story
 description: Turn the owner's short GitHub story (Story, Outcome, optional criteria and notes) into a full Plan section before any work starts. Use when picking up a story that has no "## Plan" section, or when asked to refine, plan or groom a story.
 ---
-<!-- Managed by GemsForge/platform v0.6.0 (skills/refine-story/SKILL.md). Edit it there, not here. -->
+<!-- Managed by GemsForge/platform v0.7.0 (skills/refine-story/SKILL.md). Edit it there, not here. -->
 
 # Refine a story
 
@@ -31,7 +31,7 @@ _Added by the agent before work starts. The owner's sections above are the sourc
 
 ### Acceptance criteria
 Owner's criteria above, plus:
-- [ ] Only the criteria you add. Each one observable and testable. Never copy the owner's boxes here; QA ticks both lists.
+- [ ] Only the criteria you add. Each one observable and testable. Never copy the owner's boxes here; the Reviewer ticks both lists.
 
 ### Verification
 - [ ] Exact commands from this repository (lint, type check, tests, build).
