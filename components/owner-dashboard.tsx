@@ -816,7 +816,7 @@ export function OwnerDashboard() {
                   ))}
                 </summary>
                 <ul className="dash-crons-detail">
-                  {crons.map((line, index) => <li key={`${line.label}-${index}`}>{crons.length > 1 ? <strong>{line.label}: </strong> : null}{line.detail}</li>)}
+                  {crons.map((line, index) => <li key={`${line.label}-${index}`}>{crons.length > 1 ? <strong>{line.label}: </strong> : null}{line.detail || line.text}</li>)}
                 </ul>
               </details>
             ) : null}
@@ -825,7 +825,10 @@ export function OwnerDashboard() {
                 const http = num(site.httpStatus);
                 const health = site.up === true ? { text: `Up${http ? ` · ${http}` : ""}`, tone: "" } : site.up === false ? { text: `Down${http ? ` · ${http}` : ""}`, tone: "dash-chip-bad" } : { text: "Not checked", tone: "dash-chip-quiet" };
                 const deployed = toDate(site.deployedAt) ? `Deployed ${dateText(site.deployedAt)}` : str(site.worker) ? "" : "Not on Workers";
-                const facts = [errors === null ? (str(site.worker) ? "Errors unavailable" : "") : `${errors} error${errors === 1 ? "" : "s"} in 24 h`, deployed].filter(Boolean).join(" · ");
+                // Without an error count, a Worker site keeps its monitoring note (for example "Cloudflare account mapping needed") so a setup gap stays visible.
+                const monitoring = str(site.monitoring);
+                const noCount = monitoring && monitoring !== "Worker analytics" ? monitoring : "Errors unavailable";
+                const facts = [errors === null ? (str(site.worker) ? noCount : "") : `${errors} error${errors === 1 ? "" : "s"} in 24 h`, deployed].filter(Boolean).join(" · ");
                 return {
                   key: str(site.hostname) || String(index),
                   label: str(site.hostname) || "Untitled",

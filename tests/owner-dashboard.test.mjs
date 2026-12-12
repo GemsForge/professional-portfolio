@@ -419,3 +419,10 @@ test('#336 Site health: sites rotate in an accessible carousel, with no controls
   const hook = await readFile(new URL('../hooks/use-reduced-motion.ts', import.meta.url), 'utf8');
   assert.match(hook, /useSyncExternalStore\(subscribe, \(\) => window\.matchMedia\(QUERY\)\.matches, \(\) => true\)/, 'the server render assumes reduced motion');
 });
+
+test('#336 Site health: a site without an error count keeps its monitoring note, and an unread account says why', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  const panel = component.slice(component.indexOf('id="dash-sites"'), component.indexOf('id="dash-folders"'));
+  assert.match(panel, /monitoring && monitoring !== "Worker analytics" \? monitoring : "Errors unavailable"/, 'a setup gap such as "Cloudflare account mapping needed" stays visible');
+  assert.match(panel, /\{line\.detail \|\| line\.text\}/, 'an account with no Worker detail repeats its status instead of an empty line');
+});
