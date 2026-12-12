@@ -459,6 +459,28 @@ export function siteHealthSummary(cloud: Section): string {
   return unchecked ? `${up} up · ${unchecked} not checked` : `${up} up`;
 }
 
+/** One account's line in the Site health cron status (#336). */
+export interface CronLine { label: string; text: string; tone: "" | "bad" | "quiet"; detail: string }
+
+/**
+ * Cron status lines for the Site health panel (#336), one per Cloudflare
+ * account: "Crons 3 of 5", red at or over the limit, "3+ of 5" while some
+ * Workers are still unread, and "Cron usage unavailable" when the count is
+ * unknown. `detail` names the Workers holding the crons. Snapshots saved
+ * before #336 have no cron data and give no lines.
+ */
+export function cronLines(cloud: Section): CronLine[] {
+  return list(field(cloud.value, "crons")).map((row) => {
+    const used = num(row.used);
+    const limit = num(row.limit) ?? 5;
+    const pending = num(row.pending) ?? 0;
+    const workers = list(row.workers).map((worker) => `${str(worker.name)}: ${Array.isArray(worker.crons) ? worker.crons.length : 0}`);
+    const detail = [workers.join(" · "), pending ? `${pending} Worker${pending === 1 ? "" : "s"} not read yet` : ""].filter(Boolean).join(" · ");
+    if (used === null) return { label: str(row.label), text: str(row.note) || "Cron usage unavailable", tone: "quiet", detail };
+    return { label: str(row.label), text: `Crons ${used}${pending ? "+" : ""} of ${limit}`, tone: used >= limit ? "bad" : "", detail: detail || "No Cron Triggers" };
+  });
+}
+
 /** `status` is the Notion status of a task (#269); empty for calendar events. */
 export interface NextUpRow { title: string; url: string | null; at: string; category: string; status: string }
 

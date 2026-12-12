@@ -33,8 +33,8 @@ import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY, workerRefreshOn } from "./owner-da
 export { CONFIG_KEY, STATE_KEY, workerRefreshOn };
 import { GOOGLE_NOT_SET, googleAccessToken, googleConfigured, loadCalendar, loadDocuments, loadMail, loadSheetConfig, type GoogleEnv } from "./owner-dashboard-google.ts";
 import {
-  Budget, BudgetExceeded, loadCloudflare, loadGitHub, loadNotionProjects, loadTasks, validateConfig,
-  type CompletedTask, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
+  Budget, BudgetExceeded, loadCloudflare, loadCronUsage, loadGitHub, loadNotionProjects, loadTasks, validateConfig,
+  type CompletedTask, type CronCache, type WorkerScriptRef, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
 } from "./owner-dashboard-sources.ts";
 import {
   composeGoals, loadCommitDevTime, loadGoalRows, loadHosted, loadMilestones, loadNotionPages, loadRecaps, loadRecentDrive, loadLastCommitDay, loadTimeLog, loadTimeLogStatus, parseMilestone, writeBackGoals,
@@ -59,6 +59,8 @@ interface WorkerState {
   lastCommitDay?: string;
   /** `staleRepos`: repositories showing counts kept from an earlier run because this one could not read them. */
   github?: GitHubProgress & { error: string | null; staleRepos?: string[] };
+  /** Saved Worker schedules per account (#336), so each tick reads only new, redeployed or old ones. Account IDs stay here, out of the snapshot. */
+  crons?: CronCache;
   /** Last read of the configuration Sheet (#212): when it last succeeded and the latest error, if any. */
   google?: { configReadAt: string | null; error: string | null };
 }
@@ -92,6 +94,20 @@ export function composeProjects(config: DashboardConfig, notion: NotionProject[]
   });
   const active = projects.filter((item) => item.status === "In progress");
   return { activeCount: active.length, projects: active.slice(0, 12), sourceUrl: config.sourceLinks.projects };
+}
+
+/**
+ * Cloudflare accounts whose cron usage the Site health panel shows (#336),
+ * each named by the first production hostname mapped to it, so no account ID
+ * reaches the snapshot. The `CLOUDFLARE_ACCOUNT_ID` default with no mapped
+ * site is "Default account"; other unnamed ones are numbered.
+ */
+export function cronAccounts(config: DashboardConfig, env: SourceEnv): { id: string; label: string }[] {
+  const ids = [...new Set([...config.projects.map((row) => row.CloudflareAccountId), env.CLOUDFLARE_ACCOUNT_ID ?? ""].filter(Boolean))];
+  return ids.map((id, index) => {
+    const host = config.projects.find((row) => (row.CloudflareAccountId || env.CLOUDFLARE_ACCOUNT_ID) === id && row.CloudflareWorker && row.ProductionHostname)?.ProductionHostname;
+    return { id, label: host ?? (id === env.CLOUDFLARE_ACCOUNT_ID ? "Default account" : `Account ${index + 1}`) };
+  });
 }
 
 /** 13 Sunday-to-Saturday weeks ending this week, in the owner's time zone. */
@@ -258,7 +274,8 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     // Hosted projects (#300): every Worker and Pages project per account, joined with this tick's site checks.
     const checked = "value" in updates.cloudflare ? (updates.cloudflare.value as { sites: { hostname: string; worker: string; up: boolean; errors: number | null; deployedAt?: string | null }[] }).sites : [];
     const accounts = [...config.projects.map((row) => row.CloudflareAccountId), env.CLOUDFLARE_ACCOUNT_ID ?? ""].filter(Boolean);
-    updates.hosted = await attempt(() => loadHosted(fetcher, budget, env, accounts, checked, config.projects));
+    const scripts = new Map<string, WorkerScriptRef[]>();
+    updates.hosted = await attempt(() => loadHosted(fetcher, budget, env, accounts, checked, config.projects, scripts));
     // Google sections ride on the Cloudflare tick (D20); a failed token exchange marks them all stale.
     if (google) {
       const access = google;
@@ -284,6 +301,12 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     } else if (!googleConfigured(env)) {
       // Nothing else writes these sections now, so flag them as stale instead of showing old values as fresh.
       for (const name of ["calendar", "mail", "documents", "drive", "recaps"] as const) updates[name] = { error: GOOGLE_NOT_SET };
+    }
+    // Cron usage (#336) goes last so it only spends what the other sections left of the budget.
+    if ("value" in updates.cloudflare) {
+      const crons = await loadCronUsage(fetcher, budget, env, cronAccounts(config, env), scripts, state.crons ?? {}, { now, limit: config.status.cronLimit });
+      state.crons = crons.cache;
+      updates.cloudflare = { value: { ...(updates.cloudflare.value as object), crons: crons.usage } };
     }
   }
   result.requests = budget.used;

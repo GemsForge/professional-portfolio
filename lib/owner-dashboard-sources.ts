@@ -60,10 +60,12 @@ export interface DashboardConfig {
    * source and board link (defaulting to "GemsForge Goals"), and the
    * "GemsForge Time Log" Sheet ID (empty: dev time is estimated from commits).
    */
-  status: { goalsSource: string; goalsBoard: string; timeLogSheetId: string };
+  status: { goalsSource: string; goalsBoard: string; timeLogSheetId: string; cronLimit: number };
 }
 
 const LIMITS = { rows: 200, text: 300 } as const;
+/** Cron Triggers allowed per account on Workers Free (#336); the Settings tab's `CronLimit` overrides it. */
+export const WORKERS_FREE_CRON_LIMIT = 5;
 /** Reads a nested field from untyped API JSON; a missing step gives undefined. */
 export const pick = (value: unknown, ...path: (string | number)[]): unknown =>
   path.reduce<unknown>((node, key) => (node !== null && typeof node === "object" ? (node as Record<string | number, unknown>)[key] : undefined), value);
@@ -87,10 +89,13 @@ function statusSettings(raw: unknown): DashboardConfig["status"] {
   const text = (key: string) => (typeof value[key] === "string" ? (value[key] as string).trim() : "");
   const goals = text("goalsSource");
   const sheet = text("timeLogSheetId");
+  // Cron limit per Cloudflare account (#336): Workers Free allows 5; a paid account can raise it from the Settings tab.
+  const limit = Number(typeof value.cronLimit === "number" ? value.cronLimit : text("cronLimit"));
   return {
     goalsSource: /^[0-9a-f-]{32,36}$/i.test(goals) ? goals : "44e4b010-fc9d-4cd0-870f-469f0b92afde",
     goalsBoard: safeLink(value.goalsBoard) || "https://www.notion.so/11aaeadaba7780629e36f04e9043352c",
     timeLogSheetId: /^[\w-]{20,100}$/.test(sheet) ? sheet : "",
+    cronLimit: Number.isInteger(limit) && limit >= 1 && limit <= 1000 ? limit : WORKERS_FREE_CRON_LIMIT,
   };
 }
 
@@ -422,4 +427,90 @@ export async function loadCloudflare(fetcher: Fetcher, budget: Budget, env: Sour
     sites: results,
     sourceUrl: config.sourceLinks.cloudflare,
   };
+}
+
+/* ---------- Cron usage (#336) ---------- */
+
+/** One Worker script on an account, as the account's script list returns it. */
+export interface WorkerScriptRef { name: string; modifiedOn: string }
+
+/** The last schedules read of one Worker, kept in the Worker state between ticks. */
+export interface CronCacheEntry { crons: string[]; modifiedOn: string; readAt: string }
+/** Saved schedules, keyed by account then Worker name. Lives in the Worker state, never in the snapshot. */
+export type CronCache = Record<string, Record<string, CronCacheEntry>>;
+
+/**
+ * Cron usage of one Cloudflare account, as the Site health panel shows it.
+ * `used` is null when the count is unknown (a failed read with nothing saved);
+ * `pending` counts Workers not read yet, so `used` is then a lower bound.
+ * The account is named by `label`, never by its ID.
+ */
+export interface CronUsage {
+  label: string; used: number | null; limit: number; pending: number;
+  workers: { name: string; crons: string[] }[]; note: string | null;
+}
+
+/** A saved schedules read older than this is read again, so a cron changed in the dashboard shows within the hour. */
+export const CRON_MAX_AGE_MS = 3_600_000;
+/** Shown when cron usage can't be counted; the rest of Site health still shows. */
+export const CRON_UNAVAILABLE = "Cron usage unavailable";
+
+/**
+ * Counts Cron Triggers per Cloudflare account against `limit` (#336).
+ *
+ * `scripts` holds each account's script list, already read this tick by
+ * `loadHosted` (an account missing from it could not be listed). Reading
+ * schedules costs one request per Worker, so only Workers that are new,
+ * redeployed (`modified_on` changed) or read more than {@link CRON_MAX_AGE_MS}
+ * ago are read, oldest first, and only while the run's {@link Budget} has room.
+ * The rest use `cache`. A failed read keeps the saved value; with none saved,
+ * that account shows {@link CRON_UNAVAILABLE}. Never throws.
+ *
+ * Returns the usage per account and the cache to save for the next tick.
+ */
+export async function loadCronUsage(fetcher: Fetcher, budget: Budget, env: SourceEnv, accounts: { id: string; label: string }[], scripts: Map<string, WorkerScriptRef[]>, cache: CronCache, options: { now: Date; limit: number }): Promise<{ usage: CronUsage[]; cache: CronCache }> {
+  const now = options.now.getTime();
+  const next: CronCache = {};
+  const failed = new Set<string>();
+  // Workers to read this tick: unread first, then redeployed, then the oldest reads.
+  const due = [...scripts.entries()].flatMap(([account, list]) => list.map((script) => ({ account, script, saved: cache[account]?.[script.name] })))
+    .filter(({ script, saved }) => !saved || saved.modifiedOn !== script.modifiedOn || now - Date.parse(saved.readAt) > CRON_MAX_AGE_MS)
+    .sort((a, b) => Number(Boolean(a.saved)) - Number(Boolean(b.saved)) || (a.saved?.readAt ?? "").localeCompare(b.saved?.readAt ?? ""));
+  const fresh = new Map<string, string[]>();
+  for (const { account, script } of due) {
+    if (budget.used >= budget.max) break;
+    try {
+      const result = await jsonRequest(fetcher, budget, `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/workers/scripts/${encodeURIComponent(script.name)}/schedules`, env.CLOUDFLARE_TOKEN);
+      const schedules = (pick(result, "result", "schedules") as { cron?: unknown }[] | undefined) ?? [];
+      fresh.set(`${account}\n${script.name}`, schedules.map((item) => (typeof item.cron === "string" ? item.cron.slice(0, 60) : "")).filter(Boolean));
+    } catch (error) {
+      if (error instanceof BudgetExceeded) break;
+      failed.add(`${account}\n${script.name}`);
+    }
+  }
+  const usage = accounts.map(({ id, label }): CronUsage => {
+    const list = scripts.get(id);
+    if (!list) {
+      // The account could not be listed this tick: keep its saved reads for the next one.
+      if (cache[id]) next[id] = cache[id];
+      return { label, used: null, limit: options.limit, pending: 0, workers: [], note: CRON_UNAVAILABLE };
+    }
+    next[id] = {};
+    const workers: CronUsage["workers"] = [];
+    let pending = 0;
+    let unknown = false;
+    for (const script of list) {
+      const key = `${id}\n${script.name}`;
+      const read = fresh.get(key);
+      const saved = cache[id]?.[script.name];
+      const entry = read ? { crons: read, modifiedOn: script.modifiedOn, readAt: options.now.toISOString() } : saved;
+      if (entry) next[id][script.name] = entry;
+      if (!entry) { if (failed.has(key)) unknown = true; else pending += 1; continue; }
+      if (entry.crons.length) workers.push({ name: script.name, crons: entry.crons });
+    }
+    workers.sort((a, b) => b.crons.length - a.crons.length || a.name.localeCompare(b.name));
+    const used = workers.reduce((total, worker) => total + worker.crons.length, 0);
+    return unknown ? { label, used: null, limit: options.limit, pending: 0, workers, note: CRON_UNAVAILABLE } : { label, used, limit: options.limit, pending, workers, note: null };
+  });
+  return { usage, cache: next };
 }

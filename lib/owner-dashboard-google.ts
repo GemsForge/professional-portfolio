@@ -100,7 +100,8 @@ async function googleGet(fetcher: Fetcher, budget: Budget, url: string, accessTo
 export const REQUIRED_TABS = ["Projects", "NotionTasks", "Calendars", "DriveFolders", "Highlights"] as const;
 /**
  * Optional `Settings` tab (`Key`, `Value` columns) for values Apps Script keeps
- * in code: `NotionProjectSource`, `ProjectsLink`, `TasksLink`, `CloudflareLink`.
+ * in code: `NotionProjectSource`, `ProjectsLink`, `TasksLink`, `CloudflareLink`,
+ * and `CronLimit` (#336: Cron Triggers allowed per Cloudflare account, 5 on Workers Free).
  * When a key is absent, the value from the last saved configuration is kept.
  * `TimeLogSheetId` (#304) also tells a blank value from a missing row: a row
  * whose Value is blank clears the saved ID (Hours falls back to commit
@@ -141,12 +142,13 @@ export function configFromTabs(tabs: Record<string, Row[]>, prior: DashboardConf
     calendars: enabled(tabs.Calendars ?? []),
     folders: enabled(tabs.DriveFolders ?? []),
     highlights: tabs.Highlights ?? [],
-    // Status panels (#300): GoalsSource, GoalsBoardLink, TimeLogSheetId.
+    // Status panels (#300): GoalsSource, GoalsBoardLink, TimeLogSheetId; CronLimit (#336) for a paid Cloudflare plan.
     status: {
       goalsSource: settings.GoalsSource || prior?.status?.goalsSource || "",
       goalsBoard: settings.GoalsBoardLink || prior?.status?.goalsBoard || "",
       // A present row wins even when blank, so the owner can switch the Time Log off (#304).
       timeLogSheetId: "TimeLogSheetId" in settings ? settings.TimeLogSheetId : prior?.status?.timeLogSheetId || "",
+      cronLimit: settings.CronLimit || prior?.status?.cronLimit || "",
     },
   });
 }

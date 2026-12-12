@@ -8,6 +8,7 @@ import {
   OWNER_DASHBOARD_API,
   activityGrid,
   calendarWeek,
+  cronLines,
   panelSummary,
   ageText,
   CALENDAR_WEEKS_AROUND,
@@ -38,6 +39,7 @@ import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
 import { timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
 import { requestJson } from "@/lib/homepage-content";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
+import { useReducedMotion } from "@/hooks/use-reduced-motion";
 
 /** Recent items shown before "Show all"; kept short so the panel never dominates the page. */
 const RECENT_PAGE = 5;
@@ -207,6 +209,65 @@ function DeviceSyncPanel({ part, timeLog, now }: { part: Section; timeLog: Secti
           <p className="dash-note dash-updated">{age}</p>
         </>
       )}
+    </section>
+  );
+}
+
+/** How long each site stays on screen while the Site health carousel plays (#336). */
+const SITE_SLIDE_MS = 6000;
+
+/**
+ * Site health carousel (#336): one site per slide, with previous, next,
+ * pause and dot controls. Follows the case-study story carousel's rules
+ * (`static-source/assets/projects-redesign.js`): it never autoplays under
+ * `prefers-reduced-motion`, stops for good once keyboard focus moves inside it, and
+ * waits while the pointer is over it. Arrow keys move between slides; each
+ * slide is announced as "Site n of N", politely only while paused so autoplay
+ * never talks over the reader. With one site it shows the slide alone.
+ */
+function SiteCarousel({ slides }: { slides: { key: string; label: string; content: ReactNode }[] }) {
+  const [index, setIndex] = useState(0);
+  // "auto" plays unless the reader asked for reduced motion; Play and Pause (or focus inside) override it.
+  const [choice, setChoice] = useState<"auto" | "play" | "pause">("auto");
+  const [hovered, setHovered] = useState(false);
+  const reduced = useReducedMotion();
+  const playing = choice === "play" || (choice === "auto" && !reduced);
+  const count = slides.length;
+  const current = count ? Math.min(index, count - 1) : 0;
+  const go = useCallback((next: number) => setIndex((next + count) % count), [count]);
+  useEffect(() => {
+    if (!playing || hovered || count < 2) return;
+    const timer = window.setTimeout(() => go(current + 1), SITE_SLIDE_MS);
+    return () => window.clearTimeout(timer);
+  }, [playing, hovered, current, count, go]);
+  if (!count) return null;
+  if (count === 1) return <ul className="dash-list">{slides[0].content}</ul>;
+  const slide = slides[current];
+  return (
+    <section className="dash-carousel" aria-roledescription="carousel" aria-label="Production sites"
+      onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
+      // Keyboard focus inside stops autoplay for good; a mouse click on Pause or Play must not count as that.
+      onFocus={(event) => { if (event.target.matches(":focus-visible")) setChoice("pause"); }}
+      onKeyDown={(event) => {
+        if (event.key === "ArrowLeft") { event.preventDefault(); go(current - 1); }
+        if (event.key === "ArrowRight") { event.preventDefault(); go(current + 1); }
+      }}>
+      <div className="dash-carousel-controls">
+        <button type="button" className="dash-week-button" onClick={() => go(current - 1)} aria-label="Previous site"><span aria-hidden="true">‹ </span>Previous</button>
+        <button type="button" className="dash-week-button" onClick={() => setChoice(playing ? "pause" : "play")} aria-pressed={!playing}>{playing ? "Pause" : "Play"}</button>
+        <button type="button" className="dash-week-button" onClick={() => go(current + 1)} aria-label="Next site">Next<span aria-hidden="true"> ›</span></button>
+      </div>
+      <div aria-live={playing ? "off" : "polite"} aria-atomic="true">
+        <div role="group" aria-roledescription="slide" aria-label={`Site ${current + 1} of ${count}`} key={slide.key}>
+          <ul className="dash-list">{slide.content}</ul>
+        </div>
+      </div>
+      <div className="dash-carousel-dots">
+        {slides.map((item, at) => (
+          <button key={item.key} type="button" className="dash-carousel-dot" aria-current={at === current ? "true" : undefined}
+            aria-label={`Show site ${at + 1} of ${count}: ${item.label}`} onClick={() => go(at)} />
+        ))}
+      </div>
     </section>
   );
 }
@@ -391,6 +452,7 @@ export function OwnerDashboard() {
   const sites = list(field(cloud.value, "sites"));
   const down = num(field(cloud.value, "downCount")) ?? 0;
   const workerErrors = num(field(cloud.value, "errorCount"));
+  const crons = cronLines(cloud);
   const folders = list(field(documents.value, "folders"));
   const active = list(field(projects.value, "projects"));
   const shownWeek = calendarWeek(snapshot, now, weekOffset);
@@ -742,24 +804,37 @@ export function OwnerDashboard() {
           <Panel id="dash-sites" title="Site health" summaryTone={down ? "bad" : cloud.error || workerErrors ? "warn" : undefined}
             summary={summaryFor(cloud, down ? `${down} down` : workerErrors ? `${workerErrors} Worker error${workerErrors === 1 ? "" : "s"}` : siteHealthSummary(cloud))}
             part={cloud} name="Cloudflare" source={{ href: safeUrl(field(cloud.value, "sourceUrl")), label: "Open Cloudflare" }}>
-            <ul className="dash-list">
-              {sites.length ? sites.map((site, index) => {
+            {/* Cron usage per Cloudflare account (#336), red at the plan's limit. */}
+            {crons.length ? (
+              <ul className="dash-crons" aria-label="Cron Triggers per Cloudflare account">
+                {crons.map((line, index) => (
+                  <li key={`${line.label}-${index}`}>
+                    <span className={line.tone ? `dash-chip dash-chip-${line.tone}` : "dash-chip"}>{line.text}</span>
+                    <span className="dash-muted">{crons.length > 1 ? <strong>{line.label}</strong> : null}{crons.length > 1 ? " · " : ""}{line.detail}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {sites.length ? <SiteCarousel slides={sites.map((site, index) => {
                 const errors = num(site.errors);
                 const http = num(site.httpStatus);
                 const health = site.up === true ? { text: `Up${http ? ` · ${http}` : ""}`, tone: "" } : site.up === false ? { text: `Down${http ? ` · ${http}` : ""}`, tone: "dash-chip-bad" } : { text: "Not checked", tone: "dash-chip-quiet" };
-                return (
-                  <li key={str(site.hostname) || index}>
-                    <ItemTitle title={str(site.hostname)} url={safeUrl(site.url)} />
-                    <span className="dash-meta">
-                      <span className={`dash-chip ${health.tone}`}>{health.text}</span>
-                      <span>{errors === null ? str(site.monitoring) || "Worker errors unavailable" : `${errors} Worker error${errors === 1 ? "" : "s"} in 24 h`}</span>
-                      {requestsText(site) ? <span>{requestsText(site)}</span> : null}
-                      <span>{toDate(site.deployedAt) ? `Deployed ${dateText(site.deployedAt)}` : str(site.worker) ? "Deployment time unavailable" : "Hosted outside Cloudflare Workers"}</span>
-                    </span>
-                  </li>
-                );
-              }) : <li className="dash-empty">No production sites mapped.</li>}
-            </ul>
+                return {
+                  key: str(site.hostname) || String(index),
+                  label: str(site.hostname) || "Untitled",
+                  content: (
+                    <li>
+                      <ItemTitle title={str(site.hostname)} url={safeUrl(site.url)} />
+                      <span className="dash-meta">
+                        <span className={`dash-chip ${health.tone}`}>{health.text}</span>
+                        <span>{errors === null ? str(site.monitoring) || "Worker errors unavailable" : `${errors} Worker error${errors === 1 ? "" : "s"} in 24 h`}</span>
+                        {requestsText(site) ? <span>{requestsText(site)}</span> : null}
+                        <span>{toDate(site.deployedAt) ? `Deployed ${dateText(site.deployedAt)}` : str(site.worker) ? "Deployment time unavailable" : "Hosted outside Cloudflare Workers"}</span>
+                      </span>
+                    </li>
+                  ),
+                };
+              })} /> : <ul className="dash-list"><li className="dash-empty">No production sites mapped.</li></ul>}
           </Panel>
 
           <Panel id="dash-folders" title="Work folders" summaryHint="Enabled rows on the DriveFolders tab." summary={summaryFor(documents, `${folders.length} ${folders.length === 1 ? "folder" : "folders"}`)} summaryTone={documents.error ? "warn" : undefined}
