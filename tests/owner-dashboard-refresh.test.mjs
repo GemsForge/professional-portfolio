@@ -1089,3 +1089,16 @@ test('#343 GitHub: a run that stops before reading pull requests keeps the saved
   assert.equal(run.stopped, true);
   assert.equal(run.cursor, 5, 'the next run starts where the last pull request read stopped, not at the first repository');
 });
+
+test('#345: a title band above a tab\'s column names is skipped; tabs without one read as before', () => {
+  const plain = Object.fromEntries(Object.entries(sheetTabs).map(([name, values]) => [name, tabRows(values)]));
+  // Budget-tracker style: a merged title row, a one-line description, then a blank spacer row.
+  const titled = Object.fromEntries(Object.entries(sheetTabs).map(([name, values]) => [name, tabRows([[name], ['What this tab is for.'], [], ...values])]));
+  assert.deepEqual(titled, plain);
+  assert.ok(plain.Projects.length > 0, 'the fixture has project rows');
+  assert.deepEqual(configFromTabs(titled, null), configFromTabs(plain, null));
+  // A title alone, with no columns under it, reads as an empty tab.
+  assert.deepEqual(tabRows([['Settings'], ['Key and Value rows go below.']]), []);
+  // A blank value in a data row still reads (the header is found by its own row, not by its data).
+  assert.deepEqual(tabRows([['Dashboard settings'], ['Key', 'Value'], ['TimeLogSheetId', '']]), [{ Key: 'TimeLogSheetId', Value: '' }]);
+});

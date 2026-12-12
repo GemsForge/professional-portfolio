@@ -222,6 +222,12 @@ it has failed, so older snapshots don't report six sources needing attention.
 | `drive` | Google (Cloudflare tick) | 1 | Drive files ordered by "modified by me" |
 | `recaps` | Google (Cloudflare tick) | 3 (list + two batches of 50) | Sent Gmail headers |
 
+Title bands (#345): any configuration tab may have a title row, a one-line
+description and blank spacer rows above its column names, like the budget
+tracker. The reader takes the first row with two or more filled cells as the
+column names and skips everything above it, so a title must stay in one cell
+(merged across columns is fine).
+
 Settings tab keys (all optional):
 
 - `GoalsSource`: the goals data source ID. Default: "GemsForge Goals"

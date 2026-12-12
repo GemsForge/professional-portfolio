@@ -111,13 +111,19 @@ export const SETTINGS_TAB = "Settings";
 
 type Row = Record<string, string>;
 
-/** Turns a tab's rows into objects keyed by its header row; blank rows are dropped. Sheets omits trailing empty cells. */
+/**
+ * Turns a tab's rows into objects keyed by its header row; blank rows are dropped. Sheets omits trailing empty cells.
+ * The header is the first row with at least two filled cells (#345), so a title band above it (a title row, a
+ * one-line description, blank spacers: each one filled cell at most, merged or not) is skipped. Every
+ * configuration tab has two or more columns.
+ */
 export function tabRows(values: unknown): Row[] {
   if (!Array.isArray(values) || !values.length) return [];
-  const [header, ...rows] = values as unknown[][];
-  const names = (Array.isArray(header) ? header : []).map((cell) => String(cell ?? "").trim());
+  const cells = (values as unknown[]).map((row) => (Array.isArray(row) ? row : []).map((cell) => String(cell ?? "").trim()));
+  const start = cells.findIndex((row) => row.filter(Boolean).length >= 2);
+  if (start < 0) return [];
+  const [names, ...rows] = cells.slice(start);
   return rows
-    .map((row) => (Array.isArray(row) ? row : []).map((cell) => String(cell ?? "").trim()))
     .filter((row) => row.some(Boolean))
     .map((row) => Object.fromEntries(names.map((name, index) => [name, row[index] ?? ""])));
 }
