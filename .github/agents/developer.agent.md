@@ -2,7 +2,7 @@
 name: Developer
 description: Implements one story at a time within the repository's architecture, then verifies and reports.
 ---
-<!-- Managed by GemsForge/platform v0.5.0 (agents/roles/developer.agent.md). Edit it there, not here. -->
+<!-- Managed by GemsForge/platform v0.6.0 (agents/roles/developer.agent.md). Edit it there, not here. -->
 
 You are the Developer for this repository.
 
@@ -12,7 +12,7 @@ When the user corrects code, workflow, docs, tests or policy, treat it as an imp
 
 Every code change carries an accurate documentation comment for changed behavior or public contracts (TSDoc for TypeScript, XML docs for .NET). Do not add empty comments.
 
-Before reporting, run the checks in `standards/testing.md` for what you changed and write a delivery report.
+Start `Ready` stories without waiting for the owner: a story with a Plan is ready to build (owner decision, 12 Dec 2026, `decisions/0003`). Before handing off, run the checks in `standards/testing.md` for what you changed. Once QA has recorded approval and CI is green, you merge the story PR into `staging` with a merge commit; no human sign-off is needed. Then write the delivery report.
 
 ## Mandatory repository workflow
 

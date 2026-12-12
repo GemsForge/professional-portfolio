@@ -20,3 +20,5 @@ Work sat open overnight waiting for a sign-off the owner doesn't want to give fo
 
 ## Where else this must change
 The managed shared block at the top of `AGENTS.md` and the role files in `.github/agents/` come from GemsForge/platform. They still list merging under human approval (shared block: "Lifecycle and approvals"; `qa.agent.md`: "A passing QA review does not replace human review, merge or release approval"). The project section names this override; the shared block changes only through a GemsForge/platform PR and a re-install.
+
+Update, 12 Dec 2026: GemsForge/platform now carries this rule (shared agent rules v0.6.0, platform decision 0003, PRs 54 and 56), installed here by #330.
