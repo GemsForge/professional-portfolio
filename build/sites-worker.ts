@@ -23,7 +23,7 @@ import { OWNER_DASHBOARD_API } from "../lib/owner-dashboard";
 import { ownerDashboardRequest } from "../lib/owner-dashboard-server";
 import { REFRESH_CRON, groupForTime, refreshGroup, workerRefreshOn } from "../lib/owner-dashboard-refresh";
 import { googleConfigured } from "../lib/owner-dashboard-google";
-import { INQUIRY_API, OWNER_INQUIRY_API, contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from "../lib/inquiry-server";
+import { INQUIRY_API, OWNER_INQUIRY_API, contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries, retentionTickDue } from "../lib/inquiry-server";
 import { OWNER_MESSENGER_API, messengerOwnerRequest } from "../lib/messenger-server";
 import { confirmContactForm, syncMessengerGmail } from "../lib/messenger-gmail";
 import { MESSENGER_CRON } from "../lib/messenger-content";
@@ -266,8 +266,9 @@ export default {
    * Crons (`cronsFor` in scripts/deploy-target.mjs):
    * - Every 10 minutes, every target: the Messenger Gmail sync (#251). Does
    *   nothing until the Messenger Google grant and `INQUIRIES_DB` exist.
-   * - Daily: applies the #167 inbox retention rules. Does nothing until the
-   *   `INQUIRIES_DB` database exists.
+   * - Daily, production only: applies the #167 inbox retention rules. Does
+   *   nothing until the `INQUIRIES_DB` database exists. Staging has no cron for
+   *   it (#327) and runs it from the Messenger tick between 03:10 and 03:19 UTC.
    * - Every 5 minutes, production only: refreshes one owner dashboard source
    *   group in rotation (#211). Does nothing until `DASHBOARD_WORKER_REFRESH`
    *   is `on`. Since the Apps Script push is gone (#212), the Worker is the only
@@ -286,6 +287,10 @@ export default {
       return;
     }
     if (controller.cron === MESSENGER_CRON) {
+      // Staging's daily retention (#327), in its own waitUntil so a failure can't stop the Gmail sync.
+      if (env.INQUIRIES_DB && (env as unknown as DeployVars).DEPLOY_TARGET === 'staging' && retentionTickDue(controller.scheduledTime)) {
+        ctx.waitUntil(purgeExpiredInquiries(env.INQUIRIES_DB).then(() => undefined).catch((error) => console.error("Inbox retention failed", error instanceof Error ? error.message : error)));
+      }
       // Messenger Gmail channel (#251): reads newly labelled mail. Does nothing until the Messenger grant and INQUIRIES_DB exist.
       ctx.waitUntil(syncMessengerGmail(env)
         .then((result) => { if (result.stored || Object.keys(result.skipped).length || result.note) console.log("Messenger: Gmail sync", result); })

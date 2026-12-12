@@ -280,6 +280,19 @@ export async function inquiryOwnerRequest(request: Request, env: InquiryEnv, now
 }
 
 /**
+ * Whether a 10-minute Messenger tick should also run the daily retention (#327).
+ * Staging has no retention cron of its own, so exactly one tick a day, the one
+ * between 03:10 and 03:19 UTC, runs it.
+ *
+ * @param scheduledTime - The cron tick's scheduled time in epoch milliseconds.
+ * @returns True for the one tick a day that runs the retention.
+ */
+export function retentionTickDue(scheduledTime: number): boolean {
+  const at = new Date(scheduledTime);
+  return at.getUTCHours() === 3 && at.getUTCMinutes() >= 10 && at.getUTCMinutes() < 20;
+}
+
+/**
  * Retention (owner decision, #167): spam 30 days after it was marked spam,
  * closed inquiries 24 calendar months after closing, and rate-limit hashes after 24
  * hours. Runs from the Worker's daily cron; safe to run any time.

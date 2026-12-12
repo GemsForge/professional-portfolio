@@ -181,7 +181,10 @@ export function devInquiryDatabases(env = {}) {
   return configured.length ? configured : [{ ...LOCAL_INQUIRIES_DB }];
 }
 
-/** Daily owner-inbox retention run (#167), on every target. */
+/**
+ * Daily owner-inbox retention run (#167). Production has its own cron for it;
+ * staging runs it from one Messenger tick a day (#327, `retentionTickDue`).
+ */
 export const INBOX_CRON = "17 3 * * *";
 /** Owner dashboard source refresh (#211): one group per tick, each group every 15 minutes. */
 export const DASHBOARD_REFRESH_CRON = "*/5 * * * *";
@@ -192,13 +195,16 @@ export const MESSENGER_CRON = "*/10 * * * *";
  * Cron triggers for a target. The Messenger Gmail sync runs everywhere, each
  * environment with its own grant. The dashboard refresh cron runs on production
  * only; staging refreshes on demand (`POST /api/owner-dashboard/refresh`) with
- * its own tokens, so it never spends production's API quota.
+ * its own tokens, so it never spends production's API quota. Staging has only
+ * the Messenger cron (#327): the account shares the Workers Free limit of five
+ * crons with the tax client's staging Worker, and staging runs the daily
+ * retention from its Messenger tick instead.
  *
  * @param {"production" | "staging"} target - Resolved deploy target.
  * @returns {string[]} Cron expressions for `triggers.crons`.
  */
 export function cronsFor(target) {
-  return target === "production" ? [INBOX_CRON, DASHBOARD_REFRESH_CRON, MESSENGER_CRON] : [INBOX_CRON, MESSENGER_CRON];
+  return target === "production" ? [INBOX_CRON, DASHBOARD_REFRESH_CRON, MESSENGER_CRON] : [MESSENGER_CRON];
 }
 
 /**
