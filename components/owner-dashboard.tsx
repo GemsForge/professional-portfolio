@@ -173,7 +173,7 @@ const STATUS_KEY: { tone: Tone; name: string; meaning: string; words: string }[]
   { tone: "ok", name: "Fine", meaning: "Running as planned. Nothing to do.", words: "Current, Healthy, Tracked, All synced, Up to date" },
   { tone: "warn", name: "Needs you", meaning: "Ready, but only you can take the next step.", words: "Needs a look, Check source, Behind, Stale, to sync" },
   { tone: "bad", name: "Broken", meaning: "Stuck or overdue until it's fixed.", words: "Overdue, Blocked, Over a week behind" },
-  { tone: "quiet", name: "Not connected", meaning: "No data yet. Connect or refresh the source.", words: "Not set up, Unavailable, Last good, Not read yet" },
+  { tone: "quiet", name: "Not connected", meaning: "No data yet. Connect or refresh the source.", words: "Not set up, Unavailable, Not read yet" },
 ];
 
 /**
@@ -695,10 +695,12 @@ export function OwnerDashboard() {
       </header>
 
       <KitSection icon="user" title={waiting.length ? `${waiting.length} ${waiting.length === 1 ? "thing" : "things"} waiting on you` : "Nothing waiting on you"}
-        sub="Today's list, most urgent first. Broken items come before the ones that only need your step.">
+        sub="Most urgent first. Broken items come before the ones that only need your step.">
+        {/* Only Broken and Needs-you items are numbered, so the count in the heading
+            matches the cards (#375 review). Other Today items sit unnumbered below. */}
         <ol className="dash-steps">
           {!snapshot ? <li className="dash-step dash-step-quiet"><span className="dash-step-num">1</span><h3>Waiting for the first refresh</h3></li>
-            : today.length ? today.map((item, index) => {
+            : waiting.length ? waiting.map((item, index) => {
               const label = item.time ? item.text.slice(item.time.length + 3) : item.text;
               return (
                 <li key={item.text} className={`dash-step dash-step-${item.tone}`}>
@@ -709,6 +711,23 @@ export function OwnerDashboard() {
               );
             }) : <li className="dash-step dash-step-ok"><div className="dash-step-top"><span className="dash-step-num" aria-hidden="true">✓</span><h3>Nothing needs you right now</h3></div></li>}
         </ol>
+        {snapshot && today.length > waiting.length ? (
+          <>
+            <h3 className="dash-steps-also">Also on today&apos;s list</h3>
+            <ul className="dash-steps-other">
+              {today.filter((item) => !waiting.includes(item)).map((item) => {
+                const label = item.time ? item.text.slice(item.time.length + 3) : item.text;
+                return (
+                  <li key={item.text} className={`dash-other dash-other-${item.tone}`}>
+                    <span className={`dash-chip dash-chip-${item.tone}`}>{TONE_WORD[item.tone]}</span>
+                    <span>{item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">{label}</a> : label}</span>
+                    {item.time ? <span className="dash-time">{item.time}</span> : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        ) : null}
       </KitSection>
 
       <KitSection icon="projects" title="Project lanes" sub="Each active Notion project, from its first stage to done. Open pull requests wait on review.">

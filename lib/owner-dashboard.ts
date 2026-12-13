@@ -404,8 +404,9 @@ export function ageText(updatedAt: string | null, now: Date): string {
 }
 
 /**
- * Builds one KPI card. A failed source is stale ("Last good" or
- * "Unavailable"); a source that loaded but has no readable count is also
+ * Builds one KPI card. A failed source is stale and its chip says "Needs you",
+ * the same word as its source card (#375), or "Unavailable" with no saved data; the note gives the last good data's
+ * age. A source that loaded but has no readable count is also
  * shown as unavailable, never as a confirmed zero ("Clear").
  */
 function card(id: string, label: string, part: Section, value: number | null, detail: string, clear: string, need: string | null, sourceUrl: string | null, name: string, now: Date): KpiCard {
@@ -413,7 +414,7 @@ function card(id: string, label: string, part: Section, value: number | null, de
   if (part.error) {
     // First sentence of the plain-language reason, then the data's age.
     const reason = friendlyError(part.error, name).split(/\.\s/)[0].replace(/\.$/, "");
-    return { ...base, tone: "stale", chip: { text: part.updatedAt ? "Last good" : "Unavailable", tone: "quiet" }, staleNote: `${reason} · ${ageText(part.updatedAt, now)}` };
+    return { ...base, tone: "stale", chip: part.updatedAt ? { text: "Needs you", tone: "warn" } : { text: "Unavailable", tone: "quiet" }, staleNote: `${reason} · ${ageText(part.updatedAt, now)}` };
   }
   if (value === null) return { ...base, tone: "stale", chip: { text: "Unavailable", tone: "quiet" }, staleNote: `${name} sent no count` };
   // Overdue is Broken in the status key and the Today line, so the card matches (#370).

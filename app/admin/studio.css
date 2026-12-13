@@ -1206,3 +1206,8 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-sources>.dash-source{width:100%;justify-self:stretch;box-sizing:border-box}
 /* The site-wide header rule makes every <header> sticky; the band scrolls with the page. */
 .dash .dash-band{position:static;z-index:auto}
+/* #375 review: unnumbered Today items under the waiting cards. */
+.dash .dash-steps-also{margin:18px 0 8px;font:600 .95rem/1.3 Georgia,"Times New Roman",serif;color:var(--k-mute)}
+.dash .dash-steps-other{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.dash .dash-other{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--k-line);border-left-width:4px;border-radius:10px;background:var(--k-card)}
+.dash .dash-other-ok{border-left-color:var(--k-ok)}.dash .dash-other-quiet{border-left-color:var(--k-line-strong);border-left-style:dotted}

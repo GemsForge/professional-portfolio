@@ -146,7 +146,7 @@ test('KPI cards show value, freshness, status, and source; a failed source keeps
   const [projects, tasks, mail, , errors] = cards;
   assert.deepEqual([projects.value, projects.tone, projects.chip.text], [2, 'healthy', 'Current']);
   assert.deepEqual([tasks.value, tasks.tone, tasks.chip.text], [3, 'attention', 'Needs attention']);
-  assert.deepEqual([mail.value, mail.tone, mail.chip.text], [2, 'stale', 'Last good'], 'the stale mail count is shown, not zeroed');
+  assert.deepEqual([mail.value, mail.tone, mail.chip.text], [2, 'stale', 'Needs you'], 'the stale mail count is shown, not zeroed, with the same word as its source card');
   assert.match(mail.freshness, /^Last good Mar 9/);
   assert.deepEqual([errors.value, errors.tone], [5, 'attention'], 'four Worker errors plus one site down');
   // #370: overdue work is Broken (red ✕), matching the status key and the Today line.
