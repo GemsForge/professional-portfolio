@@ -81,7 +81,7 @@ interface WorkerState {
    * `staleRepos`: repositories showing counts kept from an earlier run because this one could not read them.
    * `projectIds` and `cursor` (#343) carry the GitHub tick across runs that stop at the request budget.
    */
-  github?: GitHubProgress & { error: string | null; staleRepos?: string[] };
+  github?: GitHubProgress & { error: string | null; staleRepos?: string[]; readAt?: string };
   /** Saved Worker schedules per account (#336), so each tick reads only new, redeployed or old ones. Account IDs stay here, out of the snapshot. */
   crons?: CronCache;
   /** Last read of the configuration Sheet (#212): when it last succeeded and the latest error, if any. */
@@ -284,7 +284,10 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     const prior = state.github;
     const github = await attempt(() => loadGitHub(fetcher, budget, env, config, activityDates(now).dates[0], { projectIds: prior?.projectIds, cursor: prior?.cursor, now }));
     const empty = "value" in github && github.value.stopped && !github.value.countedRepos?.length && !github.value.readRepos?.length;
-    if ("value" in github && !empty) state.github = mergeGitHub(prior, github.value, activityDates(now).dates[0]);
+    // `readAt` (#360): when GitHub last answered, so the Stale data check can see a GitHub outage.
+    // A tick where every repository was refused doesn't count as GitHub answering.
+    const answered = "value" in github && Boolean(github.value.countedRepos?.length || github.value.readRepos?.some((repo) => !github.value.partialRepos.includes(repo)));
+    if ("value" in github && !empty) state.github = { ...mergeGitHub(prior, github.value, activityDates(now).dates[0]), readAt: answered ? at : prior?.readAt };
     else {
       const error = "value" in github ? "Refresh stopped at the Workers subrequest limit." : github.error;
       state.github = { ...(prior ?? { counts: {}, unreadable: {}, merges: [], partialRepos: [], open: {} }), ...("value" in github ? { projectIds: github.value.projectIds } : {}), error };
@@ -323,6 +326,8 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     updates.ownerWaits = owners.length ? await attempt(() => loadOwnerWaits(fetcher, budget, env, owners)) : { error: "Not configured" };
     // Release gap (#357): one GraphQL request per mapped repository (Projects tab and project tabs), last so it uses what is left.
     const gapRepos = [...new Set([...config.projects.map((row) => row.GitHubRepo), ...PROJECT_DASHBOARDS.flatMap((project) => project.githubRepos)].filter(Boolean))];
+    // Stale data (#360): the threshold and when GitHub last answered, from saved state (no requests).
+    updates.freshness = { value: { staleDays: config.status.staleDays, githubReadAt: state.github?.readAt ?? null } };
     updates.releaseGap = gapRepos.length ? await attempt(() => loadReleaseGap(fetcher, budget, env, gapRepos)) : { error: "Not configured" };
   } else {
     updates.cloudflare = await attempt(() => loadCloudflare(fetcher, budget, env, config, now));

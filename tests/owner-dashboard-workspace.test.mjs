@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONFIG_KEY, SNAPSHOT_KEY } from '../lib/owner-dashboard-keys.ts';
 import { refreshGroup } from '../lib/owner-dashboard-refresh.ts';
-import { Budget } from '../lib/owner-dashboard-sources.ts';
+import { Budget, DEFAULT_STALE_DAYS, validateConfig } from '../lib/owner-dashboard-sources.ts';
+import { configFromTabs } from '../lib/owner-dashboard-google.ts';
 import { todayItems } from '../lib/owner-dashboard.ts';
-import { decisionLine, gapStory, loadReleaseGap, releaseGapRows, githubExpiry, isAccessError, isReleaseTitle, limitsTodayItem, limitsView, loadLimits, loadOwnerWaits, ownerWaitGroups, ownerWaitsTodayItem, refusedSources, tokenLines } from '../lib/owner-dashboard-workspace.ts';
+import { sourceAges, staleText, staleTodayItem, decisionLine, gapStory, loadReleaseGap, releaseGapRows, githubExpiry, isAccessError, isReleaseTitle, limitsTodayItem, limitsView, loadLimits, loadOwnerWaits, ownerWaitGroups, ownerWaitsTodayItem, refusedSources, tokenLines } from '../lib/owner-dashboard-workspace.ts';
 
 /**
  * Workspace health (#357 to #362). All names, tokens and accounts are
@@ -215,6 +216,38 @@ test('release gap rows put repositories with something waiting first (#357)', ()
   assert.equal(view.skipped.length, 1);
 });
 
+/* ---------- Stale data (#360) ---------- */
+
+test('StaleDays comes from the Settings tab, 1 to 60 days, else 3 (#360)', () => {
+  const base = { notionProjectSource: '', projects: [], taskSources: [] };
+  assert.equal(DEFAULT_STALE_DAYS, 3);
+  assert.equal(validateConfig(base).config.status.staleDays, 3);
+  assert.equal(validateConfig({ ...base, status: { staleDays: '5' } }).config.status.staleDays, 5);
+  assert.equal(validateConfig({ ...base, status: { staleDays: '0' } }).config.status.staleDays, 3);
+  assert.equal(validateConfig({ ...base, status: { staleDays: 'soon' } }).config.status.staleDays, 3);
+  assert.equal(configFromTabs({ Settings: [{ Key: 'StaleDays', Value: '7' }] }, null).config.status.staleDays, 7);
+});
+
+test('each watched source is checked against the threshold; never-loaded sources are left out (#360)', () => {
+  const snapshot = snap({
+    timeLog: ok({ lastLogged: '2026-12-09', lastBlocks: '', lastManual: '', weeklyNote: '', lastCommitDay: '', sheetUrl: '' }),
+    tasks: ok({}),
+    projects: { value: {}, updatedAt: '2026-12-10T14:00:00Z', error: null },
+    goals: failed('Source API returned HTTP 503', '2026-12-12T15:00:00Z'),
+    freshness: ok({ staleDays: 3, githubReadAt: '2026-12-08T15:00:00Z' }),
+  });
+  const ages = sourceAges(snapshot, NOW);
+  assert.equal(ages.threshold, 3);
+  assert.deepEqual(ages.sources.map((row) => [row.id, row.days, row.stale]), [
+    ['timeLog', 4, true], ['tasks', 0, false], ['projects', 3, true], ['goals', 1, false], ['github', 5, true],
+  ]);
+  assert.equal(staleText(ages.sources[0]), 'Stale: last update Dec 9 (4 days ago)');
+  assert.deepEqual(staleTodayItem(ages), { text: '3 sources are stale: Time Log, Notion projects, GitHub', tone: 'warn', url: '#dash-stale-heading' });
+  // A higher StaleDays clears them; without a freshness section the default 3 applies.
+  assert.equal(staleTodayItem(sourceAges(snap({ ...snapshot.sections, freshness: ok({ staleDays: 10, githubReadAt: null }) }), NOW)), null);
+  assert.equal(sourceAges(snap({ tasks: ok({}) }), NOW).threshold, 3);
+});
+
 /* ---------- The workspace refresh tick (#359) ---------- */
 
 class Bucket {
@@ -242,6 +275,7 @@ test('the workspace tick writes the limits section and leaves the other sections
   const result = await refreshGroup('workspace', { BUCKET: bucket, CLOUDFLARE_TOKEN: 'c-test', GITHUB_TOKEN: 'g-test' }, { fetcher, now: NOW });
   assert.equal(result.requests, 2 + 3 + 3, 'two token checks, three searches for the one owner (#358), one release-gap read per repository (#357)');
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.ownerWaits.value.items, []);
+  assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.freshness.value, { staleDays: 3, githubReadAt: null }, 'stale threshold saved with no requests (#360)');
   const saved = bucket.json(SNAPSHOT_KEY);
   assert.deepEqual(saved.sections.limits.value.tokens.map((row) => row.status), ['active', 'active']);
   assert.equal(saved.sections.limits.updatedAt, NOW.toISOString());

@@ -42,7 +42,7 @@ import {
 } from "@/lib/owner-dashboard";
 import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
 import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
-import { WAIT_KINDS, limitsTodayItem, limitsView, ownerWaitGroups, ownerWaitsTodayItem, releaseGapRows } from "@/lib/owner-dashboard-workspace";
+import { WAIT_KINDS, limitsTodayItem, limitsView, ownerWaitGroups, ownerWaitsTodayItem, releaseGapRows, sourceAges, staleText, staleTodayItem } from "@/lib/owner-dashboard-workspace";
 import { requestJson } from "@/lib/homepage-content";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
@@ -92,6 +92,7 @@ const PANEL_ICON: Record<string, string> = {
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   gauge: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4-6"/>',
   limits: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4-6"/>',
+  stale: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>',
   "release-gap": '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7M8.5 6h3a4 4 0 0 1 4 4"/>',
   waits: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 11-5.7"/><circle cx="18" cy="17" r="4"/><path d="M18 15v2l1.5 1"/>',
   pulls: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4"/>',
@@ -269,9 +270,12 @@ function Hint({ text, className, children }: { text: string; className?: string;
  * (`${id}-title`), so landmark lists don't repeat the link's description.
  * `wide` spans both grid columns; `tall` keeps one column and spans two rows (#300).
  */
-function Panel({ id, title, summary, summaryTone, summaryHint, part, name, source, wide, tall, children }: {
+function Panel({ id, title, summary, summaryTone, summaryHint, part, name, source, wide, tall, stale, children }: {
   id: string; title: string; summary: string; summaryTone?: "warn" | "bad"; summaryHint?: string; part: Section; name: string;
-  source?: { href: string | null; label: string; sameTab?: boolean }; wide?: boolean; tall?: boolean; children: ReactNode;
+  source?: { href: string | null; label: string; sameTab?: boolean }; wide?: boolean; tall?: boolean;
+  /** Stale data warning (#360), such as "Stale: last update Dec 9 (4 days ago)"; shown when the source is old but didn't fail. */
+  stale?: string;
+  children: ReactNode;
 }) {
   const note = sectionNote(part, name);
   // "Not set up" means no data yet, so it wears the key's Not connected tone (#370), not a warning.
@@ -293,6 +297,7 @@ function Panel({ id, title, summary, summaryTone, summaryHint, part, name, sourc
           : <span className={tone ? `dash-chip dash-chip-${tone}` : "dash-chip"}>{summary}</span>}
       </div>
       {note.stale ? <p className="dash-note dash-note-stale" title={note.title}>{note.text}</p> : null}
+      {stale && !note.stale ? <p className="dash-note dash-note-stale dash-stale-warning"><span aria-hidden="true">⚠ </span>{stale}</p> : null}
       {children}
       {note.stale ? null : <p className="dash-note dash-updated dash-time" title={note.title}>{note.text}</p>}
     </section>
@@ -586,7 +591,10 @@ export function OwnerDashboard() {
   const gapPart = section(snapshot, "releaseGap");
   const gap = releaseGapRows(snapshot);
   const releasePulls = waitGroups.find((group) => group.kind === "release")?.items ?? [];
-  const today = todayItems(snapshot, now, leads, [ownerWaitsTodayItem(snapshot), limitsTodayItem(limits)].filter((item): item is NonNullable<typeof item> => Boolean(item)));
+  // Stale data (#360): each watched source's age; a stale one warns on its panel and in the Today line.
+  const ages = sourceAges(snapshot, now);
+  const staleFor = (name: string) => { const hit = ages.sources.find((source) => source.stale && source.section === name); return hit ? staleText(hit) : undefined; };
+  const today = todayItems(snapshot, now, leads, [ownerWaitsTodayItem(snapshot), limitsTodayItem(limits), staleTodayItem(ages)].filter((item): item is NonNullable<typeof item> => Boolean(item)));
   const grid = activityGrid(snapshot);
   const trend = weekTrend(snapshot, now);
   const cards = kpiCards(snapshot, now);
@@ -839,6 +847,23 @@ export function OwnerDashboard() {
               </div>
             )) : <p className={waits.value === null ? "dash-empty" : "dash-muted"}>{waits.value === null ? "Appears after the next workspace refresh." : "Nothing is waiting on you in GitHub."}</p>}
           </Panel>
+          {/* Stale data (#360): every watched source with its newest data; stale ones in words and an icon, not colour alone. */}
+          <Panel id="dash-stale" title="Stale data" summary={!ages.sources.length ? "Not set up" : ages.sources.some((row) => row.stale) ? `${ages.sources.filter((row) => row.stale).length} stale` : "All fresh"}
+            summaryTone={ages.sources.some((row) => row.stale) ? "warn" : undefined}
+            summaryHint={`A source is stale when its newest data is ${ages.threshold} or more days old. Change it with a StaleDays row on the Settings tab of the configuration Sheet.`}
+            part={{ value: ages.sources.length ? {} : null, updatedAt: snapshot?.refreshedAt ?? null, error: null }} name="Stale data">
+            {ages.sources.length ? (
+              <ul className="dash-list dash-stale">
+                {ages.sources.map((row) => (
+                  <li key={row.id}>
+                    <span className="dash-meta"><strong>{row.label}</strong>
+                      <span className={row.stale ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-ok"}>{row.stale ? `Stale · ${row.days} ${row.days === 1 ? "day" : "days"}` : row.days === 0 ? "Today" : `${row.days} ${row.days === 1 ? "day" : "days"} old`}</span></span>
+                    <span className="dash-muted">Last update {dateText(row.at)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="dash-empty">Ages appear after the sources first load.</p>}
+          </Panel>
           {/* Release gap (#357): per repository, the commits and story PRs merged to staging that production doesn't have yet. */}
           <Panel id="dash-release-gap" title="Release gap" wide summary={summaryFor(gapPart, gap.waiting ? `${gap.waiting} ${gap.waiting === 1 ? "repo" : "repos"} waiting` : "All released")} summaryTone={gapPart.error || gap.waiting ? "warn" : undefined}
             summaryHint="Commits and story PRs on staging that the production branch (main or master) doesn't have yet, per mapped repository."
@@ -873,7 +898,7 @@ export function OwnerDashboard() {
         <div className="dash-sec-grid dash-sec-grid-2">
           {/* Next up (#300): a Monday-to-Sunday calendar week with Previous and Next, a date tile per day, then its events (start and end times) and the tasks due. */}
           <Panel id="dash-calendar" title="Next up" summaryHint="Calendar events and Notion tasks due in the week shown." summary={summaryFor(calendar, `${weekCount} this week`)} summaryTone={calendar.error || tasks.error ? "warn" : undefined}
-            part={calendar} name="Calendar" source={{ href: safeUrl(field(calendar.value, "sourceUrl")), label: "Open calendar" }}>
+            part={calendar} name="Calendar" stale={staleFor("calendar")} source={{ href: safeUrl(field(calendar.value, "sourceUrl")), label: "Open calendar" }}>
             <div className="dash-week-nav">
               <button type="button" className="dash-week-button" disabled={weekOffset <= -CALENDAR_WEEKS_AROUND} onClick={() => setWeekOffset(weekOffset - 1)} aria-label="Prev week"><span aria-hidden="true">‹ </span>Prev</button>
               <p className="dash-week-label" aria-live="polite">{weekOffset === 0 ? "This week" : weekOffset < 0 ? "Last week" : "Next week"} · {shownWeek.label}</p>
@@ -909,7 +934,7 @@ export function OwnerDashboard() {
           </Panel>
           {/* Goals (#300): every In progress goal from "GemsForge Goals", with milestone or checklist progress. */}
           <Panel id="dash-goals" title="Goals" summaryHint="Goals on the Notion goals board whose Status is In progress; stalled means no edit for 14 days." summary={summaryFor(goals, countText(num(field(goals.value, "activeCount")), "in progress") + (stalled ? ` · ${stalled} stalled` : ""))} summaryTone={goals.error || stalled ? "warn" : undefined}
-            part={goals} name="The Notion goals board" source={{ href: safeUrl(field(goals.value, "sourceUrl")), label: "Open the goals board" }}>
+            part={goals} name="The Notion goals board" stale={staleFor("goals")} source={{ href: safeUrl(field(goals.value, "sourceUrl")), label: "Open the goals board" }}>
             {str(field(goals.value, "writeNote")) ? <p className="dash-note dash-note-stale">{str(field(goals.value, "writeNote"))}</p> : null}
             <CappedList max={2} label="Goals, scrollable">
             <ul className="dash-list">
@@ -947,7 +972,7 @@ export function OwnerDashboard() {
         <div className="dash-sec-grid dash-sec-grid-2">
           {/* Recent progress takes one column beside Projects in motion and Hours per project, spanning both their rows; full width only on phones. */}
           <Panel id="dash-recent" title="Recent progress" summaryHint="Merged pull requests, completed tasks, milestones and highlights in the last 14 days." summary={summaryFor(activity, `${recentCount} recent ${recentCount === 1 ? "item" : "items"}`)} summaryTone={activity.error || partial ? "warn" : undefined}
-            part={activity} name="Activity">
+            part={activity} name="Activity" stale={staleFor("activity")}>
             <p className="dash-muted">Last 14 days{partial ? " · some sources could not be read, so counts may be incomplete" : ""}</p>
             {trend ? <p className="dash-trend">{trend.text}</p> : null}
             {/* 13-week activity grid (#269): one column per week, Sunday first. The summary is its text equivalent. */}
@@ -993,7 +1018,7 @@ export function OwnerDashboard() {
           {/* Hours per project (#300): this week and 30 days, from the Time Log Sheet or estimated from commits. It sits right above
               Recent progress and follows its project filter, so hours and the activity grid read together. */}
           <Panel id="dash-devtime" title="Hours per project" summaryHint="Hours this week (from Monday) from the Time Log Blocks tab, or estimated from commits when no Time Log is set." summary={summaryFor(devtime, num(field(devtime.value, "weekTotal")) === null ? "Hours unavailable" : `${num(field(devtime.value, "weekTotal"))} h this week`)} summaryTone={devtime.error ? "warn" : undefined}
-            part={devtime} name="Hours per project" source={{ href: safeUrl(field(devtime.value, "sourceUrl")), label: "Open where these hours come from" }}>
+            part={devtime} name="Hours per project" stale={staleFor("devtime")} source={{ href: safeUrl(field(devtime.value, "sourceUrl")), label: "Open where these hours come from" }}>
             {str(field(devtime.value, "source")) ? <p className="dash-muted">From {str(field(devtime.value, "source"))} · 30 days: {num(field(devtime.value, "monthTotal")) ?? "—"} h</p> : null}
             {/* Estimated hours (#343): say how to switch to the real Time Log, so an estimate never looks like the log. */}
             {/commit/i.test(str(field(devtime.value, "source"))) ? <p className="dash-muted">These are estimates. To use your Time Log, add a TimeLogSheetId row to the Settings tab of the dashboard Sheet.</p> : null}

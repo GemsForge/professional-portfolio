@@ -24,7 +24,7 @@ export const DASHBOARD_TIME_ZONE = "America/New_York";
  * `goals`, `devtime`, `hosted`, `drive`, `notionPages` `recaps` and `timeLog` (Time Log behind) are the status panels (#300).
  * `limits` and the other Workspace health sections (#357 to #362) are read on the `workspace` refresh tick.
  */
-export const SECTION_NAMES = ["projects", "tasks", "calendar", "mail", "cloudflare", "documents", "activity", "goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog", "projectDelivery", "limits", "ownerWaits", "releaseGap"] as const;
+export const SECTION_NAMES = ["projects", "tasks", "calendar", "mail", "cloudflare", "documents", "activity", "goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog", "projectDelivery", "limits", "ownerWaits", "releaseGap", "freshness"] as const;
 export type SectionName = (typeof SECTION_NAMES)[number];
 /**
  * Status panels (#300). Until their first refresh they are absent from older
@@ -32,7 +32,7 @@ export type SectionName = (typeof SECTION_NAMES)[number];
  * them does not report six "sources need attention" on every existing snapshot.
  * Their panels still show "not set up" while absent.
  */
-export const STATUS_SECTIONS: readonly SectionName[] = ["goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog", "projectDelivery", "limits", "ownerWaits", "releaseGap"];
+export const STATUS_SECTIONS: readonly SectionName[] = ["goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog", "projectDelivery", "limits", "ownerWaits", "releaseGap", "freshness"];
 
 export interface Section {
   value: unknown;

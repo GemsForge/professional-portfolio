@@ -155,6 +155,8 @@ export function configFromTabs(tabs: Record<string, Row[]>, prior: DashboardConf
       // A present row wins even when blank, so the owner can switch the Time Log off (#304).
       timeLogSheetId: "TimeLogSheetId" in settings ? settings.TimeLogSheetId : prior?.status?.timeLogSheetId || "",
       cronLimit: settings.CronLimit || prior?.status?.cronLimit || "",
+      // Stale threshold in days (#360).
+      staleDays: settings.StaleDays || prior?.status?.staleDays || "",
     },
   });
 }

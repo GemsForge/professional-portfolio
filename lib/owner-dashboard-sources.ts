@@ -60,12 +60,14 @@ export interface DashboardConfig {
    * source and board link (defaulting to "GemsForge Goals"), and the
    * "GemsForge Time Log" Sheet ID (empty: dev time is estimated from commits).
    */
-  status: { goalsSource: string; goalsBoard: string; timeLogSheetId: string; cronLimit: number };
+  status: { goalsSource: string; goalsBoard: string; timeLogSheetId: string; cronLimit: number; staleDays: number };
 }
 
 const LIMITS = { rows: 200, text: 300 } as const;
 /** Cron Triggers allowed per account on Workers Free (#336); the Settings tab's `CronLimit` overrides it. */
 export const WORKERS_FREE_CRON_LIMIT = 5;
+/** Days after which a source's data counts as stale (#360); the Settings tab's `StaleDays` overrides it (1 to 60). */
+export const DEFAULT_STALE_DAYS = 3;
 /** Reads a nested field from untyped API JSON; a missing step gives undefined. */
 export const pick = (value: unknown, ...path: (string | number)[]): unknown =>
   path.reduce<unknown>((node, key) => (node !== null && typeof node === "object" ? (node as Record<string | number, unknown>)[key] : undefined), value);
@@ -91,11 +93,14 @@ function statusSettings(raw: unknown): DashboardConfig["status"] {
   const sheet = text("timeLogSheetId");
   // Cron limit per Cloudflare account (#336): Workers Free allows 5; a paid account can raise it from the Settings tab.
   const limit = Number(typeof value.cronLimit === "number" ? value.cronLimit : text("cronLimit"));
+  // Stale threshold (#360): 3 days unless the Settings tab says otherwise.
+  const stale = Number(typeof value.staleDays === "number" ? value.staleDays : text("staleDays"));
   return {
     goalsSource: /^[0-9a-f-]{32,36}$/i.test(goals) ? goals : "44e4b010-fc9d-4cd0-870f-469f0b92afde",
     goalsBoard: safeLink(value.goalsBoard) || "https://www.notion.so/11aaeadaba7780629e36f04e9043352c",
     timeLogSheetId: /^[\w-]{20,100}$/.test(sheet) ? sheet : "",
     cronLimit: Number.isInteger(limit) && limit >= 1 && limit <= 1000 ? limit : WORKERS_FREE_CRON_LIMIT,
+    staleDays: Number.isInteger(stale) && stale >= 1 && stale <= 60 ? stale : DEFAULT_STALE_DAYS,
   };
 }
 
