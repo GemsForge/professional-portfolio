@@ -20,6 +20,7 @@
  */
 import { DASHBOARD_TIME_ZONE } from "./owner-dashboard.ts";
 import { Budget, validateConfig, type DashboardConfig, type Fetcher } from "./owner-dashboard-sources.ts";
+import { CLIENT_DAYS_AHEAD, clientMatch, type ClientDate } from "./owner-dashboard-workspace.ts";
 
 /** Worker secrets for the Google grant and the Sheet to read. */
 export interface GoogleEnv {
@@ -157,6 +158,8 @@ export function configFromTabs(tabs: Record<string, Row[]>, prior: DashboardConf
       cronLimit: settings.CronLimit || prior?.status?.cronLimit || "",
       // Stale threshold in days (#360).
       staleDays: settings.StaleDays || prior?.status?.staleDays || "",
+      // Client dates (#361): a present row wins even when blank, so the list can be switched off.
+      clientNames: "ClientNames" in settings ? settings.ClientNames : prior?.status?.clientNames ?? "",
     },
   });
 }
@@ -228,9 +231,12 @@ export async function loadCalendar(fetcher: Fetcher, budget: Budget, accessToken
   const monday = new Date(Date.parse(`${today}T12:00:00Z`) - ((new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7) * 86_400_000).toISOString().slice(0, 10);
   const windowStart = Date.parse(allDayStart(new Date(Date.parse(`${monday}T12:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10)));
   const windowEnd = Date.parse(allDayStart(new Date(Date.parse(`${monday}T12:00:00Z`) + 14 * 86_400_000).toISOString().slice(0, 10)));
-  const timeMax = new Date(Math.max(windowEnd, now.getTime() + 7 * 86_400_000)).toISOString();
+  // Read 30 days ahead (#361) so client handoffs and deadlines show early; same requests, more events per page.
+  const timeMax = new Date(Math.max(windowEnd, now.getTime() + CLIENT_DAYS_AHEAD * 86_400_000)).toISOString();
   const events: CalendarEvent[] = [];
   const week: WeekEvent[] = [];
+  /** Client dates (#361): only the client, a keyword and the start; the title itself is not kept. */
+  const clientEvents: Omit<ClientDate, "source">[] = [];
   for (const source of config.calendars) {
     // Google may page well below maxResults, so follow nextPageToken; each page is one budgeted request.
     const items: { id?: string; summary?: string; htmlLink?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } }[] = [];
@@ -249,6 +255,8 @@ export async function loadCalendar(fetcher: Fetcher, budget: Budget, accessToken
       const at = item.start?.dateTime ? new Date(item.start.dateTime).toISOString() : item.start?.date ? allDayStart(item.start.date) : "";
       if (!at) continue;
       events.push({ id: item.id ?? "", title, at, category: source.Label, url: CALENDAR_URL });
+      const client = Date.parse(at) >= now.getTime() - 86_400_000 ? clientMatch(title, config.status.clientNames) : null;
+      if (client) clientEvents.push({ ...client, at });
       // Calendar panel (#300): events in the previous, current or next Monday-to-Sunday week, from the same response.
       const allDay = !item.start?.dateTime;
       const end = item.end?.dateTime ? new Date(item.end.dateTime).toISOString() : item.end?.date ? allDayStart(item.end.date) : at;
@@ -262,6 +270,7 @@ export async function loadCalendar(fetcher: Fetcher, budget: Budget, accessToken
     events: events.filter((event) => Date.parse(event.at) >= now.getTime()).slice(0, 8),
     recentMilestones: events.filter((event) => Date.parse(event.at) < now.getTime() && isMilestone(event)),
     week: week.sort((a, b) => a.at.localeCompare(b.at)).slice(0, 200),
+    clientEvents: clientEvents.sort((a, b) => a.at.localeCompare(b.at)).slice(0, 40),
     sourceUrl: CALENDAR_URL,
   };
 }

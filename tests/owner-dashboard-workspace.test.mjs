@@ -5,7 +5,7 @@ import { refreshGroup } from '../lib/owner-dashboard-refresh.ts';
 import { Budget, DEFAULT_STALE_DAYS, validateConfig } from '../lib/owner-dashboard-sources.ts';
 import { configFromTabs } from '../lib/owner-dashboard-google.ts';
 import { todayItems } from '../lib/owner-dashboard.ts';
-import { sourceAges, staleText, staleTodayItem, decisionLine, gapStory, loadReleaseGap, releaseGapRows, githubExpiry, isAccessError, isReleaseTitle, limitsTodayItem, limitsView, loadLimits, loadOwnerWaits, ownerWaitGroups, ownerWaitsTodayItem, refusedSources, tokenLines } from '../lib/owner-dashboard-workspace.ts';
+import { clientDateRows, clientDatesTodayItem, clientMatch, clientNames, composeClientDates, sourceAges, staleText, staleTodayItem, decisionLine, gapStory, loadReleaseGap, releaseGapRows, githubExpiry, isAccessError, isReleaseTitle, limitsTodayItem, limitsView, loadLimits, loadOwnerWaits, ownerWaitGroups, ownerWaitsTodayItem, refusedSources, tokenLines } from '../lib/owner-dashboard-workspace.ts';
 
 /**
  * Workspace health (#357 to #362). All names, tokens and accounts are
@@ -248,6 +248,37 @@ test('each watched source is checked against the threshold; never-loaded sources
   assert.equal(sourceAges(snap({ tasks: ok({}) }), NOW).threshold, 3);
 });
 
+/* ---------- Client dates (#361) ---------- */
+
+test('ClientNames splits, trims and caps; a title match keeps only client and keyword (#361)', () => {
+  assert.deepEqual(clientNames(' Harbor Bakery, Lantern Co ;Lantern Co,, x '), ['Harbor Bakery', 'Lantern Co']);
+  assert.equal(validateConfig({ notionProjectSource: '', status: { clientNames: 'Harbor Bakery' } }).config.status.clientNames[0], 'Harbor Bakery');
+  assert.deepEqual(configFromTabs({ Settings: [{ Key: 'ClientNames', Value: 'Harbor Bakery, Lantern' }] }, null).config.status.clientNames, ['Harbor Bakery', 'Lantern']);
+  assert.deepEqual(clientMatch('Harbor Bakery handoff with Ana (call 555-0100)', ['Harbor', 'Harbor Bakery']), { client: 'Harbor Bakery', what: 'Handoff' });
+  assert.deepEqual(clientMatch('Lantern site go-live', ['Lantern']), { client: 'Lantern', what: 'Launch' });
+  assert.equal(clientMatch('Lanterns for the porch', ['Lantern']), null, 'whole words only');
+  assert.equal(clientMatch('Dentist', ['Lantern']), null);
+});
+
+test('client dates come from calendar matches and Notion tasks, in date order, within 30 days, with no titles (#361)', () => {
+  const snapshot = snap({
+    calendar: ok({ clientEvents: [{ client: 'Harbor Bakery', what: 'Handoff', at: '2026-12-15T15:00:00.000Z' }, { client: 'Lantern', what: 'Review', at: '2027-02-20T15:00:00.000Z' }] }),
+    tasks: ok({ dueTasks: [{ title: 'Send Lantern invoice', due: '2026-12-14', source: 'Client work' }, { title: 'Water plants', due: '2026-12-14' }, { title: 'Harbor Bakery deadline', due: '2026-12-01' }] }),
+  });
+  const value = composeClientDates(snapshot, ['Harbor Bakery', 'Lantern'], NOW);
+  assert.deepEqual(value.items, [
+    { client: 'Lantern', what: 'Due', at: '2026-12-14', source: 'Notion task' },
+    { client: 'Harbor Bakery', what: 'Handoff', at: '2026-12-15T15:00:00.000Z', source: 'Calendar' },
+  ]);
+  assert.ok(!JSON.stringify(value).includes('invoice') && !JSON.stringify(value).includes('Water'), 'titles never reach the section');
+  assert.deepEqual(composeClientDates(snapshot, [], NOW), { configured: false, items: [] });
+
+  const view = clientDateRows(snap({ clientDates: ok(value) }), NOW);
+  assert.deepEqual(view.rows.map((row) => [row.client, row.when, row.soon]), [['Lantern', 'Tomorrow', true], ['Harbor Bakery', 'In 2 days', true]]);
+  assert.deepEqual(clientDatesTodayItem(view), { text: 'Lantern due tomorrow (+1 more soon)', tone: 'warn', url: '#dash-clients-heading' });
+  assert.equal(clientDateRows(snap({ clientDates: ok({ configured: false, items: [] }) }), NOW).configured, false);
+});
+
 /* ---------- The workspace refresh tick (#359) ---------- */
 
 class Bucket {
@@ -275,6 +306,7 @@ test('the workspace tick writes the limits section and leaves the other sections
   const result = await refreshGroup('workspace', { BUCKET: bucket, CLOUDFLARE_TOKEN: 'c-test', GITHUB_TOKEN: 'g-test' }, { fetcher, now: NOW });
   assert.equal(result.requests, 2 + 3 + 3, 'two token checks, three searches for the one owner (#358), one release-gap read per repository (#357)');
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.ownerWaits.value.items, []);
+  assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.clientDates.value, { configured: false, items: [] }, 'client dates composed with no requests (#361)');
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.freshness.value, { staleDays: 3, githubReadAt: null }, 'stale threshold saved with no requests (#360)');
   const saved = bucket.json(SNAPSHOT_KEY);
   assert.deepEqual(saved.sections.limits.value.tokens.map((row) => row.status), ['active', 'active']);

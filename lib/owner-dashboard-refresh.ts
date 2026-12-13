@@ -48,7 +48,7 @@ import {
   Budget, BudgetExceeded, loadCloudflare, loadCronUsage, loadGitHub, loadNotionProjects, loadTasks, validateConfig,
   type CompletedTask, type CronCache, type WorkerScriptRef, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
 } from "./owner-dashboard-sources.ts";
-import { loadLimits, loadOwnerWaits, loadReleaseGap } from "./owner-dashboard-workspace.ts";
+import { composeClientDates, loadLimits, loadOwnerWaits, loadReleaseGap } from "./owner-dashboard-workspace.ts";
 import { PROJECT_DASHBOARDS } from "./owner-dashboard-projects.ts";
 import {
   composeGoals, loadCommitDevTime, loadGoalRows, loadHosted, loadMilestones, loadNotionPages, loadRecaps, loadRecentDrive, loadLastCommitDay, loadTimeLog, loadTimeLogStatus, parseMilestone, writeBackGoals,
@@ -389,6 +389,8 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
       sections.projects = { ...sections.projects, value: composeProjects(config, state.notion.projects, state.github) };
     }
     sections.activity = { value: composeActivity(config, state, sections, now), updatedAt: at, error: null };
+    // Client dates (#361): composed on the workspace tick from the saved calendar and tasks, with no requests.
+    if (group === "workspace") sections.clientDates = { value: composeClientDates({ refreshedAt: at, sections }, config.status.clientNames, now), updatedAt: at, error: null };
     if (state.projectDelivery && (group === "progress" || group === "github")) {
       // A capped Overview activity list is not evidence for a project merge count.
       const delivery = state.projectDelivery;

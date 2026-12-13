@@ -60,7 +60,7 @@ export interface DashboardConfig {
    * source and board link (defaulting to "GemsForge Goals"), and the
    * "GemsForge Time Log" Sheet ID (empty: dev time is estimated from commits).
    */
-  status: { goalsSource: string; goalsBoard: string; timeLogSheetId: string; cronLimit: number; staleDays: number };
+  status: { goalsSource: string; goalsBoard: string; timeLogSheetId: string; cronLimit: number; staleDays: number; clientNames: string[] };
 }
 
 const LIMITS = { rows: 200, text: 300 } as const;
@@ -85,6 +85,12 @@ function rowsOf<T>(raw: unknown, fields: readonly string[], name: string): T[] {
 
 const safeLink = (value: unknown) => (typeof value === "string" && /^https:\/\//.test(value) ? value.slice(0, LIMITS.text) : "");
 
+/** `ClientNames` from the Settings tab (#361): comma or semicolon separated, trimmed, at most 20 names of 60 characters. */
+export function clientNames(raw: unknown): string[] {
+  const text = Array.isArray(raw) ? raw.join(",") : typeof raw === "string" ? raw : "";
+  return [...new Set(text.split(/[,;]/).map((name) => name.trim().slice(0, 60)).filter((name) => name.length >= 2))].slice(0, 20);
+}
+
 /** Status panel settings (#300); a malformed ID is dropped so the default or the commit fallback applies. */
 function statusSettings(raw: unknown): DashboardConfig["status"] {
   const value = isRecord(raw) ? raw : {};
@@ -101,6 +107,8 @@ function statusSettings(raw: unknown): DashboardConfig["status"] {
     timeLogSheetId: /^[\w-]{20,100}$/.test(sheet) ? sheet : "",
     cronLimit: Number.isInteger(limit) && limit >= 1 && limit <= 1000 ? limit : WORKERS_FREE_CRON_LIMIT,
     staleDays: Number.isInteger(stale) && stale >= 1 && stale <= 60 ? stale : DEFAULT_STALE_DAYS,
+    // Client dates (#361): the client names a calendar event or task title must mention.
+    clientNames: clientNames(value.clientNames),
   };
 }
 
