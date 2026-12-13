@@ -45,7 +45,7 @@ import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-
 import { requestJson } from "@/lib/homepage-content";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
-import { PROJECT_DASHBOARDS, completeProjectMetric, ownerReleaseActions, projectDashboard, projectDashboardHref, type ProjectDashboardConfig, type ProjectDelivery } from "@/lib/owner-dashboard-projects";
+import { PROJECT_DASHBOARDS, completeProjectMetric, ownerReleaseActions, projectDashboard, projectDashboardHref, projectLogo, orderStages, type ProjectDashboardConfig, type ProjectDelivery } from "@/lib/owner-dashboard-projects";
 
 /** Recent items shown before "Show all"; kept short so the panel never dominates the page. */
 const RECENT_PAGE = 5;
@@ -127,6 +127,14 @@ const SOURCE_ICON: Record<string, string> = {
   activity: "recent", goals: "goals", devtime: "devtime", recaps: "recaps", drive: "drive", notionPages: "notion-pages", documents: "folders",
 };
 
+/** A project's logo in front of its name (#377). Decorative: the name is always written next to it. */
+function ProjectLogoMark({ name, size = 28 }: { name: string; size?: number }) {
+  const logo = projectLogo(name);
+  return logo.src
+    ? <img className={`dash-plogo dash-plogo-${logo.key}`} src={logo.src} alt="" width={size} height={size} />
+    : <span className={`dash-plogo dash-plogo-${logo.key} dash-plogo-mark`} style={{ width: size, height: size }} aria-hidden="true">{logo.mark}</span>;
+}
+
 /**
  * Project lanes (#375): the Project status page's release lanes for the owner's active Notion
  * projects. Each lane shows the project's stages in order with their counts (the last stage is
@@ -139,7 +147,7 @@ function ProjectLanes({ projects, active }: { projects: Section; active: Record<
     <ul className="dash-lanes">
       {active.map((project, index) => {
         const stages = field(project, "stages");
-        const stageList = stages && typeof stages === "object" ? Object.entries(stages as Record<string, unknown>).filter(([, count]) => num(count) !== null) : [];
+        const stageList = stages && typeof stages === "object" ? orderStages(Object.entries(stages as Record<string, unknown>).filter(([, count]) => num(count) !== null)) : [];
         const openPulls = num(project.openPulls);
         const pullsUrl = safeUrl(`${str(project.githubUrl)}/pulls`);
         const repository = str(project.repository);
@@ -147,7 +155,7 @@ function ProjectLanes({ projects, active }: { projects: Section; active: Record<
         return (
           <li key={str(project.id) || index} className="dash-lane">
             <div className="dash-lane-name">
-              <h3>{safeUrl(project.url) ? <a href={safeUrl(project.url)!} target="_blank" rel="noopener noreferrer">{str(project.name)}</a> : str(project.name)}</h3>
+              <h3><ProjectLogoMark name={str(project.name)} />{safeUrl(project.url) ? <a href={safeUrl(project.url)!} target="_blank" rel="noopener noreferrer">{str(project.name)}</a> : str(project.name)}</h3>
               <small>{repository ? repository + (delivery ? ` · ${delivery}` : "") : "No repository mapped"}</small>
             </div>
             <ol className="dash-lane-flow">
@@ -1085,7 +1093,7 @@ export function OwnerDashboard() {
 function DashboardProjectNav({ active }: { active?: string }) {
   return <nav className="dash-project-nav" aria-label="Dashboard views">
     <a href={projectDashboardHref()} aria-current={!active ? "page" : undefined}>Overview</a>
-    {PROJECT_DASHBOARDS.map((project) => <a key={project.slug} href={projectDashboardHref(project.slug)} aria-current={active === project.slug ? "page" : undefined}>{project.name}</a>)}
+    {PROJECT_DASHBOARDS.map((project) => <a key={project.slug} href={projectDashboardHref(project.slug)} aria-current={active === project.slug ? "page" : undefined}><ProjectLogoMark name={project.name} size={18} />{project.name}</a>)}
   </nav>;
 }
 
@@ -1141,7 +1149,7 @@ function ProjectDashboard({ project, snapshot, now }: { project: ProjectDashboar
   const rowItems = (rows: typeof issues) => rows.map((story) => ({ ...story, note: story.at ? dateText(story.at) : undefined }));
   return <div className="dash-project-view">
     <header className="dash-panel dash-project-heading">
-      <span className="dash-project-logo" aria-label="GemsForge">GF</span>
+      <span className="dash-project-logo"><ProjectLogoMark name={project.name} size={40} /></span>
       <div><h2>{project.name}</h2><p>{waiting ? `${waiting} release ${waiting === 1 ? "decision needs" : "decisions need"} you.` : waiting === 0 ? "No release decision is waiting on you." : "Owner actions are not fully verified."}</p>
       <p className="dash-muted">{project.githubRepos.join(", ")} · {formattedAt}</p></div>
     </header>
@@ -1203,7 +1211,7 @@ function DashboardProjectSummary({ snapshot }: { snapshot: DashboardSnapshot | n
       const actions = ownerReleaseActions(project, saved);
       const open = completeProjectMetric(project, saved, "openIssues");
       const known = open !== null && project.githubRepos.every((repo) => saved?.repos[repo]?.openPulls === saved?.repos[repo]?.pulls.length);
-      return <li key={project.slug}><a href={projectDashboardHref(project.slug)}>{project.name}</a> · {open === null ? "Status unavailable" : open > 0 ? "In progress" : "Current"} · {known ? `${actions.length} waiting on you` : "Owner actions not fully verified"}
+      return <li key={project.slug}><a href={projectDashboardHref(project.slug)}><ProjectLogoMark name={project.name} size={20} />{project.name}</a> · {open === null ? "Status unavailable" : open > 0 ? "In progress" : "Current"} · {known ? `${actions.length} waiting on you` : "Owner actions not fully verified"}
         {actions.length ? <div className="dash-project-owner-actions"><ProjectItems rows={actions.map((row) => ({ ...row, note: "Owner release review" }))} empty="" /></div> : null}
       </li>;
     })}</ul>
