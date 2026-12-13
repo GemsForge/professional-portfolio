@@ -3,8 +3,8 @@
  * validation shared by the editor and the API, the computed contrast pairs, and
  * the two downloads (the brand book HTML and BRAND.md).
  *
- * The studio Brand kit is the source of truth for the brand once saved. Until
- * then it starts from the values mirrored from the Drive BRAND.md in
+ * The live brand guide is the BRAND Google Doc (`BRAND_GUIDE_DOC`, #369); the
+ * saved kit feeds the studio's downloads and previews. Before a save it starts from the values mirrored from the Drive BRAND.md in
  * `lib/brand-guide.ts` (#159), which also still feeds the email templates.
  * Audience rules and platform treatments stay read-only here; they are written
  * into BRAND.md and the brand book from `lib/brand-guide.ts` as they are.
@@ -354,7 +354,7 @@ export function renderBrandMarkdown(content: BrandKitContent, savedAt: string | 
   const push = (...lines: string[]) => out.push(...lines);
   push(`# ${md(content.identity.name)} brand guide`, "");
   if (content.identity.tagline) push(md(content.identity.tagline), "");
-  push(`_Generated from the GemsForge Studio Brand kit on ${stamp(now)}${savedAt ? `, from the kit saved ${stamp(savedAt)}` : ", from the starting values (not yet saved)"}. The studio is the source of truth; edit it there, then update or download this file again._`, "");
+  push(`_Generated from the GemsForge Studio Brand kit on ${stamp(now)}${savedAt ? `, from the kit saved ${stamp(savedAt)}` : ", from the starting values (not yet saved)"}. The live brand guide is the BRAND Google Doc in Drive › GemsForge Templates; this file is a copy._`, "");
 
   push("## Logo", "");
   if (content.logo) push(`- Primary logo: ${md(content.logo.alt)} (embedded in the brand book)`);

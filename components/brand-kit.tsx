@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/ui-states";
 import { createPortal, flushSync } from "react-dom";
-import { BrandDriveUpdate } from "@/components/brand-drive-update";
+import { BrandGuideLink } from "@/components/brand-drive-update";
 import { BrandRulesField } from "@/components/brand-rules-field";
 import { WorkspaceOutline } from "@/components/workspace-outline";
 import { useSectionEdit, type SectionEdit } from "@/hooks/use-section-edit";
@@ -12,6 +12,7 @@ import {
   BRAND_AUDIENCE_RULES,
   BRAND_AUDIENCE_TEST,
   BRAND_PLATFORMS,
+  BRAND_GUIDE_DOC,
   BRAND_SOURCE,
 } from "@/lib/brand-guide";
 import {
@@ -123,7 +124,8 @@ function withFont(draft: BrandKitContent, key: FontKey, next: Partial<BrandCusto
  * The owner edits the logo and banners (uploads with alt text), brand colors
  * (approved text pairs are computed, not typed), fonts (family, fallback and
  * an optional uploaded file) with voice guidelines, and contact identities.
- * Save keeps the kit in R2 as the studio's source of truth; History restores
+ * Save keeps the kit in R2 for the studio's downloads (the live guide is the
+ * BRAND Google Doc, #369); History restores
  * an earlier save. The side panel downloads the brand book (one HTML file that
  * prints to PDF) and a generated BRAND.md, both from the last save.
  *
@@ -706,10 +708,10 @@ export function BrandKit() {
           <a className="studio-button" href={`${BRAND_KIT_API}/book`} download>Download brand book</a>
           <a className="studio-button studio-button-secondary" href={`${BRAND_KIT_API}/book?view=1`} target="_blank" rel="noopener">Open to print as PDF<span className="visually-hidden"> (opens in a new tab)</span></a>
           <a className="studio-button studio-button-secondary" href={`${BRAND_KIT_API}/brand.md`} download>Download BRAND.md</a>
-          <BrandDriveUpdate savedAt={saved?.savedAt ?? null} dirty={dirty} />
+          <BrandGuideLink />
           <h2 id="brand-source-heading">Source</h2>
           <dl aria-labelledby="brand-source-heading">
-            <div><dt>Source of truth</dt><dd>This Brand kit. Update or download BRAND.md to bring the Drive copy in line.</dd></div>
+            <div><dt>Live guide</dt><dd><a href={BRAND_GUIDE_DOC.url} target="_blank" rel="noopener noreferrer">{BRAND_GUIDE_DOC.title} Google Doc<span className="visually-hidden"> (opens Google Docs in a new tab)</span></a>, since 13 Dec 2026. BRAND.md is a superseded history copy.</dd></div>
             <div><dt>Started from</dt><dd><a href={BRAND_SOURCE.url} target="_blank" rel="noopener noreferrer">{BRAND_SOURCE.title}<span className="visually-hidden"> (opens Google Drive in a new tab)</span></a>, revision <time dateTime={BRAND_SOURCE.modifiedTime}>{sourceRevision()}</time></dd></div>
             <div><dt>Read-only here</dt><dd>Audience rules, previews and platform treatments.</dd></div>
           </dl>

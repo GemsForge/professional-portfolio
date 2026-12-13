@@ -1,6 +1,6 @@
 /**
  * Owner-only Brand kit API (#240). R2 layout under `brand-kit/`:
- * - `kit.json`: the saved kit (`{ content, savedAt }`); the studio's source of truth for the brand.
+ * - `kit.json`: the saved kit (`{ content, savedAt }`), behind the studio downloads (the live guide is the BRAND Google Doc, #369).
  * - `versions/<versionId>.json`: one immutable record per save or restore; History shows the last 20.
  * - `assets/<uuid>.<ext>`: uploaded logos, banners (PNG, JPEG, WebP) and fonts (WOFF2, WOFF, TTF, OTF).
  *
@@ -12,17 +12,13 @@
  * - `GET  /api/brand-kit/assets/<id>`   one uploaded file, `nosniff`
  * - `GET  /api/brand-kit/book`          brand book HTML download (`?view=1` opens it inline for printing)
  * - `GET  /api/brand-kit/brand.md`      BRAND.md download
- * - `GET  /api/brand-kit/drive`         whether Drive updates are set up, and the last update
- * - `POST /api/brand-kit/drive`         `{ baseSavedAt, overwriteModifiedTime? }` replace BRAND.md in Drive with the saved kit
+ * - `GET  /api/brand-kit/drive`         where the live brand guide is (`{ retired: true, title, url }`)
+ * - `POST /api/brand-kit/drive`         410: the studio no longer writes to Drive
  *
- * Drive updates use a Google service account (`GOOGLE_DRIVE_SERVICE_ACCOUNT`
- * secret) that the BRAND.md file is shared with as Editor; see
- * docs/brand-kit-drive.md. Before writing, the file's Drive `modifiedTime` is
- * compared with the last one this studio wrote (or mirrored, before the first
- * update). If someone edited BRAND.md in Drive since, the update stops with a
- * 409 until the owner confirms; the retry sends the Drive `modifiedTime` they
- * confirmed (`overwriteModifiedTime`), so an edit made after that asks again.
- * Drive keeps the replaced revision.
+ * The Drive write (#240) is retired (#369, 13 Dec 2026): the live brand guide
+ * is the BRAND Google Doc (`BRAND_GUIDE_DOC`), which people and agents edit
+ * directly, so the studio never overwrites it. docs/brand-kit-drive.md keeps
+ * the history and the cleanup steps.
  *
  * Uploads are named by the server and checked by their first bytes, so SVG,
  * HTML or renamed files are refused. Downloads use the saved kit, or the
@@ -44,8 +40,7 @@ import {
   type BrandKitSaved,
   type BrandKitVersion,
 } from "./brand-kit-content.ts";
-import { BRAND_SOURCE } from "./brand-guide.ts";
-import { DriveError, driveAccessToken, driveFileInfo, parseServiceAccount, replaceDriveFile } from "./google-drive.ts";
+import { BRAND_GUIDE_DOC } from "./brand-guide.ts";
 import { isOwner } from "./media-server.ts";
 import { draftUnchanged, nextSavedAt } from "./site-content-server.ts";
 
@@ -53,25 +48,14 @@ const PREFIX = "brand-kit/";
 const KIT_KEY = `${PREFIX}kit.json`;
 const VERSION_PREFIX = `${PREFIX}versions/`;
 const ASSET_PREFIX = `${PREFIX}assets/`;
-const DRIVE_KEY = `${PREFIX}drive.json`;
 const VERSION_ID = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-[a-f0-9]{8}$/;
 const HISTORY_LIMIT = 20;
 const PRIVATE_HEADERS = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" };
 /** Shown when another window saved or restored the kit after this editor loaded it. */
 const KIT_CHANGED = "The Brand kit was saved in another window. Reload to see it before saving.";
 
-/** The last time the studio replaced BRAND.md in Drive. */
-export interface BrandDriveUpdate {
-  fileId: string;
-  /** Drive `modifiedTime` returned by that write; a different value later means someone edited the file in Drive. */
-  modifiedTime: string;
-  updatedAt: string;
-  /** `savedAt` of the kit that was written. */
-  savedAt: string;
-}
-
-/** Drive file the studio writes: `BRAND_DRIVE_FILE_ID` if set, otherwise the BRAND.md the kit started from. */
-const driveFileId = (env: Cloudflare.Env) => env.BRAND_DRIVE_FILE_ID?.trim() || BRAND_SOURCE.driveFileId;
+/** Shown when something asks the studio to write the brand guide to Drive (#369). */
+const DRIVE_RETIRED = "The studio no longer writes the brand guide to Drive. The live guide is the BRAND Google Doc; edit it there.";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: PRIVATE_HEADERS });
 
@@ -147,17 +131,7 @@ export async function brandKitRequest(request: Request, env: Cloudflare.Env): Pr
       const [kit, versions] = await Promise.all([readJson<BrandKitSaved>(bucket, KIT_KEY), history(bucket)]);
       return json({ kit, versions, defaults: DEFAULT_BRAND_KIT });
     }
-    if (action === "drive") {
-      const key = parseServiceAccount(env.GOOGLE_DRIVE_SERVICE_ACCOUNT);
-      const fileId = driveFileId(env);
-      return json({
-        configured: Boolean(key),
-        serviceAccount: key?.client_email ?? null,
-        fileId,
-        url: `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view`,
-        lastUpdate: await readJson<BrandDriveUpdate>(bucket, DRIVE_KEY),
-      });
-    }
+    if (action === "drive") return json({ retired: true, title: BRAND_GUIDE_DOC.title, url: BRAND_GUIDE_DOC.url });
     if (action.startsWith("assets/")) {
       const id = action.slice("assets/".length);
       const contentType = brandAssetType(id);
@@ -192,6 +166,8 @@ export async function brandKitRequest(request: Request, env: Cloudflare.Env): Pr
   }
 
   if (request.headers.get("Origin") !== url.origin) return json({ error: "Please submit from this website." }, 403);
+
+  if (action === "drive") return json({ error: DRIVE_RETIRED, url: BRAND_GUIDE_DOC.url }, 410);
 
   if (request.method === "POST" && action === "assets") {
     const form = await request.formData().catch(() => null);
@@ -238,41 +214,6 @@ export async function brandKitRequest(request: Request, env: Cloudflare.Env): Pr
     if (!result.ok) return json({ error: "That version is no longer valid.", errors: result.errors }, 422);
     const saved = await writeKit(bucket, object, currentSavedAt, result.content, versionId);
     return saved ? json({ saved }) : json({ error: KIT_CHANGED }, 409);
-  }
-
-  if (request.method === "POST" && action === "drive") {
-    const key = parseServiceAccount(env.GOOGLE_DRIVE_SERVICE_ACCOUNT);
-    if (!key) return json({ error: "Drive updates are not set up yet. See docs/brand-kit-drive.md." }, 503);
-    const saved = await readJson<BrandKitSaved>(bucket, KIT_KEY);
-    if (!saved) return json({ error: "Save the Brand kit first, then update BRAND.md." }, 409);
-    if (saved.savedAt !== (body.baseSavedAt ?? null)) return json({ error: KIT_CHANGED }, 409);
-    const checked = validateBrandKit(saved.content);
-    if (!checked.ok) return json({ error: "The saved Brand kit is no longer valid. Save it again first." }, 422);
-    const fileId = driveFileId(env);
-    const last = await readJson<BrandDriveUpdate>(bucket, DRIVE_KEY);
-    // The change time this studio last knew; null for a file it never wrote or mirrored.
-    const known = last?.fileId === fileId ? last.modifiedTime : fileId === BRAND_SOURCE.driveFileId ? BRAND_SOURCE.modifiedTime : null;
-    try {
-      const token = await driveAccessToken(key);
-      const info = await driveFileInfo(token, fileId);
-      if (info.modifiedTime !== known && body.overwriteModifiedTime !== info.modifiedTime) {
-        return json({
-          error: known
-            ? "BRAND.md was edited in Drive since the studio last wrote it. Replace it anyway? Drive keeps the earlier version."
-            : "The studio has not written this BRAND.md before. Replace its contents? Drive keeps the earlier version.",
-          driveChanged: true,
-          driveModifiedTime: info.modifiedTime,
-        }, 409);
-      }
-      const written = await replaceDriveFile(token, fileId, renderBrandMarkdown(checked.content, saved.savedAt), "text/markdown");
-      const update: BrandDriveUpdate = { fileId, modifiedTime: written.modifiedTime, updatedAt: new Date().toISOString(), savedAt: saved.savedAt };
-      // Drive is already updated; a failed record write must not report failure, but the next update may ask to confirm.
-      const recorded = await bucket.put(DRIVE_KEY, JSON.stringify(update)).then(() => true, () => false);
-      return json(recorded ? { lastUpdate: update } : { lastUpdate: update, warning: "BRAND.md was updated, but the studio could not record it. The next update may ask you to confirm." });
-    } catch (error) {
-      if (error instanceof DriveError) return json({ error: error.message }, error.status);
-      throw error;
-    }
   }
 
   return json({ error: "Method not allowed." }, 405);
