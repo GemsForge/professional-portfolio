@@ -127,11 +127,6 @@ const SOURCE_ICON: Record<string, string> = {
   activity: "recent", goals: "goals", devtime: "devtime", recaps: "recaps", drive: "drive", notionPages: "notion-pages", documents: "folders",
 };
 
-/**
- * Project lanes (#375): the Project status page's release lanes for the owner's active Notion
- * projects. Each lane shows the project's stages in order with their counts (the last stage is
- * the done end), then its open pull requests as the step waiting on review.
- */
 /** A project's logo in front of its name (#377). Decorative: the name is always written next to it. */
 function ProjectLogoMark({ name, size = 28 }: { name: string; size?: number }) {
   const logo = projectLogo(name);
@@ -140,6 +135,11 @@ function ProjectLogoMark({ name, size = 28 }: { name: string; size?: number }) {
     : <span className={`dash-plogo dash-plogo-${logo.key} dash-plogo-mark`} style={{ width: size, height: size }} aria-hidden="true">{logo.mark}</span>;
 }
 
+/**
+ * Project lanes (#375): the Project status page's release lanes for the owner's active Notion
+ * projects. Each lane shows the project's stages in order with their counts (the last stage is
+ * the done end), then its open pull requests as the step waiting on review.
+ */
 function ProjectLanes({ projects, active }: { projects: Section; active: Record<string, unknown>[] }) {
   if (projects.error && !active.length) return <p className="dash-lane-empty">{friendlyError(projects.error, "The Notion project list")}</p>;
   if (!active.length) return <p className="dash-lane-empty">No active projects in the current snapshot.</p>;
