@@ -34,6 +34,7 @@ import {
   weekTrend,
   type DashboardSnapshot,
   type Section,
+  type Tone,
   statusTone,
 } from "@/lib/owner-dashboard";
 import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
@@ -58,6 +59,43 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
  * items (they vary in height), and re-measured when the list resizes. When
  * it scrolls, the region is focusable and labelled so keyboards can scroll it.
  */
+/** Icon shape per status (#370, GemsForge dashboard kit): each status has its own shape as well as its own colour and line style. */
+const TONE_ICON: Record<Tone, string> = { ok: "✓", warn: "!", bad: "✕", quiet: "○" };
+
+/**
+ * Status icon for a Today item or key row (#370). Decorative: the item's text
+ * already says what it means, so the icon is hidden from screen readers.
+ */
+function ToneIcon({ tone }: { tone: Tone }) {
+  return <span className="dash-tone-icon" aria-hidden="true">{TONE_ICON[tone]}</span>;
+}
+
+/** Plain-words meaning of each status, shown before the numbers (#370, dashboard kit "status key"). */
+const STATUS_KEY: { tone: Tone; name: string; meaning: string }[] = [
+  { tone: "ok", name: "Fine", meaning: "Running as planned. Nothing to do." },
+  { tone: "warn", name: "Needs you", meaning: "Ready, but only you can take the next step." },
+  { tone: "bad", name: "Broken", meaning: "Stuck or overdue until it's fixed." },
+  { tone: "quiet", name: "Not connected", meaning: "No data yet. Connect or refresh the source." },
+];
+
+/**
+ * Status key (#370): the GemsForge dashboard kit's legend. Each status pairs a
+ * colour with an icon, a line style (solid, dashed, dotted, faint) and a word,
+ * so no status relies on colour alone.
+ */
+function StatusKey() {
+  return (
+    <ul className="dash-key" aria-label="What the colours mean">
+      {STATUS_KEY.map((row) => (
+        <li key={row.tone} className={`dash-key-item dash-tone-${row.tone}`}>
+          <ToneIcon tone={row.tone} />
+          <span><b>{row.name}</b> {row.meaning}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function CappedList({ max, label, children }: { max: number; label: string; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [scrolls, setScrolls] = useState(false);
@@ -514,15 +552,17 @@ export function OwnerDashboard() {
         <div className="dash-today" role="group" aria-label="Needs you today">
           <span className="dash-today-label">Today</span>
           <ul>
-            {!snapshot ? <li className="dash-today-item dash-tone-quiet"><span className="dash-dot" aria-hidden="true" /><span>Waiting for the first refresh</span></li> : today.length ? today.map((item) => (
+            {!snapshot ? <li className="dash-today-item dash-tone-quiet"><ToneIcon tone="quiet" /><span>Waiting for the first refresh</span></li> : today.length ? today.map((item) => (
               <li key={item.text} className={`dash-today-item dash-tone-${item.tone}`}>
-                <span className="dash-dot" aria-hidden="true" />
+                <ToneIcon tone={item.tone} />
                 {item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">{item.text}</a> : <span>{item.text}</span>}
               </li>
-            )) : <li className="dash-today-item dash-tone-ok"><span className="dash-dot" aria-hidden="true" /><span>Nothing needs you right now</span></li>}
+            )) : <li className="dash-today-item dash-tone-ok"><ToneIcon tone="ok" /><span>Nothing needs you right now</span></li>}
           </ul>
         </div>
       </div>
+
+      <StatusKey />
 
       <ul className="dash-kpis" aria-label="Key numbers">
         {cards.map((kpi) => (
@@ -605,9 +645,9 @@ export function OwnerDashboard() {
           <Panel id="dash-calendar" title="Next up" summaryHint="Calendar events and Notion tasks due in the week shown." summary={summaryFor(calendar, `${weekCount} this week`)} summaryTone={calendar.error || tasks.error ? "warn" : undefined}
             part={calendar} name="Calendar" source={{ href: safeUrl(field(calendar.value, "sourceUrl")), label: "Open calendar" }}>
             <div className="dash-week-nav">
-              <button type="button" className="dash-week-button" disabled={weekOffset <= -CALENDAR_WEEKS_AROUND} onClick={() => setWeekOffset(weekOffset - 1)} aria-label="Previous week">‹ Prev</button>
+              <button type="button" className="dash-week-button" disabled={weekOffset <= -CALENDAR_WEEKS_AROUND} onClick={() => setWeekOffset(weekOffset - 1)} aria-label="Prev week"><span aria-hidden="true">‹ </span>Prev</button>
               <p className="dash-week-label" aria-live="polite">{weekOffset === 0 ? "This week" : weekOffset < 0 ? "Last week" : "Next week"} · {shownWeek.label}</p>
-              <button type="button" className="dash-week-button" disabled={weekOffset >= CALENDAR_WEEKS_AROUND} onClick={() => setWeekOffset(weekOffset + 1)} aria-label="Next week">Next ›</button>
+              <button type="button" className="dash-week-button" disabled={weekOffset >= CALENDAR_WEEKS_AROUND} onClick={() => setWeekOffset(weekOffset + 1)} aria-label="Next week">Next<span aria-hidden="true"> ›</span></button>
             </div>
             {Array.isArray(field(calendar.value, "week")) || weekCount ? <CappedList max={2} label="Next up, scrollable"><ol className="dash-cal">{week.map((day) => {
               /* Date tile parts come from the day key (YYYY-MM-DD) read at noon UTC, so they never shift a day. */
