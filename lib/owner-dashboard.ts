@@ -238,7 +238,8 @@ export function leadsSummary(leads: Section): string {
 /* ---------- Today line ---------- */
 
 export type Tone = "ok" | "warn" | "bad" | "quiet";
-export interface TodayItem { text: string; tone: Tone; url: string | null }
+/** One Today item. `time` (#370) is the start time when the item is an event, so the page can show it as a time badge; `text` stays the full sentence. */
+export interface TodayItem { text: string; tone: Tone; url: string | null; time?: string }
 
 /**
  * Today item for a failed mail refresh that names the real cause, so a
@@ -296,7 +297,8 @@ export function todayItems(snapshot: DashboardSnapshot | null, now: Date, leads?
     const key = dayKey(next.at!.date);
     const isToday = key === dayKey(now);
     if (isToday || key === dayKey(new Date(now.getTime() + DAY_MS))) {
-      items.push({ text: `${isToday ? "" : "Tomorrow "}${timeText(next.at!.date)} · ${str(next.event.title)}`, tone: "ok", url: safeUrl(next.event.url) });
+      const time = `${isToday ? "" : "Tomorrow "}${timeText(next.at!.date)}`;
+      items.push({ text: `${time} · ${str(next.event.title)}`, tone: "ok", url: safeUrl(next.event.url), time });
     }
   }
 
