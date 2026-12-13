@@ -1088,3 +1088,24 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash :is(.dash-panel-warn,.dash-kpi-attention){--bar:var(--dash-warn);--bar-style:dashed}
 .dash :is(.dash-panel-bad,.dash-kpi-broken){--bar:var(--dash-bad);--bar-style:dotted}
 .dash :is(.dash-panel-quiet,.dash-kpi-stale){--bar:var(--muted);--bar-style:dotted;border-color:var(--line-strong);border-left-color:var(--bar)}
+
+/* #373 AI Workspace style (owner, 13 Dec 2026: "Give it the style you've given my AI workspace dashboard").
+   Forest hero band, icon-square section headings in Georgia, 20px white cards with 2px status borders.
+   The Next up calendar and the Recent progress activity board keep their inner look. */
+.dash .dash-hero{display:grid;gap:14px;padding:18px;border:2px solid color-mix(in srgb,var(--on-band) 16%,var(--band));border-radius:var(--radius-card);background:var(--band);color:var(--on-band)}
+.dash .dash-hero .dash-banner{padding:0;border-radius:0;background:none;box-shadow:none}
+.dash .dash-hero :is(.dash-key-item,.dash-kpi){box-shadow:0 1px 0 color-mix(in srgb,var(--band) 40%,transparent)}
+.dash .dash-hero .dash-key-item{color:var(--dash-text-2)}
+.studio-main .dash :is(.dash-panel,.dash-kpi,.dash-key-item){border-radius:var(--radius-card)}
+.studio-main .dash .dash-panel{gap:10px;padding:14px 16px;border-width:2px;border-style:var(--bar-style);border-left-width:6px}
+.studio-main .dash .dash-kpi{border-width:2px;border-style:var(--bar-style);border-left-width:6px;padding:10px 14px}
+.dash .dash-panel-head{justify-content:flex-start;flex-wrap:wrap;gap:10px}
+.dash .dash-panel-head > :last-child:not(h2){margin-left:auto}
+/* Keep the status chip on the title row (#373 review): the title wraps instead, so a chip never sits alone on a second line. */
+.dash .dash-panel-head{flex-wrap:nowrap;align-items:flex-start}
+.dash .dash-panel-head h2{flex:1 1 auto;min-width:0}
+.dash-panel-icon{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:10px;background:var(--forest);color:var(--on-band)}
+.dash-panel-icon svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* Georgia named directly: the theme maps --serif to the body font in some themes. */
+.studio-main .dash .dash-panel h2{font-family:Georgia,"Times New Roman",serif;font-size:19px;font-weight:700;line-height:1.15}
+.dash .dash-hero .dash-today-label{font-family:Georgia,"Times New Roman",serif;font-size:22px}

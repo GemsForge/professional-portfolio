@@ -64,6 +64,34 @@ function ToneIcon({ tone }: { tone: Tone }) {
   return <span className="dash-tone-icon" aria-hidden="true">{TONE_ICON[tone]}</span>;
 }
 
+/**
+ * Section icons (#373): the AI Workspace page's icon squares, one per panel, so each
+ * section is recognisable before its title is read. Decorative (aria-hidden); the
+ * title names the section. Stroke paths from the GemsForge dashboard kit.
+ */
+const PANEL_ICON: Record<string, string> = {
+  goals: '<path d="M5 21V4h11l-2 4 2 4H5"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+  hosted: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  projects: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
+  devtime: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  recent: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  leads: '<circle cx="9" cy="8" r="3.5"/><path d="M2 21a7 7 0 0 1 14 0"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14a5 5 0 0 1 5 5"/>',
+  recaps: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>',
+  drive: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+  "notion-pages": '<path d="M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4zM20 4h-6a3 3 0 0 0-3 3"/><path d="M20 4v14h-7"/>',
+  sites: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
+  folders: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  devices: '<rect x="2" y="4" width="14" height="10" rx="2"/><path d="M6 18h6M9 14v4M20 8v10M17 15l3 3 3-3"/>',
+  project: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+};
+
+/** Icon square for a panel heading (#373). Unknown ids fall back to the chart icon. */
+function PanelIcon({ id }: { id: string }) {
+  const key = id.replace(/^dash-/, "").replace(/^project-.*/, "project");
+  return <span className="dash-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: PANEL_ICON[key] ?? PANEL_ICON.project }} /></span>;
+}
+
 /** Plain-words meaning of each status, shown before the numbers (#370, dashboard kit "status key"). */
 const STATUS_KEY: { tone: Tone; name: string; meaning: string; words: string }[] = [
   { tone: "ok", name: "Fine", meaning: "Running as planned. Nothing to do.", words: "Current, Healthy, Tracked, All synced, Up to date" },
@@ -154,6 +182,7 @@ function Panel({ id, title, summary, summaryTone, summaryHint, part, name, sourc
   return (
     <section className={`${wide ? "dash-panel dash-wide" : tall ? "dash-panel dash-tall" : "dash-panel"} dash-panel-${tone ?? "ok"}`} aria-labelledby={`${id}-title`}>
       <div className="dash-panel-head">
+        <PanelIcon id={id} />
         <h2 id={`${id}-heading`}>
           {source?.href ? (
             <a className="dash-title-link" href={source.href} {...(source.sameTab ? {} : { target: "_blank", rel: "noopener noreferrer" })}>
@@ -216,8 +245,9 @@ function DeviceSyncPanel({ part, timeLog, now }: { part: Section; timeLog: Secti
   const summary = !report ? (part.error === "Not set up" ? "Not set up" : "Unavailable") : stale ? "Stale" : issues ? `${issues} to sync` : "All synced";
   const age = part.updatedAt ? `Reported by ${report?.device ?? "the Mac"} · ${ageText(part.updatedAt, now)}` : "";
   return (
-    <section className="dash-panel" aria-labelledby="dash-devices-heading">
+    <section className={`dash-panel dash-panel-${!report || stale ? "quiet" : issues ? "warn" : "ok"}`} aria-labelledby="dash-devices-heading">
       <div className="dash-panel-head">
+        <PanelIcon id="dash-devices" />
         <h2 id="dash-devices-heading">Device ↔ cloud sync</h2>
         <span className={!report || stale ? "dash-chip dash-chip-quiet" : issues ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-ok"}>{summary}</span>
       </div>
@@ -551,6 +581,8 @@ export function OwnerDashboard() {
           {refreshNote.problems.length ? <ul className="dash-problems">{refreshNote.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul> : null}
         </div>
       ) : null}
+      {/* Hero band (#373): the AI Workspace page's forest band holds the key, Today and the numbers. */}
+      <section className="dash-hero" aria-label="At a glance">
       <StatusKey />
 
       <div className="dash-banner">
@@ -605,6 +637,7 @@ export function OwnerDashboard() {
           </li>
         ))}
       </ul>
+      </section>
 
       <DashboardProjectSummary snapshot={snapshot} />
       <div className={fitHeight ? "ws-grid ws-grid-aside dash-layout dash-fit" : "ws-grid ws-grid-aside dash-layout"} ref={layoutRef}
@@ -1082,7 +1115,7 @@ function ProjectDashboard({ project, snapshot, now }: { project: ProjectDashboar
 function DashboardProjectSummary({ snapshot }: { snapshot: DashboardSnapshot | null }) {
   const saved = projectDelivery(snapshot);
   return <section className="dash-panel" aria-labelledby="overview-projects-title">
-    <h2 id="overview-projects-title">Projects at a glance</h2>
+    <div className="dash-panel-head"><PanelIcon id="dash-projects" /><h2 id="overview-projects-title">Projects at a glance</h2></div>
     <ul className="dash-files">{PROJECT_DASHBOARDS.map((project) => {
       const actions = ownerReleaseActions(project, saved);
       const open = completeProjectMetric(project, saved, "openIssues");
