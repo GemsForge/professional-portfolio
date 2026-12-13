@@ -109,6 +109,7 @@ const ACCESS_FIX: Partial<Record<SectionName, { source: string; fix: string }>> 
   cloudflare: { source: "Cloudflare site health", fix: "CLOUDFLARE_TOKEN: needs Workers Scripts Read and Account Analytics Read on each account." },
   hosted: { source: "Cloudflare hosted projects", fix: "CLOUDFLARE_TOKEN: needs Workers Scripts Read and Pages Read on each account." },
   ownerWaits: { source: "GitHub (waiting on you)", fix: "GITHUB_TOKEN (or GITHUB_TOKEN_<OWNER>): needs read access to issues and pull requests." },
+  releaseGap: { source: "GitHub (release gap)", fix: "GITHUB_TOKEN (or GITHUB_TOKEN_<OWNER>): needs read access to each mapped repository." },
   projectDelivery: { source: "GitHub project details", fix: "GITHUB_TOKEN (or GITHUB_TOKEN_<OWNER>): needs read access to each mapped repository." },
 };
 
@@ -282,4 +283,91 @@ export function ownerWaitsTodayItem(snapshot: DashboardSnapshot | null): TodayIt
   if (part.error || part.value === null) return null;
   const count = ownerWaitGroups(snapshot).reduce((sum, group) => sum + group.items.length, 0);
   return count ? { text: `${count} ${count === 1 ? "approval or decision waits" : "approvals and decisions wait"} on you in GitHub`, tone: "warn", url: "#dash-waits-heading" } : null;
+}
+
+/* ---------- Release gap (#357) ---------- */
+
+/** A story PR merged to `staging` but not yet on the production branch. */
+export interface GapStory { number: number; title: string; url: string }
+/** One repository's release gap: commits and story PRs on `staging` not on `production`. */
+export interface RepoGap { repo: string; production: string; ahead: number; stories: GapStory[]; compareUrl: string }
+/** The `releaseGap` section value. `skipped` names repositories left out and why (no `staging`, unreadable). */
+export interface ReleaseGapValue { repos: RepoGap[]; skipped: { repo: string; reason: string }[] }
+
+/** Story PRs listed per repository; the commit count still counts them all. */
+export const GAP_STORY_LIMIT = 10;
+
+const gapQuery = `query($owner:String!,$name:String!){
+  repository(owner:$owner,name:$name){
+    staging:ref(qualifiedName:"refs/heads/staging"){name}
+    main:ref(qualifiedName:"refs/heads/main"){name compare(headRef:"staging"){aheadBy commits(last:50){nodes{messageHeadline messageBody}}}}
+    master:ref(qualifiedName:"refs/heads/master"){name compare(headRef:"staging"){aheadBy commits(last:50){nodes{messageHeadline messageBody}}}}
+  }
+}`;
+
+/**
+ * The story PR a commit on `staging` stands for (#357): a merge commit
+ * ("Merge pull request #12 from owner/feat/11-x", title in the body) or a
+ * squash merge ("feat(ui): #11 add x (#12)"). Merges of a release or
+ * production branch back into `staging` are not stories. Null otherwise.
+ */
+export function gapStory(repo: string, headline: string, body: string): GapStory | null {
+  const merge = /^Merge pull request #(\d+) from [^/\s]+\/(\S+)/.exec(headline);
+  if (merge) {
+    if (/^(chore\/\d+-release-|main$|master$|staging$)/.test(merge[2])) return null;
+    const title = body.split("\n")[0].trim() || merge[2];
+    return { number: Number(merge[1]), title: title.slice(0, 160), url: `https://github.com/${repo}/pull/${merge[1]}` };
+  }
+  const squash = /^(.+?)\s*\(#(\d+)\)$/.exec(headline);
+  if (squash && !/\brelease\b/i.test(squash[1])) return { number: Number(squash[2]), title: squash[1].slice(0, 160), url: `https://github.com/${repo}/pull/${squash[2]}` };
+  return null;
+}
+
+/**
+ * Reads what is on `staging` but not yet live (#357), one GitHub GraphQL
+ * request per repository so one unreadable repository can't hide the rest.
+ * The production branch is `main` or `master` (`main` when both exist). A
+ * repository without `staging` or a production branch is skipped without an
+ * error; one the token can't read is skipped and named. Stops quietly when
+ * the run's budget is spent, naming the repositories left for the next tick.
+ */
+export async function loadReleaseGap(fetcher: Fetcher, budget: Budget, env: SourceEnv, repos: string[]): Promise<ReleaseGapValue> {
+  const value: ReleaseGapValue = { repos: [], skipped: [] };
+  for (const repo of repos) {
+    const [owner, name] = repo.split("/");
+    if (!owner || !name) continue;
+    if (budget.used >= budget.max) { value.skipped.push({ repo, reason: "Waiting for the next refresh" }); continue; }
+    let row: unknown;
+    try {
+      const result = await jsonRequest(fetcher, budget, "https://api.github.com/graphql", githubToken(env, owner), { method: "POST", body: { query: gapQuery, variables: { owner, name } } });
+      row = field(result.data, "repository");
+    } catch {
+      value.skipped.push({ repo, reason: "Not readable by the dashboard token" });
+      continue;
+    }
+    if (!row) { value.skipped.push({ repo, reason: "Not readable by the dashboard token" }); continue; }
+    if (!field(row, "staging")) { value.skipped.push({ repo, reason: "No staging branch" }); continue; }
+    const production = field(row, "main") ? "main" : field(row, "master") ? "master" : "";
+    if (!production) { value.skipped.push({ repo, reason: "No main or master branch" }); continue; }
+    const compare = field(field(row, production), "compare");
+    const ahead = num(field(compare, "aheadBy")) ?? 0;
+    const stories = list(field(field(compare, "commits"), "nodes"))
+      .map((commit) => gapStory(repo, str(commit.messageHeadline), str(commit.messageBody)))
+      .filter((story): story is GapStory => Boolean(story))
+      .reverse()
+      .filter((story, index, all) => all.findIndex((other) => other.number === story.number) === index);
+    value.repos.push({ repo, production, ahead, stories: stories.slice(0, GAP_STORY_LIMIT), compareUrl: `https://github.com/${repo}/compare/${production}...staging` });
+  }
+  return value;
+}
+
+/** The Release gap panel's rows (#357): repositories with something waiting first, most commits first. */
+export function releaseGapRows(snapshot: DashboardSnapshot | null): { rows: RepoGap[]; waiting: number; skipped: { repo: string; reason: string }[] } {
+  const value = section(snapshot, "releaseGap").value;
+  const rows = list(field(value, "repos")).map((row) => ({
+    repo: str(row.repo), production: str(row.production), ahead: num(row.ahead) ?? 0, compareUrl: str(row.compareUrl),
+    stories: list(row.stories).map((story) => ({ number: num(story.number) ?? 0, title: str(story.title), url: str(story.url) })).filter((story) => story.url.startsWith("https://github.com/")),
+  })).filter((row) => row.repo && row.compareUrl.startsWith("https://github.com/")).sort((a, b) => b.ahead - a.ahead || a.repo.localeCompare(b.repo));
+  const skipped = list(field(value, "skipped")).map((row) => ({ repo: str(row.repo), reason: str(row.reason) })).filter((row) => row.repo);
+  return { rows, waiting: rows.filter((row) => row.ahead > 0).length, skipped };
 }

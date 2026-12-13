@@ -42,7 +42,7 @@ import {
 } from "@/lib/owner-dashboard";
 import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
 import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
-import { WAIT_KINDS, limitsTodayItem, limitsView, ownerWaitGroups, ownerWaitsTodayItem } from "@/lib/owner-dashboard-workspace";
+import { WAIT_KINDS, limitsTodayItem, limitsView, ownerWaitGroups, ownerWaitsTodayItem, releaseGapRows } from "@/lib/owner-dashboard-workspace";
 import { requestJson } from "@/lib/homepage-content";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
@@ -92,6 +92,7 @@ const PANEL_ICON: Record<string, string> = {
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   gauge: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4-6"/>',
   limits: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4-6"/>',
+  "release-gap": '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7M8.5 6h3a4 4 0 0 1 4 4"/>',
   waits: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 11-5.7"/><circle cx="18" cy="17" r="4"/><path d="M18 15v2l1.5 1"/>',
   pulls: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4"/>',
 };
@@ -581,6 +582,10 @@ export function OwnerDashboard() {
   const waits = section(snapshot, "ownerWaits");
   const waitGroups = ownerWaitGroups(snapshot);
   const waitCount = waitGroups.reduce((sum, group) => sum + group.items.length, 0);
+  // Release gap (#357): what is on staging but not live, per repository; an open release PR from Waiting on you is linked beside it.
+  const gapPart = section(snapshot, "releaseGap");
+  const gap = releaseGapRows(snapshot);
+  const releasePulls = waitGroups.find((group) => group.kind === "release")?.items ?? [];
   const today = todayItems(snapshot, now, leads, [ownerWaitsTodayItem(snapshot), limitsTodayItem(limits)].filter((item): item is NonNullable<typeof item> => Boolean(item)));
   const grid = activityGrid(snapshot);
   const trend = weekTrend(snapshot, now);
@@ -833,6 +838,33 @@ export function OwnerDashboard() {
                 </ul>
               </div>
             )) : <p className={waits.value === null ? "dash-empty" : "dash-muted"}>{waits.value === null ? "Appears after the next workspace refresh." : "Nothing is waiting on you in GitHub."}</p>}
+          </Panel>
+          {/* Release gap (#357): per repository, the commits and story PRs merged to staging that production doesn't have yet. */}
+          <Panel id="dash-release-gap" title="Release gap" wide summary={summaryFor(gapPart, gap.waiting ? `${gap.waiting} ${gap.waiting === 1 ? "repo" : "repos"} waiting` : "All released")} summaryTone={gapPart.error || gap.waiting ? "warn" : undefined}
+            summaryHint="Commits and story PRs on staging that the production branch (main or master) doesn't have yet, per mapped repository."
+            part={gapPart} name="GitHub">
+            {gap.rows.length ? (
+              <ul className="dash-list dash-gap">
+                {gap.rows.map((row) => {
+                  const release = releasePulls.find((pull) => pull.repo === row.repo);
+                  return (
+                    <li key={row.repo}>
+                      <span className="dash-meta">
+                        <span className="dash-item-title"><a href={row.compareUrl} target="_blank" rel="noopener noreferrer">{row.repo.split("/")[1]}<span className="visually-hidden">: compare staging with {row.production} on GitHub (opens in a new tab)</span></a></span>
+                        <span className={row.ahead ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-ok"}>{row.ahead ? `${row.ahead} commit${row.ahead === 1 ? "" : "s"} · ${row.stories.length}${row.stories.length >= 10 ? "+" : ""} stor${row.stories.length === 1 ? "y" : "ies"} waiting` : "Nothing waiting"}</span>
+                        {release ? <a className="dash-tag" href={release.url} target="_blank" rel="noopener noreferrer">Release PR #{release.number}<span className="visually-hidden"> (opens in a new tab)</span></a> : null}
+                      </span>
+                      {row.stories.length ? (
+                        <ul className="dash-files">
+                          {row.stories.map((story) => <li key={story.number}><a href={story.url} target="_blank" rel="noopener noreferrer">#{story.number} {story.title}</a></li>)}
+                        </ul>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : <p className={gapPart.value === null ? "dash-empty" : "dash-muted"}>{gapPart.value === null ? "Appears after the next workspace refresh." : "No mapped repository has a staging branch."}</p>}
+            {gap.skipped.length ? <p className="dash-muted">Skipped: {gap.skipped.map((row) => `${row.repo.split("/")[1]} (${row.reason.toLowerCase()})`).join(", ")}.</p> : null}
           </Panel>
         </div>
       </KitSection>
