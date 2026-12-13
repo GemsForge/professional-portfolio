@@ -48,7 +48,7 @@ import {
   Budget, BudgetExceeded, loadCloudflare, loadCronUsage, loadGitHub, loadNotionProjects, loadTasks, validateConfig,
   type CompletedTask, type CronCache, type WorkerScriptRef, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
 } from "./owner-dashboard-sources.ts";
-import { loadLimits } from "./owner-dashboard-workspace.ts";
+import { loadLimits, loadOwnerWaits } from "./owner-dashboard-workspace.ts";
 import {
   composeGoals, loadCommitDevTime, loadGoalRows, loadHosted, loadMilestones, loadNotionPages, loadRecaps, loadRecentDrive, loadLastCommitDay, loadTimeLog, loadTimeLogStatus, parseMilestone, writeBackGoals,
   type GoalRow, type MilestoneProgress,
@@ -317,6 +317,9 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     // Limits and access (#359): two token checks. The owner of the first mapped repository picks the GitHub token.
     const githubOwner = config.projects.find((row) => row.GitHubRepo)?.GitHubRepo.split("/")[0] ?? "";
     updates.limits = await attempt(() => loadLimits(fetcher, budget, env, githubOwner));
+    // Waiting on you (#358): three GitHub searches per owner of a mapped repository.
+    const owners = [...new Set(config.projects.map((row) => row.GitHubRepo.split("/")[0]).filter(Boolean))];
+    updates.ownerWaits = owners.length ? await attempt(() => loadOwnerWaits(fetcher, budget, env, owners)) : { error: "Not configured" };
   } else {
     updates.cloudflare = await attempt(() => loadCloudflare(fetcher, budget, env, config, now));
     // Time Log switched off or never set (#304): clear its status so the Device sync line reads
