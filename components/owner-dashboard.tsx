@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { Loading } from "@/components/ui-states";
 import { createPortal } from "react-dom";
 import {
@@ -328,10 +328,16 @@ const FIT_MIN_HEIGHT = 320;
 /** Space kept below the panels: the studio page's bottom padding plus a small margin. */
 const FIT_BOTTOM_GAP = 32;
 
+/** Read the bookmark without a hydration mismatch or a render-triggering mount effect. */
+function subscribeDashboardUrl(notify: () => void) {
+  window.addEventListener("popstate", notify);
+  return () => window.removeEventListener("popstate", notify);
+}
+const readDashboardProject = () => new URLSearchParams(window.location.search).get("project");
+const initialDashboardProject = () => null;
+
 export function OwnerDashboard() {
-  // Read the bookmarked view on the client; links use the existing owner-only route.
-  const [activeProject, setActiveProject] = useState<string | null>(null);
-  useEffect(() => { setActiveProject(new URLSearchParams(window.location.search).get("project")); }, []);
+  const activeProject = useSyncExternalStore(subscribeDashboardUrl, readDashboardProject, initialDashboardProject);
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
   /** Calendar week shown (#300): 0 is this week; Previous and Next move one week within the saved range. */
   const [weekOffset, setWeekOffset] = useState(0);
