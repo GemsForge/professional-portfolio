@@ -726,7 +726,7 @@ export function OwnerDashboard() {
                   <li key={str(project.id) || index}>
                     <ItemTitle title={str(project.name)} url={safeUrl(project.url)} />
                     <span className="dash-meta">
-                      <span className="dash-chip">{str(project.status) || "In progress"}</span>
+                      <span className="dash-chip dash-chip-progress">{str(project.status) || "In progress"}</span>
                       <span>{repository ? repository + (delivery ? ` · ${delivery}` : "") : "No repository mapped"}</span>
                       {/* Open pull requests (#269); nothing is shown when the repository was not read. */}
                       {openPulls !== null && pullsUrl ? <a href={pullsUrl} target="_blank" rel="noopener noreferrer">{openPulls >= 100 ? "100+" : openPulls} open pull request{openPulls === 1 ? "" : "s"}<span className="visually-hidden"> for {str(project.name)} (opens in a new tab)</span></a> : null}

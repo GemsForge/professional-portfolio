@@ -460,6 +460,8 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 /* Every chip and tag names its status with an icon as well as colour (#370 review). Icons are hidden from screen readers. */
 /* #370: only status chips carry an icon; plain count and label chips stay neutral. */
 .dash-chip-ok::before{content:"✓ " / ""}
+/* Projects in motion: the project status chip is a status, so it carries the in-progress half-circle (#370 review). */
+.dash-chip-progress::before{content:"◐ " / ""}
 .dash-chip-quiet::before{content:"○ " / ""}
 .dash-tag::before{content:"• " / ""}
 .dash-status-done::before{content:"✓ " / ""}.dash-status-blocked::before{content:"✕ " / ""}
