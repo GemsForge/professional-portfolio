@@ -42,6 +42,7 @@ import {
 } from "@/lib/owner-dashboard";
 import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
 import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
+import { limitsTodayItem, limitsView } from "@/lib/owner-dashboard-workspace";
 import { requestJson } from "@/lib/homepage-content";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
@@ -52,7 +53,7 @@ const RECENT_PAGE = 5;
 /** How often an open, visible tab reloads the saved view (#269). The cron writes every 5 minutes. */
 const RELOAD_MS = 60_000;
 /** Source groups "Refresh now" runs, in the cron's order. */
-const REFRESH_GROUPS = ["notion", "github", "cloudflare", "progress"] as const;
+const REFRESH_GROUPS = ["notion", "github", "cloudflare", "progress", "workspace"] as const;
 /** Weekday labels for the activity grid rows (Sunday first, as the saved weeks are). */
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -89,6 +90,8 @@ const PANEL_ICON: Record<string, string> = {
   project: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  gauge: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4-6"/>',
+  limits: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4-6"/>',
   pulls: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4"/>',
 };
 
@@ -96,6 +99,14 @@ const PANEL_ICON: Record<string, string> = {
 function PanelIcon({ id }: { id: string }) {
   const key = id.replace(/^dash-/, "").replace(/^project-.*/, "project");
   return <span className="dash-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: PANEL_ICON[key] ?? PANEL_ICON.project }} /></span>;
+}
+
+/**
+ * Link for a Today item (#359): a `#` link jumps to a panel on this page in the same tab;
+ * anything else is a source in another tool and opens in a new tab.
+ */
+function TodayLink({ url, children }: { url: string; children: ReactNode }) {
+  return url.startsWith("#") ? <a href={url}>{children}</a> : <a href={url} target="_blank" rel="noopener noreferrer">{children}</a>;
 }
 
 /** A kit stroke icon by name (#375); decorative, so hidden from screen readers. */
@@ -563,7 +574,9 @@ export function OwnerDashboard() {
   const leads = leadsSection(leadsData);
   const leadRows = list(field(leads.value, "conversations"));
   const waitingSince = toDate(field(leads.value, "waitingSince"));
-  const today = todayItems(snapshot, now, leads);
+  // Workspace health (#359): its Today items join the line after new leads.
+  const limits = limitsView(snapshot, now);
+  const today = todayItems(snapshot, now, leads, [limitsTodayItem(limits)].filter((item): item is NonNullable<typeof item> => Boolean(item)));
   const grid = activityGrid(snapshot);
   const trend = weekTrend(snapshot, now);
   const cards = kpiCards(snapshot, now);
@@ -712,7 +725,7 @@ export function OwnerDashboard() {
               const label = item.time ? item.text.slice(item.time.length + 3) : item.text;
               return (
                 <li key={item.text} className={`dash-step dash-step-${item.tone}`}>
-                  <div className="dash-step-top"><span className="dash-step-num" aria-hidden="true">{index + 1}</span><h3>{item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">{label}</a> : label}</h3></div>
+                  <div className="dash-step-top"><span className="dash-step-num" aria-hidden="true">{index + 1}</span><h3>{item.url ? <TodayLink url={item.url}>{label}</TodayLink> : label}</h3></div>
                   <span className={`dash-chip dash-chip-${item.tone}`}>{TONE_WORD[item.tone]}</span>
                   {item.time ? <span className="dash-time">{item.time}</span> : null}
                 </li>
@@ -728,7 +741,7 @@ export function OwnerDashboard() {
                 return (
                   <li key={item.text} className={`dash-other dash-other-${item.tone}`}>
                     <span className={`dash-chip dash-chip-${item.tone}`}>{TONE_WORD[item.tone]}</span>
-                    <span>{item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">{label}</a> : label}</span>
+                    <span>{item.url ? <TodayLink url={item.url}>{label}</TodayLink> : label}</span>
                     {item.time ? <span className="dash-time">{item.time}</span> : null}
                   </li>
                 );
@@ -754,6 +767,51 @@ export function OwnerDashboard() {
             </li>
           ))}
         </ul>
+      </KitSection>
+
+      <KitSection icon="gauge" title="Workspace health" sub="Limits, access and anything that stops the panels below from filling in.">
+        <div className="dash-sec-grid dash-sec-grid-2">
+          {/* Limits and access (#359): crons per account (the #336 data), GitHub's rate limit, token expiry and refused sources. */}
+          <Panel id="dash-limits" title="Limits and access" summary={snapshot?.sections.limits || limits.crons.length || limits.refused.length ? limits.summary : "Not set up"} summaryTone={limits.tone || undefined}
+            summaryHint="Cron Triggers used per Cloudflare account, GitHub’s hourly API limit, token expiry where the provider reports it, and every source the last refresh was refused by."
+            part={snapshot?.sections.limits ? section(snapshot, "limits") : { value: limits.crons.length ? {} : null, updatedAt: section(snapshot, "cloudflare").updatedAt, error: null }} name="Limits and access">
+            <h3 className="dash-subhead">Refused access</h3>
+            {limits.refused.length ? (
+              <ul className="dash-list dash-limits-refused">
+                {limits.refused.map((row) => (
+                  <li key={row.source}>
+                    <span className="dash-meta"><strong>{row.source}</strong><span className="dash-chip dash-chip-bad">Refused</span></span>
+                    <span>{row.fix}</span>
+                    {row.since ? <span className="dash-muted">Last good data {dateText(row.since)}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="dash-muted">No source refused the last refresh.</p>}
+            <h3 className="dash-subhead">Limits</h3>
+            <ul className="dash-list dash-limits">
+              {limits.crons.map((line, index) => (
+                <li key={`${line.label}-${index}`}>
+                  <span className="dash-meta"><strong>Cron Triggers{limits.crons.length > 1 ? ` · ${line.label.replace(/^www\./, "")}` : ""}</strong>
+                    <span className={line.tone ? `dash-chip dash-chip-${line.tone}` : "dash-chip"}>{line.text}{line.tone === "bad" ? " · at the limit" : ""}</span></span>
+                  {line.detail ? <span className="dash-muted">{line.detail}</span> : null}
+                </li>
+              ))}
+              {limits.rate ? <li><span className="dash-meta"><strong>GitHub API</strong><span className={limits.rate.tone ? "dash-chip dash-chip-warn" : "dash-chip"}>{limits.rate.text}</span></span></li> : null}
+              {!limits.crons.length && !limits.rate ? <li className="dash-empty">Limits appear after the next Cloudflare and workspace refresh.</li> : null}
+            </ul>
+            <h3 className="dash-subhead">Token expiry</h3>
+            {limits.tokens.length ? (
+              <ul className="dash-list dash-limits">
+                {limits.tokens.map((line) => (
+                  <li key={line.setting}>
+                    <span className="dash-meta"><strong>{line.service}</strong><span className="dash-muted">{line.setting}</span>
+                      <span className={line.tone ? `dash-chip dash-chip-${line.tone}` : "dash-chip"}>{line.text}</span></span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="dash-muted">Token checks appear after the next workspace refresh.</p>}
+          </Panel>
+        </div>
       </KitSection>
 
       <KitSection icon="calendar" title="This week" sub="Your calendar and goals. The calendar keeps its own layout.">
