@@ -972,12 +972,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 /* Value tooltips (#300): a help cursor shows the value has an explanation on hover. */
 .dash-kpi-value [title],.dash-chip[title],.dash-tag[title]{cursor:help}
 
-/* One screen (owner, 10 Dec 2026; #298). The script sets .dash-fit and --dash-fit-h on desktops: the layout takes the height
-   left under the summary cards, and the main and side columns each scroll inside themselves. */
-.dash-fit{height:var(--dash-fit-h);grid-template-rows:minmax(0,1fr);align-items:stretch}
-.dash-fit>.dash-grid,.dash-fit>.dash-aside{position:relative;top:auto;height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain;align-content:start;scrollbar-gutter:stable}
-
-.dash-fit>.dash-grid:focus-visible,.dash-fit>.dash-aside:focus-visible{outline:2px solid var(--accent-text);outline-offset:2px}
 /* Top bar: on desktops the refresh status stays on one line beside its button (full text in its title), so the bar never wraps. */
 @media (min-width:701px){
   .ws-actions:has(.dash-status){flex-wrap:nowrap;min-width:0}
@@ -1092,10 +1086,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 /* #373 AI Workspace style (owner, 13 Dec 2026: "Give it the style you've given my AI workspace dashboard").
    Forest hero band, icon-square section headings in Georgia, 20px white cards with 2px status borders.
    The Next up calendar and the Recent progress activity board keep their inner look. */
-.dash .dash-hero{display:grid;gap:14px;padding:18px;border:2px solid color-mix(in srgb,var(--on-band) 16%,var(--band));border-radius:var(--radius-card);background:var(--band);color:var(--on-band)}
-.dash .dash-hero .dash-banner{padding:0;border-radius:0;background:none;box-shadow:none}
-.dash .dash-hero :is(.dash-key-item,.dash-kpi){box-shadow:0 1px 0 color-mix(in srgb,var(--band) 40%,transparent)}
-.dash .dash-hero .dash-key-item{color:var(--dash-text-2)}
 .studio-main .dash :is(.dash-panel,.dash-kpi,.dash-key-item){border-radius:var(--radius-card)}
 .studio-main .dash .dash-panel{gap:10px;padding:14px 16px;border-width:2px;border-style:var(--bar-style);border-left-width:6px}
 .studio-main .dash .dash-kpi{border-width:2px;border-style:var(--bar-style);border-left-width:6px;padding:10px 14px}
@@ -1108,4 +1098,116 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-panel-icon svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 /* Georgia named directly: the theme maps --serif to the body font in some themes. */
 .studio-main .dash .dash-panel h2{font-family:Georgia,"Times New Roman",serif;font-size:19px;font-weight:700;line-height:1.15}
-.dash .dash-hero .dash-today-label{font-family:Georgia,"Times New Roman",serif;font-size:22px}
+
+/* #375 Project status layout (owner, 13 Dec 2026: "I want my studio dashboard to look like your AI workspace jobs and roles
+   artifact and the project status artifact" and "And the color, the lack of color"). Colour tokens copied from the
+   GemsForge dashboard kit (gemsforge-visuals, platform #105) so this page matches those artifacts; components below use only these. */
+.dash{--k-card:light-dark(#ffffff,#1a231c);--k-line:light-dark(#dfe4e0,#2c372f);--k-line-strong:light-dark(#b9c2bc,#46524a);--k-mute:light-dark(#5f6b66,#a9b5ad);
+  --k-ok:light-dark(#22663e,#7fd49a);--k-ok-bg:light-dark(#dcf1e3,#1d3526);--k-watch:light-dark(#8a5a00,#f2c062);--k-watch-bg:light-dark(#fbeccb,#3a2e14);
+  --k-broken:light-dark(#b23c2a,#ff9a85);--k-broken-bg:light-dark(#fbdfd8,#3d221d);--k-forest:#365e3c;
+  --k-band:#1f2a22;--k-band-2:#243027;--k-band-3:#2a372d;--k-band-ink:#ffffff;--k-band-mute:#c3cfc6;
+  --k-band-ok:#7fd49a;--k-band-ok-bg:#1d3a27;--k-band-watch:#f2c062;--k-band-watch-bg:#3d3115;--k-band-broken:#ff9a85;--k-band-broken-bg:#43251f;
+  --dash-ok:var(--k-ok);--dash-ok-bg:var(--k-ok-bg);--dash-warn:var(--k-watch);--dash-warn-bg:var(--k-watch-bg);--dash-bad:var(--k-broken);--dash-bad-bg:var(--k-broken-bg);--dash-card:var(--k-card)}
+.dash-kit-icon{width:1.15em;height:1.15em;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.dash .dash-chip-ok{background:var(--k-ok-bg);color:var(--k-ok);box-shadow:none}
+.dash .dash-chip-warn{background:var(--k-watch-bg);color:var(--k-watch);box-shadow:none}
+.dash .dash-chip-bad{background:var(--k-broken-bg);color:var(--k-broken);box-shadow:none}
+.dash .dash-chip-quiet{background:transparent;color:var(--k-mute);box-shadow:inset 0 0 0 1.5px var(--k-mute)}
+
+/* Band: title, short answer, numbers and the labels key on forest, in both themes. */
+.dash .dash-band{display:grid;gap:18px;padding:26px clamp(16px,3vw,32px) 30px;border-radius:var(--radius-card);background:var(--k-band);color:var(--k-band-ink)}
+.dash-band-brand{display:flex;gap:18px;align-items:center}
+.dash-band-brand img{width:clamp(56px,8vw,88px);height:auto;flex:none}
+.dash .dash-band h1{margin:0;font:700 clamp(28px,4vw,44px)/1.1 Georgia,"Times New Roman",serif;color:var(--k-band-ink)}
+.dash-band-answer{margin:6px 0 0;max-width:70ch;color:var(--k-band-mute)}
+.dash-band-answer b{color:var(--k-band-ink)}
+.dash-band-stamp{display:inline-flex;gap:6px;align-items:center;margin-top:10px;padding:4px 12px;border-radius:999px;background:var(--k-band-3);color:var(--k-band-mute);font-size:13px}
+.dash-band-slim{padding-block:18px}
+.dash .dash-band-keytitle{margin:4px 0 -6px;font:700 18px Georgia,"Times New Roman",serif;color:var(--k-band-ink)}
+.dash .dash-band a{color:var(--k-band-ink)}
+.studio-main .dash .dash-band .dash-kpi{border:0;background:var(--k-band-3);color:var(--k-band-mute);box-shadow:none}
+.dash .dash-band :is(.dash-kpi-label,.dash-kpi-detail,.dash-muted){color:var(--k-band-mute)}
+.dash .dash-band .dash-kpi-value{font-family:Georgia,"Times New Roman",serif;color:var(--k-band-ink)}
+.dash .dash-band .dash-kpi-healthy .dash-kpi-value{color:var(--k-band-ok)}
+.dash .dash-band .dash-kpi-attention .dash-kpi-value{color:var(--k-band-watch)}
+.dash .dash-band .dash-kpi-broken .dash-kpi-value{color:var(--k-band-broken)}
+.dash .dash-band .dash-kpi-stale .dash-kpi-value{color:var(--k-band-mute)}
+.dash .dash-band .dash-chip-ok{background:var(--k-band-ok-bg);color:var(--k-band-ok)}
+.dash .dash-band .dash-chip-warn{background:var(--k-band-watch-bg);color:var(--k-band-watch)}
+.dash .dash-band .dash-chip-bad{background:var(--k-band-broken-bg);color:var(--k-band-broken)}
+.dash .dash-band .dash-chip-quiet{color:var(--k-band-mute);box-shadow:inset 0 0 0 1.5px var(--k-band-mute)}
+.dash .dash-band .dash-kpi-stale-note{background:var(--k-band-watch-bg);color:var(--k-band-watch)}
+.dash .dash-band .dash-kpi-items summary{color:var(--k-band-ok)}
+.studio-main .dash .dash-band .dash-key-item{background:var(--k-band-2);color:var(--k-band-mute);border:2px solid var(--k-band-ok)}
+.dash .dash-band .dash-key-item b{color:var(--k-band-ok)}
+.dash .dash-band .dash-key-item.dash-tone-warn{border-color:var(--k-band-watch);border-style:dashed}
+.dash .dash-band .dash-key-item.dash-tone-warn b{color:var(--k-band-watch)}
+.dash .dash-band .dash-key-item.dash-tone-bad{border-color:var(--k-band-broken);border-style:dotted}
+.dash .dash-band .dash-key-item.dash-tone-bad b{color:var(--k-band-broken)}
+.dash .dash-band .dash-key-item.dash-tone-quiet{border-color:var(--k-band-mute);border-style:dotted}
+.dash .dash-band .dash-key-item.dash-tone-quiet b{color:var(--k-band-ink)}
+.dash .dash-band .dash-key-words{color:var(--k-band-mute)}
+.dash .dash-band .dash-tone-icon{background:var(--k-band-3);color:var(--k-band-ink)}
+
+/* Sections: icon badge and Georgia heading outside the cards. */
+.dash-sec{padding:30px 0 6px;border-top:1px solid var(--k-line)}
+.dash-band+.dash-sec{border-top:0}
+.dash-sec-head{display:flex;gap:12px;align-items:center}
+.dash-sec-badge{display:grid;place-items:center;flex:none;width:46px;height:46px;border-radius:14px;background:var(--k-forest);color:var(--k-band-ink);font-size:22px}
+.dash .dash-sec-head h2{margin:0;font:700 clamp(24px,3vw,32px)/1.1 Georgia,"Times New Roman",serif}
+.dash-sec-sub{margin:8px 0 18px;max-width:70ch;color:var(--k-mute)}
+.dash-sec-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));align-items:start}
+.dash-sec-grid-3{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.dash-sec-grid>.dash-wide{grid-column:1/-1}
+.dash-sec-grid>.dash-tall{grid-row:auto}
+
+/* Waiting on you: numbered step cards. */
+.dash-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px;margin:0;padding:0;list-style:none}
+.dash-step{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:16px;border:2px solid var(--k-line);border-radius:var(--radius-card);background:var(--k-card)}
+.dash-step-top{display:flex;gap:10px;align-items:flex-start}
+.dash-step-num{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:var(--k-forest);color:var(--k-band-ink);font:700 16px Georgia,"Times New Roman",serif}
+.dash .dash-step h3{margin:5px 0 0;font:700 17px/1.25 Georgia,"Times New Roman",serif}
+.dash-step h3 a{color:inherit;text-underline-offset:3px}
+.dash-step-ok{border-color:var(--k-ok)}.dash-step-ok .dash-step-num{background:var(--k-ok);color:var(--k-card)}
+.dash-step-warn{border-color:var(--k-watch);border-style:dashed}.dash-step-warn .dash-step-num{background:var(--k-watch);color:var(--k-card)}
+.dash-step-bad{border-color:var(--k-broken);border-style:dotted}.dash-step-bad .dash-step-num{background:var(--k-broken);color:var(--k-card)}
+.dash-step-quiet{border-color:var(--k-line-strong);border-style:dotted}.dash-step-quiet .dash-step-num{background:var(--k-mute);color:var(--k-card)}
+
+/* Project lanes: stages in order, done tinted green, open pull requests tinted amber. */
+.dash-lanes{display:grid;gap:14px;margin:0 0 14px;padding:0;list-style:none}
+.dash-lane{display:grid;grid-template-columns:220px minmax(0,1fr);gap:14px;align-items:center;padding:16px 18px;border-radius:var(--radius-card);background:var(--k-card)}
+.dash .dash-lane-name h3{margin:0;font:700 18px/1.2 Georgia,"Times New Roman",serif}
+.dash-lane-name h3 a{color:inherit;text-underline-offset:3px}
+.dash-lane-name small{display:block;margin-top:2px;color:var(--k-mute);font-size:13px}
+.dash-lane-flow{display:flex;flex-wrap:wrap;gap:10px 26px;margin:0;padding:0;list-style:none}
+.dash-lane-step{position:relative;display:flex;flex:1;flex-direction:column;gap:4px;min-width:140px;padding:8px 12px;border:2px solid var(--k-line);border-radius:14px;font-size:14px}
+.dash-lane-step+.dash-lane-step::before{content:"→" / "";position:absolute;left:-21px;top:50%;transform:translateY(-50%);color:var(--k-forest);font-weight:700}
+.dash-lane-step b{color:var(--k-mute);font-size:12px;letter-spacing:.04em;text-transform:uppercase}
+.dash-lane-ok{border-color:var(--k-ok);background:var(--k-ok-bg)}
+.dash-lane-ok span{color:var(--k-ok);font-weight:700}
+.dash-lane-progress{border-color:var(--ink)}
+.dash-lane-warn{border-color:var(--k-watch);border-style:dashed;background:var(--k-watch-bg)}
+.dash-lane-warn a{color:var(--k-watch);font-weight:700}
+.dash-lane-empty{margin:0 0 14px;padding:16px 18px;border-radius:var(--radius-card);background:var(--k-card);color:var(--k-mute)}
+
+/* Where each source stands. */
+.dash-sources{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px;margin:0;padding:0;list-style:none}
+.dash-source{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:16px;border:2px solid var(--k-ok);border-radius:var(--radius-card);background:var(--k-card)}
+.dash .dash-source h3{display:flex;gap:8px;align-items:center;margin:0;font:700 16.5px/1.25 var(--font)}
+.dash-source p{margin:0;font-size:14.5px}
+.dash .dash-source-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;color:var(--k-mute);font-size:13px}
+.dash-source-warn{border-color:var(--k-watch);border-style:dashed}
+.dash-source-bad{border-color:var(--k-broken);border-style:dotted}
+.dash-source-bad h3 .dash-kit-icon{color:var(--k-broken)}
+.dash-source-quiet{border-color:var(--k-line-strong);border-style:dotted}
+
+@media (max-width:760px){.dash-lane{grid-template-columns:minmax(0,1fr)}.dash-lane-flow{gap:10px}.dash-lane-step+.dash-lane-step::before{content:none}}
+.dash .dash-panel-icon{background:var(--k-forest);color:var(--k-band-ink)}
+.dash-sources>.dash-source{width:100%;justify-self:stretch;box-sizing:border-box}
+/* The site-wide header rule makes every <header> sticky; the band scrolls with the page. */
+.dash .dash-band{position:static;z-index:auto}
+/* #375 review: unnumbered Today items under the waiting cards. */
+.dash .dash-steps-also{margin:18px 0 8px;font:600 .95rem/1.3 Georgia,"Times New Roman",serif;color:var(--k-mute)}
+.dash .dash-steps-other{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.dash .dash-other{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--k-line);border-left-width:4px;border-radius:10px;background:var(--k-card)}
+.dash .dash-other-ok{border-left-color:var(--k-ok)}.dash .dash-other-quiet{border-left-color:var(--k-line-strong);border-left-style:dotted}

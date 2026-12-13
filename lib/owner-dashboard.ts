@@ -404,8 +404,9 @@ export function ageText(updatedAt: string | null, now: Date): string {
 }
 
 /**
- * Builds one KPI card. A failed source is stale ("Last good" or
- * "Unavailable"); a source that loaded but has no readable count is also
+ * Builds one KPI card. A failed source is stale and its chip says "Needs you",
+ * the same word as its source card (#375), or "Unavailable" with no saved data; the note gives the last good data's
+ * age. A source that loaded but has no readable count is also
  * shown as unavailable, never as a confirmed zero ("Clear").
  */
 function card(id: string, label: string, part: Section, value: number | null, detail: string, clear: string, need: string | null, sourceUrl: string | null, name: string, now: Date): KpiCard {
@@ -413,7 +414,7 @@ function card(id: string, label: string, part: Section, value: number | null, de
   if (part.error) {
     // First sentence of the plain-language reason, then the data's age.
     const reason = friendlyError(part.error, name).split(/\.\s/)[0].replace(/\.$/, "");
-    return { ...base, tone: "stale", chip: { text: part.updatedAt ? "Last good" : "Unavailable", tone: "quiet" }, staleNote: `${reason} · ${ageText(part.updatedAt, now)}` };
+    return { ...base, tone: "stale", chip: part.updatedAt ? { text: "Needs you", tone: "warn" } : { text: "Unavailable", tone: "quiet" }, staleNote: `${reason} · ${ageText(part.updatedAt, now)}` };
   }
   if (value === null) return { ...base, tone: "stale", chip: { text: "Unavailable", tone: "quiet" }, staleNote: `${name} sent no count` };
   // Overdue is Broken in the status key and the Today line, so the card matches (#370).
@@ -652,4 +653,57 @@ export function statusTone(status: string): "done" | "blocked" | "active" | "tod
   if (/progress|doing|review|active|started/.test(text) && !/not started/.test(text)) return "active";
   if (/not started|to ?do|backlog|next|planned|ready/.test(text)) return "todo";
   return "other";
+}
+
+/* ---------- Source cards and short answer (#375) ---------- */
+
+/** One "Where each source stands" card (#375): a source, its status in the key's terms, one plain line and when it last loaded. */
+export interface SourceStatus { id: SectionName; label: string; tool: string; tone: Tone; word: string; note: string; updatedAt: string | null }
+
+/** The sources shown as cards, in reading order, with the tool each one comes from. */
+const SOURCE_CARDS: { id: SectionName; label: string; tool: string }[] = [
+  { id: "tasks", label: "Tasks", tool: "Notion" },
+  { id: "projects", label: "Projects", tool: "Notion" },
+  { id: "calendar", label: "Calendar", tool: "Google Calendar" },
+  { id: "mail", label: "Mail follow-ups", tool: "Gmail" },
+  { id: "cloudflare", label: "Site health", tool: "Cloudflare" },
+  { id: "hosted", label: "Hosted projects", tool: "Cloudflare" },
+  { id: "activity", label: "Activity", tool: "GitHub and Notion" },
+  { id: "goals", label: "Goals", tool: "Notion" },
+  { id: "devtime", label: "Hours", tool: "Time Log" },
+  { id: "recaps", label: "Recaps", tool: "Gmail" },
+  { id: "drive", label: "Drive files", tool: "Google Drive" },
+  { id: "notionPages", label: "Notion pages", tool: "Notion" },
+  { id: "documents", label: "Work folders", tool: "Google Drive" },
+];
+
+/**
+ * Status of every source (#375), in the status key's words: Broken for an overdue task or a
+ * site that is down, Needs you for a source that failed its last refresh, Not connected for one
+ * never set up, and Fine otherwise.
+ */
+export function sourceStatuses(snapshot: DashboardSnapshot | null, now: Date): SourceStatus[] {
+  return SOURCE_CARDS.map(({ id, label, tool }) => {
+    const part = section(snapshot, id);
+    const base = { id, label, tool, updatedAt: part.updatedAt };
+    if (part.error) {
+      const unset = !part.updatedAt && /not configured|not set up/i.test(part.error);
+      return unset ? { ...base, tone: "quiet" as Tone, word: "Not connected", note: friendlyError(part.error, label) }
+        : { ...base, tone: "warn" as Tone, word: "Needs you", note: friendlyError(part.error, label) };
+    }
+    const overdue = id === "tasks" ? Math.max(num(field(part.value, "overdueCount")) ?? 0, tasksDue(part, now, section(snapshot, "goals")).items.filter((item) => item.overdue).length) : 0;
+    if (overdue > 0) return { ...base, tone: "bad" as Tone, word: "Broken", note: `${overdue} overdue ${overdue === 1 ? "task" : "tasks"}.` };
+    const down = id === "cloudflare" ? num(field(part.value, "downCount")) ?? 0 : 0;
+    if (down > 0) return { ...base, tone: "bad" as Tone, word: "Broken", note: `${down} ${down === 1 ? "site is" : "sites are"} down.` };
+    return { ...base, tone: "ok" as Tone, word: "Fine", note: "Loaded and current." };
+  });
+}
+
+/** The band's one-line short answer (#375), from the Today items: how many need the owner and how many are broken. */
+export function shortAnswer(items: TodayItem[]): string {
+  const broken = items.filter((item) => item.tone === "bad").length;
+  const waiting = items.filter((item) => item.tone === "warn").length;
+  if (!broken && !waiting) return "Nothing needs you right now. Everything below is for reference.";
+  const parts = [broken ? `${broken} ${broken === 1 ? "thing is" : "things are"} broken` : "", waiting ? `${waiting} ${waiting === 1 ? "thing needs" : "things need"} your step` : ""].filter(Boolean);
+  return `${parts.join(" and ")}. They're listed first, most urgent at the top.`;
 }

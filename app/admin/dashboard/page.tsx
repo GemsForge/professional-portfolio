@@ -17,11 +17,7 @@ export const metadata: Metadata = {
 export default function DashboardPage() {
   return (
     <StudioShell activeId="dashboard">
-      {/* Compact intro: the dashboard is scan-first and fits one screen (#298), so title and lead share a line on desktops. */}
-      <div className="studio-intro studio-intro-compact dash-intro">
-        <h1>Work at a glance</h1>
-        <p className="lead">What needs you, what moved, and what is running. Each number links to its source.</p>
-      </div>
+      {/* The title, short answer and refresh stamp sit in the dashboard's forest band (#375). */}
       <OwnerDashboard />
     </StudioShell>
   );
