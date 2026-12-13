@@ -151,9 +151,13 @@ const tokens = { NOTION_TOKEN: 'n-test', NOTION_USER_ID: USER, GITHUB_TOKEN: 'g-
 const envWith = (objects = { [CONFIG_KEY]: config }, extra = {}) => ({ BUCKET: new Bucket(objects), ...tokens, ...extra });
 const run = (group, env, fetcher) => refreshGroup(group, env, { fetcher, now: NOW });
 
-test('cron ticks rotate Notion, GitHub, Cloudflare, progress so each refreshes every 20 minutes (#343)', () => {
-  const at = (minute) => groupForTime(Date.parse(`2026-12-07T15:${String(minute).padStart(2, '0')}:00Z`));
-  assert.deepEqual([0, 5, 10, 15, 20, 25, 30, 45, 55].map(at), ['notion', 'github', 'cloudflare', 'progress', 'notion', 'github', 'cloudflare', 'github', 'progress']);
+test('cron ticks rotate Notion, GitHub, Cloudflare, progress and workspace, each every 25 minutes on the one cron (#343, #359)', () => {
+  // Slots count from the epoch: 2026-12-07T15:00Z is slot 5,875,452, which is 2 mod 5 (cloudflare).
+  const at = (minute) => groupForTime(Date.parse('2026-12-07T15:00:00Z') + minute * 60_000);
+  assert.deepEqual([0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60].map(at),
+    ['cloudflare', 'progress', 'workspace', 'notion', 'github', 'cloudflare', 'progress', 'workspace', 'notion', 'github', 'cloudflare', 'progress', 'workspace']);
+  // Every group runs every fifth tick, across the hour boundary too.
+  for (let minute = 0; minute < 180; minute += 5) assert.equal(at(minute), at(minute + 25));
   assert.equal(REFRESH_CRON, DASHBOARD_REFRESH_CRON, 'the Worker and the deploy config agree on the cron');
 });
 
