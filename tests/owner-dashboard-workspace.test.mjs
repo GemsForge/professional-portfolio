@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONFIG_KEY, SNAPSHOT_KEY } from '../lib/owner-dashboard-keys.ts';
 import { refreshGroup } from '../lib/owner-dashboard-refresh.ts';
-import { Budget, DEFAULT_STALE_DAYS, validateConfig } from '../lib/owner-dashboard-sources.ts';
+import { Budget, DEFAULT_STALE_DAYS, DOC_CATALOG_LINK, DOC_CATALOG_SOURCE, auditDay, validateConfig } from '../lib/owner-dashboard-sources.ts';
 import { configFromTabs } from '../lib/owner-dashboard-google.ts';
 import { todayItems } from '../lib/owner-dashboard.ts';
-import { clientDateRows, clientDatesTodayItem, clientMatch, clientNames, composeClientDates, sourceAges, staleText, staleTodayItem, decisionLine, gapStory, loadReleaseGap, releaseGapRows, githubExpiry, isAccessError, isReleaseTitle, limitsTodayItem, limitsView, loadLimits, loadOwnerWaits, ownerWaitGroups, ownerWaitsTodayItem, refusedSources, tokenLines } from '../lib/owner-dashboard-workspace.ts';
+import { DOC_TESTS, docAuditLine, docHealthFrom, docHealthTodayItem, docHealthView, loadDocHealth, clientDateRows, clientDatesTodayItem, clientMatch, clientNames, composeClientDates, sourceAges, staleText, staleTodayItem, decisionLine, gapStory, loadReleaseGap, releaseGapRows, githubExpiry, isAccessError, isReleaseTitle, limitsTodayItem, limitsView, loadLimits, loadOwnerWaits, ownerWaitGroups, ownerWaitsTodayItem, refusedSources, tokenLines } from '../lib/owner-dashboard-workspace.ts';
 
 /**
  * Workspace health (#357 to #362). All names, tokens and accounts are
@@ -27,6 +27,18 @@ function fake(routes) {
     throw new Error(`unexpected request ${url}`);
   };
   return { fetcher, calls };
+}
+
+/** A Doc Catalog row as the Notion API returns it (fictional titles). */
+function catalogRow({ n, title, status = 'Active', result, tests = [], audit = null }) {
+  return { id: `row-${n}`, url: `https://www.notion.so/row${n}`, last_edited_time: at, properties: {
+    Title: { type: 'title', title: [{ plain_text: title }] },
+    'Doc ID': { type: 'unique_id', unique_id: { prefix: 'DOC', number: n } },
+    Status: { type: 'select', select: { name: status } },
+    'Audit result': { type: 'select', select: result ? { name: result } : null },
+    'Tests failed': { type: 'multi_select', multi_select: tests.map((name) => ({ name })) },
+    'Last audit': { type: 'date', date: audit ? { start: audit } : null },
+  } };
 }
 
 /* ---------- Limits and access (#359) ---------- */
@@ -301,10 +313,12 @@ test('the workspace tick writes the limits section and leaves the other sections
     '/user/tokens/verify': () => Response.json({ success: true, result: { status: 'active' } }),
     '/rate_limit': () => Response.json({ resources: { core: { limit: 5000, remaining: 5000, reset: 0 } } }),
     'search/issues': () => Response.json({ items: [] }),
+    'api.notion.com/v1/data_sources/': () => Response.json({ results: [catalogRow({ n: 1, title: 'Field notes', result: 'Pass' })], has_more: false }),
     'api.github.com/graphql': () => Response.json({ data: { repository: { staging: { name: 'staging' }, main: { name: 'main', compare: { aheadBy: 0, commits: { nodes: [] } } }, master: null } } }),
   });
-  const result = await refreshGroup('workspace', { BUCKET: bucket, CLOUDFLARE_TOKEN: 'c-test', GITHUB_TOKEN: 'g-test' }, { fetcher, now: NOW });
-  assert.equal(result.requests, 2 + 3 + 3, 'two token checks, three searches for the one owner (#358), one release-gap read per repository (#357)');
+  const result = await refreshGroup('workspace', { BUCKET: bucket, CLOUDFLARE_TOKEN: 'c-test', GITHUB_TOKEN: 'g-test', NOTION_TOKEN: 'n-test' }, { fetcher, now: NOW });
+  assert.equal(result.requests, 2 + 3 + 1 + 3, 'two token checks, three searches for the one owner (#358), one Doc Catalog read (#362), one release-gap read per repository (#357)');
+  assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.docHealth.value.counts, { pass: 1, fail: 0, notAudited: 0, total: 1 }, 'Doc health read on the workspace tick (#362)');
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.ownerWaits.value.items, []);
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.clientDates.value, { configured: false, items: [] }, 'client dates composed with no requests (#361)');
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.freshness.value, { staleDays: 3, githubReadAt: null }, 'stale threshold saved with no requests (#360)');
@@ -313,4 +327,85 @@ test('the workspace tick writes the limits section and leaves the other sections
   assert.equal(saved.sections.limits.updatedAt, NOW.toISOString());
   assert.deepEqual(saved.sections.tasks, ok({ tasks: [] }));
   assert.ok(!JSON.stringify(saved).includes('acct-a'), 'account ids stay out of the snapshot');
+});
+
+/* ---------- Doc health (#362) ---------- */
+
+const catalog = [
+  catalogRow({ n: 1, title: 'Brand guide', result: 'Pass', audit: '2026-12-12' }),
+  catalogRow({ n: 2, title: 'Release checklist', result: 'Fail', tests: ['Adequate', 'Formatted'], audit: '2026-12-12' }),
+  catalogRow({ n: 3, title: 'Onboarding notes', result: 'Fail', tests: ['Adequate'], audit: '2026-12-10' }),
+  catalogRow({ n: 4, title: 'Repo readme', result: 'Not audited' }),
+  catalogRow({ n: 5, title: 'Old pricing sheet', status: 'Archived', result: 'Fail', tests: ['Retrievable'] }),
+  catalogRow({ n: 6, title: 'Draft survey', status: 'Draft' }),
+  catalogRow({ n: 7, title: 'Superseded plan', status: 'Superseded', result: 'Fail', tests: ['Adequate'] }),
+];
+
+test('Doc health counts audit results, skips Archived and Superseded, and ranks failing tests (#362)', () => {
+  const value = docHealthFrom(catalog, DOC_CATALOG_LINK, '');
+  assert.deepEqual(value.counts, { pass: 1, fail: 2, notAudited: 2, total: 5 }, 'a row with no audit result counts as Not audited');
+  assert.deepEqual(value.tests, [{ test: 'Adequate', count: 2 }, { test: 'Formatted', count: 1 }]);
+  assert.deepEqual(value.failing.map((doc) => [doc.docId, doc.title, doc.url]), [
+    ['DOC-2', 'Release checklist', 'https://www.notion.so/row2'],
+    ['DOC-3', 'Onboarding notes', 'https://www.notion.so/row3'],
+  ], 'failing docs link to their catalog rows, most failed tests first');
+  assert.equal(value.lastAudit, '2026-12-12');
+  assert.equal(value.nextAudit, null);
+  assert.equal(DOC_TESTS.length, 7);
+});
+
+test('the next audit is the Settings day, or Not scheduled with the 31-day due date (#362)', () => {
+  assert.deepEqual(docAuditLine({ lastAudit: '2026-12-12', nextAudit: '2027-01-04' }, NOW), { scheduled: true, day: '2027-01-04', daysLeft: 22, overdue: false, text: 'Next audit Jan 4 (in 22 days)' });
+  assert.deepEqual(docAuditLine({ lastAudit: '2026-12-12', nextAudit: null }, NOW), { scheduled: false, day: '2027-01-12', daysLeft: 30, overdue: false, text: 'Not scheduled · due by Jan 12 (in 30 days)' });
+  assert.equal(docAuditLine({ lastAudit: null, nextAudit: null }, NOW).text, 'Not scheduled');
+  assert.equal(docAuditLine({ lastAudit: '2026-11-01', nextAudit: null }, NOW).overdue, true);
+  assert.equal(docAuditLine({ lastAudit: null, nextAudit: '2026-12-11' }, NOW).text, 'Next audit Dec 11 (2 days overdue)');
+});
+
+test('NextDocAudit, DocCatalogSource and DocCatalogLink come from the Settings tab (#362)', () => {
+  const base = { notionProjectSource: '', projects: [], taskSources: [] };
+  const defaults = validateConfig(base).config.status;
+  assert.deepEqual([defaults.docCatalogSource, defaults.docCatalogLink, defaults.nextDocAudit], [DOC_CATALOG_SOURCE, DOC_CATALOG_LINK, '']);
+  assert.equal(auditDay('2027-01-04'), '2027-01-04');
+  assert.equal(auditDay('1/4/2027'), '2027-01-04', 'a Sheet-formatted date');
+  assert.equal(auditDay('Jan 4, 2027'), '2027-01-04');
+  assert.equal(auditDay('soon'), '');
+  const status = configFromTabs({ Settings: [{ Key: 'NextDocAudit', Value: '1/4/2027' }, { Key: 'DocCatalogSource', Value: 'not-an-id' }, { Key: 'DocCatalogLink', Value: 'http://insecure.test' }] }, null).config.status;
+  assert.deepEqual([status.nextDocAudit, status.docCatalogSource, status.docCatalogLink], ['2027-01-04', DOC_CATALOG_SOURCE, DOC_CATALOG_LINK], 'malformed overrides fall back to the defaults');
+});
+
+test('loadDocHealth reads the catalog in one request and names the sharing fix when Notion refuses (#362)', async () => {
+  const status = { docCatalogSource: DOC_CATALOG_SOURCE, docCatalogLink: DOC_CATALOG_LINK, nextDocAudit: '' };
+  const { fetcher, calls } = fake({ 'api.notion.com': () => Response.json({ results: catalog, has_more: false }) });
+  const budget = new Budget();
+  const value = await loadDocHealth(fetcher, budget, { NOTION_TOKEN: 'n-test' }, status);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].url.endsWith(`/data_sources/${DOC_CATALOG_SOURCE}/query`));
+  assert.equal(value.counts.fail, 2);
+  const refused = fake({ 'api.notion.com': () => new Response('{}', { status: 404 }) });
+  await assert.rejects(loadDocHealth(refused.fetcher, new Budget(), { NOTION_TOKEN: 'n-test' }, status), (error) => {
+    assert.match(error.message, /^Doc Catalog refused \(HTTP 404\): share it with the dashboard’s Notion integration\.$/);
+    assert.ok(isAccessError(error.message));
+    return true;
+  });
+  const rows = refusedSources(snap({ docHealth: failed('Doc Catalog refused (HTTP 404): share it with the dashboard’s Notion integration.') }));
+  assert.deepEqual(rows.map((row) => [row.source, row.fix]), [['Doc Catalog', 'NOTION_TOKEN: share the Doc Catalog with the dashboard’s Notion integration.']]);
+});
+
+test('the Doc health Today item shows only when the audit is due within 3 days or overdue (#362)', () => {
+  const view = (nextAudit) => docHealthView(snap({ docHealth: ok({ ...docHealthFrom(catalog, DOC_CATALOG_LINK, nextAudit) }) }), NOW);
+  assert.equal(docHealthTodayItem(view('2027-01-04')), null);
+  assert.deepEqual(docHealthTodayItem(view('2026-12-15')), { text: 'Doc audit due in 2 days · 2 docs fail', tone: 'warn', url: '#dash-docs-heading' });
+  assert.deepEqual(docHealthTodayItem(view('2026-12-10')), { text: 'Doc audit overdue · 2 docs fail', tone: 'bad', url: '#dash-docs-heading' });
+  assert.equal(docHealthTodayItem(docHealthView(snap({}), NOW)), null);
+});
+
+test('Workspace health Today items come last, so mail is never crowded out of the five-item list (#362)', () => {
+  const extra = [1, 2, 3, 4, 5].map((n) => ({ text: `Workspace item ${n}`, tone: 'warn', url: '#dash-limits-heading' }));
+  const today = todayItems(snap({ mail: ok({ followUpCount: 2, sourceUrl: 'https://mail.example.test/' }) }), NOW, null, extra);
+  assert.equal(today.length, 5);
+  const mail = today.findIndex((item) => item.text === '2 emails to answer');
+  assert.ok(mail >= 0, 'mail keeps its slot');
+  assert.ok(today.slice(mail + 1).every((item) => item.text.startsWith('Workspace item')), 'workspace items fill what is left');
+  assert.ok(today.slice(0, mail).every((item) => !item.text.startsWith('Workspace item')));
 });

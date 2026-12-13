@@ -60,7 +60,9 @@ export interface DashboardConfig {
    * source and board link (defaulting to "GemsForge Goals"), and the
    * "GemsForge Time Log" Sheet ID (empty: dev time is estimated from commits).
    */
-  status: { goalsSource: string; goalsBoard: string; timeLogSheetId: string; cronLimit: number; staleDays: number; clientNames: string[] };
+  status: { goalsSource: string; goalsBoard: string; timeLogSheetId: string; cronLimit: number; staleDays: number; clientNames: string[];
+    /** Doc health (#362): the Doc Catalog data source, its link, and the next audit day (YYYY-MM-DD, or empty when not scheduled). */
+    docCatalogSource: string; docCatalogLink: string; nextDocAudit: string };
 }
 
 const LIMITS = { rows: 200, text: 300 } as const;
@@ -68,6 +70,9 @@ const LIMITS = { rows: 200, text: 300 } as const;
 export const WORKERS_FREE_CRON_LIMIT = 5;
 /** Days after which a source's data counts as stale (#360); the Settings tab's `StaleDays` overrides it (1 to 60). */
 export const DEFAULT_STALE_DAYS = 3;
+/** The Doc Catalog (Notion edit source, documentation standard approved 12 Dec 2026); `DocCatalogSource` and `DocCatalogLink` override them (#362). */
+export const DOC_CATALOG_SOURCE = "434aeada-ba77-81ce-9b93-000bbe0f82ef";
+export const DOC_CATALOG_LINK = "https://app.notion.com/p/434aeadaba778116960bf34885eac67b";
 /** Reads a nested field from untyped API JSON; a missing step gives undefined. */
 export const pick = (value: unknown, ...path: (string | number)[]): unknown =>
   path.reduce<unknown>((node, key) => (node !== null && typeof node === "object" ? (node as Record<string | number, unknown>)[key] : undefined), value);
@@ -91,6 +96,19 @@ export function clientNames(raw: unknown): string[] {
   return [...new Set(text.split(/[,;]/).map((name) => name.trim().slice(0, 60)).filter((name) => name.length >= 2))].slice(0, 20);
 }
 
+/**
+ * A Settings-tab date as YYYY-MM-DD (#362): ISO as typed, or a Sheet's formatted
+ * date such as "12/22/2026" or "Dec 22, 2026". Anything else is "" (not scheduled).
+ */
+export function auditDay(raw: string): string {
+  const text = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return Number.isNaN(Date.parse(text.slice(0, 10))) ? "" : text.slice(0, 10);
+  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+  const parsed = us ? new Date(Number(us[3]), Number(us[1]) - 1, Number(us[2])) : /[a-z]/i.test(text) ? new Date(text) : null;
+  if (!parsed || Number.isNaN(parsed.getTime())) return "";
+  return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, "0")}-${String(parsed.getDate()).padStart(2, "0")}`;
+}
+
 /** Status panel settings (#300); a malformed ID is dropped so the default or the commit fallback applies. */
 function statusSettings(raw: unknown): DashboardConfig["status"] {
   const value = isRecord(raw) ? raw : {};
@@ -101,6 +119,9 @@ function statusSettings(raw: unknown): DashboardConfig["status"] {
   const limit = Number(typeof value.cronLimit === "number" ? value.cronLimit : text("cronLimit"));
   // Stale threshold (#360): 3 days unless the Settings tab says otherwise.
   const stale = Number(typeof value.staleDays === "number" ? value.staleDays : text("staleDays"));
+  // Doc health (#362): catalog source, link and next audit day; a malformed value falls back.
+  const catalog = text("docCatalogSource");
+  const audit = auditDay(text("nextDocAudit"));
   return {
     goalsSource: /^[0-9a-f-]{32,36}$/i.test(goals) ? goals : "44e4b010-fc9d-4cd0-870f-469f0b92afde",
     goalsBoard: safeLink(value.goalsBoard) || "https://www.notion.so/11aaeadaba7780629e36f04e9043352c",
@@ -109,6 +130,9 @@ function statusSettings(raw: unknown): DashboardConfig["status"] {
     staleDays: Number.isInteger(stale) && stale >= 1 && stale <= 60 ? stale : DEFAULT_STALE_DAYS,
     // Client dates (#361): the client names a calendar event or task title must mention.
     clientNames: clientNames(value.clientNames),
+    docCatalogSource: /^[0-9a-f-]{32,36}$/i.test(catalog) ? catalog : DOC_CATALOG_SOURCE,
+    docCatalogLink: safeLink(value.docCatalogLink) || DOC_CATALOG_LINK,
+    nextDocAudit: audit,
   };
 }
 
@@ -187,10 +211,10 @@ export function githubToken(env: SourceEnv, owner: string): string | undefined {
 /* ---------- Notion ---------- */
 
 const NOTION_VERSION = "2025-09-03";
-type NotionRow = { id: string; url: string; last_edited_time: string; properties: Record<string, Record<string, unknown>> };
+export type NotionRow = { id: string; url: string; last_edited_time: string; properties: Record<string, Record<string, unknown>> };
 
 /** Queries a Notion data source, following cursors up to `limit` rows. */
-async function notionRows(fetcher: Fetcher, budget: Budget, env: SourceEnv, dataSourceId: string, limit: number): Promise<NotionRow[]> {
+export async function notionRows(fetcher: Fetcher, budget: Budget, env: SourceEnv, dataSourceId: string, limit: number): Promise<NotionRow[]> {
   const rows: NotionRow[] = [];
   let cursor: string | null = null;
   do {
