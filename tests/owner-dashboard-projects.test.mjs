@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { PROJECT_DASHBOARDS, projectDashboard, projectDashboardHref, ownerReleaseActions, completeProjectMetric } from '../lib/owner-dashboard-projects.ts';
+
+test('project bookmarks round trip only to configured project views', () => {
+  assert.equal(projectDashboardHref(), '/admin/dashboard');
+  for (const c of PROJECT_DASHBOARDS) assert.equal(projectDashboard(new URL(projectDashboardHref(c.slug), 'https://example.test').searchParams.get('project')), c);
+  assert.equal(projectDashboard('unknown'), undefined);
+});
+
+test('business and other-repository releases do not leak into project owner actions', () => {
+  const c = PROJECT_DASHBOARDS[0], repo = c.githubRepos[0], x = {title:'Review this release',url:'https://example.test/pr/1',head:'chore/64-release-2026-12-13',base:'master',draft:false};
+  const snapshot = {errors:{},repos:{ [repo]:{ openIssues:0, openPulls:2,pulls:[x,{...x,base:'staging'}]}, 'other/repo':{pulls:[x]} }};
+  assert.deepEqual(ownerReleaseActions(c,snapshot), [x]);
+  assert.equal(completeProjectMetric(c,snapshot,'openIssues'),0);
+  assert.equal(completeProjectMetric(c,{...snapshot,errors:{[repo]:'Unreadable'}},'openIssues'),null);
+  assert.equal(completeProjectMetric(c,null,'openIssues'),null);
+});
+
+test('project delivery keeps failed repository details visibly stale', async () => {
+  const { readProjectDelivery } = await import('../lib/owner-dashboard-project-delivery.ts');
+  const { Budget } = await import('../lib/owner-dashboard-sources.ts');
+  const repo = PROJECT_DASHBOARDS[0].githubRepos[0];
+  const seen = [];
+  const mock = async (url, init) => {
+    assert.equal(init.method, 'POST');
+    assert.equal(url, 'https://api.github.com/graphql');
+    const { variables } = JSON.parse(init.body);
+    seen.push(variables.repo);
+    if (variables.repo === 'ui') return new Response('{}', { status: 503 });
+    return Response.json({ data:{ repository:{
+      staging:{name:'staging'},production:{name:'master'},done:{totalCount:9},
+      stories:{totalCount:100,nodes:[]}, pulls:{totalCount:0,nodes:[]}
+    } } });
+  };
+  const result = await readProjectDelivery(mock, new Budget(5), {GITHUB_TOKEN:'test'}, new Date('2026-12-13T16:00:00Z'));
+  assert.equal(result.repos[repo].openIssues, 100);
+  assert.equal(result.repos[repo].issues.length, 0);
+  assert.match(result.errors['GemsForge/ui'], /could not refresh/i);
+  assert.deepEqual(seen,['aura-logbook-api','ui']);
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { Loading } from "@/components/ui-states";
 import { createPortal } from "react-dom";
 import {
@@ -13,6 +13,7 @@ import {
   ageText,
   CALENDAR_WEEKS_AROUND,
   dateText,
+  dayKey,
   field,
   hostedAccountNote,
   kpiCards,
@@ -36,10 +37,11 @@ import {
   statusTone,
 } from "@/lib/owner-dashboard";
 import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
-import { timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
+import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
 import { requestJson } from "@/lib/homepage-content";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
+import { PROJECT_DASHBOARDS, completeProjectMetric, ownerReleaseActions, projectDashboard, projectDashboardHref, type ProjectDashboardConfig, type ProjectDelivery } from "@/lib/owner-dashboard-projects";
 
 /** Recent items shown before "Show all"; kept short so the panel never dominates the page. */
 const RECENT_PAGE = 5;
@@ -326,7 +328,16 @@ const FIT_MIN_HEIGHT = 320;
 /** Space kept below the panels: the studio page's bottom padding plus a small margin. */
 const FIT_BOTTOM_GAP = 32;
 
+/** Read the bookmark without a hydration mismatch or a render-triggering mount effect. */
+function subscribeDashboardUrl(notify: () => void) {
+  window.addEventListener("popstate", notify);
+  return () => window.removeEventListener("popstate", notify);
+}
+const readDashboardProject = () => new URLSearchParams(window.location.search).get("project");
+const initialDashboardProject = () => null;
+
 export function OwnerDashboard() {
+  const activeProject = useSyncExternalStore(subscribeDashboardUrl, readDashboardProject, initialDashboardProject);
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
   /** Calendar week shown (#300): 0 is this week; Previous and Next move one week within the saved range. */
   const [weekOffset, setWeekOffset] = useState(0);
@@ -478,8 +489,19 @@ export function OwnerDashboard() {
     </div>
   );
 
+  const project = projectDashboard(activeProject);
+  if (project) return (
+    <div className="dash ws-editor">
+      {actionsSlot ? createPortal(statusLine, actionsSlot) : statusLine}
+      <DashboardProjectNav active={project.slug} />
+      {refreshNote ? <p className="dash-note" role="status">{refreshNote.text}</p> : null}
+      <ProjectDashboard project={project} snapshot={snapshot} now={now} />
+    </div>
+  );
+
   return (
     <div className="dash ws-editor">
+      <DashboardProjectNav />
       {actionsSlot ? createPortal(statusLine, actionsSlot) : statusLine}
       {/* Result of "Refresh now": kept in the page so a long list of problems never crowds the top bar. */}
       {refreshNote ? (
@@ -540,6 +562,7 @@ export function OwnerDashboard() {
         ))}
       </ul>
 
+      <DashboardProjectSummary snapshot={snapshot} />
       <div className={fitHeight ? "ws-grid ws-grid-aside dash-layout dash-fit" : "ws-grid ws-grid-aside dash-layout"} ref={layoutRef}
         style={fitHeight ? ({ "--dash-fit-h": `${fitHeight}px` } as CSSProperties) : undefined}>
         {/* In one-screen mode each column scrolls on its own, so both take keyboard focus and a name. */}
@@ -893,4 +916,133 @@ export function OwnerDashboard() {
       </div>
     </div>
   );
+}
+
+/** Bookmarkable project navigation uses real links and browser history; the current page is indicated in text and to screen readers. */
+function DashboardProjectNav({ active }: { active?: string }) {
+  return <nav className="dash-project-nav" aria-label="Dashboard views">
+    <a href={projectDashboardHref()} aria-current={!active ? "page" : undefined}>Overview</a>
+    {PROJECT_DASHBOARDS.map((project) => <a key={project.slug} href={projectDashboardHref(project.slug)} aria-current={active === project.slug ? "page" : undefined}>{project.name}</a>)}
+  </nav>;
+}
+
+type SavedProjectDelivery = ProjectDelivery & { merges?: { repo: string; at: string; url: string; title: string }[]; partialMerges?: string[] };
+
+/** Only accepts the Worker-owned section; older snapshots keep Overview working and show unavailable metrics on the new tabs. */
+function projectDelivery(snapshot: DashboardSnapshot | null): SavedProjectDelivery | null {
+  const raw = section(snapshot, "projectDelivery").value;
+  return field(raw, "repos") && field(raw, "errors") ? raw as SavedProjectDelivery : null;
+}
+
+/** A single list renderer keeps project sections consistent and uses the existing linked item pattern. */
+function ProjectItems({ rows, empty }: { rows: { title: string; url: string; note?: string }[]; empty: string }) {
+  return rows.length ? <ul className="dash-files">{rows.slice(0, 12).map((row) =>
+    <li key={row.url}><ItemTitle title={row.title} url={safeUrl(row.url)} />{row.note ? <span className="dash-muted"> · {row.note}</span> : null}</li>)}</ul>
+    : <p className="dash-muted">{empty}</p>;
+}
+
+/** Every project uses this layout, with optional panels selected by the project configuration. */
+function ProjectDashboard({ project, snapshot, now }: { project: ProjectDashboardConfig; snapshot: DashboardSnapshot | null; now: Date }) {
+  const saved = projectDelivery(snapshot);
+  const part = section(snapshot, "projectDelivery");
+  const repoRows = project.githubRepos.flatMap((repo) => saved?.repos[repo] ? [saved.repos[repo]] : []);
+  const stale = project.githubRepos.some((repo) => Boolean(saved?.errors[repo])) || !saved;
+  const pulled = repoRows.length === project.githubRepos.length && repoRows.every((repo) => repo.openPulls === repo.pulls.length);
+  const issueListsComplete = repoRows.length === project.githubRepos.length && repoRows.every((repo) => repo.openIssues === repo.issues.length);
+  const releases = ownerReleaseActions(project, saved);
+  const issues = repoRows.flatMap((repo) => repo.issues);
+  const activeLabels = new Set(["in progress", "in review", "ready for pr", "changes requested", "qa"]);
+  const started = issues.filter((issue) => issue.labels.some((label) => activeLabels.has(label)));
+  const staleStories = issues.filter((issue) => now.getTime() - Date.parse(issue.at) >= 14 * 86_400_000);
+  const future = issues.filter((issue) => issue.labels.includes("future") || issue.labels.includes("backlog"));
+  const days = Array.from({ length: 7 }, (_, i) => dayKey(new Date(now.getTime() - (6 - i) * 86_400_000)));
+  const merges = (saved?.merges ?? []).filter((row) => project.githubRepos.includes(row.repo) && days.includes(dayKey(new Date(row.at))));
+  const mergeKnown = Boolean(saved?.merges) && project.githubRepos.every((repo) => Boolean(saved?.repos[repo]) && !saved?.partialMerges?.includes(repo));
+  const recent = merges.filter((row) => now.getTime() - Date.parse(row.at) <= 2 * 86_400_000);
+  const mergeRows = project.githubRepos.map((repo) => ({ repo, values: days.map((day) => merges.filter((row) => row.repo === repo && dayKey(new Date(row.at)) === day).length) }));
+  const peak = Math.max(1, ...mergeRows.flatMap((row) => row.values));
+  const goals = section(snapshot, "goals"), hours = section(snapshot, "devtime"), hosting = section(snapshot, "cloudflare"), recaps = section(snapshot, "recaps"), tasks = section(snapshot, "tasks");
+  const normalizePage = (value: string) => value.replace(/-/g, "").toLowerCase();
+  const go = project.notionGoalPage ? list(field(goals.value, "goals")).find((row) => normalizePage(str(row.id)) === normalizePage(project.notionGoalPage!)) : null;
+  const time = project.timeLogLabel && str(field(hours.value, "source")).toLowerCase().includes("time log") ? list(field(hours.value, "rows")).find((row) => str(row.name) === project.timeLogLabel) : null;
+  const showsHosting = Boolean(project.cloudflareProjects?.length);
+  const sites = list(field(hosting.value, "sites")).filter((row) => project.cloudflareProjects?.some((value) => value === row.worker || value === row.hostname));
+  const recap = project.recapLabel ? list(field(recaps.value, "recaps")).find((row) => row.project === project.recapLabel) : null;
+  const scopedTasks = list(field(tasks.value, "dueTasks")).filter((row) => project.notionTaskDatabase && str(row.source) === project.notionTaskDatabase);
+  const due = splitDue(scopedTasks.map((row) => ({ id: str(row.id), title: str(row.title), status: str(row.status), due: str(row.due), url: str(row.url), source: str(row.source) })), now);
+  const waiting = pulled && !stale ? releases.length : null;
+  const format = (value: number | null) => value === null ? "Unavailable" : value.toLocaleString("en-US");
+  const snapshotAt = snapshot?.refreshedAt ? new Date(snapshot.refreshedAt) : null;
+  const formattedAt = snapshotAt && Number.isFinite(snapshotAt.getTime()) ? snapshotAt.toLocaleString("en-US", { timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short" }) + " ET" : "No snapshot yet";
+  const wrap = (key: string, title: string, children: ReactNode, source = part) => <Panel id={`project-${key}`} title={title} summary={source.error ? "Check source" : "Current"} summaryTone={source.error ? "warn" : undefined} part={source} name={title}>{children}</Panel>;
+  const rowItems = (rows: typeof issues) => rows.map((story) => ({ ...story, note: story.at ? dateText(story.at) : undefined }));
+  return <div className="dash-project-view">
+    <header className="dash-panel dash-project-heading">
+      <span className="dash-project-logo" aria-label="GemsForge">GF</span>
+      <div><h2>{project.name}</h2><p>{waiting ? `${waiting} release ${waiting === 1 ? "decision needs" : "decisions need"} you.` : waiting === 0 ? "No release decision is waiting on you." : "Owner actions are not fully verified."}</p>
+      <p className="dash-muted">{project.githubRepos.join(", ")} · {formattedAt}</p></div>
+    </header>
+    {stale ? <p className="dash-note dash-note-stale" role="status">GitHub project data is unavailable or out of date. Last known details are not current totals.</p> : null}
+    {wrap("results", "Results at a glance", <>
+      <dl className="dash-project-metrics">{[
+        ["Waiting on you", format(waiting)],
+        ["Open PRs", format(completeProjectMetric(project, saved, "openPulls"))],
+        ["Merged in the last 7 days", format(mergeKnown ? merges.length : null)],
+        ["Open stories", format(completeProjectMetric(project, saved, "openIssues"))],
+      ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      {mergeKnown ? <>
+        <div className="dash-project-chart" aria-hidden="true">{mergeRows.map((row) => <div key={row.repo}><span>{row.repo}</span>{row.values.map((value, i) => <meter key={days[i]} min={0} max={peak} value={value} />)}</div>)}</div>
+        <details><summary>Merged per day: table view</summary><div className="dash-project-table">
+          <table><caption>PRs merged per day, Eastern Time</caption><thead><tr><th scope="col">Repository</th>{days.map((day) => <th scope="col" key={day}>{day.slice(5)}</th>)}</tr></thead>
+          <tbody>{mergeRows.map((row) => <tr key={row.repo}><th scope="row">{row.repo}</th>{row.values.map((value, i) => <td key={days[i]}>{value}</td>)}</tr>)}</tbody></table>
+        </div></details></> : <p className="dash-muted">GitHub merge coverage is incomplete.</p>}
+      <div className="dash-project-table"><table><caption>Where each area stands</caption><thead><tr><th scope="col">Area</th><th scope="col">Status</th><th scope="col">Next step</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Stories</th><td>{started.length ? "In progress" : "Current"}</td><td>{started[0]?.title ?? "See the project board"}</td></tr>
+          <tr><th scope="row">Release</th><td>Current</td><td>{releases[0]?.title ?? "See the release lanes"}</td></tr>
+          <tr><th scope="row">Backlog</th><td>Future</td><td>{future[0]?.title ?? "See planned next"}</td></tr>
+        </tbody></table></div>
+    </>)}
+    {project.uiLibraryCompleteness ? wrap("library", "UI library completeness", <><p>{repoRows.length && !stale ? `${repoRows.reduce((sum, row) => sum + row.closedIssues, 0)} closed stories` : "Closed story count unavailable"}.</p><p className="dash-muted">Components built, package publication, and consuming products require independent catalog and registry evidence.</p><ProjectItems rows={rowItems(issues)} empty="No remaining story details in the current snapshot." /></>) : null}
+    {wrap("stale", "Stale work", <>
+      <h3>Looks finished</h3><ProjectItems rows={rowItems(staleStories.filter((row) => row.labels.some((label) => label === "qa" || label === "done" || label === "ready for review")))} empty="No verified matches in the loaded stories." />
+      <h3>Not started</h3><ProjectItems rows={rowItems(staleStories.filter((row) => row.labels.some((label) => label === "backlog" || label === "planned" || label === "ready" || label === "future")))} empty="No verified matches in the loaded stories." />
+      {!issueListsComplete ? <p className="dash-muted">Story details are partial.</p> : null}
+    </>)}
+    {wrap("needs", "Needs you", <div className={releases.length ? "dash-project-owner-actions" : undefined}><ProjectItems rows={releases.map((row) => ({ ...row, note: "Review the release candidate. Production requires owner approval." }))} empty={waiting === null ? "Owner actions are not fully verified." : "No release decision waiting."} /></div>)}
+    {project.releaseLanes && repoRows.some((row) => row.staging && row.production) ? wrap("lanes", "Release lanes", <ul className="dash-files">
+      {repoRows.filter((row) => row.staging && row.production).map((row) => <li key={row.repo}><strong>{row.repo}</strong>{" · "}
+        <a href={`https://github.com/${row.repo}/tree/${row.staging}`}>Staging</a>{" · "}
+        {row.pulls.find((pull) => pull.base === row.production && /^chore\/\d+-release-/.test(pull.head)) ? <a href={row.pulls.find((pull) => pull.base === row.production && /^chore\/\d+-release-/.test(pull.head))!.url}>Release PR</a> : <span>{row.openPulls === row.pulls.length ? "No open release PR" : "Release PR not verified"}</span>}{" · "}
+        <a href={`https://github.com/${row.repo}/tree/${row.production}`}>{row.production}</a></li>)}
+    </ul>) : null}
+    {wrap("progress", "In progress", <ProjectItems rows={rowItems(started)} empty="No explicitly in-progress labels in the loaded stories." />)}
+    {wrap("recent", "Recently finished", <ProjectItems rows={recent.map((row) => ({ ...row, note: "Merged PR" }))} empty={mergeKnown ? "No merges in the last 2 days." : "Recent merges are not fully verified."} />)}
+    {showsHosting ? wrap("hosting", "Where it runs", <ul className="dash-files">{sites.map((site) => <li key={str(site.hostname)}><ItemTitle title={str(site.hostname)} url={safeUrl(site.url)} /> · {site.up === true ? "Up" : site.up === false ? "Down" : "Health unknown"} · {format(num(site.errors))} errors in 24 hours · {str(site.deployedAt) ? dateText(site.deployedAt) : "Deploy unknown"}</li>)}</ul>, hosting) : null}
+    {wrap("future", "Planned next", <ProjectItems rows={rowItems(future)} empty="No explicitly planned labels in the loaded stories." />)}
+    {project.notionGoalPage ? wrap("goals", "Goals", go ? <p>{str(go.name)} · {num(go.progress) !== null && !str(go.progressSource).includes("issues closed") ? `${Math.round(num(go.progress)! * 100)}%` : "Progress unverified"}{go.stalled ? " · Stalled" : ""}{str(go.nextStep) ? ` · ${str(go.nextStep)}` : ""}</p> : <p>No matching goal returned.</p>, goals) : null}
+    {project.timeLogLabel ? wrap("hours", "Hours", time ? <p>{format(num(time.week))} hours this week · {format(num(time.month))} in the last 30 days (Time Log estimates).</p> : <p>No verified Time Log row for this project.</p>, hours) : null}
+    {project.notionTaskDatabase ? wrap("tasks", "Tasks due", <>
+      <h3>Overdue</h3><ProjectItems rows={due.overdue.map((row) => ({ ...row, note: dateText(row.due) }))} empty="No overdue tasks in the saved view." />
+      <h3>This week</h3><ProjectItems rows={due.week.map((row) => ({ ...row, note: dateText(row.due) }))} empty="No tasks due this week in the saved view." />
+    </>, tasks) : null}
+    {project.recapLabel ? wrap("recap", "Recap status", recap ? <p>{str(recap.summary)} · {dateText(recap.sentAt)} · {format(num(recap.daysSince))} days ago</p> : <p>No matching recap returned.</p>, recaps) : null}
+    <footer className="dash-panel"><p><strong>Label key:</strong> Current · In progress · Future</p><p>Sources: configured GitHub repositories and connected project records. Use Refresh now above to update the saved view.</p></footer>
+  </div>;
+}
+
+/** Overview shows every configured project without pooling unrelated project metrics. */
+function DashboardProjectSummary({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const saved = projectDelivery(snapshot);
+  return <section className="dash-panel" aria-labelledby="overview-projects-title">
+    <h2 id="overview-projects-title">Projects at a glance</h2>
+    <ul className="dash-files">{PROJECT_DASHBOARDS.map((project) => {
+      const actions = ownerReleaseActions(project, saved);
+      const open = completeProjectMetric(project, saved, "openIssues");
+      const known = open !== null && project.githubRepos.every((repo) => saved?.repos[repo]?.openPulls === saved?.repos[repo]?.pulls.length);
+      return <li key={project.slug}><a href={projectDashboardHref(project.slug)}>{project.name}</a> · {open === null ? "Status unavailable" : open > 0 ? "In progress" : "Current"} · {known ? `${actions.length} waiting on you` : "Owner actions not fully verified"}
+        {actions.length ? <div className="dash-project-owner-actions"><ProjectItems rows={actions.map((row) => ({ ...row, note: "Owner release review" }))} empty="" /></div> : null}
+      </li>;
+    })}</ul>
+  </section>;
 }
