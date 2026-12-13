@@ -45,7 +45,7 @@ import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-
 import { requestJson } from "@/lib/homepage-content";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
-import { PROJECT_DASHBOARDS, completeProjectMetric, ownerReleaseActions, projectDashboard, projectDashboardHref, projectLogo, type ProjectDashboardConfig, type ProjectDelivery } from "@/lib/owner-dashboard-projects";
+import { PROJECT_DASHBOARDS, completeProjectMetric, ownerReleaseActions, projectDashboard, projectDashboardHref, projectLogo, orderStages, type ProjectDashboardConfig, type ProjectDelivery } from "@/lib/owner-dashboard-projects";
 
 /** Recent items shown before "Show all"; kept short so the panel never dominates the page. */
 const RECENT_PAGE = 5;
@@ -147,7 +147,7 @@ function ProjectLanes({ projects, active }: { projects: Section; active: Record<
     <ul className="dash-lanes">
       {active.map((project, index) => {
         const stages = field(project, "stages");
-        const stageList = stages && typeof stages === "object" ? Object.entries(stages as Record<string, unknown>).filter(([, count]) => num(count) !== null) : [];
+        const stageList = stages && typeof stages === "object" ? orderStages(Object.entries(stages as Record<string, unknown>).filter(([, count]) => num(count) !== null)) : [];
         const openPulls = num(project.openPulls);
         const pullsUrl = safeUrl(`${str(project.githubUrl)}/pulls`);
         const repository = str(project.repository);

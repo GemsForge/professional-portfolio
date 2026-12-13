@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PROJECT_DASHBOARDS, projectDashboard, projectDashboardHref, ownerReleaseActions, completeProjectMetric, projectLogo } from '../lib/owner-dashboard-projects.ts';
+import { PROJECT_DASHBOARDS, projectDashboard, projectDashboardHref, ownerReleaseActions, completeProjectMetric, projectLogo, orderStages } from '../lib/owner-dashboard-projects.ts';
 
 test('project bookmarks round trip only to configured project views', () => {
   assert.equal(projectDashboardHref(), '/admin/dashboard');
@@ -44,5 +44,13 @@ test('#377 each project gets its own logo: GemsForge for its projects, Aura Logb
   for (const name of ['Professional Portfolio', 'GemsForge API', 'DevWiki', 'Dev Wiki', 'UI library']) assert.equal(projectLogo(name).key, 'gemsforge', name);
   assert.equal(projectLogo('GemsForge API').src, '/assets/gemsforge-logo.png');
   assert.deepEqual([projectLogo('Aura Logbook').key, projectLogo('Aura Logbook').src], ['aura-logbook', '/assets/auralogbook-tour/aura-logbook-approved.webp']);
-  assert.deepEqual([projectLogo('Capital Tax Pros').key, projectLogo('Capital Tax Pros').src, projectLogo('CapitalTax client platform').mark], ['capital-tax-pros', null, 'CTP']);
+  assert.deepEqual([projectLogo('Capital Tax Pros').key, projectLogo('Capital Tax Pros').src, projectLogo('CapitalTax client platform').mark], ['capital-tax-pros', '/assets/project-logos/capital-tax-pros.png', 'CTP']);
+});
+
+test('#377 every lane lists its stages in one order, whatever order the board sent', () => {
+  const names = (rows) => orderStages(rows).map(([name]) => name);
+  assert.deepEqual(names([['Done', 9], ['In review', 1], ['Backlog', 3], ['In progress', 2]]), ['Backlog', 'In progress', 'In review', 'Done']);
+  assert.deepEqual(names([['In review', 1], ['Backlog', 3], ['Done', 9]]), ['Backlog', 'In review', 'Done']);
+  assert.deepEqual(names([['Done', 1], ['To do', 4], ['Ready', 2]]), ['To do', 'Ready', 'Done']);
+  assert.deepEqual(names([['Done', 1], ['Blocked', 2], ['Backlog', 1], ['Approved', 1]]), ['Backlog', 'Approved', 'Blocked', 'Done']);
 });
