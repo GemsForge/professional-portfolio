@@ -447,10 +447,32 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .dash-key-item.dash-tone-quiet{border-color:var(--line-strong);color:var(--muted)}
 @media (max-width:900px){.dash-key{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:480px){.dash-key{grid-template-columns:minmax(0,1fr)}}
+/* Readability (#370, owner feedback 13 Dec 2026): cards sit on plain white in light mode and on a raised
+   surface in dark mode, with stronger secondary text, like the GemsForge dashboard kit pages. Scoped to the
+   dashboard so the site themes are unchanged. */
+.dash{--dash-card:light-dark(white,var(--surface-2));--dash-text-2:color-mix(in srgb,var(--ink) 72%,var(--muted))}
+.dash :is(.dash-panel,.dash-kpi,.dash-key-item){background:var(--dash-card);border-color:var(--line-strong)}
+.dash :is(.dash-muted,.dash-note,.dash-meta,.dash-kpi-detail,.dash-kpi-label,.dash-key-item,.dash-hours-label,.dash-empty){color:var(--dash-text-2)}
+.dash .dash-kpi-label{font-size:13.5px}
+.dash .dash-banner{box-shadow:inset 0 0 0 1px var(--line-strong)}
+.dash .dash-key-item.dash-tone-ok{border-color:var(--dash-ok)}
+.dash .dash-key-item.dash-tone-warn{border-color:var(--dash-warn)}.dash .dash-key-item.dash-tone-bad{border-color:var(--dash-bad)}
+/* Every chip and tag names its status with an icon as well as colour (#370 review). Icons are hidden from screen readers. */
+.dash-chip::before{content:"✓ " / ""}
+.dash-chip-quiet::before{content:"○ " / ""}
+.dash-tag::before{content:"• " / ""}
+.dash-status-done::before{content:"✓ " / ""}.dash-status-blocked::before{content:"✕ " / ""}
+.dash-status-active::before{content:"◐ " / ""}.dash-status-todo::before{content:"○ " / ""}
+.dash-tag-event::before{content:"▣ " / ""}.dash-tag-task::before{content:"☐ " / ""}
+/* Times are clock badges (#370 review), like the kit's time badge. */
+.dash :is(.dash-cal-time,.dash-when){display:inline-flex;align-items:center;gap:4px;align-self:flex-start;justify-self:start;padding:1px 9px;border-radius:999px;background:var(--surface-3);color:var(--ink);font-size:12.5px;font-weight:700;white-space:nowrap}
+.dash :is(.dash-cal-time,.dash-when)::before{content:"◷" / ""}
 .dash-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:0;padding:0;list-style:none}
 .dash-kpi{display:flex;flex-direction:column;gap:4px;min-width:0;padding:10px 14px;border:1px solid var(--line);border-top:3px solid var(--accent-text);border-radius:var(--radius-card);background:var(--surface)}
 .dash-kpi-attention{border-top:3px dashed var(--dash-warn)}
 .dash-kpi-attention .dash-kpi-value{color:var(--dash-warn)}
+.dash-kpi-broken{border-top:3px dotted var(--dash-bad)}
+.dash-kpi-broken .dash-kpi-value{color:var(--dash-bad)}
 .dash-kpi-stale{border-top:3px dotted var(--line-strong)}
 .dash-kpi-stale .dash-kpi-value{color:var(--muted)}
 .dash-kpi-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px}

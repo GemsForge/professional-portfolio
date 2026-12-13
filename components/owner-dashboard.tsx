@@ -53,12 +53,6 @@ const REFRESH_GROUPS = ["notion", "github", "cloudflare", "progress"] as const;
 /** Weekday labels for the activity grid rows (Sunday first, as the saved weeks are). */
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/**
- * Keeps a long list inside its card (#300): shows the first `max` items (two on the dashboard) and
- * scrolls the rest within the card. The cap is measured from the rendered
- * items (they vary in height), and re-measured when the list resizes. When
- * it scrolls, the region is focusable and labelled so keyboards can scroll it.
- */
 /** Icon shape per status (#370, GemsForge dashboard kit): each status has its own shape as well as its own colour and line style. */
 const TONE_ICON: Record<Tone, string> = { ok: "✓", warn: "!", bad: "✕", quiet: "○" };
 
@@ -96,6 +90,12 @@ function StatusKey() {
   );
 }
 
+/**
+ * Keeps a long list inside its card (#300): shows the first `max` items (two on the dashboard) and
+ * scrolls the rest within the card. The cap is measured from the rendered
+ * items (they vary in height), and re-measured when the list resizes. When
+ * it scrolls, the region is focusable and labelled so keyboards can scroll it.
+ */
 function CappedList({ max, label, children }: { max: number; label: string; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [scrolls, setScrolls] = useState(false);
@@ -148,6 +148,8 @@ function Panel({ id, title, summary, summaryTone, summaryHint, part, name, sourc
   source?: { href: string | null; label: string; sameTab?: boolean }; wide?: boolean; tall?: boolean; children: ReactNode;
 }) {
   const note = sectionNote(part, name);
+  // "Not set up" means no data yet, so it wears the key's Not connected tone (#370), not a warning.
+  const tone = /^Not set up/.test(summary) ? "quiet" : summaryTone;
   return (
     <section className={wide ? "dash-panel dash-wide" : tall ? "dash-panel dash-tall" : "dash-panel"} aria-labelledby={`${id}-title`}>
       <div className="dash-panel-head">
@@ -160,8 +162,8 @@ function Panel({ id, title, summary, summaryTone, summaryHint, part, name, sourc
           ) : <span id={`${id}-title`}>{title}</span>}
         </h2>
         {/* The hint explains a count; a chip saying "Not set up" or "Unavailable" needs none. */}
-        {summaryHint && !part.error && part.value !== null ? <Hint text={summaryHint} className={summaryTone ? `dash-chip dash-chip-${summaryTone}` : "dash-chip"}>{summary}</Hint>
-          : <span className={summaryTone ? `dash-chip dash-chip-${summaryTone}` : "dash-chip"}>{summary}</span>}
+        {summaryHint && !part.error && part.value !== null ? <Hint text={summaryHint} className={tone ? `dash-chip dash-chip-${tone}` : "dash-chip"}>{summary}</Hint>
+          : <span className={tone ? `dash-chip dash-chip-${tone}` : "dash-chip"}>{summary}</span>}
       </div>
       {note.stale ? <p className="dash-note dash-note-stale" title={note.title}>{note.text}</p> : null}
       {children}
@@ -548,6 +550,8 @@ export function OwnerDashboard() {
           {refreshNote.problems.length ? <ul className="dash-problems">{refreshNote.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul> : null}
         </div>
       ) : null}
+      <StatusKey />
+
       <div className="dash-banner">
         <div className="dash-today" role="group" aria-label="Needs you today">
           <span className="dash-today-label">Today</span>
@@ -561,8 +565,6 @@ export function OwnerDashboard() {
           </ul>
         </div>
       </div>
-
-      <StatusKey />
 
       <ul className="dash-kpis" aria-label="Key numbers">
         {cards.map((kpi) => (
