@@ -1211,3 +1211,11 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash .dash-steps-other{display:grid;gap:6px;margin:0;padding:0;list-style:none}
 .dash .dash-other{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--k-line);border-left-width:4px;border-radius:10px;background:var(--k-card)}
 .dash .dash-other-ok{border-left-color:var(--k-ok)}.dash .dash-other-quiet{border-left-color:var(--k-line-strong);border-left-style:dotted}
+/* #377: each project's logo in front of its name. */
+.dash-plogo{display:inline-grid;place-items:center;flex:none;vertical-align:middle;margin-right:8px;border-radius:50%;background:var(--k-card);object-fit:contain;box-shadow:0 0 0 1px var(--k-line)}
+.dash-plogo-mark{font:700 .6rem/1 Georgia,"Times New Roman",serif;letter-spacing:.02em;color:var(--k-band-ink);background:var(--k-forest)}
+.dash-lane-name h3{display:flex;align-items:center}
+.dash-project-logo{background:transparent}
+.dash-project-logo .dash-plogo{margin:0}
+.dash .dash-project-heading{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:16px;text-align:left}
+.dash .dash-project-heading>div{flex:1;min-width:0}

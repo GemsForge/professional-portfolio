@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PROJECT_DASHBOARDS, projectDashboard, projectDashboardHref, ownerReleaseActions, completeProjectMetric } from '../lib/owner-dashboard-projects.ts';
+import { PROJECT_DASHBOARDS, projectDashboard, projectDashboardHref, ownerReleaseActions, completeProjectMetric, projectLogo } from '../lib/owner-dashboard-projects.ts';
 
 test('project bookmarks round trip only to configured project views', () => {
   assert.equal(projectDashboardHref(), '/admin/dashboard');
@@ -38,4 +38,11 @@ test('project delivery keeps failed repository details visibly stale', async () 
   assert.equal(result.repos[repo].issues.length, 0);
   assert.match(result.errors['GemsForge/ui'], /could not refresh/i);
   assert.deepEqual(seen,['aura-logbook-api','ui']);
+});
+
+test('#377 each project gets its own logo: GemsForge for its projects, Aura Logbook and Capital Tax Pros their own', () => {
+  for (const name of ['Professional Portfolio', 'GemsForge API', 'DevWiki', 'Dev Wiki', 'UI library']) assert.equal(projectLogo(name).key, 'gemsforge', name);
+  assert.equal(projectLogo('GemsForge API').src, '/assets/gemsforge-logo.png');
+  assert.deepEqual([projectLogo('Aura Logbook').key, projectLogo('Aura Logbook').src], ['aura-logbook', '/assets/auralogbook-tour/aura-logbook-approved.webp']);
+  assert.deepEqual([projectLogo('Capital Tax Pros').key, projectLogo('Capital Tax Pros').src, projectLogo('CapitalTax client platform').mark], ['capital-tax-pros', null, 'CTP']);
 });

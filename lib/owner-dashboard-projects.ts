@@ -18,6 +18,21 @@ export const PROJECT_DASHBOARDS: readonly ProjectDashboardConfig[] = [
   { slug: "ui-library", name: "UI library", githubRepos: ["GemsForge/ui"], timeLogLabel: "GemsForge UI", releaseLanes: { staging: "staging", production: "master" }, uiLibraryCompleteness: true },
 ];
 
+/** A project's logo for the dashboard (#377). `src` is null when the logo file isn't in the repository yet. */
+export interface ProjectLogo { key: "gemsforge" | "aura-logbook" | "capital-tax-pros"; src: string | null; mark: string; }
+
+/**
+ * Picks the logo shown in front of a project name (#377). Aura Logbook and
+ * Capital Tax Pros have their own logos; every other project (Portfolio,
+ * GemsForge, DevWiki, UI library…) is a GemsForge project and uses its logo.
+ * Capital Tax Pros shows a "CTP" mark until its logo file is added.
+ */
+export function projectLogo(name: string): ProjectLogo {
+  if (/aura/i.test(name)) return { key: "aura-logbook", src: "/assets/auralogbook-tour/aura-logbook-approved.webp", mark: "AL" };
+  if (/capital\s*tax/i.test(name)) return { key: "capital-tax-pros", src: null, mark: "CTP" };
+  return { key: "gemsforge", src: "/assets/gemsforge-logo.png", mark: "GF" };
+}
+
 /** A bad or old bookmark falls back to Overview. */
 export function projectDashboard(slug: string | null): ProjectDashboardConfig | undefined {
   return PROJECT_DASHBOARDS.find((project) => project.slug === slug);
