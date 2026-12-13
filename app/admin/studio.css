@@ -1101,6 +1101,9 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .studio-main .dash .dash-kpi{border-width:2px;border-style:var(--bar-style);border-left-width:6px;padding:10px 14px}
 .dash .dash-panel-head{justify-content:flex-start;flex-wrap:wrap;gap:10px}
 .dash .dash-panel-head > :last-child:not(h2){margin-left:auto}
+/* Keep the status chip on the title row (#373 review): the title wraps instead, so a chip never sits alone on a second line. */
+.dash .dash-panel-head{flex-wrap:nowrap;align-items:flex-start}
+.dash .dash-panel-head h2{flex:1 1 auto;min-width:0}
 .dash-panel-icon{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:10px;background:var(--forest);color:var(--on-band)}
 .dash-panel-icon svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 /* Georgia named directly: the theme maps --serif to the body font in some themes. */
