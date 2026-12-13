@@ -1006,3 +1006,26 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash .dash-kpi:has(.dash-kpi-link:focus-visible){outline:3px solid var(--focus);outline-offset:2px}
 .dash .dash-kpi-link:focus-visible{outline:none}
 .dash-kpi-items,.dash-kpi-value>span[title]{position:relative;z-index:1}
+
+/* #364: use the Studio tokens for a single scrollable project navigation row. */
+.dash-project-nav{display:flex;min-width:0;gap:8px;overflow-x:auto;padding:4px;scroll-padding:4px}
+.dash-project-nav a{white-space:nowrap;min-height:44px;display:inline-flex;align-items:center;padding:0 12px;border:1px solid var(--line);border-radius:var(--radius-card);color:var(--ink);background:var(--surface)}
+.dash-project-nav a[aria-current="page"]{font-weight:700;text-decoration:underline;text-underline-offset:4px}
+.dash-project-nav a:focus-visible,.dash-project-view summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.dash-project-view{display:grid;gap:12px;min-width:0;font-family:Verdana,sans-serif}
+.dash-project-view h2,.dash-project-view h3{font-family:Georgia,serif}
+.dash-project-heading{display:flex;align-items:center;gap:12px}
+.dash-project-heading p{margin:4px 0}
+.dash-project-logo{display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:var(--radius-card);background:white;color:black;font-family:Georgia,serif}
+.dash-project-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px;margin:0}
+.dash-project-metrics div{border:1px solid var(--line);border-radius:var(--radius-card);padding:8px}
+.dash-project-metrics dd{margin:4px 0 0;font-size:1.15em}
+.dash-project-chart{display:grid;gap:6px}
+.dash-project-chart>div{display:grid;grid-template-columns:minmax(0,10rem) repeat(7,minmax(0,1fr));gap:4px;align-items:center}
+.dash-project-chart span{overflow-wrap:anywhere}
+.dash-project-chart meter{width:100%;min-width:0}
+.dash-project-table{min-width:0;overflow-x:auto}
+.dash-project-table th,.dash-project-table td{text-align:left;padding:5px 8px;vertical-align:top}
+.dash-project-table caption{text-align:left;font-weight:600}
+.dash-project-owner-actions{color-scheme:light;background:color-mix(in srgb,var(--gold-ink) 15%,white);color:CanvasText;padding:8px 12px;border-radius:var(--radius-card)}
+.dash-project-owner-actions a,.dash-project-owner-actions .dash-muted{color:inherit}
