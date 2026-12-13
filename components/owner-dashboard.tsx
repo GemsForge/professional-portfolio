@@ -34,6 +34,7 @@ import {
   weekTrend,
   type DashboardSnapshot,
   type Section,
+  type Tone,
   statusTone,
 } from "@/lib/owner-dashboard";
 import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
@@ -51,6 +52,44 @@ const RELOAD_MS = 60_000;
 const REFRESH_GROUPS = ["notion", "github", "cloudflare", "progress"] as const;
 /** Weekday labels for the activity grid rows (Sunday first, as the saved weeks are). */
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** Icon shape per status (#370, GemsForge dashboard kit): each status has its own shape as well as its own colour and line style. */
+const TONE_ICON: Record<Tone, string> = { ok: "✓", warn: "!", bad: "✕", quiet: "○" };
+
+/**
+ * Status icon for a Today item or key row (#370). Decorative: the item's text
+ * already says what it means, so the icon is hidden from screen readers.
+ */
+function ToneIcon({ tone }: { tone: Tone }) {
+  return <span className="dash-tone-icon" aria-hidden="true">{TONE_ICON[tone]}</span>;
+}
+
+/** Plain-words meaning of each status, shown before the numbers (#370, dashboard kit "status key"). */
+const STATUS_KEY: { tone: Tone; name: string; meaning: string; words: string }[] = [
+  { tone: "ok", name: "Fine", meaning: "Running as planned. Nothing to do.", words: "Current, Healthy, Tracked, All synced, Up to date" },
+  { tone: "warn", name: "Needs you", meaning: "Ready, but only you can take the next step.", words: "Needs a look, Check source, Behind, Stale, to sync" },
+  { tone: "bad", name: "Broken", meaning: "Stuck or overdue until it's fixed.", words: "Overdue, Blocked, Over a week behind" },
+  { tone: "quiet", name: "Not connected", meaning: "No data yet. Connect or refresh the source.", words: "Not set up, Unavailable, Last good, Not read yet" },
+];
+
+/**
+ * Status key (#370): the GemsForge dashboard kit's legend. Each status pairs a
+ * colour with an icon, a line style (solid, dashed, dotted, faint) and a word,
+ * so no status relies on colour alone. "Shows as" lists the chip words on the
+ * page that carry that status, so every word maps back to the key.
+ */
+function StatusKey() {
+  return (
+    <ul className="dash-key" aria-label="What the colours mean">
+      {STATUS_KEY.map((row) => (
+        <li key={row.tone} className={`dash-key-item dash-tone-${row.tone}`}>
+          <ToneIcon tone={row.tone} />
+          <span><b>{row.name}</b> {row.meaning} <span className="dash-key-words">Shows as: {row.words}</span></span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /**
  * Keeps a long list inside its card (#300): shows the first `max` items (two on the dashboard) and
@@ -110,8 +149,10 @@ function Panel({ id, title, summary, summaryTone, summaryHint, part, name, sourc
   source?: { href: string | null; label: string; sameTab?: boolean }; wide?: boolean; tall?: boolean; children: ReactNode;
 }) {
   const note = sectionNote(part, name);
+  // "Not set up" means no data yet, so it wears the key's Not connected tone (#370), not a warning.
+  const tone = /^Not set up/.test(summary) ? "quiet" : summaryTone;
   return (
-    <section className={wide ? "dash-panel dash-wide" : tall ? "dash-panel dash-tall" : "dash-panel"} aria-labelledby={`${id}-title`}>
+    <section className={`${wide ? "dash-panel dash-wide" : tall ? "dash-panel dash-tall" : "dash-panel"} dash-panel-${tone ?? "ok"}`} aria-labelledby={`${id}-title`}>
       <div className="dash-panel-head">
         <h2 id={`${id}-heading`}>
           {source?.href ? (
@@ -122,12 +163,12 @@ function Panel({ id, title, summary, summaryTone, summaryHint, part, name, sourc
           ) : <span id={`${id}-title`}>{title}</span>}
         </h2>
         {/* The hint explains a count; a chip saying "Not set up" or "Unavailable" needs none. */}
-        {summaryHint && !part.error && part.value !== null ? <Hint text={summaryHint} className={summaryTone ? `dash-chip dash-chip-${summaryTone}` : "dash-chip"}>{summary}</Hint>
-          : <span className={summaryTone ? `dash-chip dash-chip-${summaryTone}` : "dash-chip"}>{summary}</span>}
+        {summaryHint && !part.error && part.value !== null ? <Hint text={summaryHint} className={tone ? `dash-chip dash-chip-${tone}` : "dash-chip"}>{summary}</Hint>
+          : <span className={tone ? `dash-chip dash-chip-${tone}` : "dash-chip"}>{summary}</span>}
       </div>
       {note.stale ? <p className="dash-note dash-note-stale" title={note.title}>{note.text}</p> : null}
       {children}
-      {note.stale ? null : <p className="dash-note dash-updated" title={note.title}>{note.text}</p>}
+      {note.stale ? null : <p className="dash-note dash-updated dash-time" title={note.title}>{note.text}</p>}
     </section>
   );
 }
@@ -178,7 +219,7 @@ function DeviceSyncPanel({ part, timeLog, now }: { part: Section; timeLog: Secti
     <section className="dash-panel" aria-labelledby="dash-devices-heading">
       <div className="dash-panel-head">
         <h2 id="dash-devices-heading">Device ↔ cloud sync</h2>
-        <span className={!report || stale ? "dash-chip dash-chip-quiet" : issues ? "dash-chip dash-chip-warn" : "dash-chip"}>{summary}</span>
+        <span className={!report || stale ? "dash-chip dash-chip-quiet" : issues ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-ok"}>{summary}</span>
       </div>
       {/* Time Log behind (#300): read from the Sheet by the Worker, so it shows without the Mac reporter. */}
       <div className="dash-timelog">
@@ -218,7 +259,7 @@ function DeviceSyncPanel({ part, timeLog, now }: { part: Section; timeLog: Secti
             ))}
             {repos.length ? null : <li className="dash-empty">{report.repos.length} repositories committed, pushed and current.</li>}
           </ul>
-          <p className="dash-note dash-updated">{age}</p>
+          <p className="dash-note dash-updated dash-time">{age}</p>
         </>
       )}
     </section>
@@ -510,16 +551,19 @@ export function OwnerDashboard() {
           {refreshNote.problems.length ? <ul className="dash-problems">{refreshNote.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul> : null}
         </div>
       ) : null}
+      <StatusKey />
+
       <div className="dash-banner">
         <div className="dash-today" role="group" aria-label="Needs you today">
           <span className="dash-today-label">Today</span>
           <ul>
-            {!snapshot ? <li className="dash-today-item dash-tone-quiet"><span className="dash-dot" aria-hidden="true" /><span>Waiting for the first refresh</span></li> : today.length ? today.map((item) => (
+            {!snapshot ? <li className="dash-today-item dash-tone-quiet"><ToneIcon tone="quiet" /><span>Waiting for the first refresh</span></li> : today.length ? today.map((item) => (
               <li key={item.text} className={`dash-today-item dash-tone-${item.tone}`}>
-                <span className="dash-dot" aria-hidden="true" />
-                {item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">{item.text}</a> : <span>{item.text}</span>}
+                <ToneIcon tone={item.tone} />
+                {item.time ? <span className="dash-time">{item.time}</span> : null}
+                {(() => { const label = item.time ? item.text.slice(item.time.length + 3) : item.text; return item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">{label}</a> : <span>{label}</span>; })()}
               </li>
-            )) : <li className="dash-today-item dash-tone-ok"><span className="dash-dot" aria-hidden="true" /><span>Nothing needs you right now</span></li>}
+            )) : <li className="dash-today-item dash-tone-ok"><ToneIcon tone="ok" /><span>Nothing needs you right now</span></li>}
           </ul>
         </div>
       </div>
@@ -605,9 +649,9 @@ export function OwnerDashboard() {
           <Panel id="dash-calendar" title="Next up" summaryHint="Calendar events and Notion tasks due in the week shown." summary={summaryFor(calendar, `${weekCount} this week`)} summaryTone={calendar.error || tasks.error ? "warn" : undefined}
             part={calendar} name="Calendar" source={{ href: safeUrl(field(calendar.value, "sourceUrl")), label: "Open calendar" }}>
             <div className="dash-week-nav">
-              <button type="button" className="dash-week-button" disabled={weekOffset <= -CALENDAR_WEEKS_AROUND} onClick={() => setWeekOffset(weekOffset - 1)} aria-label="Previous week">‹ Prev</button>
+              <button type="button" className="dash-week-button" disabled={weekOffset <= -CALENDAR_WEEKS_AROUND} onClick={() => setWeekOffset(weekOffset - 1)} aria-label="Prev week"><span aria-hidden="true">‹ </span>Prev</button>
               <p className="dash-week-label" aria-live="polite">{weekOffset === 0 ? "This week" : weekOffset < 0 ? "Last week" : "Next week"} · {shownWeek.label}</p>
-              <button type="button" className="dash-week-button" disabled={weekOffset >= CALENDAR_WEEKS_AROUND} onClick={() => setWeekOffset(weekOffset + 1)} aria-label="Next week">Next ›</button>
+              <button type="button" className="dash-week-button" disabled={weekOffset >= CALENDAR_WEEKS_AROUND} onClick={() => setWeekOffset(weekOffset + 1)} aria-label="Next week">Next<span aria-hidden="true"> ›</span></button>
             </div>
             {Array.isArray(field(calendar.value, "week")) || weekCount ? <CappedList max={2} label="Next up, scrollable"><ol className="dash-cal">{week.map((day) => {
               /* Date tile parts come from the day key (YYYY-MM-DD) read at noon UTC, so they never shift a day. */
@@ -657,7 +701,7 @@ export function OwnerDashboard() {
                       <tr key={`${str(row.platform)}-${str(row.name)}`}>
                         <th scope="row">{url ? <a href={url} target="_blank" rel="noopener noreferrer">{str(row.name)}</a> : str(row.name)}</th>
                         <td><HostCell host={str(row.host)} platform={str(row.platform)} kind={str(row.kind)} /></td>
-                        <td>{toDate(row.deployedAt) ? dateText(row.deployedAt) : "—"}</td>
+                        <td>{toDate(row.deployedAt) ? <span className="dash-time">{dateText(row.deployedAt)}</span> : "—"}</td>
                         <td>{errors === null ? "—" : errors}</td>
                         <td>{row.up === true ? "Up" : row.up === false ? <span className="dash-chip dash-chip-bad">Down</span> : "Not checked"}</td>
                       </tr>
@@ -682,7 +726,7 @@ export function OwnerDashboard() {
                   <li key={str(project.id) || index}>
                     <ItemTitle title={str(project.name)} url={safeUrl(project.url)} />
                     <span className="dash-meta">
-                      <span className="dash-chip">{str(project.status) || "In progress"}</span>
+                      <span className="dash-chip dash-chip-progress">{str(project.status) || "In progress"}</span>
                       <span>{repository ? repository + (delivery ? ` · ${delivery}` : "") : "No repository mapped"}</span>
                       {/* Open pull requests (#269); nothing is shown when the repository was not read. */}
                       {openPulls !== null && pullsUrl ? <a href={pullsUrl} target="_blank" rel="noopener noreferrer">{openPulls >= 100 ? "100+" : openPulls} open pull request{openPulls === 1 ? "" : "s"}<span className="visually-hidden"> for {str(project.name)} (opens in a new tab)</span></a> : null}
@@ -765,7 +809,7 @@ export function OwnerDashboard() {
                   <span className="dash-meta">
                     {row.project !== "Other" ? <span className="dash-chip">{row.project}</span> : null}
                     <span className="dash-chip dash-chip-quiet">{row.category}</span>
-                    <span>{dateText(row.at)}</span>
+                    <span className="dash-time">{dateText(row.at)}</span>
                   </span>
                 </li>
               )) : <li className="dash-empty">No highlights in the last 14 days.</li>}
@@ -789,7 +833,7 @@ export function OwnerDashboard() {
                   <span className="dash-meta">
                     <span className={str(row.status) === "New" ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-quiet"}>{str(row.status)}</span>
                     {str(row.topic) ? <span>{str(row.topic)}</span> : null}
-                    <span>{dateText(row.at)}</span>
+                    <span className="dash-time">{dateText(row.at)}</span>
                   </span>
                 </li>
               )) : <li className="dash-empty">{leads.error ? "No lead data." : "No conversations are waiting on you."}</li>}
@@ -807,7 +851,7 @@ export function OwnerDashboard() {
                     <span className="dash-item-title">{str(row.project)}</span>
                     <span className="dash-meta">
                       <span className={days !== null && days >= 14 ? "dash-chip dash-chip-warn" : "dash-chip"}>{days === null ? "—" : days === 0 ? "Today" : `${days} day${days === 1 ? "" : "s"} ago`}</span>
-                      <span>{dateText(row.sentAt)}</span>
+                      <span className="dash-time">{dateText(row.sentAt)}</span>
                     </span>
                     <span className="dash-muted">{str(row.summary)}</span>
                   </li>
@@ -863,8 +907,10 @@ export function OwnerDashboard() {
             {sites.length ? <SiteCarousel slides={sites.map((site, index) => {
                 const errors = num(site.errors);
                 const http = num(site.httpStatus);
-                const health = site.up === true ? { text: `Up${http ? ` · ${http}` : ""}`, tone: "" } : site.up === false ? { text: `Down${http ? ` · ${http}` : ""}`, tone: "dash-chip-bad" } : { text: "Not checked", tone: "dash-chip-quiet" };
-                const deployed = toDate(site.deployedAt) ? `Deployed ${dateText(site.deployedAt)}` : str(site.worker) ? "" : "Not on Workers";
+                const health = site.up === true ? { text: `Up${http ? ` · ${http}` : ""}`, tone: "dash-chip-ok" } : site.up === false ? { text: `Down${http ? ` · ${http}` : ""}`, tone: "dash-chip-bad" } : { text: "Not checked", tone: "dash-chip-quiet" };
+                // The deploy date shows as its own time badge (#370); "Not on Workers" stays in the facts line.
+                const deployedOn = toDate(site.deployedAt) ? `Deployed ${dateText(site.deployedAt)}` : "";
+                const deployed = deployedOn ? "" : str(site.worker) ? "" : "Not on Workers";
                 // Without an error count, a Worker site keeps its monitoring note (for example "Cloudflare account mapping needed") so a setup gap stays visible.
                 const monitoring = str(site.monitoring);
                 const noCount = monitoring && monitoring !== "Worker analytics" ? monitoring : "Errors unavailable";
@@ -880,6 +926,7 @@ export function OwnerDashboard() {
                         <span className={`dash-chip ${health.tone}`}>{health.text}</span>
                       </span>
                       {facts ? <span className="dash-muted">{facts}</span> : null}
+                      {deployedOn ? <span className="dash-time">{deployedOn}</span> : null}
                     </li>
                   ),
                 };

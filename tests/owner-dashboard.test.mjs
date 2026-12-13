@@ -130,6 +130,13 @@ test('the Today line lists at most five items, most urgent first', () => {
   assert.ok(todayItems(validateSnapshot(tomorrow).snapshot, now).some((item) => item.text === 'Tomorrow 10:00 AM · Planning call'));
 });
 
+test('an event Today item carries its start time for the time badge (#370)', () => {
+  const event = todayItems(snapshot(), now).find((item) => item.text.endsWith('Design review'));
+  assert.equal(event.time, '2:30 PM');
+  assert.equal(event.text.slice(event.time.length + 3), 'Design review');
+  assert.equal(todayItems(snapshot(), now).find((item) => item.tone === 'bad').time, undefined, 'only events get a time');
+});
+
 test('KPI cards show value, freshness, status, and source; a failed source keeps its last value', () => {
   const cards = kpiCards(snapshot());
   assert.deepEqual(cards.map((card) => card.label), ['Active projects', 'Tasks due', 'Mail follow-ups', 'Hosted sites', 'Site errors']);
@@ -142,6 +149,10 @@ test('KPI cards show value, freshness, status, and source; a failed source keeps
   assert.deepEqual([mail.value, mail.tone, mail.chip.text], [2, 'stale', 'Last good'], 'the stale mail count is shown, not zeroed');
   assert.match(mail.freshness, /^Last good Mar 9/);
   assert.deepEqual([errors.value, errors.tone], [5, 'attention'], 'four Worker errors plus one site down');
+  // #370: overdue work is Broken (red ✕), matching the status key and the Today line.
+  const late = sample(); late.sections.tasks.value.overdueCount = 1;
+  const lateTasks = kpiCards(validateSnapshot(late).snapshot, now)[1];
+  assert.deepEqual([lateTasks.tone, lateTasks.chip.text, lateTasks.chip.tone], ['broken', 'Overdue', 'bad']);
   const empty = kpiCards(null);
   assert.ok(empty.every((card) => card.value === null && card.tone === 'stale' && card.chip.text === 'Unavailable'), 'no data reads as unavailable, never 0');
 });

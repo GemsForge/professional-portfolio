@@ -238,7 +238,8 @@ export function leadsSummary(leads: Section): string {
 /* ---------- Today line ---------- */
 
 export type Tone = "ok" | "warn" | "bad" | "quiet";
-export interface TodayItem { text: string; tone: Tone; url: string | null }
+/** One Today item. `time` (#370) is the start time when the item is an event, so the page can show it as a time badge; `text` stays the full sentence. */
+export interface TodayItem { text: string; tone: Tone; url: string | null; time?: string }
 
 /**
  * Today item for a failed mail refresh that names the real cause, so a
@@ -296,7 +297,8 @@ export function todayItems(snapshot: DashboardSnapshot | null, now: Date, leads?
     const key = dayKey(next.at!.date);
     const isToday = key === dayKey(now);
     if (isToday || key === dayKey(new Date(now.getTime() + DAY_MS))) {
-      items.push({ text: `${isToday ? "" : "Tomorrow "}${timeText(next.at!.date)} · ${str(next.event.title)}`, tone: "ok", url: safeUrl(next.event.url) });
+      const time = `${isToday ? "" : "Tomorrow "}${timeText(next.at!.date)}`;
+      items.push({ text: `${time} · ${str(next.event.title)}`, tone: "ok", url: safeUrl(next.event.url), time });
     }
   }
 
@@ -327,7 +329,8 @@ export interface KpiCard {
   value: number | null;
   detail: string;
   /** healthy, attention (needs the owner), or stale (last load failed). */
-  tone: "healthy" | "attention" | "stale";
+  /** Card status (#370 kit trio): `broken` for overdue work, `attention` when it needs the owner. */
+  tone: "healthy" | "attention" | "broken" | "stale";
   chip: { text: string; tone: Tone };
   freshness: string;
   /**
@@ -413,7 +416,8 @@ function card(id: string, label: string, part: Section, value: number | null, de
     return { ...base, tone: "stale", chip: { text: part.updatedAt ? "Last good" : "Unavailable", tone: "quiet" }, staleNote: `${reason} · ${ageText(part.updatedAt, now)}` };
   }
   if (value === null) return { ...base, tone: "stale", chip: { text: "Unavailable", tone: "quiet" }, staleNote: `${name} sent no count` };
-  if (need && value > 0) return { ...base, tone: "attention", chip: { text: need, tone: "warn" } };
+  // Overdue is Broken in the status key and the Today line, so the card matches (#370).
+  if (need && value > 0) return need === "Overdue" ? { ...base, tone: "broken", chip: { text: need, tone: "bad" } } : { ...base, tone: "attention", chip: { text: need, tone: "warn" } };
   return { ...base, tone: "healthy", chip: { text: clear, tone: "ok" } };
 }
 
