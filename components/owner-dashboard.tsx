@@ -872,9 +872,9 @@ export function OwnerDashboard() {
           {/* Client dates (#361): only the client, what is due and the date are saved, never an event's title or guests. */}
           <Panel id="dash-clients" title="Client dates" summary={summaryFor(clientPart, !clients.configured ? "Not set up" : clients.rows.length ? `${clients.rows.length} in 30 days` : "None in 30 days")}
             summaryTone={clientPart.error || clients.rows.some((row) => row.soon) ? "warn" : undefined}
-            summaryHint="Calendar events and Notion tasks in the next 30 days whose title names a client from the ClientNames row on the Settings tab. Dates within 3 days are flagged Soon."
+            summaryHint="Client commitments in the next 30 days: confirmed calendar events you marked with 🤝 in the title (naming a client from the ClientNames row) or with a “Client: name” line in the description, and Notion tasks whose title names a client. Prep, holds, tentative and unaccepted events are left out. Dates within 3 days are flagged Soon."
             part={clientPart} name="Client dates">
-            {!clients.configured ? <p className="dash-empty">Add a <strong>ClientNames</strong> row to the Settings tab of the configuration Sheet (client names, separated by commas) to list their handoffs and deadlines here.</p>
+            {!clients.configured ? <p className="dash-empty">Add a <strong>ClientNames</strong> row to the Settings tab of the configuration Sheet (client names, separated by commas) to list their handoffs and deadlines here. Mark a calendar event with 🤝 in its title, or a “Client: name” line in its description, to count it as a client commitment.</p>
               : clients.rows.length ? (
                 <ul className="dash-list dash-clients">
                   {clients.rows.map((row, index) => (

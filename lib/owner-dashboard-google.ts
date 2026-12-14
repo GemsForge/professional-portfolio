@@ -20,7 +20,7 @@
  */
 import { DASHBOARD_TIME_ZONE } from "./owner-dashboard.ts";
 import { Budget, newest, validateConfig, type DashboardConfig, type Fetcher } from "./owner-dashboard-sources.ts";
-import { CLIENT_DAYS_AHEAD, clientMatch, type ClientDate } from "./owner-dashboard-workspace.ts";
+import { CLIENT_DAYS_AHEAD, clientCommitment, type ClientDate } from "./owner-dashboard-workspace.ts";
 
 /** Worker secrets for the Google grant and the Sheet to read. */
 export interface GoogleEnv {
@@ -241,10 +241,10 @@ export async function loadCalendar(fetcher: Fetcher, budget: Budget, accessToken
   const updated: string[] = [];
   for (const source of config.calendars) {
     // Google may page well below maxResults, so follow nextPageToken; each page is one budgeted request.
-    const items: { id?: string; summary?: string; htmlLink?: string; updated?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } }[] = [];
+    const items: { id?: string; summary?: string; htmlLink?: string; updated?: string; status?: string; description?: string; attendees?: { self?: boolean; responseStatus?: string }[]; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } }[] = [];
     let pageToken = "";
     do {
-      const query = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", maxResults: "2500", fields: "items(id,summary,start,end,htmlLink,updated),nextPageToken" });
+      const query = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", maxResults: "2500", fields: "items(id,summary,start,end,htmlLink,updated,status,description,attendees(self,responseStatus)),nextPageToken" });
       if (pageToken) query.set("pageToken", pageToken);
       const result = await googleGet(fetcher, budget, `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(source.CalendarId)}/events?${query}`, accessToken, `Selected calendar is inaccessible: ${source.Label}`);
       items.push(...((result.items as typeof items | undefined) ?? []));
@@ -258,7 +258,9 @@ export async function loadCalendar(fetcher: Fetcher, budget: Budget, accessToken
       const at = item.start?.dateTime ? new Date(item.start.dateTime).toISOString() : item.start?.date ? allDayStart(item.start.date) : "";
       if (!at) continue;
       events.push({ id: item.id ?? "", title, at, category: source.Label, url: CALENDAR_URL });
-      const client = Date.parse(at) >= now.getTime() - 86_400_000 ? clientMatch(title, config.status.clientNames) : null;
+      // Client dates (#361, QA): only events marked as client commitments; the description is read here, never kept.
+      const facts = { title, description: item.description, status: item.status, selfResponse: item.attendees?.find((guest) => guest.self)?.responseStatus };
+      const client = Date.parse(at) >= now.getTime() - 86_400_000 ? clientCommitment(facts, config.status.clientNames) : null;
       if (client) clientEvents.push({ ...client, at });
       // Calendar panel (#300): events in the previous, current or next Monday-to-Sunday week, from the same response.
       const allDay = !item.start?.dateTime;

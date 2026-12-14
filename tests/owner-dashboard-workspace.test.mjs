@@ -5,7 +5,7 @@ import { refreshGroup } from '../lib/owner-dashboard-refresh.ts';
 import { Budget, DEFAULT_STALE_DAYS, validateConfig } from '../lib/owner-dashboard-sources.ts';
 import { configFromTabs } from '../lib/owner-dashboard-google.ts';
 import { todayItems } from '../lib/owner-dashboard.ts';
-import { clientDateRows, clientDatesTodayItem, clientMatch, clientNames, composeClientDates, sourceAges, staleText, staleTodayItem, decisionLine, gapStory, loadReleaseGap, releaseGapRows, githubExpiry, isAccessError, isReleaseTitle, limitsTodayItem, limitsView, loadLimits, loadOwnerWaits, ownerWaitGroups, ownerWaitsTodayItem, refusedSources, tokenLines } from '../lib/owner-dashboard-workspace.ts';
+import { CLIENT_MARKER, clientCommitment, clientDateRows, clientDatesTodayItem, clientMatch, clientNames, composeClientDates, sourceAges, staleText, staleTodayItem, decisionLine, gapStory, loadReleaseGap, releaseGapRows, githubExpiry, isAccessError, isReleaseTitle, limitsTodayItem, limitsView, loadLimits, loadOwnerWaits, ownerWaitGroups, ownerWaitsTodayItem, refusedSources, tokenLines } from '../lib/owner-dashboard-workspace.ts';
 
 /**
  * Workspace health (#357 to #362). All names, tokens and accounts are
@@ -322,7 +322,8 @@ test('client dates come from calendar matches and Notion tasks, in date order, w
     { client: 'Harbor Bakery', what: 'Handoff', at: '2026-12-15T15:00:00.000Z', source: 'Calendar' },
   ]);
   assert.ok(!JSON.stringify(value).includes('invoice') && !JSON.stringify(value).includes('Water'), 'titles never reach the section');
-  assert.deepEqual(composeClientDates(snapshot, [], NOW), { configured: false, items: [] });
+  assert.deepEqual(composeClientDates(snap({ tasks: snapshot.sections.tasks }), [], NOW), { configured: false, items: [] });
+  assert.deepEqual(composeClientDates(snapshot, [], NOW).items.map((row) => row.source), ['Calendar'], 'marked calendar events count without a ClientNames row');
 
   const view = clientDateRows(snap({ clientDates: ok(value) }), NOW);
   assert.deepEqual(view.rows.map((row) => [row.client, row.when, row.soon]), [['Lantern', 'Tomorrow', true], ['Harbor Bakery', 'In 2 days', true]]);
@@ -373,4 +374,24 @@ test('a release prompt needs the release title convention, so a staging chore ab
   assert.equal(isReleaseTitle('chore(ci): #42 prepare the release checklist'), false);
   assert.equal(isReleaseTitle('feat(build): #9 release notes page'), false);
   assert.equal(isReleaseTitle('chore(ci): release staging to production'), false, 'no issue number, no release PR');
+});
+
+test('a calendar event counts as a client date only when confirmed, accepted, not prep, and marked on purpose (#361, QA)', () => {
+  const names = ['Harbor Bakery', 'Lantern'];
+  // The QA cases: a solo tentative internal hold naming a client is not a handoff ...
+  assert.equal(clientCommitment({ title: 'Harbor Bakery handoff hold (internal)', status: 'tentative' }, names), null);
+  assert.equal(clientCommitment({ title: `${CLIENT_MARKER} Harbor Bakery handoff prep`, status: 'confirmed' }, names), null, 'prep is never a commitment');
+  // ... and an accepted booking with a generic title shows once it carries a Client: line.
+  assert.deepEqual(clientCommitment({ title: 'Discovery call', description: 'Agenda\nClient: lantern\nZoom link', status: 'confirmed', selfResponse: 'accepted' }, names), { client: 'Lantern', what: 'Meeting' });
+  assert.deepEqual(clientCommitment({ title: 'Kickoff', description: 'Client: Maple Clinic', status: 'confirmed' }, names), { client: 'Maple Clinic', what: 'Meeting' }, 'a name not in ClientNames still counts when stated on purpose');
+  // A name alone is not enough; the 🤝 marker or Client: line is.
+  assert.equal(clientCommitment({ title: 'Lantern handoff', status: 'confirmed' }, names), null);
+  assert.deepEqual(clientCommitment({ title: `${CLIENT_MARKER} Lantern handoff`, status: 'confirmed' }, names), { client: 'Lantern', what: 'Handoff' });
+  // Not accepted by the owner, or cancelled: left out.
+  assert.equal(clientCommitment({ title: `${CLIENT_MARKER} Lantern review`, status: 'confirmed', selfResponse: 'needsAction' }, names), null);
+  assert.equal(clientCommitment({ title: `${CLIENT_MARKER} Lantern review`, status: 'cancelled' }, names), null);
+  // Only the client and the keyword come back, never the title, notes or guests.
+  const result = clientCommitment({ title: 'Discovery call with Ana', description: 'Client: Lantern\nPhone 555-0100', status: 'confirmed' }, names);
+  assert.deepEqual(Object.keys(result).sort(), ['client', 'what']);
+  assert.ok(!JSON.stringify(result).includes('555') && !JSON.stringify(result).includes('Ana'));
 });

@@ -495,6 +495,45 @@ const CLIENT_WHAT: [RegExp, string][] = [
 
 export { clientNames } from "./owner-dashboard-sources.ts";
 
+/** The calendar marker that makes an event a client commitment (#361, QA): 🤝 in the title, like 💼 marks a milestone. */
+export const CLIENT_MARKER = "\u{1F91D}";
+/** Prep and holds are work toward a commitment, not the commitment itself, so they are never listed. */
+const CLIENT_PREP = /\b(prep|prepare|preparing|hold|placeholder|internal|draft|tentative|block(?:ed)?\s+time)\b/i;
+
+/** The parts of a Google Calendar event the client check reads; nothing here is stored. */
+export interface CalendarEventFacts {
+  title: string;
+  /** Read only to find a `Client: <name>` line; never stored. */
+  description?: string;
+  /** Google's event status: confirmed, tentative or cancelled. */
+  status?: string;
+  /** The owner's own reply when the event has guests (accepted, tentative, declined, needsAction). */
+  selfResponse?: string;
+}
+
+/**
+ * Whether a calendar event is an intended client commitment and for whom (#361,
+ * QA on #383). A name in a title is not enough: the event must be confirmed,
+ * accepted by the owner when it has guests, not prep or a hold, and marked on
+ * purpose, either with 🤝 in the title or with a `Client: <name>` line in its
+ * description (for a booking with a generic title such as "Discovery call").
+ * The client is the named one from that line, else a ClientNames match in the
+ * title. Only the client, the keyword and nothing else leave this function.
+ */
+export function clientCommitment(event: CalendarEventFacts, names: string[]): { client: string; what: string } | null {
+  if ((event.status ?? "confirmed") !== "confirmed") return null;
+  if (event.selfResponse && event.selfResponse !== "accepted") return null;
+  if (CLIENT_PREP.test(event.title)) return null;
+  const line = /^\s*client\s*:\s*(.{2,60}?)\s*$/im.exec(event.description ?? "")?.[1] ?? "";
+  if (!line && !event.title.includes(CLIENT_MARKER)) return null;
+  const what = CLIENT_WHAT.find(([pattern]) => pattern.test(event.title))?.[1] ?? "Date";
+  if (line) {
+    const known = [...names].sort((a, b) => b.length - a.length).find((name) => name.toLowerCase() === line.toLowerCase());
+    return { client: known ?? line, what };
+  }
+  return clientMatch(event.title, names);
+}
+
 /**
  * The client a title names and what the date is (#361), or null. Longer names
  * are tried first so "Capital Tax Pros" wins over "Capital Tax". Only the
@@ -512,15 +551,18 @@ export function clientMatch(title: string, names: string[]): { client: string; w
 
 /**
  * Client dates (#361), composed on the workspace tick from saved data, with no
- * requests: the calendar's matched events (`clientEvents`, already stripped to
- * client, keyword and date) and Notion tasks due whose title names a client.
+ * requests: the calendar's client commitments (`clientEvents`, marked on purpose
+ * and already stripped to client, keyword and date, see {@link clientCommitment})
+ * and Notion tasks due whose title names a client.
  * Past dates and dates beyond {@link CLIENT_DAYS_AHEAD} days are dropped.
  */
 export function composeClientDates(snapshot: DashboardSnapshot | null, names: string[], now: Date): ClientDatesValue {
-  if (!names.length) return { configured: false, items: [] };
+  const marked = list(field(section(snapshot, "calendar").value, "clientEvents"));
+  // Set up by a ClientNames row, or by events already marked with a "Client:" line.
+  if (!names.length && !marked.length) return { configured: false, items: [] };
   const today = dayKey(now);
   const last = dayKey(new Date(now.getTime() + CLIENT_DAYS_AHEAD * DAY_MS));
-  const calendar = list(field(section(snapshot, "calendar").value, "clientEvents")).map((row) => ({ client: str(row.client), what: str(row.what) || "Date", at: str(row.at), source: "Calendar" as const }));
+  const calendar = marked.map((row) => ({ client: str(row.client), what: str(row.what) || "Date", at: str(row.at), source: "Calendar" as const }));
   const taskValue = section(snapshot, "tasks").value;
   const tasks = (Array.isArray(field(taskValue, "dueTasks")) ? list(field(taskValue, "dueTasks")) : list(field(taskValue, "tasks"))).flatMap((task) => {
     const match = clientMatch(str(task.title), names);
