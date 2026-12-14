@@ -42,7 +42,7 @@ import {
 } from "@/lib/owner-dashboard";
 import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
 import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
-import { limitsTodayItem, limitsView } from "@/lib/owner-dashboard-workspace";
+import { WAIT_KINDS, limitsTodayItem, limitsView, ownerWaitGroups, ownerWaitsTodayItem } from "@/lib/owner-dashboard-workspace";
 import { requestJson } from "@/lib/homepage-content";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
@@ -93,6 +93,7 @@ const PANEL_ICON: Record<string, string> = {
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   gauge: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4-6"/>',
   limits: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4-6"/>',
+  waits: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 11-5.7"/><circle cx="18" cy="17" r="4"/><path d="M18 15v2l1.5 1"/>',
   pulls: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4"/>',
 };
 
@@ -579,7 +580,11 @@ export function OwnerDashboard() {
   const waitingSince = toDate(field(leads.value, "waitingSince"));
   // Workspace health (#359): its Today items join the line after new leads.
   const limits = limitsView(snapshot, now);
-  const today = todayItems(snapshot, now, leads, [limitsTodayItem(limits)].filter((item): item is NonNullable<typeof item> => Boolean(item)));
+  // Waiting on you (#358): merges, reviews and decisions GitHub says wait on the owner.
+  const waits = section(snapshot, "ownerWaits");
+  const waitGroups = ownerWaitGroups(snapshot);
+  const waitCount = waitGroups.reduce((sum, group) => sum + group.items.length, 0);
+  const today = todayItems(snapshot, now, leads, [ownerWaitsTodayItem(snapshot), limitsTodayItem(limits)].filter((item): item is NonNullable<typeof item> => Boolean(item)));
   const grid = activityGrid(snapshot);
   const trend = weekTrend(snapshot, now);
   const cards = kpiCards(snapshot, now);
@@ -817,6 +822,24 @@ export function OwnerDashboard() {
                 ))}
               </ul>
             ) : <p className="dash-muted">Token checks appear after the next workspace refresh.</p>}
+          </Panel>
+          {/* Waiting on you (#358): release PRs to approve, reviews requested and stories whose Plan needs a decision. */}
+          <Panel id="dash-waits" title="Waiting on you" summary={summaryFor(waits, waitCount ? `${waitCount} waiting` : "None waiting")} summaryTone={waits.error || waitCount ? "warn" : undefined}
+            summaryHint="Open release PRs, pull requests that request your review, and open stories with a Decision needed line, across the GitHub owners of your mapped repositories."
+            part={waits} name="GitHub" source={{ href: safeUrl(field(waits.value, "sourceUrl")), label: "Open your review requests on GitHub" }}>
+            {waitGroups.length ? waitGroups.map((group) => (
+              <div key={group.kind} className="dash-wait-group">
+                <h3 className="dash-subhead">{group.label} · {group.items.length}</h3>
+                <ul className="dash-list">
+                  {group.items.map((item) => (
+                    <li key={item.url}>
+                      <span className="dash-item-title"><a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}<span className="visually-hidden"> (opens in a new tab)</span></a></span>
+                      <span className="dash-muted">{item.repo.split("/")[1]}#{item.number} · {item.kind === "decision" ? <><strong>{WAIT_KINDS.decision.label}:</strong> {item.need}</> : item.need}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )) : <p className={waits.value === null ? "dash-empty" : "dash-muted"}>{waits.value === null ? "Appears after the next workspace refresh." : "Nothing is waiting on you in GitHub."}</p>}
           </Panel>
         </div>
       </KitSection>

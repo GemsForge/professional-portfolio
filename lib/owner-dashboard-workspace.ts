@@ -11,7 +11,7 @@
  * setting to fix (`NOTION_TOKEN`), never its value.
  */
 import { DASHBOARD_LIMITS, cronLines, dateText, field, list, notSetUp, num, section, str, type CronLine, type DashboardSnapshot, type SectionName, type TodayItem } from "./owner-dashboard.ts";
-import { Budget, githubToken, type Fetcher, type SourceEnv } from "./owner-dashboard-sources.ts";
+import { Budget, githubToken, jsonRequest, type Fetcher, type SourceEnv } from "./owner-dashboard-sources.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -121,6 +121,7 @@ const ACCESS_FIX: Partial<Record<SectionName, { source: string; fix: string }>> 
   timeLog: { source: "Time Log", fix: "GOOGLE_REFRESH_TOKEN: run the consent helper again, or share the Time Log Sheet with your Google account." },
   cloudflare: { source: "Cloudflare site health", fix: "CLOUDFLARE_TOKEN: needs Workers Scripts Read and Account Analytics Read on each account." },
   hosted: { source: "Cloudflare hosted projects", fix: "CLOUDFLARE_TOKEN: needs Workers Scripts Read and Pages Read on each account." },
+  ownerWaits: { source: "GitHub (waiting on you)", fix: "GITHUB_TOKEN (or GITHUB_TOKEN_<OWNER>): needs read access to issues and pull requests." },
   projectDelivery: { source: "GitHub project details", fix: "GITHUB_TOKEN (or GITHUB_TOKEN_<OWNER>): needs read access to each mapped repository." },
 };
 
@@ -208,4 +209,98 @@ export function limitsTodayItem(view: LimitsView): TodayItem | null {
     view.tokens.some((line) => line.tone === "warn" || line.tone === "bad") ? "a token expires soon" : ""].filter(Boolean);
   if (!parts.length) return null;
   return { text: `Limits and access: ${parts.join(" · ")}`.slice(0, DASHBOARD_LIMITS.errorLength), tone: "warn", url: "#dash-limits-heading" };
+}
+
+/* ---------- Waiting on you (#358) ---------- */
+
+/** What a waiting item needs from the owner, most urgent kind first. */
+export type WaitKind = "release" | "review" | "decision";
+/** One merge, approval or decision waiting on the owner. */
+export interface OwnerWait { kind: WaitKind; repo: string; number: number; title: string; url: string; need: string }
+/** The `ownerWaits` section value. `owners` are the GitHub owners searched. */
+export interface OwnerWaitsValue { items: OwnerWait[]; owners: string[]; sourceUrl: string }
+
+/** Order and words for each kind of waiting item. */
+export const WAIT_KINDS: Record<WaitKind, { label: string; need: string }> = {
+  release: { label: "Release to approve", need: "Approve and merge the release" },
+  review: { label: "Review requested", need: "Your review is requested" },
+  decision: { label: "Decision needed", need: "A decision is needed" },
+};
+
+/**
+ * The first `Decision needed:` line of an issue body that asks for something,
+ * without its label and Markdown, cut to 120 characters. "Decision needed:
+ * none" and lines that only mention the phrase don't count. Null when none.
+ */
+export function decisionLine(body: string): string | null {
+  for (const match of body.matchAll(/Decision needed\**\s*:\s*\**\s*(.+)/gi)) {
+    const text = match[1].replace(/[*_`]/g, "").replace(/\s+/g, " ").trim();
+    if (!text || /^(none|n\/a|no\b)/i.test(text)) continue;
+    return text.length > 120 ? `${text.slice(0, 119).trimEnd()}…` : text;
+  }
+  return null;
+}
+
+/**
+ * A release PR title by the GemsForge convention (`standards/git-and-release.md`):
+ * `chore(<scope>): #<issue> release staging to production`. "release" must follow
+ * the issue number directly, so a staging chore such as
+ * `chore(ci): #42 update release documentation` is not a release (QA on #380).
+ */
+export const isReleaseTitle = (title: string) => /^chore(\([^)]*\))?:\s*#\d+\s+release\b/i.test(title.trim());
+/** Production branches a release PR targets; a release search runs once per branch, so a PR into staging never asks for production approval. */
+const RELEASE_BASES = ["main", "master"] as const;
+
+/**
+ * Searches GitHub for what waits on the owner (#358), four searches per
+ * repository owner with that owner's token: open PRs requesting the token
+ * user's review, open release PRs into main and into master (by title
+ * convention and target branch), and open issues with a `Decision needed:`
+ * line. A PR found twice is listed once, under its most urgent kind. One
+ * owner's failed search fails the section, so a partial list is never shown
+ * as complete.
+ */
+export async function loadOwnerWaits(fetcher: Fetcher, budget: Budget, env: SourceEnv, owners: string[]): Promise<OwnerWaitsValue> {
+  const found = new Map<string, OwnerWait>();
+  const rank = (kind: WaitKind) => Object.keys(WAIT_KINDS).indexOf(kind);
+  for (const owner of owners) {
+    const token = githubToken(env, owner);
+    const searches: { kind: WaitKind; q: string }[] = [
+      ...RELEASE_BASES.map((base) => ({ kind: "release" as const, q: `is:pr is:open archived:false draft:false user:${owner} base:${base} release in:title` })),
+      { kind: "review", q: `is:pr is:open archived:false user:${owner} review-requested:@me` },
+      { kind: "decision", q: `is:issue is:open archived:false user:${owner} "Decision needed" in:body` },
+    ];
+    for (const { kind, q } of searches) {
+      const result = await jsonRequest(fetcher, budget, `https://api.github.com/search/issues?${new URLSearchParams({ q, per_page: "30" })}`, token);
+      for (const item of list(result.items)) {
+        const url = str(item.html_url);
+        const title = str(item.title);
+        if (!url.startsWith("https://github.com/")) continue;
+        if (kind === "release" && !isReleaseTitle(title)) continue;
+        const need = kind === "decision" ? decisionLine(str(item.body)) : WAIT_KINDS[kind].need;
+        if (!need) continue;
+        const prior = found.get(url);
+        if (prior && rank(prior.kind) <= rank(kind)) continue;
+        found.set(url, { kind, repo: str(item.repository_url).split("/").slice(-2).join("/"), number: num(item.number) ?? 0, title: title.slice(0, 160), url, need });
+      }
+    }
+  }
+  const items = [...found.values()].sort((a, b) => rank(a.kind) - rank(b.kind) || a.repo.localeCompare(b.repo) || a.number - b.number);
+  return { items, owners, sourceUrl: "https://github.com/pulls/review-requested" };
+}
+
+/** The Waiting on you panel's items grouped by kind (#358), in the order release, review, decision. */
+export function ownerWaitGroups(snapshot: DashboardSnapshot | null): { kind: WaitKind; label: string; items: OwnerWait[] }[] {
+  const items = list(field(section(snapshot, "ownerWaits").value, "items")).map((row) => ({
+    kind: (Object.hasOwn(WAIT_KINDS, str(row.kind)) ? str(row.kind) : "review") as WaitKind, repo: str(row.repo), number: num(row.number) ?? 0, title: str(row.title), url: str(row.url), need: str(row.need),
+  })).filter((row) => row.url.startsWith("https://github.com/"));
+  return (Object.keys(WAIT_KINDS) as WaitKind[]).map((kind) => ({ kind, label: WAIT_KINDS[kind].label, items: items.filter((row) => row.kind === kind) })).filter((group) => group.items.length);
+}
+
+/** Today item for Waiting on you (#358): the count when above zero, linked to the panel. */
+export function ownerWaitsTodayItem(snapshot: DashboardSnapshot | null): TodayItem | null {
+  const part = section(snapshot, "ownerWaits");
+  if (part.error || part.value === null) return null;
+  const count = ownerWaitGroups(snapshot).reduce((sum, group) => sum + group.items.length, 0);
+  return count ? { text: `${count} ${count === 1 ? "approval or decision waits" : "approvals and decisions wait"} on you in GitHub`, tone: "warn", url: "#dash-waits-heading" } : null;
 }

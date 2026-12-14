@@ -4,7 +4,7 @@ import { CONFIG_KEY, SNAPSHOT_KEY } from '../lib/owner-dashboard-keys.ts';
 import { refreshGroup } from '../lib/owner-dashboard-refresh.ts';
 import { Budget } from '../lib/owner-dashboard-sources.ts';
 import { todayItems } from '../lib/owner-dashboard.ts';
-import { githubExpiry, isAccessError, limitsTodayItem, limitsView, loadLimits, refusedSources, tokenLines } from '../lib/owner-dashboard-workspace.ts';
+import { decisionLine, githubExpiry, isAccessError, isReleaseTitle, limitsTodayItem, limitsView, loadLimits, loadOwnerWaits, ownerWaitGroups, ownerWaitsTodayItem, refusedSources, tokenLines } from '../lib/owner-dashboard-workspace.ts';
 
 /**
  * Workspace health (#357 to #362). All names, tokens and accounts are
@@ -136,6 +136,56 @@ test('the Limits panel reuses the #336 cron data and gives one Today item, linke
   assert.ok(today.some((row) => row.url === '#dash-limits-heading'));
 });
 
+/* ---------- Waiting on you (#358) ---------- */
+
+const pr = (repo, number, title, extra = {}) => ({ number, title, html_url: `https://github.com/${repo}/pull/${number}`, repository_url: `https://api.github.com/repos/${repo}`, ...extra });
+const issue = (repo, number, title, body) => ({ number, title, body, html_url: `https://github.com/${repo}/issues/${number}`, repository_url: `https://api.github.com/repos/${repo}` });
+
+test('decision lines count only when they ask for something (#358)', () => {
+  assert.equal(decisionLine('- **Decision needed:** which repository to trial in.'), 'which repository to trial in.');
+  assert.equal(decisionLine('Decision needed: none beyond that.'), null);
+  assert.equal(decisionLine('A panel lists stories whose Plan has a Decision needed item.'), null);
+  assert.equal(decisionLine(`Decision needed: ${'x'.repeat(200)}`).length, 120);
+  assert.equal(isReleaseTitle('chore(ci): #366 release staging to production'), true);
+  assert.equal(isReleaseTitle('feat(build): #357 show what is on staging but not yet released'), false);
+});
+
+test('loadOwnerWaits runs four searches per owner (release into main and into master), keeps each item once under its most urgent kind (#358)', async () => {
+  const { fetcher, calls } = fake({
+    'search/issues': (url) => {
+      const q = new URL(url).searchParams.get('q');
+      if (q.includes('in:title')) return Response.json({ items: q.includes('user:example-org') && q.includes('base:main') ? [pr('example-org/lantern', 12, 'chore(ci): #11 release staging to production'), pr('example-org/lantern', 13, 'feat(build): #9 release notes page')] : [] });
+      if (q.includes('review-requested')) return Response.json({ items: q.includes('user:example-org') ? [pr('example-org/lantern', 12, 'chore(ci): #11 release staging to production'), pr('example-org/lantern', 20, 'fix(ui): #19 align the footer')] : [] });
+      return Response.json({ items: q.includes('user:other-org') ? [issue('other-org/harbor', 5, 'Pick a host', 'Risks\n- Decision needed: Pages or Workers for the docs site.'), issue('other-org/harbor', 6, 'Mention only', 'Decision needed: none')] : [] });
+    },
+  });
+  const budget = new Budget();
+  const value = await loadOwnerWaits(fetcher, budget, { GITHUB_TOKEN: 'g-test' }, ['example-org', 'other-org']);
+  assert.equal(calls.length, 8);
+  assert.equal(budget.used, 8);
+  const releaseQueries = calls.map((call) => new URL(call.url).searchParams.get('q')).filter((q) => q.includes('in:title'));
+  assert.ok(releaseQueries.every((q) => /base:(main|master)\b/.test(q)), 'release searches only look at PRs into production branches');
+  assert.deepEqual(value.items.map((item) => [item.kind, `${item.repo}#${item.number}`, item.need]), [
+    ['release', 'example-org/lantern#12', 'Approve and merge the release'],
+    ['review', 'example-org/lantern#20', 'Your review is requested'],
+    ['decision', 'other-org/harbor#5', 'Pages or Workers for the docs site.'],
+  ]);
+  assert.ok(!JSON.stringify(value).includes('g-test'));
+});
+
+test('the Waiting on you panel groups items and gives a Today count only above zero (#358)', () => {
+  const items = [
+    { kind: 'decision', repo: 'other-org/harbor', number: 5, title: 'Pick a host', url: 'https://github.com/other-org/harbor/issues/5', need: 'Pages or Workers.' },
+    { kind: 'release', repo: 'example-org/lantern', number: 12, title: 'Release', url: 'https://github.com/example-org/lantern/pull/12', need: 'Approve and merge the release' },
+    { kind: 'review', repo: 'x/y', number: 1, title: 'Bad link', url: 'javascript:alert(1)', need: '' },
+  ];
+  const snapshot = snap({ ownerWaits: ok({ items, owners: ['example-org'], sourceUrl: 'https://github.com/pulls/review-requested' }) });
+  assert.deepEqual(ownerWaitGroups(snapshot).map((group) => [group.label, group.items.length]), [['Release to approve', 1], ['Decision needed', 1]]);
+  assert.deepEqual(ownerWaitsTodayItem(snapshot), { text: '2 approvals and decisions wait on you in GitHub', tone: 'warn', url: '#dash-waits-heading' });
+  assert.equal(ownerWaitsTodayItem(snap({ ownerWaits: ok({ items: [], owners: [] }) })), null);
+  assert.equal(ownerWaitsTodayItem(snap({ ownerWaits: failed('Source API returned HTTP 403') })), null);
+});
+
 /* ---------- The workspace refresh tick (#359) ---------- */
 
 class Bucket {
@@ -157,12 +207,23 @@ test('the workspace tick writes the limits section and leaves the other sections
   const { fetcher } = fake({
     '/user/tokens/verify': () => Response.json({ success: true, result: { status: 'active' } }),
     '/rate_limit': () => Response.json({ resources: { core: { limit: 5000, remaining: 5000, reset: 0 } } }),
+    'search/issues': () => Response.json({ items: [] }),
   });
   const result = await refreshGroup('workspace', { BUCKET: bucket, CLOUDFLARE_TOKEN: 'c-test', GITHUB_TOKEN: 'g-test' }, { fetcher, now: NOW });
-  assert.equal(result.requests, 2);
+  assert.equal(result.requests, 2 + 4, 'two token checks and four searches for the one owner (#358)');
+  assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.ownerWaits.value.items, []);
   const saved = bucket.json(SNAPSHOT_KEY);
   assert.deepEqual(saved.sections.limits.value.tokens.map((row) => row.status), ['active', 'active']);
   assert.equal(saved.sections.limits.updatedAt, NOW.toISOString());
   assert.deepEqual(saved.sections.tasks, ok({ tasks: [] }));
   assert.ok(!JSON.stringify(saved).includes('acct-a'), 'account ids stay out of the snapshot');
+});
+
+test('a release prompt needs the release title convention, so a staging chore about releases is not one (#358, QA)', () => {
+  assert.equal(isReleaseTitle('chore(ci): #366 release staging to production'), true);
+  assert.equal(isReleaseTitle('chore: #12 release staging to production'), true);
+  assert.equal(isReleaseTitle('chore(ci): #42 update release documentation'), false);
+  assert.equal(isReleaseTitle('chore(ci): #42 prepare the release checklist'), false);
+  assert.equal(isReleaseTitle('feat(build): #9 release notes page'), false);
+  assert.equal(isReleaseTitle('chore(ci): release staging to production'), false, 'no issue number, no release PR');
 });
