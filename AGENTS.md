@@ -1,6 +1,6 @@
 # Repository agent guidance
 
-<!-- gemsforge:agents-block:start v0.16.0 (managed by GemsForge/platform; edit it there, not here) -->
+<!-- gemsforge:agents-block:start v0.17.0 (managed by GemsForge/platform; edit it there, not here) -->
 ## GemsForge shared rules
 
 These rules apply in every GemsForge repository and to every AI agent (Claude Code, Codex or any other). The project section of this file adds local facts: stack, commands, environments, release branch. Where the two differ, the **project section wins** for local facts, and **this block wins** for safety and approval boundaries.
@@ -92,7 +92,7 @@ Use semantic tokens (`--surface`, `--ink`, `--accent`, …), not raw hex colours
 - When the owner decides something (in chat, on a decision card, or in an issue or PR comment), write it in the same session to the file that decision governs, with the date and a link to where it was decided:
   - **Engineering-wide:** `decisions/` or `standards/` in GemsForge/platform.
   - **One product or repository:** its story, PR or that repository's docs.
-  - **Brand:** the Decision log in `BRAND.md` (Drive › GemsForge Templates).
+  - **Brand:** the Decision log in the Google Doc **BRAND** (Drive › GemsForge Templates; agents edit it with the Google Docs connector). The old `BRAND.md` file is a superseded history copy.
   - **A business template, process or workspace:** that template, or the Notion page it lives on.
 - AI memory, chat history and handoff notes may point to a decision, never be its only copy. A draft or "proposed" entry doesn't count as recorded.
 - If you can't write to the home (no access, or it needs a PR the owner must approve), say so in the delivery report and name the file and the step.
@@ -102,6 +102,7 @@ Use semantic tokens (`--surface`, `--ink`, `--accent`, …), not raw hex colours
 - **Scannable writing** (owner decision, 12 Dec 2026, `decisions/0007`): every doc, PR body, issue and report follows `standards/scannability.md`. Bold label on every paragraph and bullet, 60 words at most per paragraph, no more than 2 prose paragraphs in a row, descriptive links, **Decided:** and **To do:** labels, and a Mermaid flowchart for any process of 3+ steps. Standards, SOPs, how-tos, references and explainers also give a concrete, synthetic **Example** for each rule or procedure (owner decision, 12 Dec 2026, `decisions/0008`).
 - **Style for everything you write or send** (owner decision, 14 Dec 2026, platform #110): emails, Google Docs, Sheets, messages, diagrams, images, wireframes, prototypes and dashboards follow `standards/style.md`, which names the source for each: the BRAND Google Doc (authority), the GemsForge_Notes_TEMPLATE Doc (copy it for every new Doc; never a blank or unstyled export), the Notion page criteria, the email master with the signature inside the card, and the `gemsforge-visuals` skill. Write email with the `gemsforge-email` skill, documents with the `gemsforge-docs` skill and social post drafts with the `gemsforge-posts` skill. Georgia headings, Comfortaa body in Docs and Sheets, signature greens only. A client's final asset uses the client's brand.
 - Delivery report: what changed, files, checks run with results, what remains, decisions and assumptions (with where each decision is recorded), and how it connects.
+- **Rules used** (owner decision, 13 Dec 2026, `decisions/0010`): every delivery report and story PR body ends with one line naming the shared rules you actually used: `Rules used: block <version> · role <builder|reviewer|none> · skills <names|none> · agent <tool>` (add `· standards <names>` when you read any). Claude Code: run `node .claude/hooks/rules-used.mjs report` and paste its line; the installed hook logs what you load. Codex or another tool: write it yourself from the files you opened, with `agent Codex` (or the tool's name). Never list a file you didn't read. Example: `Rules used: block v0.17.0 · role builder · skills refine-story, verify-ui · agent Codex`.
 - **How it connects** (required whenever an app, automation, script, workflow or integration is built, changed or explained): what triggers it, what it reads, what it writes, where the live copy runs (installed copy in a repo, scheduled task prompt, Apps Script project, deployed Worker), and whether merging the change reaches that live copy. If it doesn't, name the step that does and who takes it. Never assume a repository, document or template is read live; see the platform README, "How changes reach other repositories".
 
 ## Code Review Rules
@@ -118,6 +119,7 @@ Codex reads this section when it reviews a pull request; the Reviewer (`reviewer
 - AI attribution in commits: AI co-author or `Claude-Session` trailers, "Generated with/by" lines, session links, or an AI name as author or committer.
 - Existing behavior changed or broken without the story authorizing it, or an acceptance criterion with no test or verification step.
 - Verification claimed but not shown: no commands and results, or a UI change without screenshots, accessibility check and demo video (or a stated reason there is none).
+- A story PR body without a `Rules used:` line.
 - UI: raw hex colours instead of semantic tokens, hand edits to generated `design/tokens.css`, a parallel component where a shared one exists, missing accessible names, labels or keyboard access.
 - A new dependency without a reason, or a new major dependency without the owner's approval.
 - .NET data access other than Dapper (EF Core only for ASP.NET Identity).
