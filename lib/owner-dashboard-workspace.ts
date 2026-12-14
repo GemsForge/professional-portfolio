@@ -419,7 +419,12 @@ export function releaseGapRows(snapshot: DashboardSnapshot | null): { rows: Repo
 const STALE_DAYS_FALLBACK = 3;
 
 /** One checked source and how old its newest data is. `section` is the panel it belongs to, for the panel warning. */
-export interface SourceAge { id: "timeLog" | "tasks" | "projects" | "goals" | "calendar" | "github"; label: string; section: SectionName; at: string; days: number; stale: boolean }
+/**
+ * One watched source's age (#360). `measured` is false when the snapshot has no
+ * newest-data time for it yet (saved before the QA fix, or an empty source): it
+ * is then neither fresh nor stale, never judged by the fetch time.
+ */
+export interface SourceAge { id: "timeLog" | "tasks" | "projects" | "goals" | "calendar" | "github"; label: string; section: SectionName; at: string; days: number; stale: boolean; measured: boolean }
 
 /** Calendar days in the owner's time zone between a time (or a `YYYY-MM-DD` day) and now: yesterday is 1. */
 function daysSince(at: string, now: Date): number | null {
@@ -430,30 +435,37 @@ function daysSince(at: string, now: Date): number | null {
 
 /**
  * How old each watched source is (#360): the Time Log's newest logged day,
- * Notion tasks, projects and goals, Google Calendar, and when GitHub last
- * answered. A source is stale at `StaleDays` (default 3) or more days. A
- * source that never loaded is left out: its panel already says "Not set up".
+ * the newest edit in Notion tasks, projects and goals, the newest change to a
+ * Google Calendar event (each section's `newestAt`), and when GitHub last
+ * answered (its last successful read, per the Plan). The fetch time is never
+ * used as the data's age (QA on #382): a loaded section without `newestAt` is
+ * listed as not measured. A source is stale at `StaleDays` (default 3) or more
+ * days. A source that never loaded is left out: its panel already says "Not set up".
  */
 export function sourceAges(snapshot: DashboardSnapshot | null, now: Date): { threshold: number; sources: SourceAge[] } {
   const freshness = section(snapshot, "freshness").value;
   const threshold = num(field(freshness, "staleDays")) ?? STALE_DAYS_FALLBACK;
+  const newestOf = (name: SectionName) => str(field(section(snapshot, name).value, "newestAt"));
   const checks: { id: SourceAge["id"]; label: string; section: SectionName; at: string }[] = [
     { id: "timeLog", label: "Time Log (newest logged day)", section: "devtime", at: str(field(section(snapshot, "timeLog").value, "lastLogged")) },
-    { id: "tasks", label: "Notion tasks", section: "tasks", at: str(section(snapshot, "tasks").updatedAt) },
-    { id: "projects", label: "Notion projects", section: "projects", at: str(section(snapshot, "projects").updatedAt) },
-    { id: "goals", label: "Notion goals", section: "goals", at: str(section(snapshot, "goals").updatedAt) },
-    { id: "calendar", label: "Google Calendar", section: "calendar", at: str(section(snapshot, "calendar").updatedAt) },
+    { id: "tasks", label: "Notion tasks", section: "tasks", at: newestOf("tasks") },
+    { id: "projects", label: "Notion projects", section: "projects", at: newestOf("projects") },
+    { id: "goals", label: "Notion goals", section: "goals", at: newestOf("goals") },
+    { id: "calendar", label: "Google Calendar", section: "calendar", at: newestOf("calendar") },
     { id: "github", label: "GitHub", section: "activity", at: str(field(freshness, "githubReadAt")) },
   ];
   const sources = checks.flatMap((check) => {
     const days = check.at ? daysSince(check.at, now) : null;
-    return days === null ? [] : [{ ...check, days, stale: days >= threshold }];
+    if (days !== null) return [{ ...check, days, stale: days >= threshold, measured: true }];
+    // Loaded but no newest-data time: say so rather than call it fresh.
+    const loaded = check.id !== "timeLog" && check.id !== "github" && section(snapshot, check.section).value !== null;
+    return loaded ? [{ ...check, at: "", days: 0, stale: false, measured: false }] : [];
   });
   return { threshold, sources };
 }
 
-/** The warning a stale panel shows (#360): "Stale: last update Dec 9 (4 days ago)". */
-export const staleText = (source: SourceAge) => `Stale: last update ${dateText(source.at)} (${source.days} ${source.days === 1 ? "day" : "days"} ago)`;
+/** The warning a stale panel shows (#360): "Stale: newest data Dec 9 (4 days ago)"; GitHub says "last read". */
+export const staleText = (source: SourceAge) => `Stale: ${source.id === "github" ? "last read" : "newest data"} ${dateText(source.at)} (${source.days} ${source.days === 1 ? "day" : "days"} ago)`;
 
 /** Today item for Stale data (#360): the stale sources by name, linked to the panel. */
 export function staleTodayItem(ages: ReturnType<typeof sourceAges>): TodayItem | null {

@@ -19,7 +19,7 @@
  * keep the last good configuration instead of failing the page.
  */
 import { DASHBOARD_TIME_ZONE } from "./owner-dashboard.ts";
-import { Budget, validateConfig, type DashboardConfig, type Fetcher } from "./owner-dashboard-sources.ts";
+import { Budget, newest, validateConfig, type DashboardConfig, type Fetcher } from "./owner-dashboard-sources.ts";
 
 /** Worker secrets for the Google grant and the Sheet to read. */
 export interface GoogleEnv {
@@ -231,18 +231,21 @@ export async function loadCalendar(fetcher: Fetcher, budget: Budget, accessToken
   const timeMax = new Date(Math.max(windowEnd, now.getTime() + 7 * 86_400_000)).toISOString();
   const events: CalendarEvent[] = [];
   const week: WeekEvent[] = [];
+  // Stale data (#360, QA): when any read event last changed, so a fresh read of an untouched calendar still reads as old.
+  const updated: string[] = [];
   for (const source of config.calendars) {
     // Google may page well below maxResults, so follow nextPageToken; each page is one budgeted request.
-    const items: { id?: string; summary?: string; htmlLink?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } }[] = [];
+    const items: { id?: string; summary?: string; htmlLink?: string; updated?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } }[] = [];
     let pageToken = "";
     do {
-      const query = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", maxResults: "2500", fields: "items(id,summary,start,end,htmlLink),nextPageToken" });
+      const query = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", maxResults: "2500", fields: "items(id,summary,start,end,htmlLink,updated),nextPageToken" });
       if (pageToken) query.set("pageToken", pageToken);
       const result = await googleGet(fetcher, budget, `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(source.CalendarId)}/events?${query}`, accessToken, `Selected calendar is inaccessible: ${source.Label}`);
       items.push(...((result.items as typeof items | undefined) ?? []));
       pageToken = typeof result.nextPageToken === "string" ? result.nextPageToken : "";
     } while (pageToken);
     for (const item of items) {
+      if (typeof item.updated === "string") updated.push(item.updated);
       const title = item.summary ?? "";
       // Booking feeds publish open slots as "Available"/"Busy" events; they are not work items.
       if (/^(available|busy)$/i.test(title.trim())) continue;
@@ -263,6 +266,7 @@ export async function loadCalendar(fetcher: Fetcher, budget: Budget, accessToken
     recentMilestones: events.filter((event) => Date.parse(event.at) < now.getTime() && isMilestone(event)),
     week: week.sort((a, b) => a.at.localeCompare(b.at)).slice(0, 200),
     sourceUrl: CALENDAR_URL,
+    newestAt: newest(updated),
   };
 }
 

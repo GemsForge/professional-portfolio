@@ -268,24 +268,35 @@ test('StaleDays comes from the Settings tab, 1 to 60 days, else 3 (#360)', () =>
   assert.equal(configFromTabs({ Settings: [{ Key: 'StaleDays', Value: '7' }] }, null).config.status.staleDays, 7);
 });
 
-test('each watched source is checked against the threshold; never-loaded sources are left out (#360)', () => {
+test('each watched source is judged by its newest data, never by when it was fetched (#360, QA)', () => {
   const snapshot = snap({
     timeLog: ok({ lastLogged: '2026-12-09', lastBlocks: '', lastManual: '', weeklyNote: '', lastCommitDay: '', sheetUrl: '' }),
-    tasks: ok({}),
-    projects: { value: {}, updatedAt: '2026-12-10T14:00:00Z', error: null },
-    goals: failed('Source API returned HTTP 503', '2026-12-12T15:00:00Z'),
+    // Fetched just now (updatedAt today), but the newest task was edited five days ago: stale.
+    tasks: ok({ newestAt: '2026-12-08T16:00:00Z' }),
+    projects: { value: { newestAt: '2026-12-10T14:00:00Z' }, updatedAt: '2026-12-13T14:00:00Z', error: null },
+    goals: { value: { newestAt: '2026-12-12T15:00:00Z' }, updatedAt: '2026-12-12T15:00:00Z', error: 'Source API returned HTTP 503' },
+    // Loaded, but saved before newestAt existed: not measured, never "fresh".
+    calendar: ok({ events: [] }),
     freshness: ok({ staleDays: 3, githubReadAt: '2026-12-08T15:00:00Z' }),
   });
   const ages = sourceAges(snapshot, NOW);
   assert.equal(ages.threshold, 3);
-  assert.deepEqual(ages.sources.map((row) => [row.id, row.days, row.stale]), [
-    ['timeLog', 4, true], ['tasks', 0, false], ['projects', 3, true], ['goals', 1, false], ['github', 5, true],
+  assert.deepEqual(ages.sources.map((row) => [row.id, row.days, row.stale, row.measured]), [
+    ['timeLog', 4, true, true], ['tasks', 5, true, true], ['projects', 3, true, true], ['goals', 1, false, true], ['calendar', 0, false, false], ['github', 5, true, true],
   ]);
-  assert.equal(staleText(ages.sources[0]), 'Stale: last update Dec 9 (4 days ago)');
-  assert.deepEqual(staleTodayItem(ages), { text: '3 sources are stale: Time Log, Notion projects, GitHub', tone: 'warn', url: '#dash-stale-heading' });
+  assert.equal(staleText(ages.sources[1]), 'Stale: newest data Dec 8, 11:00 AM (5 days ago)');
+  assert.equal(staleText(ages.sources[5]), 'Stale: last read Dec 8, 10:00 AM (5 days ago)', 'GitHub is judged by its last successful read, as the Plan says');
+  assert.deepEqual(staleTodayItem(ages), { text: '4 sources are stale: Time Log, Notion tasks, Notion projects, GitHub', tone: 'warn', url: '#dash-stale-heading' });
   // A higher StaleDays clears them; without a freshness section the default 3 applies.
   assert.equal(staleTodayItem(sourceAges(snap({ ...snapshot.sections, freshness: ok({ staleDays: 10, githubReadAt: null }) }), NOW)), null);
   assert.equal(sourceAges(snap({ tasks: ok({}) }), NOW).threshold, 3);
+  assert.deepEqual(sourceAges(snap({ tasks: ok({}) }), NOW).sources.map((row) => [row.id, row.measured, row.stale]), [['tasks', false, false]]);
+});
+
+test('loaders record each source\'s newest data time (#360, QA)', async () => {
+  const { newest } = await import('../lib/owner-dashboard-sources.ts');
+  assert.equal(newest(['2026-12-08T16:00:00Z', '', 'not a date', '2026-12-10T09:00:00.000Z']), '2026-12-10T09:00:00.000Z');
+  assert.equal(newest([]), null);
 });
 
 /* ---------- The workspace refresh tick (#359) ---------- */

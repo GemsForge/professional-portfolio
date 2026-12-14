@@ -45,7 +45,7 @@ import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY, workerRefreshOn } from "./owner-da
 export { CONFIG_KEY, STATE_KEY, workerRefreshOn };
 import { GOOGLE_NOT_SET, googleAccessToken, googleConfigured, loadCalendar, loadDocuments, loadMail, loadSheetConfig, type GoogleEnv } from "./owner-dashboard-google.ts";
 import {
-  Budget, BudgetExceeded, loadCloudflare, loadCronUsage, loadGitHub, loadNotionProjects, loadTasks, validateConfig,
+  Budget, BudgetExceeded, loadCloudflare, loadCronUsage, loadGitHub, loadNotionProjects, loadTasks, newest, validateConfig,
   type CompletedTask, type CronCache, type WorkerScriptRef, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
 } from "./owner-dashboard-sources.ts";
 import { loadLimits, loadOwnerWaits, loadReleaseGap } from "./owner-dashboard-workspace.ts";
@@ -140,7 +140,8 @@ export function composeProjects(config: DashboardConfig, notion: NotionProject[]
     };
   });
   const active = projects.filter((item) => item.status === "In progress");
-  return { activeCount: active.length, projects: active.slice(0, 12), sourceUrl: config.sourceLinks.projects };
+  // newestAt (#360, QA): the newest edit to any project row, read or not, for Stale data.
+  return { activeCount: active.length, projects: active.slice(0, 12), sourceUrl: config.sourceLinks.projects, newestAt: newest(notion.map((row) => row.editedAt ?? "")) };
 }
 
 /**
