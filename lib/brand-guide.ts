@@ -1,19 +1,30 @@
 /**
  * GemsForge brand guide data for the owner Brand kit (#159).
  *
- * A read-only mirror of the company Drive `BRAND.md`, which stays the single
- * source of truth. This file records which Drive version it mirrors
+ * A read-only mirror of the company Drive `BRAND.md`, the brand's source of
+ * truth until 13 Dec 2026. This file records which Drive version it mirrors
  * (`BRAND_SOURCE`). When BRAND.md changes, update it first, then update this
  * file and `BRAND_SOURCE` in one commit (the "reconcile" path documented in
- * README). Since #240 the studio Brand kit is the source of truth: these are
- * its starting values, and it can replace BRAND.md in Drive on the owner's
- * request (docs/brand-kit-drive.md). It never writes to Gmail, Canva, or mail
- * signatures.
+ * README). Since 13 Dec 2026 (#369) the live brand guide is the Google Doc
+ * **BRAND** (`BRAND_GUIDE_DOC`); BRAND.md is a superseded history copy. The
+ * studio Brand kit holds the starting values below and offers downloads, but
+ * writes to no Drive file, Gmail, Canva, or mail signature.
  *
  * Kept free of framework imports so Node tests can check the rules directly.
  */
 
-/** Which Drive file and revision this mirror was reconciled against. */
+/**
+ * The live brand guide (#369): a Google Doc in Drive › GemsForge Templates that
+ * agents edit with the Google Docs connector. Brand decisions are logged there.
+ */
+export const BRAND_GUIDE_DOC = {
+  title: "BRAND",
+  location: "Company Drive · GemsForge Templates",
+  docId: "1IltdRiHmGQZbzRMXBiH0Hfmc56eP2eb7fiTCk2Jka5I",
+  url: "https://docs.google.com/document/d/1IltdRiHmGQZbzRMXBiH0Hfmc56eP2eb7fiTCk2Jka5I/edit",
+} as const;
+
+/** Which Drive file and revision this mirror was reconciled against (BRAND.md, superseded 13 Dec 2026). */
 export const BRAND_SOURCE = {
   title: "BRAND.md",
   location: "Company Drive · GemsForge Templates",

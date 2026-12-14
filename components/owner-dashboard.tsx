@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Loading } from "@/components/ui-states";
 import { createPortal } from "react-dom";
 import {
@@ -10,9 +10,13 @@ import {
   calendarWeek,
   cronLines,
   panelSummary,
+  shortAnswer,
+  friendlyError,
+  sourceStatuses,
   ageText,
   CALENDAR_WEEKS_AROUND,
   dateText,
+  dayKey,
   field,
   hostedAccountNote,
   kpiCards,
@@ -33,13 +37,16 @@ import {
   weekTrend,
   type DashboardSnapshot,
   type Section,
+  type Tone,
   statusTone,
 } from "@/lib/owner-dashboard";
 import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
-import { timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
+import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
 import { requestJson } from "@/lib/homepage-content";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
+import { useDashboardFullScreen } from "@/hooks/use-dashboard-full-screen";
+import { PROJECT_DASHBOARDS, completeProjectMetric, ownerReleaseActions, projectDashboard, projectDashboardHref, projectLogo, orderStages, type ProjectDashboardConfig, type ProjectDelivery } from "@/lib/owner-dashboard-projects";
 
 /** Recent items shown before "Show all"; kept short so the panel never dominates the page. */
 const RECENT_PAGE = 5;
@@ -49,6 +56,153 @@ const RELOAD_MS = 60_000;
 const REFRESH_GROUPS = ["notion", "github", "cloudflare", "progress"] as const;
 /** Weekday labels for the activity grid rows (Sunday first, as the saved weeks are). */
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** Icon shape per status (#370, GemsForge dashboard kit): each status has its own shape as well as its own colour and line style. */
+const TONE_ICON: Record<Tone, string> = { ok: "✓", warn: "!", bad: "✕", quiet: "○" };
+
+/**
+ * Status icon for a Today item or key row (#370). Decorative: the item's text
+ * already says what it means, so the icon is hidden from screen readers.
+ */
+function ToneIcon({ tone }: { tone: Tone }) {
+  return <span className="dash-tone-icon" aria-hidden="true">{TONE_ICON[tone]}</span>;
+}
+
+/**
+ * Section icons (#373): the AI Workspace page's icon squares, one per panel, so each
+ * section is recognisable before its title is read. Decorative (aria-hidden); the
+ * title names the section. Stroke paths from the GemsForge dashboard kit.
+ */
+const PANEL_ICON: Record<string, string> = {
+  goals: '<path d="M5 21V4h11l-2 4 2 4H5"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+  hosted: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  projects: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
+  devtime: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  recent: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  leads: '<circle cx="9" cy="8" r="3.5"/><path d="M2 21a7 7 0 0 1 14 0"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14a5 5 0 0 1 5 5"/>',
+  recaps: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>',
+  drive: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+  "notion-pages": '<path d="M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4zM20 4h-6a3 3 0 0 0-3 3"/><path d="M20 4v14h-7"/>',
+  sites: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
+  folders: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  devices: '<rect x="2" y="4" width="14" height="10" rx="2"/><path d="M6 18h6M9 14v4M20 8v10M17 15l3 3 3-3"/>',
+  project: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  pulls: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4"/>',
+};
+
+/** Icon square for a panel heading (#373). Unknown ids fall back to the chart icon. */
+function PanelIcon({ id }: { id: string }) {
+  const key = id.replace(/^dash-/, "").replace(/^project-.*/, "project");
+  return <span className="dash-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: PANEL_ICON[key] ?? PANEL_ICON.project }} /></span>;
+}
+
+/** A kit stroke icon by name (#375); decorative, so hidden from screen readers. */
+function KitIcon({ name }: { name: string }) {
+  return <svg className="dash-kit-icon" viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: PANEL_ICON[name] ?? PANEL_ICON.chart }} />;
+}
+
+/**
+ * A page section in the Project status page's style (#375): an icon badge and a Georgia
+ * heading outside the cards, a one-line explanation, then the section's content.
+ */
+function KitSection({ icon, title, sub, children }: { icon: string; title: string; sub: string; children: ReactNode }) {
+  const id = `dash-sec-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+  return (
+    <section className="dash-sec" aria-labelledby={id}>
+      <div className="dash-sec-head"><span className="dash-sec-badge"><KitIcon name={icon} /></span><h2 id={id}>{title}</h2></div>
+      <p className="dash-sec-sub">{sub}</p>
+      {children}
+    </section>
+  );
+}
+
+/** The status key's word for each tone (#375), used on the numbered cards. */
+const TONE_WORD: Record<Tone, string> = { ok: "Fine", warn: "Needs you", bad: "Broken", quiet: "Not connected" };
+
+/** Icon per source card (#375), reusing the section icons. */
+const SOURCE_ICON: Record<string, string> = {
+  tasks: "calendar", projects: "projects", calendar: "calendar", mail: "recaps", cloudflare: "sites", hosted: "hosted",
+  activity: "recent", goals: "goals", devtime: "devtime", recaps: "recaps", drive: "drive", notionPages: "notion-pages", documents: "folders",
+};
+
+/** A project's logo in front of its name (#377). Decorative: the name is always written next to it. */
+function ProjectLogoMark({ name, size = 28 }: { name: string; size?: number }) {
+  const logo = projectLogo(name);
+  return logo.src
+    ? <img className={`dash-plogo dash-plogo-${logo.key}`} src={logo.src} alt="" width={size} height={size} />
+    : <span className={`dash-plogo dash-plogo-${logo.key} dash-plogo-mark`} style={{ width: size, height: size }} aria-hidden="true">{logo.mark}</span>;
+}
+
+/**
+ * Project lanes (#375): the Project status page's release lanes for the owner's active Notion
+ * projects. Each lane shows the project's stages in order with their counts (the last stage is
+ * the done end), then its open pull requests as the step waiting on review.
+ */
+function ProjectLanes({ projects, active }: { projects: Section; active: Record<string, unknown>[] }) {
+  if (projects.error && !active.length) return <p className="dash-lane-empty">{friendlyError(projects.error, "The Notion project list")}</p>;
+  if (!active.length) return <p className="dash-lane-empty">No active projects in the current snapshot.</p>;
+  return (
+    <ul className="dash-lanes">
+      {active.map((project, index) => {
+        const stages = field(project, "stages");
+        const stageList = stages && typeof stages === "object" ? orderStages(Object.entries(stages as Record<string, unknown>).filter(([, count]) => num(count) !== null)) : [];
+        const openPulls = num(project.openPulls);
+        const pullsUrl = safeUrl(`${str(project.githubUrl)}/pulls`);
+        const repository = str(project.repository);
+        const delivery = str(project.deliveryStatus);
+        return (
+          <li key={str(project.id) || index} className="dash-lane">
+            <div className="dash-lane-name">
+              <h3><ProjectLogoMark name={str(project.name)} />{safeUrl(project.url) ? <a href={safeUrl(project.url)!} target="_blank" rel="noopener noreferrer">{str(project.name)}</a> : str(project.name)}</h3>
+              <small>{repository ? repository + (delivery ? ` · ${delivery}` : "") : "No repository mapped"}</small>
+            </div>
+            <ol className="dash-lane-flow">
+              {stageList.length ? stageList.map(([name, count], step) => {
+                const last = step === stageList.length - 1;
+                const tone = last ? "ok" : (num(count) ?? 0) > 0 && step === stageList.length - 2 ? "progress" : "plain";
+                return <li key={name} className={`dash-lane-step dash-lane-${tone}`}><b>{name}</b><span>{num(count)} {num(count) === 1 ? "item" : "items"}</span></li>;
+              }) : <li className="dash-lane-step dash-lane-progress"><b>Status</b><span>{str(project.status) || "In progress"}</span></li>}
+              {openPulls !== null && pullsUrl ? (
+                <li className={`dash-lane-step ${openPulls ? "dash-lane-warn" : "dash-lane-plain"}`}><b>Pull requests</b>
+                  <a href={pullsUrl} target="_blank" rel="noopener noreferrer">{openPulls >= 100 ? "100+" : openPulls} open<span className="visually-hidden"> pull requests for {str(project.name)} (opens in a new tab)</span></a></li>
+              ) : null}
+            </ol>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Plain-words meaning of each status, shown before the numbers (#370, dashboard kit "status key"). */
+const STATUS_KEY: { tone: Tone; name: string; meaning: string; words: string }[] = [
+  { tone: "ok", name: "Fine", meaning: "Running as planned. Nothing to do.", words: "Current, Healthy, Tracked, All synced, Up to date" },
+  { tone: "warn", name: "Needs you", meaning: "Ready, but only you can take the next step.", words: "Needs a look, Check source, Behind, Stale, to sync" },
+  { tone: "bad", name: "Broken", meaning: "Stuck or overdue until it's fixed.", words: "Overdue, Blocked, Over a week behind" },
+  { tone: "quiet", name: "Not connected", meaning: "No data yet. Connect or refresh the source.", words: "Not set up, Unavailable, Not read yet" },
+];
+
+/**
+ * Status key (#370): the GemsForge dashboard kit's legend. Each status pairs a
+ * colour with an icon, a line style (solid, dashed, dotted, faint) and a word,
+ * so no status relies on colour alone. "Shows as" lists the chip words on the
+ * page that carry that status, so every word maps back to the key.
+ */
+function StatusKey() {
+  return (
+    <ul className="dash-key" aria-label="What the colours mean">
+      {STATUS_KEY.map((row) => (
+        <li key={row.tone} className={`dash-key-item dash-tone-${row.tone}`}>
+          <ToneIcon tone={row.tone} />
+          <span><b>{row.name}</b> {row.meaning} <span className="dash-key-words">Shows as: {row.words}</span></span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /**
  * Keeps a long list inside its card (#300): shows the first `max` items (two on the dashboard) and
@@ -108,9 +262,12 @@ function Panel({ id, title, summary, summaryTone, summaryHint, part, name, sourc
   source?: { href: string | null; label: string; sameTab?: boolean }; wide?: boolean; tall?: boolean; children: ReactNode;
 }) {
   const note = sectionNote(part, name);
+  // "Not set up" means no data yet, so it wears the key's Not connected tone (#370), not a warning.
+  const tone = /^Not set up/.test(summary) ? "quiet" : summaryTone;
   return (
-    <section className={wide ? "dash-panel dash-wide" : tall ? "dash-panel dash-tall" : "dash-panel"} aria-labelledby={`${id}-title`}>
+    <section className={`${wide ? "dash-panel dash-wide" : tall ? "dash-panel dash-tall" : "dash-panel"} dash-panel-${tone ?? "ok"}`} aria-labelledby={`${id}-title`}>
       <div className="dash-panel-head">
+        <PanelIcon id={id} />
         <h2 id={`${id}-heading`}>
           {source?.href ? (
             <a className="dash-title-link" href={source.href} {...(source.sameTab ? {} : { target: "_blank", rel: "noopener noreferrer" })}>
@@ -120,12 +277,12 @@ function Panel({ id, title, summary, summaryTone, summaryHint, part, name, sourc
           ) : <span id={`${id}-title`}>{title}</span>}
         </h2>
         {/* The hint explains a count; a chip saying "Not set up" or "Unavailable" needs none. */}
-        {summaryHint && !part.error && part.value !== null ? <Hint text={summaryHint} className={summaryTone ? `dash-chip dash-chip-${summaryTone}` : "dash-chip"}>{summary}</Hint>
-          : <span className={summaryTone ? `dash-chip dash-chip-${summaryTone}` : "dash-chip"}>{summary}</span>}
+        {summaryHint && !part.error && part.value !== null ? <Hint text={summaryHint} className={tone ? `dash-chip dash-chip-${tone}` : "dash-chip"}>{summary}</Hint>
+          : <span className={tone ? `dash-chip dash-chip-${tone}` : "dash-chip"}>{summary}</span>}
       </div>
       {note.stale ? <p className="dash-note dash-note-stale" title={note.title}>{note.text}</p> : null}
       {children}
-      {note.stale ? null : <p className="dash-note dash-updated" title={note.title}>{note.text}</p>}
+      {note.stale ? null : <p className="dash-note dash-updated dash-time" title={note.title}>{note.text}</p>}
     </section>
   );
 }
@@ -173,10 +330,11 @@ function DeviceSyncPanel({ part, timeLog, now }: { part: Section; timeLog: Secti
   const summary = !report ? (part.error === "Not set up" ? "Not set up" : "Unavailable") : stale ? "Stale" : issues ? `${issues} to sync` : "All synced";
   const age = part.updatedAt ? `Reported by ${report?.device ?? "the Mac"} · ${ageText(part.updatedAt, now)}` : "";
   return (
-    <section className="dash-panel" aria-labelledby="dash-devices-heading">
+    <section className={`dash-panel dash-panel-${!report || stale ? "quiet" : issues ? "warn" : "ok"}`} aria-labelledby="dash-devices-heading">
       <div className="dash-panel-head">
+        <PanelIcon id="dash-devices" />
         <h2 id="dash-devices-heading">Device ↔ cloud sync</h2>
-        <span className={!report || stale ? "dash-chip dash-chip-quiet" : issues ? "dash-chip dash-chip-warn" : "dash-chip"}>{summary}</span>
+        <span className={!report || stale ? "dash-chip dash-chip-quiet" : issues ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-ok"}>{summary}</span>
       </div>
       {/* Time Log behind (#300): read from the Sheet by the Worker, so it shows without the Mac reporter. */}
       <div className="dash-timelog">
@@ -216,7 +374,7 @@ function DeviceSyncPanel({ part, timeLog, now }: { part: Section; timeLog: Secti
             ))}
             {repos.length ? null : <li className="dash-empty">{report.repos.length} repositories committed, pushed and current.</li>}
           </ul>
-          <p className="dash-note dash-updated">{age}</p>
+          <p className="dash-note dash-updated dash-time">{age}</p>
         </>
       )}
     </section>
@@ -320,13 +478,16 @@ const fetchView = () => requestJson<{ snapshot: DashboardSnapshot | null; leads?
  * Hours per project (just above Recent progress, following its project filter); Recaps, Recent Drive files and Recent Notion pages join
  * the side panel. The Tasks due card opens the tasks it counted.
  */
-/** One-screen mode (#298) needs a desktop-width window and room for a useful panel area. */
-const FIT_MIN_WIDTH = 1280;
-const FIT_MIN_HEIGHT = 320;
-/** Space kept below the panels: the studio page's bottom padding plus a small margin. */
-const FIT_BOTTOM_GAP = 32;
+/** Read the bookmark without a hydration mismatch or a render-triggering mount effect. */
+function subscribeDashboardUrl(notify: () => void) {
+  window.addEventListener("popstate", notify);
+  return () => window.removeEventListener("popstate", notify);
+}
+const readDashboardProject = () => new URLSearchParams(window.location.search).get("project");
+const initialDashboardProject = () => null;
 
 export function OwnerDashboard() {
+  const activeProject = useSyncExternalStore(subscribeDashboardUrl, readDashboardProject, initialDashboardProject);
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
   /** Calendar week shown (#300): 0 is this week; Previous and Next move one week within the saved range. */
   const [weekOffset, setWeekOffset] = useState(0);
@@ -339,32 +500,14 @@ export function OwnerDashboard() {
   /** Outcome of the last "Refresh now", announced above the Today line; `problems` lists sections that failed. */
   const [refreshNote, setRefreshNote] = useState<{ text: string; problems: string[] } | null>(null);
   const loaded = useRef(false);
-  // One screen (owner, 10 Dec 2026; #298): on desktops the panel area takes exactly the height left under the summary cards,
-  // and the main and side columns each scroll inside themselves (.dash-fit in studio.css). Smaller screens scroll the page.
-  const layoutRef = useRef<HTMLDivElement>(null);
-  const [fitHeight, setFitHeight] = useState<number | null>(null);
-  /** Measures the space left under the summary cards; stable, so the resize listener below is added only once. */
-  const fit = useCallback(() => {
-    const layout = layoutRef.current;
-    if (!layout) return;
-    const height = Math.floor(window.innerHeight - (layout.getBoundingClientRect().top + window.scrollY) - FIT_BOTTOM_GAP);
-    setFitHeight(window.innerWidth >= FIT_MIN_WIDTH && height >= FIT_MIN_HEIGHT ? height : null);
-  }, []);
-  // One resize listener for the dashboard's lifetime (#304): added on mount, removed on unmount.
-  useEffect(() => {
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
-  }, [fit]);
   const [state, setState] = useState<"loading" | "ready" | "empty" | "error">("loading");
   const [message, setMessage] = useState("");
   const [now, setNow] = useState<Date | null>(null);
   const [pick, setPick] = useState("");
   const [showAll, setShowAll] = useState(false);
   const actionsSlot = useStudioActionsSlot();
-  // Re-measure when what sits above the panels can change height: the first load (the layout
-  // only exists once `state` is ready), a reload (`now`, `snapshot`: Today and the KPI cards)
-  // and the "Refresh now" note.
-  useEffect(() => { fit(); }, [fit, state, now, snapshot, refreshNote]);
+  // Full screen mode (#385): hides the Studio menu so the dashboard fills the screen.
+  const [fullScreen, toggleFullScreen] = useDashboardFullScreen();
 
   /** Shows a loaded view. The first failure shows the error page; later ones keep the data and add a note. */
   const show = useCallback(({ data, error }: Awaited<ReturnType<typeof fetchView>>) => {
@@ -427,6 +570,9 @@ export function OwnerDashboard() {
   const grid = activityGrid(snapshot);
   const trend = weekTrend(snapshot, now);
   const cards = kpiCards(snapshot, now);
+  // #375: the numbered "waiting on you" title counts Broken and Needs you items; every source gets a card.
+  const waiting = today.filter((item) => item.tone === "bad" || item.tone === "warn");
+  const sources = sourceStatuses(snapshot, now);
   const projects = section(snapshot, "projects");
   const tasks = section(snapshot, "tasks");
   const calendar = section(snapshot, "calendar");
@@ -475,11 +621,33 @@ export function OwnerDashboard() {
     <div className="ws-actions">
       <p className={status.failures || status.overdue || reloadError ? "ws-draft-state dash-status dash-status-warn" : "ws-draft-state dash-status"} role="status" title={refreshing ? undefined : statusText}>{refreshing ? "Refreshing every source…" : statusText}</p>
       <button type="button" className="ws-bar-button" disabled={refreshing} onClick={() => void refreshNow()}>{refreshing ? "Refreshing…" : "Refresh now"}</button>
+      {/* Full screen (#385): the side menu and portfolio links step aside; Esc or the same button restores them. */}
+      <button type="button" className="ws-bar-button dash-full-toggle" onClick={toggleFullScreen}>
+        <span aria-hidden="true">{fullScreen ? "⤡ " : "⤢ "}</span>{fullScreen ? "Exit full screen" : "Full screen"}
+      </button>
+    </div>
+  );
+
+  const project = projectDashboard(activeProject);
+  if (project) return (
+    <div className="dash ws-editor">
+      {actionsSlot ? createPortal(statusLine, actionsSlot) : statusLine}
+      <DashboardProjectNav active={project.slug} />
+      {/* #375: the page title lives in the band on every tab. */}
+      <header className="dash-band dash-band-slim">
+        <div className="dash-band-brand">
+          <img src="/assets/gemsforge-logo.png" alt="GemsForge logo" width={64} height={64} />
+          <div><h1>Work at a glance</h1><p className="dash-band-answer"><b>{project.name}:</b> releases, pull requests and stories for this project.</p></div>
+        </div>
+      </header>
+      {refreshNote ? <p className="dash-note" role="status">{refreshNote.text}</p> : null}
+      <ProjectDashboard project={project} snapshot={snapshot} now={now} />
     </div>
   );
 
   return (
     <div className="dash ws-editor">
+      <DashboardProjectNav />
       {actionsSlot ? createPortal(statusLine, actionsSlot) : statusLine}
       {/* Result of "Refresh now": kept in the page so a long list of problems never crowds the top bar. */}
       {refreshNote ? (
@@ -488,62 +656,151 @@ export function OwnerDashboard() {
           {refreshNote.problems.length ? <ul className="dash-problems">{refreshNote.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul> : null}
         </div>
       ) : null}
-      <div className="dash-banner">
-        <div className="dash-today" role="group" aria-label="Needs you today">
-          <span className="dash-today-label">Today</span>
-          <ul>
-            {!snapshot ? <li className="dash-today-item dash-tone-quiet"><span className="dash-dot" aria-hidden="true" /><span>Waiting for the first refresh</span></li> : today.length ? today.map((item) => (
-              <li key={item.text} className={`dash-today-item dash-tone-${item.tone}`}>
-                <span className="dash-dot" aria-hidden="true" />
-                {item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">{item.text}</a> : <span>{item.text}</span>}
-              </li>
-            )) : <li className="dash-today-item dash-tone-ok"><span className="dash-dot" aria-hidden="true" /><span>Nothing needs you right now</span></li>}
-          </ul>
+      {/* Layout (#375, owner 13 Dec 2026): the Project status page's order. A forest band with the short answer,
+          numbers and labels key; numbered "waiting on you" cards; project lanes; a card per source; then the panels under
+          section headings. The calendar and the activity board keep their inner look. */}
+      <header className="dash-band">
+        <div className="dash-band-brand">
+          <img src="/assets/gemsforge-logo.png" alt="GemsForge logo" width={88} height={88} />
+          <div>
+            <h1>Work at a glance</h1>
+            <p className="dash-band-answer"><b>Short answer:</b> {snapshot ? shortAnswer(today) : "Waiting for the first refresh."}</p>
+            <span className="dash-band-stamp"><KitIcon name="calendar" />{snapshot ? status.text : "No snapshot saved yet"}</span>
+          </div>
         </div>
-      </div>
+        <ul className="dash-kpis" aria-label="Key numbers">
+          {cards.map((kpi) => (
+            <li key={kpi.id} className={`dash-kpi dash-kpi-${kpi.tone}`}>
+              {/* Compact card: label and status chip share the top row so five cards fit one short row. */}
+              <span className="dash-kpi-head">
+                {/* The whole card opens its source (#339): the label link stretches over the card; the task list stays clickable above it. */}
+                {kpi.sourceUrl ? <a className="dash-kpi-label dash-kpi-link" href={kpi.sourceUrl} target="_blank" rel="noopener noreferrer">{kpi.label}<span className="dash-title-arrow" aria-hidden="true">↗</span><span className="visually-hidden">: open in {kpi.sourceName} (opens in a new tab)</span></a>
+                  : <span className="dash-kpi-label">{kpi.label}</span>}
+                <span className={`dash-chip dash-chip-${kpi.chip.tone}`}>{kpi.chip.text}</span>
+              </span>
+              <strong className="dash-kpi-value">{kpi.hint && kpi.value !== null ? <Hint text={kpi.hint}>{kpi.value ?? "—"}</Hint> : kpi.value ?? "—"}</strong>
+              <span className="dash-kpi-detail">{kpi.detail}</span>
+              {/* The banner already says when everything refreshed; a stale card says why and how old its data is. */}
+              {kpi.staleNote ? <span className="dash-kpi-stale-note" title={kpi.freshness}>{kpi.staleNote}</span> : null}
+              {/* Tasks due (#300): the card opens the tasks it counted. */}
+              {kpi.items?.length ? (
+                <details className="dash-kpi-items">
+                  <summary>Show {kpi.items.length} task{kpi.items.length === 1 ? "" : "s"}</summary>
+                  {/* Grouped (#300): each goal with its GitHub stories, then each Notion list with its tasks. */}
+                  {[...new Set(kpi.items.map((item) => item.group))].map((group) => (
+                    <div key={group} className="dash-task-group">
+                      <h3 className="dash-task-group-name">{group}</h3>
+                      <ul className="dash-files">
+                        {kpi.items!.filter((item) => item.group === group).map((item, index) => (
+                          <li key={`${item.title}-${index}`}>
+                            {item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a> : <span>{item.title}</span>}
+                            <span className="dash-muted"> · {item.source}{item.status ? ` · ${item.status}` : ""}{item.due ? ` · ${item.overdue ? "overdue, " : ""}due ${dateText(item.due)}` : " · No due date"}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </details>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        <h2 className="dash-band-keytitle">What the labels mean</h2>
+        <StatusKey />
+      </header>
 
-      <ul className="dash-kpis" aria-label="Key numbers">
-        {cards.map((kpi) => (
-          <li key={kpi.id} className={`dash-kpi dash-kpi-${kpi.tone}`}>
-            {/* Compact card: label and status chip share the top row so five cards fit one short row. */}
-            <span className="dash-kpi-head">
-              {/* The whole card opens its source (#339): the label link stretches over the card; the task list stays clickable above it. */}
-              {kpi.sourceUrl ? <a className="dash-kpi-label dash-kpi-link" href={kpi.sourceUrl} target="_blank" rel="noopener noreferrer">{kpi.label}<span className="dash-title-arrow" aria-hidden="true">↗</span><span className="visually-hidden">: open in {kpi.sourceName} (opens in a new tab)</span></a>
-                : <span className="dash-kpi-label">{kpi.label}</span>}
-              <span className={`dash-chip dash-chip-${kpi.chip.tone}`}>{kpi.chip.text}</span>
-            </span>
-            <strong className="dash-kpi-value">{kpi.hint && kpi.value !== null ? <Hint text={kpi.hint}>{kpi.value ?? "—"}</Hint> : kpi.value ?? "—"}</strong>
-            <span className="dash-kpi-detail">{kpi.detail}</span>
-            {/* The banner already says when everything refreshed; a stale card says why and how old its data is. */}
-            {kpi.staleNote ? <span className="dash-kpi-stale-note" title={kpi.freshness}>{kpi.staleNote}</span> : null}
-            {/* Tasks due (#300): the card opens the tasks it counted. */}
-            {kpi.items?.length ? (
-              <details className="dash-kpi-items">
-                <summary>Show {kpi.items.length} task{kpi.items.length === 1 ? "" : "s"}</summary>
-                {/* Grouped (#300): each goal with its GitHub stories, then each Notion list with its tasks. */}
-                {[...new Set(kpi.items.map((item) => item.group))].map((group) => (
-                  <div key={group} className="dash-task-group">
-                    <h3 className="dash-task-group-name">{group}</h3>
-                    <ul className="dash-files">
-                      {kpi.items!.filter((item) => item.group === group).map((item, index) => (
-                        <li key={`${item.title}-${index}`}>
-                          {item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a> : <span>{item.title}</span>}
-                          <span className="dash-muted"> · {item.source}{item.status ? ` · ${item.status}` : ""}{item.due ? ` · ${item.overdue ? "overdue, " : ""}due ${dateText(item.due)}` : " · No due date"}</span>
+      <KitSection icon="user" title={waiting.length ? `${waiting.length} ${waiting.length === 1 ? "thing" : "things"} waiting on you` : "Nothing waiting on you"}
+        sub="Most urgent first. Broken items come before the ones that only need your step.">
+        {/* Only Broken and Needs-you items are numbered, so the count in the heading
+            matches the cards (#375 review). Other Today items sit unnumbered below. */}
+        <ol className="dash-steps">
+          {!snapshot ? <li className="dash-step dash-step-quiet"><span className="dash-step-num">1</span><h3>Waiting for the first refresh</h3></li>
+            : waiting.length ? waiting.map((item, index) => {
+              const label = item.time ? item.text.slice(item.time.length + 3) : item.text;
+              return (
+                <li key={item.text} className={`dash-step dash-step-${item.tone}`}>
+                  <div className="dash-step-top"><span className="dash-step-num" aria-hidden="true">{index + 1}</span><h3>{item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">{label}</a> : label}</h3></div>
+                  <span className={`dash-chip dash-chip-${item.tone}`}>{TONE_WORD[item.tone]}</span>
+                  {item.time ? <span className="dash-time">{item.time}</span> : null}
+                </li>
+              );
+            }) : <li className="dash-step dash-step-ok"><div className="dash-step-top"><span className="dash-step-num" aria-hidden="true">✓</span><h3>Nothing needs you right now</h3></div></li>}
+        </ol>
+        {snapshot && today.length > waiting.length ? (
+          <>
+            <h3 className="dash-steps-also">Also on today&apos;s list</h3>
+            <ul className="dash-steps-other">
+              {today.filter((item) => !waiting.includes(item)).map((item) => {
+                const label = item.time ? item.text.slice(item.time.length + 3) : item.text;
+                return (
+                  <li key={item.text} className={`dash-other dash-other-${item.tone}`}>
+                    <span className={`dash-chip dash-chip-${item.tone}`}>{TONE_WORD[item.tone]}</span>
+                    <span>{item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">{label}</a> : label}</span>
+                    {item.time ? <span className="dash-time">{item.time}</span> : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        ) : null}
+      </KitSection>
+
+      <KitSection icon="projects" title="Project lanes" sub="Each active Notion project, from its first stage to done. Open pull requests wait on review.">
+        <ProjectLanes projects={projects} active={active} />
+        <DashboardProjectSummary snapshot={snapshot} />
+      </KitSection>
+
+      <KitSection icon="chart" title="Where each source stands" sub="One card per connected tool. The border and the pill use the labels above.">
+        <ul className="dash-sources">
+          {sources.map((source) => (
+            <li key={source.id} className={`dash-source dash-source-${source.tone}`}>
+              <h3><KitIcon name={SOURCE_ICON[source.id] ?? "chart"} />{source.label}</h3>
+              <span className={`dash-chip dash-chip-${source.tone}`}>{source.word}</span>
+              <p>{source.note}</p>
+              <p className="dash-source-meta">{source.tool}{source.updatedAt ? <span className="dash-time">{dateText(source.updatedAt)}</span> : null}</p>
+            </li>
+          ))}
+        </ul>
+      </KitSection>
+
+      <KitSection icon="calendar" title="This week" sub="Your calendar and goals. The calendar keeps its own layout.">
+        <div className="dash-sec-grid dash-sec-grid-2">
+          {/* Next up (#300): a Monday-to-Sunday calendar week with Previous and Next, a date tile per day, then its events (start and end times) and the tasks due. */}
+          <Panel id="dash-calendar" title="Next up" summaryHint="Calendar events and Notion tasks due in the week shown." summary={summaryFor(calendar, `${weekCount} this week`)} summaryTone={calendar.error || tasks.error ? "warn" : undefined}
+            part={calendar} name="Calendar" source={{ href: safeUrl(field(calendar.value, "sourceUrl")), label: "Open calendar" }}>
+            <div className="dash-week-nav">
+              <button type="button" className="dash-week-button" disabled={weekOffset <= -CALENDAR_WEEKS_AROUND} onClick={() => setWeekOffset(weekOffset - 1)} aria-label="Prev week"><span aria-hidden="true">‹ </span>Prev</button>
+              <p className="dash-week-label" aria-live="polite">{weekOffset === 0 ? "This week" : weekOffset < 0 ? "Last week" : "Next week"} · {shownWeek.label}</p>
+              <button type="button" className="dash-week-button" disabled={weekOffset >= CALENDAR_WEEKS_AROUND} onClick={() => setWeekOffset(weekOffset + 1)} aria-label="Next week">Next<span aria-hidden="true"> ›</span></button>
+            </div>
+            {Array.isArray(field(calendar.value, "week")) || weekCount ? <CappedList max={2} label="Next up, scrollable"><ol className="dash-cal">{week.map((day) => {
+              /* Date tile parts come from the day key (YYYY-MM-DD) read at noon UTC, so they never shift a day. */
+              const date = new Date(`${day.day}T12:00:00Z`);
+              const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(date);
+              return (
+                <li key={day.day} className={day.label === "Today" ? "dash-cal-day dash-cal-today" : "dash-cal-day"} aria-labelledby={`dash-cal-${day.day}`}>
+                  <div className="dash-cal-date" aria-hidden="true">
+                    <span>{part({ weekday: "short" })}</span><strong>{part({ day: "numeric" })}</strong><span>{part({ month: "short" })}</span>
+                  </div>
+                  <div className="dash-cal-events">
+                    <h3 id={`dash-cal-${day.day}`} className="visually-hidden">{day.label === "Today" ? `Today, ${part({ weekday: "long", month: "long", day: "numeric" })}` : day.label}</h3>
+                    {day.events.length ? <ul>
+                      {day.events.map((event, index) => (
+                        <li key={`${event.title}-${index}`} className={event.kind === "task" ? "dash-cal-event dash-cal-task" : "dash-cal-event"}>
+                          <span className="dash-cal-time">{event.time}</span>
+                          <ItemTitle title={event.title} url={event.url} />
+                          <span className="dash-meta">
+                            <Hint className={event.kind === "task" ? "dash-tag dash-tag-task" : "dash-tag dash-tag-event"} text={event.kind === "task" ? `Notion task from ${event.calendar}` : `Event on the ${event.calendar || "work"} calendar`}>{event.category}</Hint>
+                            {event.status ? <Hint className={`dash-tag dash-status-${statusTone(event.status)}`} text={`Notion status: ${event.status}`}>{event.status}</Hint> : null}
+                          </span>
                         </li>
                       ))}
-                    </ul>
+                    </ul> : <p className="dash-muted dash-cal-free">Nothing scheduled</p>}
                   </div>
-                ))}
-              </details>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-
-      <div className={fitHeight ? "ws-grid ws-grid-aside dash-layout dash-fit" : "ws-grid ws-grid-aside dash-layout"} ref={layoutRef}
-        style={fitHeight ? ({ "--dash-fit-h": `${fitHeight}px` } as CSSProperties) : undefined}>
-        {/* In one-screen mode each column scrolls on its own, so both take keyboard focus and a name. */}
-        <div className="dash-grid ws-pane" role="region" aria-label="Main panels" tabIndex={0}>
+                </li>
+              );
+            })}</ol></CappedList> : <p className="dash-empty">{calendar.error ? "No calendar data." : "Upcoming events appear after the next calendar refresh."}</p>}
+          </Panel>
           {/* Goals (#300): every In progress goal from "GemsForge Goals", with milestone or checklist progress. */}
           <Panel id="dash-goals" title="Goals" summaryHint="Goals on the Notion goals board whose Status is In progress; stalled means no edit for 14 days." summary={summaryFor(goals, countText(num(field(goals.value, "activeCount")), "in progress") + (stalled ? ` · ${stalled} stalled` : ""))} summaryTone={goals.error || stalled ? "warn" : undefined}
             part={goals} name="The Notion goals board" source={{ href: safeUrl(field(goals.value, "sourceUrl")), label: "Open the goals board" }}>
@@ -577,135 +834,11 @@ export function OwnerDashboard() {
               </p>
             ) : null}
           </Panel>
+        </div>
+      </KitSection>
 
-          {/* Next up (#300): a Monday-to-Sunday calendar week with Previous and Next, a date tile per day, then its events (start and end times) and the tasks due. */}
-          <Panel id="dash-calendar" title="Next up" summaryHint="Calendar events and Notion tasks due in the week shown." summary={summaryFor(calendar, `${weekCount} this week`)} summaryTone={calendar.error || tasks.error ? "warn" : undefined}
-            part={calendar} name="Calendar" source={{ href: safeUrl(field(calendar.value, "sourceUrl")), label: "Open calendar" }}>
-            <div className="dash-week-nav">
-              <button type="button" className="dash-week-button" disabled={weekOffset <= -CALENDAR_WEEKS_AROUND} onClick={() => setWeekOffset(weekOffset - 1)} aria-label="Previous week">‹ Prev</button>
-              <p className="dash-week-label" aria-live="polite">{weekOffset === 0 ? "This week" : weekOffset < 0 ? "Last week" : "Next week"} · {shownWeek.label}</p>
-              <button type="button" className="dash-week-button" disabled={weekOffset >= CALENDAR_WEEKS_AROUND} onClick={() => setWeekOffset(weekOffset + 1)} aria-label="Next week">Next ›</button>
-            </div>
-            {Array.isArray(field(calendar.value, "week")) || weekCount ? <CappedList max={2} label="Next up, scrollable"><ol className="dash-cal">{week.map((day) => {
-              /* Date tile parts come from the day key (YYYY-MM-DD) read at noon UTC, so they never shift a day. */
-              const date = new Date(`${day.day}T12:00:00Z`);
-              const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(date);
-              return (
-                <li key={day.day} className={day.label === "Today" ? "dash-cal-day dash-cal-today" : "dash-cal-day"} aria-labelledby={`dash-cal-${day.day}`}>
-                  <div className="dash-cal-date" aria-hidden="true">
-                    <span>{part({ weekday: "short" })}</span><strong>{part({ day: "numeric" })}</strong><span>{part({ month: "short" })}</span>
-                  </div>
-                  <div className="dash-cal-events">
-                    <h3 id={`dash-cal-${day.day}`} className="visually-hidden">{day.label === "Today" ? `Today, ${part({ weekday: "long", month: "long", day: "numeric" })}` : day.label}</h3>
-                    {day.events.length ? <ul>
-                      {day.events.map((event, index) => (
-                        <li key={`${event.title}-${index}`} className={event.kind === "task" ? "dash-cal-event dash-cal-task" : "dash-cal-event"}>
-                          <span className="dash-cal-time">{event.time}</span>
-                          <ItemTitle title={event.title} url={event.url} />
-                          <span className="dash-meta">
-                            <Hint className={event.kind === "task" ? "dash-tag dash-tag-task" : "dash-tag dash-tag-event"} text={event.kind === "task" ? `Notion task from ${event.calendar}` : `Event on the ${event.calendar || "work"} calendar`}>{event.category}</Hint>
-                            {event.status ? <Hint className={`dash-tag dash-status-${statusTone(event.status)}`} text={`Notion status: ${event.status}`}>{event.status}</Hint> : null}
-                          </span>
-                        </li>
-                      ))}
-                    </ul> : <p className="dash-muted dash-cal-free">Nothing scheduled</p>}
-                  </div>
-                </li>
-              );
-            })}</ol></CappedList> : <p className="dash-empty">{calendar.error ? "No calendar data." : "Upcoming events appear after the next calendar refresh."}</p>}
-          </Panel>
-
-          {/* Hosted projects (#300): every Worker and Pages project on the Cloudflare accounts. */}
-          <Panel id="dash-hosted" title="Hosted projects" wide summaryHint="Cloudflare Workers and Pages projects, plus mapped sites hosted elsewhere." summary={summaryFor(hosted, `${hostedRows.length} hosted`)} summaryTone={hosted.error || list(field(hosted.value, "accountErrors")).length || hostedRows.some((row) => row.up === false) ? "warn" : undefined}
-            part={hosted} name="Cloudflare" source={{ href: safeUrl(field(hosted.value, "sourceUrl")), label: "Open Cloudflare" }}>
-            {/* One account the token cannot read (#343) is named here; the other accounts' projects still list below. */}
-            {list(field(hosted.value, "accountErrors")).map((row) => (
-              <p key={str(row.label)} className="dash-note dash-note-stale">{hostedAccountNote(str(row.label), str(row.error))}</p>
-            ))}
-            <div className="dash-table-wrap">
-              <table className="dash-table">
-                <caption className="visually-hidden">Hosted projects</caption>
-                <thead><tr><th scope="col">Project</th><th scope="col">Host</th><th scope="col">Last deploy</th><th scope="col">Errors 24 h</th><th scope="col">Status</th></tr></thead>
-                <tbody>
-                  {hostedRows.length ? hostedRows.map((row) => {
-                    const url = safeUrl(row.url);
-                    const errors = num(row.errors);
-                    return (
-                      <tr key={`${str(row.platform)}-${str(row.name)}`}>
-                        <th scope="row">{url ? <a href={url} target="_blank" rel="noopener noreferrer">{str(row.name)}</a> : str(row.name)}</th>
-                        <td><HostCell host={str(row.host)} platform={str(row.platform)} kind={str(row.kind)} /></td>
-                        <td>{toDate(row.deployedAt) ? dateText(row.deployedAt) : "—"}</td>
-                        <td>{errors === null ? "—" : errors}</td>
-                        <td>{row.up === true ? "Up" : row.up === false ? <span className="dash-chip dash-chip-bad">Down</span> : "Not checked"}</td>
-                      </tr>
-                    );
-                  }) : <tr><td colSpan={5} className="dash-empty">{hosted.error ? "No hosting data." : "No hosted projects found."}</td></tr>}
-                </tbody>
-              </table>
-            </div>
-          </Panel>
-
-          <Panel id="dash-projects" title="Projects in motion" summaryHint="Notion projects whose Status is In progress." summary={summaryFor(projects, countText(num(field(projects.value, "activeCount")), "active"))} summaryTone={projects.error ? "warn" : undefined}
-            part={projects} name="The Notion project list" source={{ href: safeUrl(field(projects.value, "sourceUrl")), label: "Open Notion projects" }}>
-            <ul className="dash-list">
-              {active.length ? active.map((project, index) => {
-                const repository = str(project.repository);
-                const delivery = str(project.deliveryStatus);
-                const stages = field(project, "stages");
-                const openPulls = num(project.openPulls);
-                const pullsUrl = safeUrl(`${str(project.githubUrl)}/pulls`);
-                const stageList = stages && typeof stages === "object" ? Object.entries(stages as Record<string, unknown>).filter(([, count]) => num(count) !== null) : [];
-                return (
-                  <li key={str(project.id) || index}>
-                    <ItemTitle title={str(project.name)} url={safeUrl(project.url)} />
-                    <span className="dash-meta">
-                      <span className="dash-chip">{str(project.status) || "In progress"}</span>
-                      <span>{repository ? repository + (delivery ? ` · ${delivery}` : "") : "No repository mapped"}</span>
-                      {/* Open pull requests (#269); nothing is shown when the repository was not read. */}
-                      {openPulls !== null && pullsUrl ? <a href={pullsUrl} target="_blank" rel="noopener noreferrer">{openPulls >= 100 ? "100+" : openPulls} open pull request{openPulls === 1 ? "" : "s"}<span className="visually-hidden"> for {str(project.name)} (opens in a new tab)</span></a> : null}
-                    </span>
-                    {stageList.length ? <span className="dash-stages">{stageList.map(([name, count]) => <span key={name} className="dash-stage">{name} · {num(count)}</span>)}</span> : null}
-                  </li>
-                );
-              }) : <li className="dash-empty">No active projects in the current snapshot.</li>}
-            </ul>
-          </Panel>
-
-          {/* Hours per project (#300): this week and 30 days, from the Time Log Sheet or estimated from commits. It sits right above
-              Recent progress and follows its project filter, so hours and the activity grid read together. */}
-          <Panel id="dash-devtime" title="Hours per project" summaryHint="Hours this week (from Monday) from the Time Log Blocks tab, or estimated from commits when no Time Log is set." summary={summaryFor(devtime, num(field(devtime.value, "weekTotal")) === null ? "Hours unavailable" : `${num(field(devtime.value, "weekTotal"))} h this week`)} summaryTone={devtime.error ? "warn" : undefined}
-            part={devtime} name="Hours per project" source={{ href: safeUrl(field(devtime.value, "sourceUrl")), label: "Open where these hours come from" }}>
-            {str(field(devtime.value, "source")) ? <p className="dash-muted">From {str(field(devtime.value, "source"))} · 30 days: {num(field(devtime.value, "monthTotal")) ?? "—"} h</p> : null}
-            {/* Estimated hours (#343): say how to switch to the real Time Log, so an estimate never looks like the log. */}
-            {/commit/i.test(str(field(devtime.value, "source"))) ? <p className="dash-muted">These are estimates. To use your Time Log, add a TimeLogSheetId row to the Settings tab of the dashboard Sheet.</p> : null}
-            {current ? <p className="dash-muted">Recent progress is filtered to {current}{devRows.some((row) => str(row.name).toLowerCase() === current.toLowerCase()) ? "; its row is highlighted." : "; it has no hours logged."}</p> : null}
-            {/* 8-week chart (#298): weekly totals, oldest first. Bars are decoration; each week's hours are in its text (visually hidden but the first and last labels). */}
-            {devWeeks.length ? (
-              <>
-                <h3 id="dash-devtime-weeks-heading" className="dash-hours-subhead">Total hours per week · last {devWeeks.length} weeks</h3>
-                <ul className="dash-hours-cols" aria-labelledby="dash-devtime-weeks-heading">
-                  {devWeeks.map((row, index) => (
-                    // Hover or focus shows the week's hours in a tooltip (owner, 11 Dec 2026); screen readers get the same text below.
-                    <li key={row.week} tabIndex={0}>
-                      <span className="dash-hours-tip" aria-hidden="true">Week of {dateText(row.week)}: {row.hours} h</span>
-                      <span className="dash-hours-col" aria-hidden="true"><span style={{ height: `${devPeak ? Math.max(row.hours ? 4 : 0, Math.round((row.hours / devPeak) * 100)) : 0}%` }} /></span>
-                      <span className={index === 0 || index === devWeeks.length - 1 ? "dash-hours-label" : "dash-hours-label visually-hidden"}>{index === devWeeks.length - 1 ? `This week · ${row.hours} h` : dateText(row.week)}</span>
-                      <span className="visually-hidden">: {row.hours} hours</span>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : null}
-            <table className="dash-table">
-              <caption className="visually-hidden">Hours per project</caption>
-              <thead><tr><th scope="col">Project</th><th scope="col">This week</th><th scope="col">30 days</th></tr></thead>
-              <tbody>
-                {devRows.length ? devRows.map((row) => <tr key={str(row.name)} className={current && str(row.name).toLowerCase() === current.toLowerCase() ? "dash-row-current" : undefined} aria-current={current && str(row.name).toLowerCase() === current.toLowerCase() ? "true" : undefined}><th scope="row">{str(row.name)}</th><td>{num(row.week) ?? "—"} h</td><td>{num(row.month) ?? "—"} h</td></tr>)
-                  : <tr><td colSpan={3} className="dash-empty">{devtime.error ? "No dev time data." : "No time logged in 30 days."}</td></tr>}
-              </tbody>
-            </table>
-          </Panel>
-
+      <KitSection icon="recent" title="Recent progress" sub="Merged work and finished tasks, with the 13-week activity board. Hours sit beside it.">
+        <div className="dash-sec-grid dash-sec-grid-2">
           {/* Recent progress takes one column beside Projects in motion and Hours per project, spanning both their rows; full width only on phones. */}
           <Panel id="dash-recent" title="Recent progress" summaryHint="Merged pull requests, completed tasks, milestones and highlights in the last 14 days." summary={summaryFor(activity, `${recentCount} recent ${recentCount === 1 ? "item" : "items"}`)} summaryTone={activity.error || partial ? "warn" : undefined}
             part={activity} name="Activity">
@@ -742,7 +875,7 @@ export function OwnerDashboard() {
                   <span className="dash-meta">
                     {row.project !== "Other" ? <span className="dash-chip">{row.project}</span> : null}
                     <span className="dash-chip dash-chip-quiet">{row.category}</span>
-                    <span>{dateText(row.at)}</span>
+                    <span className="dash-time">{dateText(row.at)}</span>
                   </span>
                 </li>
               )) : <li className="dash-empty">No highlights in the last 14 days.</li>}
@@ -751,72 +884,45 @@ export function OwnerDashboard() {
               <button type="button" className="dash-filter" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? "Show fewer" : `Show all ${filtered.length}`}</button>
             ) : null}
           </Panel>
+          {/* Hours per project (#300): this week and 30 days, from the Time Log Sheet or estimated from commits. It sits right above
+              Recent progress and follows its project filter, so hours and the activity grid read together. */}
+          <Panel id="dash-devtime" title="Hours per project" summaryHint="Hours this week (from Monday) from the Time Log Blocks tab, or estimated from commits when no Time Log is set." summary={summaryFor(devtime, num(field(devtime.value, "weekTotal")) === null ? "Hours unavailable" : `${num(field(devtime.value, "weekTotal"))} h this week`)} summaryTone={devtime.error ? "warn" : undefined}
+            part={devtime} name="Hours per project" source={{ href: safeUrl(field(devtime.value, "sourceUrl")), label: "Open where these hours come from" }}>
+            {str(field(devtime.value, "source")) ? <p className="dash-muted">From {str(field(devtime.value, "source"))} · 30 days: {num(field(devtime.value, "monthTotal")) ?? "—"} h</p> : null}
+            {/* Estimated hours (#343): say how to switch to the real Time Log, so an estimate never looks like the log. */}
+            {/commit/i.test(str(field(devtime.value, "source"))) ? <p className="dash-muted">These are estimates. To use your Time Log, add a TimeLogSheetId row to the Settings tab of the dashboard Sheet.</p> : null}
+            {current ? <p className="dash-muted">Recent progress is filtered to {current}{devRows.some((row) => str(row.name).toLowerCase() === current.toLowerCase()) ? "; its row is highlighted." : "; it has no hours logged."}</p> : null}
+            {/* 8-week chart (#298): weekly totals, oldest first. Bars are decoration; each week's hours are in its text (visually hidden but the first and last labels). */}
+            {devWeeks.length ? (
+              <>
+                <h3 id="dash-devtime-weeks-heading" className="dash-hours-subhead">Total hours per week · last {devWeeks.length} weeks</h3>
+                <ul className="dash-hours-cols" aria-labelledby="dash-devtime-weeks-heading">
+                  {devWeeks.map((row, index) => (
+                    // Hover or focus shows the week's hours in a tooltip (owner, 11 Dec 2026); screen readers get the same text below.
+                    <li key={row.week} tabIndex={0}>
+                      <span className="dash-hours-tip" aria-hidden="true">Week of {dateText(row.week)}: {row.hours} h</span>
+                      <span className="dash-hours-col" aria-hidden="true"><span style={{ height: `${devPeak ? Math.max(row.hours ? 4 : 0, Math.round((row.hours / devPeak) * 100)) : 0}%` }} /></span>
+                      <span className={index === 0 || index === devWeeks.length - 1 ? "dash-hours-label" : "dash-hours-label visually-hidden"}>{index === devWeeks.length - 1 ? `This week · ${row.hours} h` : dateText(row.week)}</span>
+                      <span className="visually-hidden">: {row.hours} hours</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            <table className="dash-table">
+              <caption className="visually-hidden">Hours per project</caption>
+              <thead><tr><th scope="col">Project</th><th scope="col">This week</th><th scope="col">30 days</th></tr></thead>
+              <tbody>
+                {devRows.length ? devRows.map((row) => <tr key={str(row.name)} className={current && str(row.name).toLowerCase() === current.toLowerCase() ? "dash-row-current" : undefined} aria-current={current && str(row.name).toLowerCase() === current.toLowerCase() ? "true" : undefined}><th scope="row">{str(row.name)}</th><td>{num(row.week) ?? "—"} h</td><td>{num(row.month) ?? "—"} h</td></tr>)
+                  : <tr><td colSpan={3} className="dash-empty">{devtime.error ? "No dev time data." : "No time logged in 30 days."}</td></tr>}
+              </tbody>
+            </table>
+          </Panel>
         </div>
-        {/* Status of the running sites and the work folders: reference panels beside the main lists. */}
-        <div className="dash-aside" role="region" aria-label="Side panels" tabIndex={0}>
-          <DeviceSyncPanel part={devicesData ?? { value: null, updatedAt: null, error: "Not set up" }} timeLog={section(snapshot, "timeLog")} now={now} />
-          {/* Leads (#269): open Messenger conversations, read live with every load. */}
-          <Panel id="dash-leads" title="Leads" summaryHint="Open Messenger conversations, read live from the inquiries database." summary={summaryFor(leads, leadsSummary(leads))} summaryTone={leads.error ? "warn" : num(field(leads.value, "newCount")) ? "warn" : undefined}
-            part={leads} name="Messenger" source={{ href: MESSENGER_URL, label: "open the Messenger", sameTab: true }}>
-            {waitingSince ? <p className="dash-muted">Oldest unanswered message: {dateText(field(leads.value, "waitingSince"))}</p> : null}
-            <ul className="dash-list">
-              {leadRows.length ? leadRows.map((row, index) => (
-                <li key={`${str(row.at)}-${index}`}>
-                  <span className="dash-item-title">{str(row.name) || "Unknown sender"}</span>
-                  <span className="dash-meta">
-                    <span className={str(row.status) === "New" ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-quiet"}>{str(row.status)}</span>
-                    {str(row.topic) ? <span>{str(row.topic)}</span> : null}
-                    <span>{dateText(row.at)}</span>
-                  </span>
-                </li>
-              )) : <li className="dash-empty">{leads.error ? "No lead data." : "No conversations are waiting on you."}</li>}
-            </ul>
-          </Panel>
+      </KitSection>
 
-          {/* Recaps (#300): the latest sent "Recap" email per project or client. */}
-          <Panel id="dash-recaps" title="Recaps" summaryHint="Projects with a sent email whose subject contains Recap; the latest per project." summary={summaryFor(recaps, `${recapRows.length} ${recapRows.length === 1 ? "project" : "projects"}`)} summaryTone={recaps.error ? "warn" : undefined}
-            part={recaps} name="Gmail" source={{ href: safeUrl(field(recaps.value, "sourceUrl")), label: "Open sent mail" }}>
-            <ul className="dash-list">
-              {recapRows.length ? recapRows.map((row, index) => {
-                const days = num(row.daysSince);
-                return (
-                  <li key={`${str(row.project)}-${index}`}>
-                    <span className="dash-item-title">{str(row.project)}</span>
-                    <span className="dash-meta">
-                      <span className={days !== null && days >= 14 ? "dash-chip dash-chip-warn" : "dash-chip"}>{days === null ? "—" : days === 0 ? "Today" : `${days} day${days === 1 ? "" : "s"} ago`}</span>
-                      <span>{dateText(row.sentAt)}</span>
-                    </span>
-                    <span className="dash-muted">{str(row.summary)}</span>
-                  </li>
-                );
-              }) : <li className="dash-empty">{recaps.error ? "No recap data." : "No recaps in the last 100 sent emails."}</li>}
-            </ul>
-          </Panel>
-
-          <Panel id="dash-drive" title="Recent Drive files" summaryHint="Files you edited most recently in the watched Drive folders." summary={summaryFor(drive, `${list(field(drive.value, "files")).length} recent`)} summaryTone={drive.error ? "warn" : undefined}
-            part={drive} name="Drive" source={{ href: safeUrl(field(drive.value, "sourceUrl")), label: "Open Drive" }}>
-            <ul className="dash-files">
-              {list(field(drive.value, "files")).length ? list(field(drive.value, "files")).map((item, index) => (
-                <li key={`${str(item.name)}-${index}`}>
-                  {safeUrl(item.url) ? <a href={safeUrl(item.url)!} target="_blank" rel="noopener noreferrer">{str(item.name) || "Untitled"}</a> : <span>{str(item.name) || "Untitled"}</span>}
-                  {toDate(item.editedAt) ? <span className="dash-muted"> · {dateText(item.editedAt)}</span> : null}
-                </li>
-              )) : <li className="dash-empty">{drive.error ? "No data." : "No files edited recently."}</li>}
-            </ul>
-          </Panel>
-
-          <Panel id="dash-notion-pages" title="Recent Notion pages" summaryHint="Notion pages you edited most recently." summary={summaryFor(notionPages, `${list(field(notionPages.value, "pages")).length} recent`)} summaryTone={notionPages.error ? "warn" : undefined}
-            part={notionPages} name="Notion" source={{ href: safeUrl(field(notionPages.value, "sourceUrl")), label: "Open Notion" }}>
-            <ul className="dash-files">
-              {list(field(notionPages.value, "pages")).length ? list(field(notionPages.value, "pages")).map((item, index) => (
-                <li key={`${str(item.title)}-${index}`}>
-                  {safeUrl(item.url) ? <a href={safeUrl(item.url)!} target="_blank" rel="noopener noreferrer">{str(item.title) || "Untitled"}</a> : <span>{str(item.title) || "Untitled"}</span>}
-                  {toDate(item.editedAt) ? <span className="dash-muted"> · {dateText(item.editedAt)}</span> : null}
-                </li>
-              )) : <li className="dash-empty">{notionPages.error ? "No data." : "No pages edited recently."}</li>}
-            </ul>
-          </Panel>
-
+      <KitSection icon="sites" title="Sites and hosting" sub="Whether your sites answer, and where each project is hosted.">
+        <div className="dash-sec-grid">
           <Panel id="dash-sites" title="Site health" summaryTone={down ? "bad" : cloud.error || workerErrors ? "warn" : undefined}
             summary={summaryFor(cloud, down ? `${down} down` : workerErrors ? `${workerErrors} Worker error${workerErrors === 1 ? "" : "s"}` : siteHealthSummary(cloud))}
             part={cloud} name="Cloudflare" source={{ href: safeUrl(field(cloud.value, "sourceUrl")), label: "Open Cloudflare" }}>
@@ -840,8 +946,10 @@ export function OwnerDashboard() {
             {sites.length ? <SiteCarousel slides={sites.map((site, index) => {
                 const errors = num(site.errors);
                 const http = num(site.httpStatus);
-                const health = site.up === true ? { text: `Up${http ? ` · ${http}` : ""}`, tone: "" } : site.up === false ? { text: `Down${http ? ` · ${http}` : ""}`, tone: "dash-chip-bad" } : { text: "Not checked", tone: "dash-chip-quiet" };
-                const deployed = toDate(site.deployedAt) ? `Deployed ${dateText(site.deployedAt)}` : str(site.worker) ? "" : "Not on Workers";
+                const health = site.up === true ? { text: `Up${http ? ` · ${http}` : ""}`, tone: "dash-chip-ok" } : site.up === false ? { text: `Down${http ? ` · ${http}` : ""}`, tone: "dash-chip-bad" } : { text: "Not checked", tone: "dash-chip-quiet" };
+                // The deploy date shows as its own time badge (#370); "Not on Workers" stays in the facts line.
+                const deployedOn = toDate(site.deployedAt) ? `Deployed ${dateText(site.deployedAt)}` : "";
+                const deployed = deployedOn ? "" : str(site.worker) ? "" : "Not on Workers";
                 // Without an error count, a Worker site keeps its monitoring note (for example "Cloudflare account mapping needed") so a setup gap stays visible.
                 const monitoring = str(site.monitoring);
                 const noCount = monitoring && monitoring !== "Worker analytics" ? monitoring : "Errors unavailable";
@@ -857,12 +965,105 @@ export function OwnerDashboard() {
                         <span className={`dash-chip ${health.tone}`}>{health.text}</span>
                       </span>
                       {facts ? <span className="dash-muted">{facts}</span> : null}
+                      {deployedOn ? <span className="dash-time">{deployedOn}</span> : null}
                     </li>
                   ),
                 };
               })} /> : <ul className="dash-list"><li className="dash-empty">No production sites mapped.</li></ul>}
           </Panel>
+          {/* Hosted projects (#300): every Worker and Pages project on the Cloudflare accounts. */}
+          <Panel id="dash-hosted" title="Hosted projects" wide summaryHint="Cloudflare Workers and Pages projects, plus mapped sites hosted elsewhere." summary={summaryFor(hosted, `${hostedRows.length} hosted`)} summaryTone={hosted.error || list(field(hosted.value, "accountErrors")).length || hostedRows.some((row) => row.up === false) ? "warn" : undefined}
+            part={hosted} name="Cloudflare" source={{ href: safeUrl(field(hosted.value, "sourceUrl")), label: "Open Cloudflare" }}>
+            {/* One account the token cannot read (#343) is named here; the other accounts' projects still list below. */}
+            {list(field(hosted.value, "accountErrors")).map((row) => (
+              <p key={str(row.label)} className="dash-note dash-note-stale">{hostedAccountNote(str(row.label), str(row.error))}</p>
+            ))}
+            <div className="dash-table-wrap">
+              <table className="dash-table">
+                <caption className="visually-hidden">Hosted projects</caption>
+                <thead><tr><th scope="col">Project</th><th scope="col">Host</th><th scope="col">Last deploy</th><th scope="col">Errors 24 h</th><th scope="col">Status</th></tr></thead>
+                <tbody>
+                  {hostedRows.length ? hostedRows.map((row) => {
+                    const url = safeUrl(row.url);
+                    const errors = num(row.errors);
+                    return (
+                      <tr key={`${str(row.platform)}-${str(row.name)}`}>
+                        <th scope="row">{url ? <a href={url} target="_blank" rel="noopener noreferrer">{str(row.name)}</a> : str(row.name)}</th>
+                        <td><HostCell host={str(row.host)} platform={str(row.platform)} kind={str(row.kind)} /></td>
+                        <td>{toDate(row.deployedAt) ? <span className="dash-time">{dateText(row.deployedAt)}</span> : "—"}</td>
+                        <td>{errors === null ? "—" : errors}</td>
+                        <td>{row.up === true ? "Up" : row.up === false ? <span className="dash-chip dash-chip-bad">Down</span> : "Not checked"}</td>
+                      </tr>
+                    );
+                  }) : <tr><td colSpan={5} className="dash-empty">{hosted.error ? "No hosting data." : "No hosted projects found."}</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+        </div>
+      </KitSection>
 
+      <KitSection icon="leads" title="Messages and files" sub="Leads, recaps and the files you touched most recently.">
+        <div className="dash-sec-grid dash-sec-grid-3">
+          <DeviceSyncPanel part={devicesData ?? { value: null, updatedAt: null, error: "Not set up" }} timeLog={section(snapshot, "timeLog")} now={now} />
+          {/* Leads (#269): open Messenger conversations, read live with every load. */}
+          <Panel id="dash-leads" title="Leads" summaryHint="Open Messenger conversations, read live from the inquiries database." summary={summaryFor(leads, leadsSummary(leads))} summaryTone={leads.error ? "warn" : num(field(leads.value, "newCount")) ? "warn" : undefined}
+            part={leads} name="Messenger" source={{ href: MESSENGER_URL, label: "open the Messenger", sameTab: true }}>
+            {waitingSince ? <p className="dash-muted">Oldest unanswered message: {dateText(field(leads.value, "waitingSince"))}</p> : null}
+            <ul className="dash-list">
+              {leadRows.length ? leadRows.map((row, index) => (
+                <li key={`${str(row.at)}-${index}`}>
+                  <span className="dash-item-title">{str(row.name) || "Unknown sender"}</span>
+                  <span className="dash-meta">
+                    <span className={str(row.status) === "New" ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-quiet"}>{str(row.status)}</span>
+                    {str(row.topic) ? <span>{str(row.topic)}</span> : null}
+                    <span className="dash-time">{dateText(row.at)}</span>
+                  </span>
+                </li>
+              )) : <li className="dash-empty">{leads.error ? "No lead data." : "No conversations are waiting on you."}</li>}
+            </ul>
+          </Panel>
+          {/* Recaps (#300): the latest sent "Recap" email per project or client. */}
+          <Panel id="dash-recaps" title="Recaps" summaryHint="Projects with a sent email whose subject contains Recap; the latest per project." summary={summaryFor(recaps, `${recapRows.length} ${recapRows.length === 1 ? "project" : "projects"}`)} summaryTone={recaps.error ? "warn" : undefined}
+            part={recaps} name="Gmail" source={{ href: safeUrl(field(recaps.value, "sourceUrl")), label: "Open sent mail" }}>
+            <ul className="dash-list">
+              {recapRows.length ? recapRows.map((row, index) => {
+                const days = num(row.daysSince);
+                return (
+                  <li key={`${str(row.project)}-${index}`}>
+                    <span className="dash-item-title">{str(row.project)}</span>
+                    <span className="dash-meta">
+                      <span className={days !== null && days >= 14 ? "dash-chip dash-chip-warn" : "dash-chip"}>{days === null ? "—" : days === 0 ? "Today" : `${days} day${days === 1 ? "" : "s"} ago`}</span>
+                      <span className="dash-time">{dateText(row.sentAt)}</span>
+                    </span>
+                    <span className="dash-muted">{str(row.summary)}</span>
+                  </li>
+                );
+              }) : <li className="dash-empty">{recaps.error ? "No recap data." : "No recaps in the last 100 sent emails."}</li>}
+            </ul>
+          </Panel>
+          <Panel id="dash-drive" title="Recent Drive files" summaryHint="Files you edited most recently in the watched Drive folders." summary={summaryFor(drive, `${list(field(drive.value, "files")).length} recent`)} summaryTone={drive.error ? "warn" : undefined}
+            part={drive} name="Drive" source={{ href: safeUrl(field(drive.value, "sourceUrl")), label: "Open Drive" }}>
+            <ul className="dash-files">
+              {list(field(drive.value, "files")).length ? list(field(drive.value, "files")).map((item, index) => (
+                <li key={`${str(item.name)}-${index}`}>
+                  {safeUrl(item.url) ? <a href={safeUrl(item.url)!} target="_blank" rel="noopener noreferrer">{str(item.name) || "Untitled"}</a> : <span>{str(item.name) || "Untitled"}</span>}
+                  {toDate(item.editedAt) ? <span className="dash-muted"> · {dateText(item.editedAt)}</span> : null}
+                </li>
+              )) : <li className="dash-empty">{drive.error ? "No data." : "No files edited recently."}</li>}
+            </ul>
+          </Panel>
+          <Panel id="dash-notion-pages" title="Recent Notion pages" summaryHint="Notion pages you edited most recently." summary={summaryFor(notionPages, `${list(field(notionPages.value, "pages")).length} recent`)} summaryTone={notionPages.error ? "warn" : undefined}
+            part={notionPages} name="Notion" source={{ href: safeUrl(field(notionPages.value, "sourceUrl")), label: "Open Notion" }}>
+            <ul className="dash-files">
+              {list(field(notionPages.value, "pages")).length ? list(field(notionPages.value, "pages")).map((item, index) => (
+                <li key={`${str(item.title)}-${index}`}>
+                  {safeUrl(item.url) ? <a href={safeUrl(item.url)!} target="_blank" rel="noopener noreferrer">{str(item.title) || "Untitled"}</a> : <span>{str(item.title) || "Untitled"}</span>}
+                  {toDate(item.editedAt) ? <span className="dash-muted"> · {dateText(item.editedAt)}</span> : null}
+                </li>
+              )) : <li className="dash-empty">{notionPages.error ? "No data." : "No pages edited recently."}</li>}
+            </ul>
+          </Panel>
           <Panel id="dash-folders" title="Work folders" summaryHint="Enabled rows on the DriveFolders tab." summary={summaryFor(documents, `${folders.length} ${folders.length === 1 ? "folder" : "folders"}`)} summaryTone={documents.error ? "warn" : undefined}
             part={documents} name="Drive" source={{ href: safeUrl(field(documents.value, "sourceUrl")), label: "Open Drive" }}>
             <ul className="dash-list dash-folders">
@@ -890,7 +1091,136 @@ export function OwnerDashboard() {
             </ul>
           </Panel>
         </div>
-      </div>
+      </KitSection>
     </div>
   );
+}
+
+/** Bookmarkable project navigation uses real links and browser history; the current page is indicated in text and to screen readers. */
+function DashboardProjectNav({ active }: { active?: string }) {
+  return <nav className="dash-project-nav" aria-label="Dashboard views">
+    <a href={projectDashboardHref()} aria-current={!active ? "page" : undefined}>Overview</a>
+    {PROJECT_DASHBOARDS.map((project) => <a key={project.slug} href={projectDashboardHref(project.slug)} aria-current={active === project.slug ? "page" : undefined}><ProjectLogoMark name={project.name} size={18} />{project.name}</a>)}
+  </nav>;
+}
+
+type SavedProjectDelivery = ProjectDelivery & { merges?: { repo: string; at: string; url: string; title: string }[]; partialMerges?: string[] };
+
+/** Only accepts the Worker-owned section; older snapshots keep Overview working and show unavailable metrics on the new tabs. */
+function projectDelivery(snapshot: DashboardSnapshot | null): SavedProjectDelivery | null {
+  const raw = section(snapshot, "projectDelivery").value;
+  return field(raw, "repos") && field(raw, "errors") ? raw as SavedProjectDelivery : null;
+}
+
+/** A single list renderer keeps project sections consistent and uses the existing linked item pattern. */
+function ProjectItems({ rows, empty }: { rows: { title: string; url: string; note?: string }[]; empty: string }) {
+  return rows.length ? <ul className="dash-files">{rows.slice(0, 12).map((row) =>
+    <li key={row.url}><ItemTitle title={row.title} url={safeUrl(row.url)} />{row.note ? <span className="dash-muted"> · {row.note}</span> : null}</li>)}</ul>
+    : <p className="dash-muted">{empty}</p>;
+}
+
+/** Every project uses this layout, with optional panels selected by the project configuration. */
+function ProjectDashboard({ project, snapshot, now }: { project: ProjectDashboardConfig; snapshot: DashboardSnapshot | null; now: Date }) {
+  const saved = projectDelivery(snapshot);
+  const part = section(snapshot, "projectDelivery");
+  const repoRows = project.githubRepos.flatMap((repo) => saved?.repos[repo] ? [saved.repos[repo]] : []);
+  const stale = project.githubRepos.some((repo) => Boolean(saved?.errors[repo])) || !saved;
+  const pulled = repoRows.length === project.githubRepos.length && repoRows.every((repo) => repo.openPulls === repo.pulls.length);
+  const issueListsComplete = repoRows.length === project.githubRepos.length && repoRows.every((repo) => repo.openIssues === repo.issues.length);
+  const releases = ownerReleaseActions(project, saved);
+  const issues = repoRows.flatMap((repo) => repo.issues);
+  const activeLabels = new Set(["in progress", "in review", "ready for pr", "changes requested", "qa"]);
+  const started = issues.filter((issue) => issue.labels.some((label) => activeLabels.has(label)));
+  const staleStories = issues.filter((issue) => now.getTime() - Date.parse(issue.at) >= 14 * 86_400_000);
+  const future = issues.filter((issue) => issue.labels.includes("future") || issue.labels.includes("backlog"));
+  const days = Array.from({ length: 7 }, (_, i) => dayKey(new Date(now.getTime() - (6 - i) * 86_400_000)));
+  const merges = (saved?.merges ?? []).filter((row) => project.githubRepos.includes(row.repo) && days.includes(dayKey(new Date(row.at))));
+  const mergeKnown = Boolean(saved?.merges) && project.githubRepos.every((repo) => Boolean(saved?.repos[repo]) && !saved?.partialMerges?.includes(repo));
+  const recent = merges.filter((row) => now.getTime() - Date.parse(row.at) <= 2 * 86_400_000);
+  const mergeRows = project.githubRepos.map((repo) => ({ repo, values: days.map((day) => merges.filter((row) => row.repo === repo && dayKey(new Date(row.at)) === day).length) }));
+  const peak = Math.max(1, ...mergeRows.flatMap((row) => row.values));
+  const goals = section(snapshot, "goals"), hours = section(snapshot, "devtime"), hosting = section(snapshot, "cloudflare"), recaps = section(snapshot, "recaps"), tasks = section(snapshot, "tasks");
+  const normalizePage = (value: string) => value.replace(/-/g, "").toLowerCase();
+  const go = project.notionGoalPage ? list(field(goals.value, "goals")).find((row) => normalizePage(str(row.id)) === normalizePage(project.notionGoalPage!)) : null;
+  const time = project.timeLogLabel && str(field(hours.value, "source")).toLowerCase().includes("time log") ? list(field(hours.value, "rows")).find((row) => str(row.name) === project.timeLogLabel) : null;
+  const showsHosting = Boolean(project.cloudflareProjects?.length);
+  const sites = list(field(hosting.value, "sites")).filter((row) => project.cloudflareProjects?.some((value) => value === row.worker || value === row.hostname));
+  const recap = project.recapLabel ? list(field(recaps.value, "recaps")).find((row) => row.project === project.recapLabel) : null;
+  const scopedTasks = list(field(tasks.value, "dueTasks")).filter((row) => project.notionTaskDatabase && str(row.source) === project.notionTaskDatabase);
+  const due = splitDue(scopedTasks.map((row) => ({ id: str(row.id), title: str(row.title), status: str(row.status), due: str(row.due), url: str(row.url), source: str(row.source) })), now);
+  const waiting = pulled && !stale ? releases.length : null;
+  const format = (value: number | null) => value === null ? "Unavailable" : value.toLocaleString("en-US");
+  const snapshotAt = snapshot?.refreshedAt ? new Date(snapshot.refreshedAt) : null;
+  const formattedAt = snapshotAt && Number.isFinite(snapshotAt.getTime()) ? snapshotAt.toLocaleString("en-US", { timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short" }) + " ET" : "No snapshot yet";
+  const wrap = (key: string, title: string, children: ReactNode, source = part) => <Panel id={`project-${key}`} title={title} summary={source.error ? "Check source" : "Current"} summaryTone={source.error ? "warn" : undefined} part={source} name={title}>{children}</Panel>;
+  const rowItems = (rows: typeof issues) => rows.map((story) => ({ ...story, note: story.at ? dateText(story.at) : undefined }));
+  return <div className="dash-project-view">
+    <header className="dash-panel dash-project-heading">
+      <span className="dash-project-logo"><ProjectLogoMark name={project.name} size={40} /></span>
+      <div><h2>{project.name}</h2><p>{waiting ? `${waiting} release ${waiting === 1 ? "decision needs" : "decisions need"} you.` : waiting === 0 ? "No release decision is waiting on you." : "Owner actions are not fully verified."}</p>
+      <p className="dash-muted">{project.githubRepos.join(", ")} · {formattedAt}</p></div>
+    </header>
+    {stale ? <p className="dash-note dash-note-stale" role="status">GitHub project data is unavailable or out of date. Last known details are not current totals.</p> : null}
+    {wrap("results", "Results at a glance", <>
+      <dl className="dash-project-metrics">{[
+        ["Waiting on you", format(waiting)],
+        ["Open PRs", format(completeProjectMetric(project, saved, "openPulls"))],
+        ["Merged in the last 7 days", format(mergeKnown ? merges.length : null)],
+        ["Open stories", format(completeProjectMetric(project, saved, "openIssues"))],
+      ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      {mergeKnown ? <>
+        <div className="dash-project-chart" aria-hidden="true">{mergeRows.map((row) => <div key={row.repo}><span>{row.repo}</span>{row.values.map((value, i) => <meter key={days[i]} min={0} max={peak} value={value} />)}</div>)}</div>
+        <details><summary>Merged per day: table view</summary><div className="dash-project-table">
+          <table><caption>PRs merged per day, Eastern Time</caption><thead><tr><th scope="col">Repository</th>{days.map((day) => <th scope="col" key={day}>{day.slice(5)}</th>)}</tr></thead>
+          <tbody>{mergeRows.map((row) => <tr key={row.repo}><th scope="row">{row.repo}</th>{row.values.map((value, i) => <td key={days[i]}>{value}</td>)}</tr>)}</tbody></table>
+        </div></details></> : <p className="dash-muted">GitHub merge coverage is incomplete.</p>}
+      <div className="dash-project-table"><table><caption>Where each area stands</caption><thead><tr><th scope="col">Area</th><th scope="col">Status</th><th scope="col">Next step</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Stories</th><td>{started.length ? "In progress" : "Current"}</td><td>{started[0]?.title ?? "See the project board"}</td></tr>
+          <tr><th scope="row">Release</th><td>Current</td><td>{releases[0]?.title ?? "See the release lanes"}</td></tr>
+          <tr><th scope="row">Backlog</th><td>Future</td><td>{future[0]?.title ?? "See planned next"}</td></tr>
+        </tbody></table></div>
+    </>)}
+    {project.uiLibraryCompleteness ? wrap("library", "UI library completeness", <><p>{repoRows.length && !stale ? `${repoRows.reduce((sum, row) => sum + row.closedIssues, 0)} closed stories` : "Closed story count unavailable"}.</p><p className="dash-muted">Components built, package publication, and consuming products require independent catalog and registry evidence.</p><ProjectItems rows={rowItems(issues)} empty="No remaining story details in the current snapshot." /></>) : null}
+    {wrap("stale", "Stale work", <>
+      <h3>Looks finished</h3><ProjectItems rows={rowItems(staleStories.filter((row) => row.labels.some((label) => label === "qa" || label === "done" || label === "ready for review")))} empty="No verified matches in the loaded stories." />
+      <h3>Not started</h3><ProjectItems rows={rowItems(staleStories.filter((row) => row.labels.some((label) => label === "backlog" || label === "planned" || label === "ready" || label === "future")))} empty="No verified matches in the loaded stories." />
+      {!issueListsComplete ? <p className="dash-muted">Story details are partial.</p> : null}
+    </>)}
+    {wrap("needs", "Needs you", <div className={releases.length ? "dash-project-owner-actions" : undefined}><ProjectItems rows={releases.map((row) => ({ ...row, note: "Review the release candidate. Production requires owner approval." }))} empty={waiting === null ? "Owner actions are not fully verified." : "No release decision waiting."} /></div>)}
+    {project.releaseLanes && repoRows.some((row) => row.staging && row.production) ? wrap("lanes", "Release lanes", <ul className="dash-files">
+      {repoRows.filter((row) => row.staging && row.production).map((row) => <li key={row.repo}><strong>{row.repo}</strong>{" · "}
+        <a href={`https://github.com/${row.repo}/tree/${row.staging}`}>Staging</a>{" · "}
+        {row.pulls.find((pull) => pull.base === row.production && /^chore\/\d+-release-/.test(pull.head)) ? <a href={row.pulls.find((pull) => pull.base === row.production && /^chore\/\d+-release-/.test(pull.head))!.url}>Release PR</a> : <span>{row.openPulls === row.pulls.length ? "No open release PR" : "Release PR not verified"}</span>}{" · "}
+        <a href={`https://github.com/${row.repo}/tree/${row.production}`}>{row.production}</a></li>)}
+    </ul>) : null}
+    {wrap("progress", "In progress", <ProjectItems rows={rowItems(started)} empty="No explicitly in-progress labels in the loaded stories." />)}
+    {wrap("recent", "Recently finished", <ProjectItems rows={recent.map((row) => ({ ...row, note: "Merged PR" }))} empty={mergeKnown ? "No merges in the last 2 days." : "Recent merges are not fully verified."} />)}
+    {showsHosting ? wrap("hosting", "Where it runs", <ul className="dash-files">{sites.map((site) => <li key={str(site.hostname)}><ItemTitle title={str(site.hostname)} url={safeUrl(site.url)} /> · {site.up === true ? "Up" : site.up === false ? "Down" : "Health unknown"} · {format(num(site.errors))} errors in 24 hours · {str(site.deployedAt) ? dateText(site.deployedAt) : "Deploy unknown"}</li>)}</ul>, hosting) : null}
+    {wrap("future", "Planned next", <ProjectItems rows={rowItems(future)} empty="No explicitly planned labels in the loaded stories." />)}
+    {project.notionGoalPage ? wrap("goals", "Goals", go ? <p>{str(go.name)} · {num(go.progress) !== null && !str(go.progressSource).includes("issues closed") ? `${Math.round(num(go.progress)! * 100)}%` : "Progress unverified"}{go.stalled ? " · Stalled" : ""}{str(go.nextStep) ? ` · ${str(go.nextStep)}` : ""}</p> : <p>No matching goal returned.</p>, goals) : null}
+    {project.timeLogLabel ? wrap("hours", "Hours", time ? <p>{format(num(time.week))} hours this week · {format(num(time.month))} in the last 30 days (Time Log estimates).</p> : <p>No verified Time Log row for this project.</p>, hours) : null}
+    {project.notionTaskDatabase ? wrap("tasks", "Tasks due", <>
+      <h3>Overdue</h3><ProjectItems rows={due.overdue.map((row) => ({ ...row, note: dateText(row.due) }))} empty="No overdue tasks in the saved view." />
+      <h3>This week</h3><ProjectItems rows={due.week.map((row) => ({ ...row, note: dateText(row.due) }))} empty="No tasks due this week in the saved view." />
+    </>, tasks) : null}
+    {project.recapLabel ? wrap("recap", "Recap status", recap ? <p>{str(recap.summary)} · {dateText(recap.sentAt)} · {format(num(recap.daysSince))} days ago</p> : <p>No matching recap returned.</p>, recaps) : null}
+    <footer className="dash-panel"><p><strong>Label key:</strong> Current · In progress · Future</p><p>Sources: configured GitHub repositories and connected project records. Use Refresh now above to update the saved view.</p></footer>
+  </div>;
+}
+
+/** Overview shows every configured project without pooling unrelated project metrics. */
+function DashboardProjectSummary({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const saved = projectDelivery(snapshot);
+  return <section className="dash-panel" aria-labelledby="overview-projects-title">
+    <div className="dash-panel-head"><PanelIcon id="dash-projects" /><h2 id="overview-projects-title">Projects at a glance</h2></div>
+    <ul className="dash-files">{PROJECT_DASHBOARDS.map((project) => {
+      const actions = ownerReleaseActions(project, saved);
+      const open = completeProjectMetric(project, saved, "openIssues");
+      const known = open !== null && project.githubRepos.every((repo) => saved?.repos[repo]?.openPulls === saved?.repos[repo]?.pulls.length);
+      return <li key={project.slug}><a href={projectDashboardHref(project.slug)}><ProjectLogoMark name={project.name} size={20} />{project.name}</a> · {open === null ? "Status unavailable" : open > 0 ? "In progress" : "Current"} · {known ? `${actions.length} waiting on you` : "Owner actions not fully verified"}
+        {actions.length ? <div className="dash-project-owner-actions"><ProjectItems rows={actions.map((row) => ({ ...row, note: "Owner release review" }))} empty="" /></div> : null}
+      </li>;
+    })}</ul>
+  </section>;
 }

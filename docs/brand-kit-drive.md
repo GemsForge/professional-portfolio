@@ -1,4 +1,30 @@
-# Brand kit: update BRAND.md in Google Drive (#240)
+# Brand kit: Drive update retired (#369)
+
+**Retired 13 Dec 2026.** The live brand guide is now the Google Doc
+[BRAND](https://docs.google.com/document/d/1IltdRiHmGQZbzRMXBiH0Hfmc56eP2eb7fiTCk2Jka5I/edit)
+in Drive › GemsForge Templates. People and agents edit it directly, and its
+Decision log records brand decisions. The old `BRAND.md` is a superseded
+history copy.
+
+- **Why retired:** agents' Drive connector can create files but not change
+  them, so the guide moved to a Google Doc they can edit. Writing the kit over
+  that Doc would erase their edits, so the studio no longer writes to Drive.
+  The file this feature wrote (`1xMygZi05…`) had also been moved to the trash.
+- **What the studio does now:** the Brand kit side panel links to the BRAND
+  Doc. **Download BRAND.md** and the brand book still work.
+  `GET /api/brand-kit/drive` returns the Doc's link; `POST` returns 410.
+- **Optional cleanup (owner):** the `GOOGLE_DRIVE_SERVICE_ACCOUNT` Worker
+  secret on `gemsforge-portfolio-staging` and `gemsforge-portfolio` is no
+  longer read. Delete it with `npx wrangler secret delete
+  GOOGLE_DRIVE_SERVICE_ACCOUNT --name <worker>`, and delete the
+  `brand-kit` service account's key in Google Cloud. Changing secrets needs
+  the owner.
+
+The rest of this page is the original #240 setup, kept as history.
+
+---
+
+## History: update BRAND.md in Google Drive (#240)
 
 The studio Brand kit is the source of truth for the brand. **Update BRAND.md
 in Drive** in the Brand kit aside replaces the contents of the company Drive

@@ -35,6 +35,8 @@
  * retries.
  */
 import { SECTION_NAMES, dayKey, validateSnapshot, type DashboardSnapshot, type Section, type SectionName } from "./owner-dashboard.ts";
+import { readProjectDelivery } from "./owner-dashboard-project-delivery.ts";
+import type { ProjectDelivery } from "./owner-dashboard-projects.ts";
 import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY, workerRefreshOn } from "./owner-dashboard-keys.ts";
 
 export { CONFIG_KEY, STATE_KEY, workerRefreshOn };
@@ -59,6 +61,8 @@ export function groupForTime(scheduledTime: number): RefreshGroup {
 }
 
 interface WorkerState {
+  /** Last project delivery read; repository failures retain prior rows and mark them stale. */
+  projectDelivery?: ProjectDelivery;
   notion?: { projects: NotionProject[]; completed: CompletedTask[]; goals?: GoalRow[]; goalsNote?: string | null };
   /** Milestone progress for goals (#300), read on the GitHub tick, keyed by milestone URL. */
   milestones?: Record<string, MilestoneProgress>;
@@ -299,6 +303,8 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     if (!config.status.timeLogSheetId) {
       updates.devtime = await attempt(() => loadCommitDevTime(fetcher, budget, env, [...new Set(config.projects.map((row) => row.GitHubRepo).filter(Boolean))], now));
     }
+    // Keep the established progress sources first; each new repo uses one budgeted read-only call.
+    state.projectDelivery = await readProjectDelivery(fetcher, budget, env, now, state.projectDelivery);
   } else {
     updates.cloudflare = await attempt(() => loadCloudflare(fetcher, budget, env, config, now));
     // Time Log switched off or never set (#304): clear its status so the Device sync line reads
@@ -359,6 +365,17 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
       sections.projects = { ...sections.projects, value: composeProjects(config, state.notion.projects, state.github) };
     }
     sections.activity = { value: composeActivity(config, state, sections, now), updatedAt: at, error: null };
+    if (state.projectDelivery && (group === "progress" || group === "github")) {
+      // A capped Overview activity list is not evidence for a project merge count.
+      const delivery = state.projectDelivery;
+      const github = state.github;
+      const partialMerges = Object.keys(delivery.repos).filter((repo) =>
+        !github || Boolean(github.error) || github.partialRepos.includes(repo) ||
+        !Object.hasOwn(github.open ?? {}, repo));
+      sections.projectDelivery = { value: { ...delivery, merges: github?.merges, partialMerges },
+        updatedAt: group === "progress" ? at : sections.projectDelivery?.updatedAt ?? null,
+        error: Object.keys(delivery.errors).length ? "Some GitHub project details could not refresh." : null };
+    }
     const next = { refreshedAt: at, sections: Object.fromEntries(SECTION_NAMES.filter((name) => sections[name]).map((name) => [name, sections[name]])) };
     const written = await bucket.put(SNAPSHOT_KEY, JSON.stringify(next), {
       onlyIf: current ? { etagMatches: current.etag } : new Headers({ "If-None-Match": "*" }),

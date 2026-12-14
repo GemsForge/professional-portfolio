@@ -149,7 +149,7 @@ export class Budget {
 export type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** Authenticated JSON request with the Apps Script error wording. */
-async function jsonRequest(fetcher: Fetcher, budget: Budget, url: string, token: string | undefined, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}) {
+export async function jsonRequest(fetcher: Fetcher, budget: Budget, url: string, token: string | undefined, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}) {
   if (!token) throw new Error("Read-only API token is not configured.");
   budget.take();
   const response = await fetcher(url, {
