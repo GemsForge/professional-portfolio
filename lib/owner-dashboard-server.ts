@@ -22,6 +22,9 @@
  *   authenticated by the owner's `DEVICE_SYNC_TOKEN` bearer token instead of a
  *   browser sign-in (see `owner-dashboard-devices.ts`). The GET above returns
  *   the last report as `devices`.
+ * - `/api/owner-dashboard/release` and `/release/run` (#399): owner-only release
+ *   preview, dispatch and run status (see `owner-dashboard-release.ts`). The
+ *   repositories are the ones the saved Release gap section tracks.
  */
 import { MESSENGER_URL, OWNER_DASHBOARD_API, validateSnapshot, type LeadsValue, type Section } from "./owner-dashboard.ts";
 import { STATUS_LABELS } from "./inquiry-content.ts";
@@ -30,6 +33,7 @@ import { isOwner } from "./media-server.ts";
 import { SNAPSHOT_KEY } from "./owner-dashboard-keys.ts";
 import { DEVICE_SYNC_API, deviceIngestRequest, loadDevices, type DeviceEnv } from "./owner-dashboard-devices.ts";
 import { REFRESH_GROUPS, refreshGroup, type RefreshEnv } from "./owner-dashboard-refresh.ts";
+import { releaseRequest, trackedRepos, type ReleaseEnv } from "./owner-dashboard-release.ts";
 
 export { SNAPSHOT_KEY };
 
@@ -37,7 +41,7 @@ const PRIVATE_HEADERS = { "Cache-Control": "private, no-store", "X-Robots-Tag": 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: PRIVATE_HEADERS });
 
 /** Dashboard API settings: the refresh ones plus the inquiries database for Leads (#269). */
-export interface OwnerDashboardEnv extends RefreshEnv, DeviceEnv { INQUIRIES_DB?: D1Database }
+export interface OwnerDashboardEnv extends RefreshEnv, DeviceEnv, ReleaseEnv { INQUIRIES_DB?: D1Database }
 
 /**
  * Live Leads section (#269). A missing database reads as "Not configured"
@@ -55,7 +59,9 @@ async function loadLeads(env: OwnerDashboardEnv, now: Date): Promise<Section> {
   }
 }
 
-/** Answers `/api/owner-dashboard`; every response is private and uncached. */
+/** Owner-only release routes (#399); every response is private and uncached. */
+export const OWNER_DASHBOARD_RELEASE_API = `${OWNER_DASHBOARD_API}/release`;
+
 /** Owner-only on-demand refresh of one source group (#211), for staging and for testing tokens. */
 export const OWNER_DASHBOARD_REFRESH_API = `${OWNER_DASHBOARD_API}/refresh`;
 
@@ -73,6 +79,7 @@ async function refreshRequest(request: Request, url: URL, env: OwnerDashboardEnv
   return json(await refreshGroup(group, env));
 }
 
+/** Answers `/api/owner-dashboard`; every response is private and uncached. */
 export async function ownerDashboardRequest(request: Request, env: OwnerDashboardEnv, now = new Date()): Promise<Response> {
   // The Mac's reporter has no browser sign-in; its route checks the device token instead (#300).
   if (new URL(request.url).pathname === DEVICE_SYNC_API) return deviceIngestRequest(request, env, now);
@@ -81,6 +88,12 @@ export async function ownerDashboardRequest(request: Request, env: OwnerDashboar
   }
   const url = new URL(request.url);
   if (url.pathname === OWNER_DASHBOARD_REFRESH_API) return refreshRequest(request, url, env);
+  if (url.pathname === OWNER_DASHBOARD_RELEASE_API || url.pathname === `${OWNER_DASHBOARD_RELEASE_API}/run`) {
+    const saved = env.BUCKET ? await env.BUCKET.get(SNAPSHOT_KEY) : null;
+    const raw = saved ? await saved.json<unknown>().catch(() => null) : null;
+    const gap = (raw as { sections?: { releaseGap?: { value?: unknown } } } | null)?.sections?.releaseGap?.value ?? null;
+    return releaseRequest(request, env, trackedRepos(gap), fetch, now);
+  }
   if (url.pathname !== OWNER_DASHBOARD_API) return json({ error: "Not found." }, 404);
   if (request.method !== "GET") return json({ error: "The dashboard is read-only." }, 405);
   if (!env.BUCKET) return json({ error: "Dashboard storage is unavailable." }, 503);

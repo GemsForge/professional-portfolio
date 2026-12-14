@@ -44,6 +44,7 @@ import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
 import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
 import { WAIT_KINDS, clientDateRows, clientDatesTodayItem, docHealthTodayItem, docHealthView, limitsTodayItem, limitsView, ownerWaitGroups, ownerWaitsTodayItem, releaseGapRows, sourceAges, staleText, staleTodayItem } from "@/lib/owner-dashboard-workspace";
 import { requestJson } from "@/lib/homepage-content";
+import { ReleaseButton } from "@/components/owner-dashboard-release";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { useDashboardFullScreen } from "@/hooks/use-dashboard-full-screen";
@@ -953,6 +954,8 @@ export function OwnerDashboard() {
           <Panel id="dash-release-gap" title="Release gap" wide summary={summaryFor(gapPart, gap.waiting ? `${gap.waiting} ${gap.waiting === 1 ? "repo" : "repos"} waiting` : "All released")} summaryTone={gapPart.error || gap.waiting ? "warn" : undefined}
             summaryHint="Commits and story PRs on staging that the production branch (main or master) doesn't have yet, per mapped repository."
             part={gapPart} name="GitHub">
+            {/* Release to production (#399): live preview, confirm, then the platform release workflow; the dashboard reloads when a run ends. */}
+            {gap.rows.length ? <ReleaseButton onFinished={() => void fetchView().then(show)} /> : null}
             {gap.rows.length ? (
               <ul className="dash-list dash-gap">
                 {gap.rows.map((row) => {
