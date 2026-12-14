@@ -160,6 +160,10 @@ export function configFromTabs(tabs: Record<string, Row[]>, prior: DashboardConf
       staleDays: settings.StaleDays || prior?.status?.staleDays || "",
       // Client dates (#361): a present row wins even when blank, so the list can be switched off.
       clientNames: "ClientNames" in settings ? settings.ClientNames : prior?.status?.clientNames ?? "",
+      // Doc health (#362): a present NextDocAudit row wins even when blank ("Not scheduled").
+      docCatalogSource: settings.DocCatalogSource || prior?.status?.docCatalogSource || "",
+      docCatalogLink: settings.DocCatalogLink || prior?.status?.docCatalogLink || "",
+      nextDocAudit: "NextDocAudit" in settings ? settings.NextDocAudit : prior?.status?.nextDocAudit ?? "",
     },
   });
 }

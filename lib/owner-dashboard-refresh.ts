@@ -48,7 +48,7 @@ import {
   Budget, BudgetExceeded, loadCloudflare, loadCronUsage, loadGitHub, loadNotionProjects, loadTasks, newest, validateConfig,
   type CompletedTask, type CronCache, type WorkerScriptRef, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
 } from "./owner-dashboard-sources.ts";
-import { composeClientDates, loadLimits, loadOwnerWaits, loadReleaseGap } from "./owner-dashboard-workspace.ts";
+import { composeClientDates, loadDocHealth, loadLimits, loadOwnerWaits, loadReleaseGap } from "./owner-dashboard-workspace.ts";
 import { PROJECT_DASHBOARDS } from "./owner-dashboard-projects.ts";
 import {
   composeGoals, loadCommitDevTime, loadGoalRows, loadHosted, loadMilestones, loadNotionPages, loadRecaps, loadRecentDrive, loadLastCommitDay, loadTimeLog, loadTimeLogStatus, parseMilestone, writeBackGoals,
@@ -329,6 +329,8 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     const gapRepos = [...new Set([...config.projects.map((row) => row.GitHubRepo), ...PROJECT_DASHBOARDS.flatMap((project) => project.githubRepos)].filter(Boolean))];
     // Stale data (#360): the threshold and when GitHub last answered, from saved state (no requests).
     updates.freshness = { value: { staleDays: config.status.staleDays, githubReadAt: state.github?.readAt ?? null } };
+    // Doc health (#362): one or two Notion requests for the Doc Catalog, before the release gap takes what is left.
+    updates.docHealth = await attempt(() => loadDocHealth(fetcher, budget, env, config.status));
     // The previous result lets the gap read start with the repositories read longest ago (QA on #381).
     const priorGap = (await readJson<DashboardSnapshot>(bucket, SNAPSHOT_KEY))?.sections?.releaseGap?.value ?? null;
     updates.releaseGap = gapRepos.length ? await attempt(() => loadReleaseGap(fetcher, budget, env, gapRepos, priorGap, now)) : { error: "Not configured" };

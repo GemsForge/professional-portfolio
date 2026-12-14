@@ -11,7 +11,7 @@
  * setting to fix (`NOTION_TOKEN`), never its value.
  */
 import { DASHBOARD_LIMITS, cronLines, dateText, dayKey, field, list, notSetUp, num, section, str, type CronLine, type DashboardSnapshot, type SectionName, type TodayItem } from "./owner-dashboard.ts";
-import { Budget, githubToken, jsonRequest, type Fetcher, type SourceEnv } from "./owner-dashboard-sources.ts";
+import { Budget, githubToken, jsonRequest, notionRows, notionText, type DashboardConfig, type Fetcher, type NotionRow, type SourceEnv } from "./owner-dashboard-sources.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -122,6 +122,7 @@ const ACCESS_FIX: Partial<Record<SectionName, { source: string; fix: string }>> 
   cloudflare: { source: "Cloudflare site health", fix: "CLOUDFLARE_TOKEN: needs Workers Scripts Read and Account Analytics Read on each account." },
   hosted: { source: "Cloudflare hosted projects", fix: "CLOUDFLARE_TOKEN: needs Workers Scripts Read and Pages Read on each account." },
   ownerWaits: { source: "GitHub (waiting on you)", fix: "GITHUB_TOKEN (or GITHUB_TOKEN_<OWNER>): needs read access to issues and pull requests." },
+  docHealth: { source: "Doc Catalog", fix: "NOTION_TOKEN: share the Doc Catalog with the dashboard’s Notion integration." },
   releaseGap: { source: "GitHub (release gap)", fix: "GITHUB_TOKEN (or GITHUB_TOKEN_<OWNER>): needs read access to each mapped repository." },
   projectDelivery: { source: "GitHub project details", fix: "GITHUB_TOKEN (or GITHUB_TOKEN_<OWNER>): needs read access to each mapped repository." },
 };
@@ -600,4 +601,126 @@ export function clientDatesTodayItem(view: ReturnType<typeof clientDateRows>): T
   if (!soon.length) return null;
   const first = soon[0];
   return { text: `${first.client} ${first.what.toLowerCase()} ${first.when.toLowerCase()}${soon.length > 1 ? ` (+${soon.length - 1} more soon)` : ""}`, tone: "warn", url: "#dash-clients-heading" };
+}
+
+/* ---------- Doc health (#362) ---------- */
+
+/** The documentation standard's audit rule: every catalogued doc is audited within 31 days. */
+export const DOC_AUDIT_DAYS = 31;
+/** The standard's seven tests, in its order (ties in "top failing tests" keep this order). */
+export const DOC_TESTS = ["Adequate", "Cataloged", "Retrievable", "Formatted", "Print-ready", "Supports dashboards", "Enforces standards"] as const;
+/** Catalog rows read per refresh: two Notion requests at most. */
+const DOC_ROW_LIMIT = 200;
+/** Failing docs kept in the snapshot; the panel shows the first few and links to the catalog for the rest. */
+const DOC_FAILING_LIMIT = 30;
+
+/** A catalogued doc whose audit result is Fail, with the tests it failed and its catalog row. */
+export interface FailingDoc { docId: string; title: string; tests: string[]; url: string }
+/** The `docHealth` section value: counts by audit result, failing tests, failing docs and the audit dates. */
+export interface DocHealthValue {
+  catalogUrl: string;
+  counts: { pass: number; fail: number; notAudited: number; total: number };
+  tests: { test: string; count: number }[];
+  failing: FailingDoc[];
+  /** Newest "Last audit" date in the catalog (YYYY-MM-DD), or null when none is set. */
+  lastAudit: string | null;
+  /** The Settings tab's `NextDocAudit` day, or null when not scheduled. */
+  nextAudit: string | null;
+}
+
+const multiNames = (property: Record<string, unknown> | undefined) =>
+  property?.type === "multi_select" ? ((property.multi_select as { name?: string }[] | undefined) ?? []).map((option) => option.name ?? "").filter(Boolean) : [];
+const dateStart = (property: Record<string, unknown> | undefined) =>
+  property?.type === "date" ? String((property.date as { start?: string } | null)?.start ?? "").slice(0, 10) : "";
+/** "DOC-12" from Notion's unique ID property (shown as auto-increment in the app); a plain number also works. */
+function docIdText(property: Record<string, unknown> | undefined): string {
+  const unique = property?.unique_id as { prefix?: string | null; number?: number | null } | undefined;
+  if (unique && typeof unique.number === "number") return unique.prefix ? `${unique.prefix}-${unique.number}` : String(unique.number);
+  return typeof property?.number === "number" ? String(property.number) : "";
+}
+
+/**
+ * Turns Doc Catalog rows into the Doc health value (#362). Archived and
+ * Superseded docs are left out; a doc without an audit result counts as
+ * Not audited. Exported for tests.
+ */
+export function docHealthFrom(rows: NotionRow[], catalogUrl: string, nextAudit: string): DocHealthValue {
+  const counts = { pass: 0, fail: 0, notAudited: 0, total: 0 };
+  const tally = new Map<string, number>();
+  const failing: FailingDoc[] = [];
+  let lastAudit = "";
+  for (const row of rows) {
+    const props = row.properties ?? {};
+    const status = notionText(props.Status);
+    if (status === "Archived" || status === "Superseded") continue;
+    counts.total += 1;
+    const result = notionText(props["Audit result"]);
+    const audited = dateStart(props["Last audit"]);
+    if (audited > lastAudit) lastAudit = audited;
+    if (result === "Pass") { counts.pass += 1; continue; }
+    if (result !== "Fail") { counts.notAudited += 1; continue; }
+    counts.fail += 1;
+    const tests = multiNames(props["Tests failed"]);
+    for (const test of tests) tally.set(test, (tally.get(test) ?? 0) + 1);
+    failing.push({ docId: docIdText(props["Doc ID"]), title: notionText(props.Title).slice(0, 120) || "Untitled doc", tests, url: row.url });
+  }
+  const order = (test: string) => { const index = (DOC_TESTS as readonly string[]).indexOf(test); return index < 0 ? DOC_TESTS.length : index; };
+  const tests = [...tally].map(([test, count]) => ({ test, count })).sort((a, b) => b.count - a.count || order(a.test) - order(b.test));
+  // Docs failing the most tests first, then by catalog number.
+  const docNumber = (doc: FailingDoc) => Number(doc.docId.replace(/\D/g, "")) || 0;
+  failing.sort((a, b) => b.tests.length - a.tests.length || docNumber(a) - docNumber(b));
+  return { catalogUrl, counts, tests, failing: failing.slice(0, DOC_FAILING_LIMIT), lastAudit: lastAudit || null, nextAudit: nextAudit || null };
+}
+
+/**
+ * Reads the Doc Catalog (Notion edit source) for the Doc health panel (#362):
+ * up to 200 rows, two requests at most. A catalog not shared with the
+ * dashboard's Notion integration answers 404 in Notion; that is reported as a
+ * refusal so Limits and access names the fix.
+ */
+export async function loadDocHealth(fetcher: Fetcher, budget: Budget, env: SourceEnv, status: Pick<DashboardConfig["status"], "docCatalogSource" | "docCatalogLink" | "nextDocAudit">): Promise<DocHealthValue> {
+  let rows: NotionRow[];
+  try {
+    rows = await notionRows(fetcher, budget, env, status.docCatalogSource, DOC_ROW_LIMIT);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/HTTP 40[134]\b/.test(message)) throw new Error(`Doc Catalog refused (${message.replace(/^Source API returned /, "")}): share it with the dashboard’s Notion integration.`);
+    throw error;
+  }
+  return docHealthFrom(rows, status.docCatalogLink, status.nextDocAudit);
+}
+
+/** Days from today (owner's time zone) to a YYYY-MM-DD day; negative when it has passed. */
+const daysUntil = (day: string, now: Date) => Math.round((Date.parse(`${day}T12:00:00Z`) - Date.parse(`${dayKey(now)}T12:00:00Z`)) / 86_400_000);
+const addDays = (day: string, days: number) => new Date(Date.parse(`${day}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/** The next-audit line (#362): the scheduled day, or "Not scheduled" with the 31-day rule's due day. */
+export interface DocAuditLine { scheduled: boolean; day: string | null; daysLeft: number | null; overdue: boolean; text: string }
+
+/** Works out the next-audit line from the saved value and today's date. Exported for tests. */
+export function docAuditLine(value: Pick<DocHealthValue, "lastAudit" | "nextAudit">, now: Date): DocAuditLine {
+  const when = (days: number) => days === 0 ? "today" : days === 1 ? "tomorrow" : days > 1 ? `in ${days} days` : `${-days} ${days === -1 ? "day" : "days"} overdue`;
+  if (value.nextAudit) {
+    const days = daysUntil(value.nextAudit, now);
+    return { scheduled: true, day: value.nextAudit, daysLeft: days, overdue: days < 0, text: `Next audit ${dateText(value.nextAudit)} (${when(days)})` };
+  }
+  if (!value.lastAudit) return { scheduled: false, day: null, daysLeft: null, overdue: false, text: "Not scheduled" };
+  const due = addDays(value.lastAudit, DOC_AUDIT_DAYS);
+  const days = daysUntil(due, now);
+  return { scheduled: false, day: due, daysLeft: days, overdue: days < 0, text: `Not scheduled · due by ${dateText(due)} (${when(days)})` };
+}
+
+/** The panel's view of the saved section: null until the first read. */
+export function docHealthView(snapshot: DashboardSnapshot | null, now: Date): (DocHealthValue & { audit: DocAuditLine }) | null {
+  const value = section(snapshot, "docHealth").value as DocHealthValue | null;
+  if (!value || typeof value !== "object" || !value.counts) return null;
+  return { ...value, tests: Array.isArray(value.tests) ? value.tests : [], failing: Array.isArray(value.failing) ? value.failing : [], audit: docAuditLine(value, now) };
+}
+
+/** Today item (#362): only when the audit is overdue or due within 3 days, with the failing count. */
+export function docHealthTodayItem(view: ReturnType<typeof docHealthView>): TodayItem | null {
+  if (!view || view.audit.daysLeft === null || view.audit.daysLeft > 3) return null;
+  const fails = view.counts.fail ? ` · ${view.counts.fail} ${view.counts.fail === 1 ? "doc fails" : "docs fail"}` : "";
+  const when = view.audit.overdue ? "overdue" : view.audit.daysLeft === 0 ? "due today" : view.audit.daysLeft === 1 ? "due tomorrow" : `due in ${view.audit.daysLeft} days`;
+  return { text: `Doc audit ${when}${fails}`, tone: view.audit.overdue ? "bad" : "warn", url: "#dash-docs-heading" };
 }

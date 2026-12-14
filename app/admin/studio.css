@@ -511,6 +511,12 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 /* Workspace health (#359): labelled groups inside a panel, and panel headings a Today link can jump to. */
 .dash .dash-panel .dash-subhead{margin:6px 0 0;font-family:inherit;font-size:12.5px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:var(--muted)}
 .dash .dash-panel .dash-subhead:first-of-type{margin-top:0}
+/* Doc health (#362): counts and audit line together, then failing tests beside failing docs on wide screens. */
+.dash .dash-doc-head{display:flex;flex-direction:column;gap:8px}
+.dash .dash-doc-head p{margin:0}
+.dash .dash-doc-grid{display:grid;gap:12px 32px;grid-template-columns:minmax(0,1fr)}
+.dash .dash-doc-grid>div{display:flex;flex-direction:column;gap:6px;min-width:0}
+@media (min-width:900px){.dash .dash-doc-grid{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}}
 .dash .dash-panel h2[id]{scroll-margin-top:72px}
 /* Tooltip on hover or keyboard focus (#298): the week and its hours; edge bars anchor it inward so it stays in the panel. */
 .dash-hours-cols li{position:relative;border-radius:4px;outline-offset:2px}

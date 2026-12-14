@@ -42,7 +42,7 @@ import {
 } from "@/lib/owner-dashboard";
 import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
 import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
-import { WAIT_KINDS, clientDateRows, clientDatesTodayItem, limitsTodayItem, limitsView, ownerWaitGroups, ownerWaitsTodayItem, releaseGapRows, sourceAges, staleText, staleTodayItem } from "@/lib/owner-dashboard-workspace";
+import { WAIT_KINDS, clientDateRows, clientDatesTodayItem, docHealthTodayItem, docHealthView, limitsTodayItem, limitsView, ownerWaitGroups, ownerWaitsTodayItem, releaseGapRows, sourceAges, staleText, staleTodayItem } from "@/lib/owner-dashboard-workspace";
 import { requestJson } from "@/lib/homepage-content";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
@@ -96,6 +96,7 @@ const PANEL_ICON: Record<string, string> = {
   clients: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/><path d="m9 15 2 2 4-4"/>',
   stale: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>',
   "release-gap": '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7M8.5 6h3a4 4 0 0 1 4 4"/>',
+  docs: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 14 2 2 4-4"/>',
   waits: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 11-5.7"/><circle cx="18" cy="17" r="4"/><path d="M18 15v2l1.5 1"/>',
   pulls: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4"/>',
 };
@@ -600,8 +601,11 @@ export function OwnerDashboard() {
   // Client dates (#361): handoffs and deadlines naming a client, in date order.
   const clientPart = section(snapshot, "clientDates");
   const clients = clientDateRows(snapshot, now);
+  // Doc health (#362): the Doc Catalog's audit results and the next audit day.
+  const docsPart = section(snapshot, "docHealth");
+  const docs = docHealthView(snapshot, now);
   const staleFor = (name: string) => { const hit = ages.sources.find((source) => source.stale && source.section === name); return hit ? staleText(hit) : undefined; };
-  const today = todayItems(snapshot, now, leads, [ownerWaitsTodayItem(snapshot), clientDatesTodayItem(clients), limitsTodayItem(limits), staleTodayItem(ages)].filter((item): item is NonNullable<typeof item> => Boolean(item)));
+  const today = todayItems(snapshot, now, leads, [ownerWaitsTodayItem(snapshot), clientDatesTodayItem(clients), docHealthTodayItem(docs), limitsTodayItem(limits), staleTodayItem(ages)].filter((item): item is NonNullable<typeof item> => Boolean(item)));
   const grid = activityGrid(snapshot);
   const trend = weekTrend(snapshot, now);
   const cards = kpiCards(snapshot, now);
@@ -893,6 +897,50 @@ export function OwnerDashboard() {
                   ))}
                 </ul>
               ) : <p className={clientPart.value === null ? "dash-empty" : "dash-muted"}>{clientPart.value === null ? "Appears after the next workspace refresh." : "No client dates in the next 30 days."}</p>}
+          </Panel>
+          {/* Doc health (#362): Doc Catalog counts against the 7-test documentation standard, the top failing tests, failing docs (linking to their catalog rows) and the next audit. */}
+          <Panel id="dash-docs" title="Doc health" wide summary={summaryFor(docsPart, !docs ? "Not read yet" : docs.counts.fail ? `${docs.counts.fail} failing` : docs.counts.total ? "All pass" : "No docs")}
+            summaryTone={docsPart.error ? "warn" : docs?.counts.fail || docs?.audit.overdue ? "bad" : docs && !docs.audit.scheduled ? "warn" : undefined}
+            summaryHint="Catalogued docs (Archived and Superseded left out) by audit result in the Doc Catalog, against the 7-test documentation standard. Every doc is audited within 31 days."
+            part={docsPart} name="Doc Catalog" source={{ href: safeUrl(docs?.catalogUrl), label: "Open the Doc Catalog in Notion" }}>
+            {docs ? (
+              <>
+                <div className="dash-doc-head">
+                <p className="dash-meta dash-doc-counts">
+                  <span className="dash-chip dash-chip-ok">{docs.counts.pass} pass</span>
+                  <span className={docs.counts.fail ? "dash-chip dash-chip-bad" : "dash-chip"}>{docs.counts.fail} fail</span>
+                  <span className="dash-chip">{docs.counts.notAudited} not audited</span>
+                  <span className="dash-muted">of {docs.counts.total} docs</span>
+                </p>
+                <p className="dash-meta">
+                  <span className={docs.audit.overdue ? "dash-chip dash-chip-bad" : !docs.audit.scheduled || (docs.audit.daysLeft !== null && docs.audit.daysLeft <= 3) ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-ok"}>{docs.audit.scheduled ? (docs.audit.overdue ? "Audit overdue" : "Audit scheduled") : "Not scheduled"}</span>
+                  <span>{docs.audit.scheduled ? docs.audit.text.replace(/^Next audit /, "Next audit: ") : (docs.audit.day ? `${docs.audit.text.replace(/^Not scheduled · due/, "Due")} by the 31-day rule. ` : "") + "Add a NextDocAudit row to the Settings tab to schedule it."}</span>
+                </p>
+                </div>
+                <div className="dash-doc-grid">
+                <div>
+                {docs.tests.length ? (<>
+                  <h3 className="dash-subhead">Top failing tests</h3>
+                  <ul className="dash-list dash-doc-tests">
+                    {docs.tests.slice(0, 3).map((row) => <li key={row.test}><span className="dash-meta"><strong>{row.test}</strong><span className="dash-muted">{row.count} {row.count === 1 ? "doc" : "docs"}</span></span></li>)}
+                  </ul>
+                </>) : null}
+                </div>
+                <div>
+                {docs.failing.length ? (<>
+                  <h3 className="dash-subhead">Failing docs</h3>
+                  <ul className="dash-files">
+                    {docs.failing.slice(0, 5).map((doc) => (
+                      <li key={doc.url}><a href={safeUrl(doc.url) ?? undefined} target="_blank" rel="noopener noreferrer">{doc.docId ? `${doc.docId} ` : ""}{doc.title}<span className="visually-hidden"> (catalog row, opens in a new tab)</span></a>
+                        {doc.tests.length ? <span className="dash-muted"> · fails {doc.tests.join(", ")}</span> : null}</li>
+                    ))}
+                  </ul>
+                  {docs.counts.fail > 5 ? <p className="dash-muted">{docs.counts.fail - 5} more failing docs are in the <a href={safeUrl(docs.catalogUrl) ?? undefined} target="_blank" rel="noopener noreferrer">Doc Catalog<span className="visually-hidden"> (opens in a new tab)</span></a>.</p> : null}
+                </>) : null}
+                </div>
+                </div>
+              </>
+            ) : <p className="dash-empty">{docsPart.error ? "The Doc Catalog couldn’t be read. Limits and access names the fix." : "Appears after the next workspace refresh."}</p>}
           </Panel>
           {/* Release gap (#357): per repository, the commits and story PRs merged to staging that production doesn't have yet. */}
           <Panel id="dash-release-gap" title="Release gap" wide summary={summaryFor(gapPart, gap.waiting ? `${gap.waiting} ${gap.waiting === 1 ? "repo" : "repos"} waiting` : "All released")} summaryTone={gapPart.error || gap.waiting ? "warn" : undefined}
