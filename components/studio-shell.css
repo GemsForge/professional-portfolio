@@ -96,3 +96,13 @@ html:has(.studio-app){scroll-padding-top:80px}
   /* An empty actions slot would otherwise share the row with the breadcrumb and squeeze the tool name. */
   .studio-topbar-actions:empty{display:none}
 }
+
+/* Owner dashboard full screen mode (#385, lib/owner-dashboard-full-screen.ts): the side menu and the
+   portfolio links row step aside so the dashboard uses the whole width; the top bar keeps its actions. */
+html.dash-full-screen .studio-body{grid-template-columns:minmax(0,1fr)}
+html.dash-full-screen .studio-app :is(.studio-nav,.studio-site-links){display:none}
+/* Without the links row the tablet top bar is one row again, so sticky offsets and in-page jumps follow. */
+@media (min-width:701px) and (max-width:1279px){
+  html.dash-full-screen .studio-app{--studio-topbar-h:64px}
+  html.dash-full-screen:has(.studio-app){scroll-padding-top:80px}
+}
