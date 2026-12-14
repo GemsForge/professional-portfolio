@@ -508,6 +508,16 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .dash-hours-label{min-width:0;font-size:11.5px;color:var(--muted);white-space:nowrap}
 .dash-hours-cols li:last-child .dash-hours-label{justify-self:end;direction:rtl;font-weight:600;color:var(--ink)}
 .dash .dash-panel .dash-hours-subhead{margin:0;font-family:inherit;font-size:12.5px;font-weight:600;letter-spacing:0;color:var(--muted)}
+/* Workspace health (#359): labelled groups inside a panel, and panel headings a Today link can jump to. */
+.dash .dash-panel .dash-subhead{margin:6px 0 0;font-family:inherit;font-size:12.5px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:var(--muted)}
+.dash .dash-panel .dash-subhead:first-of-type{margin-top:0}
+/* Doc health (#362): counts and audit line together, then failing tests beside failing docs on wide screens. */
+.dash .dash-doc-head{display:flex;flex-direction:column;gap:8px}
+.dash .dash-doc-head p{margin:0}
+.dash .dash-doc-grid{display:grid;gap:12px 32px;grid-template-columns:minmax(0,1fr)}
+.dash .dash-doc-grid>div{display:flex;flex-direction:column;gap:6px;min-width:0}
+@media (min-width:900px){.dash .dash-doc-grid{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}}
+.dash .dash-panel h2[id]{scroll-margin-top:72px}
 /* Tooltip on hover or keyboard focus (#298): the week and its hours; edge bars anchor it inward so it stays in the panel. */
 .dash-hours-cols li{position:relative;border-radius:4px;outline-offset:2px}
 .dash-hours-cols li:focus-visible{outline:2px solid var(--accent-text)}
@@ -1219,3 +1229,27 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-project-logo .dash-plogo{margin:0}
 .dash .dash-project-heading{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:16px;text-align:left}
 .dash .dash-project-heading>div{flex:1;min-width:0}
+
+/* Release to production (#399): the Release gap panel's button and its dialog. */
+.dash-release-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 10px}
+.dash-release-bar .studio-button{min-height:40px;padding:8px 16px;font-size:14px}
+.dash-release{width:min(640px,calc(100vw - 32px))}
+.dash-release h2:focus{outline:none}
+.dash-release h2:focus-visible{outline:2px solid var(--accent-text);outline-offset:4px}
+.dash-release-lead{margin:0;font-size:14px;line-height:1.5}
+.dash-release-error{margin:0;padding:10px 12px;border:1.5px solid var(--danger);border-radius:var(--radius-card);color:var(--ink);background:color-mix(in srgb,var(--danger) 8%,var(--surface));font-size:14px}
+.dash-release-pick{margin:0;padding:0;border:0;min-width:0}
+.dash-release-pick legend{margin:0 0 6px;padding:0;font-family:Georgia,"Times New Roman",serif;font-weight:700;font-size:15px}
+.dash-release .dash-list{display:grid;gap:0;margin:0;padding:0;list-style:none}
+.dash-release-row{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 10px;padding:10px 0;border-top:1px solid var(--line)}
+.dash-release-row input{width:20px;height:20px;margin:0;accent-color:var(--accent-text)}
+.dash-release-row label{font-size:15px;cursor:pointer}
+.dash-release-detail{grid-column:2;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:13px;color:var(--muted)}
+.dash-release-detail a,.dash-release-row a,.dash-release a{color:var(--accent-text)}
+.dash-release-results .dash-release-row{grid-template-columns:minmax(0,1fr) auto auto}
+.dash-release .dash-release-confirm>li{display:block;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.dash-release .dash-release-confirm .dash-files{margin-top:4px;color:var(--muted)}
+.dash-release .dash-release-confirm .dash-files li{display:list-item;padding:0;border:0}
+.dash-release-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
+.dash-release-actions .studio-button{align-self:auto}
+.dash-release .studio-button:disabled{opacity:.5;cursor:not-allowed}

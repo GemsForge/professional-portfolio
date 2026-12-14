@@ -60,12 +60,19 @@ export interface DashboardConfig {
    * source and board link (defaulting to "GemsForge Goals"), and the
    * "GemsForge Time Log" Sheet ID (empty: dev time is estimated from commits).
    */
-  status: { goalsSource: string; goalsBoard: string; timeLogSheetId: string; cronLimit: number };
+  status: { goalsSource: string; goalsBoard: string; timeLogSheetId: string; cronLimit: number; staleDays: number; clientNames: string[];
+    /** Doc health (#362): the Doc Catalog data source, its link, and the next audit day (YYYY-MM-DD, or empty when not scheduled). */
+    docCatalogSource: string; docCatalogLink: string; nextDocAudit: string };
 }
 
 const LIMITS = { rows: 200, text: 300 } as const;
 /** Cron Triggers allowed per account on Workers Free (#336); the Settings tab's `CronLimit` overrides it. */
 export const WORKERS_FREE_CRON_LIMIT = 5;
+/** Days after which a source's data counts as stale (#360); the Settings tab's `StaleDays` overrides it (1 to 60). */
+export const DEFAULT_STALE_DAYS = 3;
+/** The Doc Catalog (Notion edit source, documentation standard approved 12 Dec 2026); `DocCatalogSource` and `DocCatalogLink` override them (#362). */
+export const DOC_CATALOG_SOURCE = "434aeada-ba77-81ce-9b93-000bbe0f82ef";
+export const DOC_CATALOG_LINK = "https://app.notion.com/p/434aeadaba778116960bf34885eac67b";
 /** Reads a nested field from untyped API JSON; a missing step gives undefined. */
 export const pick = (value: unknown, ...path: (string | number)[]): unknown =>
   path.reduce<unknown>((node, key) => (node !== null && typeof node === "object" ? (node as Record<string | number, unknown>)[key] : undefined), value);
@@ -83,6 +90,25 @@ function rowsOf<T>(raw: unknown, fields: readonly string[], name: string): T[] {
 
 const safeLink = (value: unknown) => (typeof value === "string" && /^https:\/\//.test(value) ? value.slice(0, LIMITS.text) : "");
 
+/** `ClientNames` from the Settings tab (#361): comma or semicolon separated, trimmed, at most 20 names of 60 characters. */
+export function clientNames(raw: unknown): string[] {
+  const text = Array.isArray(raw) ? raw.join(",") : typeof raw === "string" ? raw : "";
+  return [...new Set(text.split(/[,;]/).map((name) => name.trim().slice(0, 60)).filter((name) => name.length >= 2))].slice(0, 20);
+}
+
+/**
+ * A Settings-tab date as YYYY-MM-DD (#362): ISO as typed, or a Sheet's formatted
+ * date such as "12/22/2026" or "Dec 22, 2026". Anything else is "" (not scheduled).
+ */
+export function auditDay(raw: string): string {
+  const text = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return Number.isNaN(Date.parse(text.slice(0, 10))) ? "" : text.slice(0, 10);
+  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+  const parsed = us ? new Date(Number(us[3]), Number(us[1]) - 1, Number(us[2])) : /[a-z]/i.test(text) ? new Date(text) : null;
+  if (!parsed || Number.isNaN(parsed.getTime())) return "";
+  return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, "0")}-${String(parsed.getDate()).padStart(2, "0")}`;
+}
+
 /** Status panel settings (#300); a malformed ID is dropped so the default or the commit fallback applies. */
 function statusSettings(raw: unknown): DashboardConfig["status"] {
   const value = isRecord(raw) ? raw : {};
@@ -91,11 +117,22 @@ function statusSettings(raw: unknown): DashboardConfig["status"] {
   const sheet = text("timeLogSheetId");
   // Cron limit per Cloudflare account (#336): Workers Free allows 5; a paid account can raise it from the Settings tab.
   const limit = Number(typeof value.cronLimit === "number" ? value.cronLimit : text("cronLimit"));
+  // Stale threshold (#360): 3 days unless the Settings tab says otherwise.
+  const stale = Number(typeof value.staleDays === "number" ? value.staleDays : text("staleDays"));
+  // Doc health (#362): catalog source, link and next audit day; a malformed value falls back.
+  const catalog = text("docCatalogSource");
+  const audit = auditDay(text("nextDocAudit"));
   return {
     goalsSource: /^[0-9a-f-]{32,36}$/i.test(goals) ? goals : "44e4b010-fc9d-4cd0-870f-469f0b92afde",
     goalsBoard: safeLink(value.goalsBoard) || "https://www.notion.so/11aaeadaba7780629e36f04e9043352c",
     timeLogSheetId: /^[\w-]{20,100}$/.test(sheet) ? sheet : "",
     cronLimit: Number.isInteger(limit) && limit >= 1 && limit <= 1000 ? limit : WORKERS_FREE_CRON_LIMIT,
+    staleDays: Number.isInteger(stale) && stale >= 1 && stale <= 60 ? stale : DEFAULT_STALE_DAYS,
+    // Client dates (#361): the client names a calendar event or task title must mention.
+    clientNames: clientNames(value.clientNames),
+    docCatalogSource: /^[0-9a-f-]{32,36}$/i.test(catalog) ? catalog : DOC_CATALOG_SOURCE,
+    docCatalogLink: safeLink(value.docCatalogLink) || DOC_CATALOG_LINK,
+    nextDocAudit: audit,
   };
 }
 
@@ -174,10 +211,10 @@ export function githubToken(env: SourceEnv, owner: string): string | undefined {
 /* ---------- Notion ---------- */
 
 const NOTION_VERSION = "2025-09-03";
-type NotionRow = { id: string; url: string; last_edited_time: string; properties: Record<string, Record<string, unknown>> };
+export type NotionRow = { id: string; url: string; last_edited_time: string; properties: Record<string, Record<string, unknown>> };
 
 /** Queries a Notion data source, following cursors up to `limit` rows. */
-async function notionRows(fetcher: Fetcher, budget: Budget, env: SourceEnv, dataSourceId: string, limit: number): Promise<NotionRow[]> {
+export async function notionRows(fetcher: Fetcher, budget: Budget, env: SourceEnv, dataSourceId: string, limit: number): Promise<NotionRow[]> {
   const rows: NotionRow[] = [];
   let cursor: string | null = null;
   do {
@@ -201,13 +238,17 @@ export function notionText(property: Record<string, unknown> | undefined): strin
 }
 
 /** A Notion project as the Projects panel needs it, before GitHub progress is joined. */
-export interface NotionProject { id: string; name: string; status: string; url: string }
+export interface NotionProject { id: string; name: string; status: string; url: string; editedAt?: string }
+
+/** The newest of some ISO times, or null (#360: a source's newest data, for Stale data). */
+export const newest = (times: string[]) => times.filter((time) => !Number.isNaN(Date.parse(time))).sort().at(-1) ?? null;
+
 
 /** Reads the Notion projects list (named rows only). */
 export async function loadNotionProjects(fetcher: Fetcher, budget: Budget, env: SourceEnv, config: DashboardConfig): Promise<NotionProject[]> {
   if (!config.notionProjectSource) throw new Error("Not configured");
   const rows = await notionRows(fetcher, budget, env, config.notionProjectSource, 500);
-  return rows.map((row) => ({ id: row.id, name: notionText(row.properties?.Name), status: notionText(row.properties?.Status), url: row.url })).filter((row) => row.name);
+  return rows.map((row) => ({ id: row.id, name: notionText(row.properties?.Name), status: notionText(row.properties?.Status), url: row.url, editedAt: row.last_edited_time })).filter((row) => row.name);
 }
 
 /** Completed task, kept for the activity feed. */
@@ -227,9 +268,12 @@ export async function loadTasks(fetcher: Fetcher, budget: Budget, env: SourceEnv
   if (!userId) throw new Error("Set NOTION_USER_ID for the My Tasks assignee.");
   const found: { id: string; title: string; status: string; due: string; url: string; source: string }[] = [];
   const completed: CompletedTask[] = [];
+  // Stale data (#360, QA): the newest edit in any task source, so a fresh read of old tasks still reads as old.
+  const edited: string[] = [];
   for (const source of taskSources) {
     const done = (source.DoneStatuses ? source.DoneStatuses.split(",") : ["done", "complete", "completed"]).map((value) => value.trim().toLowerCase()).filter(Boolean);
     for (const row of await notionRows(fetcher, budget, env, source.DataSourceId, 500)) {
+      edited.push(row.last_edited_time);
       const props = row.properties ?? {};
       const people = (props[source.AssigneeProperty]?.people as { id: string }[] | undefined) ?? [];
       if (!people.some((person) => person.id === userId)) continue;
@@ -250,6 +294,7 @@ export async function loadTasks(fetcher: Fetcher, budget: Budget, env: SourceEnv
       sources: taskSources.map((source) => source.Label || "Notion"),
       tasks: counted.slice(0, 8), dueTasks: counted.slice(0, 50),
       completed: completed.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 10), sourceUrl: config.sourceLinks.tasks,
+      newestAt: newest(edited),
     },
     completed: completed.slice(0, 100),
   };

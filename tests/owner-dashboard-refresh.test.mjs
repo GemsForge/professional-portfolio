@@ -151,9 +151,13 @@ const tokens = { NOTION_TOKEN: 'n-test', NOTION_USER_ID: USER, GITHUB_TOKEN: 'g-
 const envWith = (objects = { [CONFIG_KEY]: config }, extra = {}) => ({ BUCKET: new Bucket(objects), ...tokens, ...extra });
 const run = (group, env, fetcher) => refreshGroup(group, env, { fetcher, now: NOW });
 
-test('cron ticks rotate Notion, GitHub, Cloudflare, progress so each refreshes every 20 minutes (#343)', () => {
-  const at = (minute) => groupForTime(Date.parse(`2026-12-07T15:${String(minute).padStart(2, '0')}:00Z`));
-  assert.deepEqual([0, 5, 10, 15, 20, 25, 30, 45, 55].map(at), ['notion', 'github', 'cloudflare', 'progress', 'notion', 'github', 'cloudflare', 'github', 'progress']);
+test('cron ticks rotate Notion, GitHub, Cloudflare, progress and workspace, each every 25 minutes on the one cron (#343, #359)', () => {
+  // Slots count from the epoch: 2026-12-07T15:00Z is slot 5,875,452, which is 2 mod 5 (cloudflare).
+  const at = (minute) => groupForTime(Date.parse('2026-12-07T15:00:00Z') + minute * 60_000);
+  assert.deepEqual([0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60].map(at),
+    ['cloudflare', 'progress', 'workspace', 'notion', 'github', 'cloudflare', 'progress', 'workspace', 'notion', 'github', 'cloudflare', 'progress', 'workspace']);
+  // Every group runs every fifth tick, across the hour boundary too.
+  for (let minute = 0; minute < 180; minute += 5) assert.equal(at(minute), at(minute + 25));
   assert.equal(REFRESH_CRON, DASHBOARD_REFRESH_CRON, 'the Worker and the deploy config agree on the cron');
 });
 
@@ -219,6 +223,8 @@ test('GitHub: stage counts join projects, merged PRs reach activity, one unreada
   assert.deepEqual(merged, { at: '2026-12-05T15:02:11Z', title: 'Add date picker', category: 'Merged PR', url: 'https://github.com/example-org/lantern/pull/42', project: 'Lantern Booking App' });
   assert.ok(sections.activity.value.partialSources.includes('GitHub other-org/harbor'));
   assert.equal(env.BUCKET.json(STATE_KEY).github.unreadable['other-org/harbor'], 'Repository other-org/harbor is not readable.');
+  // Stale data (#360): a GitHub tick that answered records when, for the workspace tick's freshness section.
+  assert.equal(env.BUCKET.json(STATE_KEY).github.readAt, NOW.toISOString());
 });
 
 test('QA: one inaccessible GitHub Project fails only its repositories; others and merged PRs still refresh', async () => {
@@ -243,6 +249,7 @@ test('QA: stage counts kept after a failed GitHub refresh are flagged out of dat
   await run('notion', env, upstream().fetcher);
   await run('github', env, upstream().fetcher);
   await refreshGroup('github', env, { fetcher: upstream({ 'api.github.com': 401 }).fetcher, now: new Date(NOW.getTime() + 600_000) });
+  assert.equal(env.BUCKET.json(STATE_KEY).github.readAt, NOW.toISOString(), 'a failed tick keeps the last time GitHub answered (#360)');
   const lantern = env.BUCKET.json(SNAPSHOT_KEY).sections.projects.value.projects[0];
   assert.deepEqual(lantern.stages, { Todo: 1, Done: 2 }, 'last good counts kept');
   assert.equal(lantern.deliveryStatus, 'GitHub progress is out of date: the last refresh failed');
@@ -617,7 +624,8 @@ test('Google: the Cloudflare tick fills calendar and work folders the way Apps S
   assert.deepEqual(calendar.recentMilestones.map((event) => event.title), ['\u{1F4BC} Shipped Lantern v2'], 'only owner-marked past events');
   assert.ok(sections.activity.value.items.some((item) => item.title === '\u{1F4BC} Shipped Lantern v2'), 'milestones reach Recent progress');
   const query = new URL(calls.find((call) => call.url.includes('/calendar/v3/')).url).searchParams;
-  assert.deepEqual([query.get('singleEvents'), query.get('timeMin'), query.get('timeMax')], ['true', '2026-09-07T15:00:00.000Z', '2026-12-21T05:00:00.000Z'], 'timeMax is the end of next week (Sunday midnight New York) for the Calendar panel');
+  assert.deepEqual([query.get('singleEvents'), query.get('timeMin'), query.get('timeMax')], ['true', '2026-09-07T15:00:00.000Z', '2027-01-06T15:00:00.000Z'], 'timeMax reaches 30 days ahead for client dates (#361); the Calendar panel still stops at the end of next week');
+  assert.deepEqual(calendar.clientEvents, [], 'no ClientNames setting, so no client dates are collected');
   assert.deepEqual(sections.documents.value.folders, [{ label: 'Dev Wiki', url: 'https://drive.google.com/drive/folders/folder-1', files: [
     { name: 'Roadmap', url: 'https://docs.google.com/document/d/doc1', modifiedAt: '2026-12-06T18:00:00Z' },
     { name: 'Notes', url: 'https://docs.google.com/document/d/doc2', modifiedAt: '2026-12-05T18:00:00Z' },

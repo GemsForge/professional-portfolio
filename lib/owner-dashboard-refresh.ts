@@ -2,17 +2,20 @@
  * Worker refresh of the owner dashboard (#211).
  *
  * One cron (`*\/5 * * * *`, production only) runs one source group per tick
- * in rotation, so each group refreshes every 15 minutes and every run stays
- * under the Workers Free limit of 50 subrequests:
+ * in rotation, and every run stays under the Workers Free limit of 50 subrequests:
  *
- * | Minute of the hour (÷5, mod 3) | Group      | Sections it refreshes          |
- * | ------------------------------ | ---------- | ------------------------------ |
- * | 0                              | notion     | projects, tasks                |
- * | 1                              | github     | projects (stages, open PRs)    |
- * | 2                              | cloudflare | cloudflare (site health)       |
- * | 3                              | progress   | goals (milestones), devtime    |
+ * | 5-minute slot (mod 5) | Group      | Sections it refreshes                      |
+ * | --------------------- | ---------- | ------------------------------------------ |
+ * | 0                     | notion     | projects, tasks                            |
+ * | 1                     | github     | projects (stages, open PRs)                |
+ * | 2                     | cloudflare | cloudflare (site health)                   |
+ * | 3                     | progress   | goals (milestones), devtime                |
+ * | 4                     | workspace  | limits and the Workspace health panels     |
  *
- * So each group refreshes every 20 minutes. The `progress` group (#343) took goal
+ * So each group refreshes every 25 minutes. The `workspace` group (#359) was
+ * added to the same cron rather than as a new Cron Trigger, because the
+ * owner's Cloudflare account is at its 5-cron limit. Slots count from the
+ * epoch, not the hour, so the rotation stays even across hours. The `progress` group (#343) took goal
  * milestones, the newest commit day and commit-based hours off the GitHub tick:
  * with nine mapped repositories the GitHub tick alone used its whole budget, so
  * those sections never loaded. The GitHub tick itself now stops cleanly at the
@@ -42,9 +45,11 @@ import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY, workerRefreshOn } from "./owner-da
 export { CONFIG_KEY, STATE_KEY, workerRefreshOn };
 import { GOOGLE_NOT_SET, googleAccessToken, googleConfigured, loadCalendar, loadDocuments, loadMail, loadSheetConfig, type GoogleEnv } from "./owner-dashboard-google.ts";
 import {
-  Budget, BudgetExceeded, loadCloudflare, loadCronUsage, loadGitHub, loadNotionProjects, loadTasks, validateConfig,
+  Budget, BudgetExceeded, loadCloudflare, loadCronUsage, loadGitHub, loadNotionProjects, loadTasks, newest, validateConfig,
   type CompletedTask, type CronCache, type WorkerScriptRef, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
 } from "./owner-dashboard-sources.ts";
+import { composeClientDates, loadDocHealth, loadLimits, loadOwnerWaits, loadReleaseGap } from "./owner-dashboard-workspace.ts";
+import { PROJECT_DASHBOARDS } from "./owner-dashboard-projects.ts";
 import {
   composeGoals, loadCommitDevTime, loadGoalRows, loadHosted, loadMilestones, loadNotionPages, loadRecaps, loadRecentDrive, loadLastCommitDay, loadTimeLog, loadTimeLogStatus, parseMilestone, writeBackGoals,
   type GoalRow, type MilestoneProgress,
@@ -52,12 +57,16 @@ import {
 
 /** The one production cron. */
 export const REFRESH_CRON = "*/5 * * * *";
-export const REFRESH_GROUPS = ["notion", "github", "cloudflare", "progress"] as const;
+export const REFRESH_GROUPS = ["notion", "github", "cloudflare", "progress", "workspace"] as const;
 export type RefreshGroup = (typeof REFRESH_GROUPS)[number];
 
-/** The group a cron tick runs: minutes 0–4 Notion, 5–9 GitHub, 10–14 Cloudflare, 15–19 progress, repeating. */
+/**
+ * The group a cron tick runs: each 5-minute slot since the epoch takes the next
+ * group (Notion, GitHub, Cloudflare, progress, workspace), repeating, so every
+ * group runs every 25 minutes whatever the hour.
+ */
 export function groupForTime(scheduledTime: number): RefreshGroup {
-  return REFRESH_GROUPS[Math.floor(new Date(scheduledTime).getUTCMinutes() / 5) % REFRESH_GROUPS.length];
+  return REFRESH_GROUPS[Math.floor(scheduledTime / 300_000) % REFRESH_GROUPS.length];
 }
 
 interface WorkerState {
@@ -72,7 +81,7 @@ interface WorkerState {
    * `staleRepos`: repositories showing counts kept from an earlier run because this one could not read them.
    * `projectIds` and `cursor` (#343) carry the GitHub tick across runs that stop at the request budget.
    */
-  github?: GitHubProgress & { error: string | null; staleRepos?: string[] };
+  github?: GitHubProgress & { error: string | null; staleRepos?: string[]; readAt?: string };
   /** Saved Worker schedules per account (#336), so each tick reads only new, redeployed or old ones. Account IDs stay here, out of the snapshot. */
   crons?: CronCache;
   /** Last read of the configuration Sheet (#212): when it last succeeded and the latest error, if any. */
@@ -131,7 +140,8 @@ export function composeProjects(config: DashboardConfig, notion: NotionProject[]
     };
   });
   const active = projects.filter((item) => item.status === "In progress");
-  return { activeCount: active.length, projects: active.slice(0, 12), sourceUrl: config.sourceLinks.projects };
+  // newestAt (#360, QA): the newest edit to any project row, read or not, for Stale data.
+  return { activeCount: active.length, projects: active.slice(0, 12), sourceUrl: config.sourceLinks.projects, newestAt: newest(notion.map((row) => row.editedAt ?? "")) };
 }
 
 /**
@@ -275,7 +285,10 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     const prior = state.github;
     const github = await attempt(() => loadGitHub(fetcher, budget, env, config, activityDates(now).dates[0], { projectIds: prior?.projectIds, cursor: prior?.cursor, now }));
     const empty = "value" in github && github.value.stopped && !github.value.countedRepos?.length && !github.value.readRepos?.length;
-    if ("value" in github && !empty) state.github = mergeGitHub(prior, github.value, activityDates(now).dates[0]);
+    // `readAt` (#360): when GitHub last answered, so the Stale data check can see a GitHub outage.
+    // A tick where every repository was refused doesn't count as GitHub answering.
+    const answered = "value" in github && Boolean(github.value.countedRepos?.length || github.value.readRepos?.some((repo) => !github.value.partialRepos.includes(repo)));
+    if ("value" in github && !empty) state.github = { ...mergeGitHub(prior, github.value, activityDates(now).dates[0]), readAt: answered ? at : prior?.readAt };
     else {
       const error = "value" in github ? "Refresh stopped at the Workers subrequest limit." : github.error;
       state.github = { ...(prior ?? { counts: {}, unreadable: {}, merges: [], partialRepos: [], open: {} }), ...("value" in github ? { projectIds: github.value.projectIds } : {}), error };
@@ -305,6 +318,22 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     }
     // Keep the established progress sources first; each new repo uses one budgeted read-only call.
     state.projectDelivery = await readProjectDelivery(fetcher, budget, env, now, state.projectDelivery);
+  } else if (group === "workspace") {
+    // Limits and access (#359): two token checks. The owner of the first mapped repository picks the GitHub token.
+    const githubOwner = config.projects.find((row) => row.GitHubRepo)?.GitHubRepo.split("/")[0] ?? "";
+    updates.limits = await attempt(() => loadLimits(fetcher, budget, env, githubOwner));
+    // Waiting on you (#358): four GitHub searches per owner of a mapped repository.
+    const owners = [...new Set(config.projects.map((row) => row.GitHubRepo.split("/")[0]).filter(Boolean))];
+    updates.ownerWaits = owners.length ? await attempt(() => loadOwnerWaits(fetcher, budget, env, owners)) : { error: "Not configured" };
+    // Release gap (#357): one GraphQL request per mapped repository (Projects tab and project tabs), last so it uses what is left.
+    const gapRepos = [...new Set([...config.projects.map((row) => row.GitHubRepo), ...PROJECT_DASHBOARDS.flatMap((project) => project.githubRepos)].filter(Boolean))];
+    // Stale data (#360): the threshold and when GitHub last answered, from saved state (no requests).
+    updates.freshness = { value: { staleDays: config.status.staleDays, githubReadAt: state.github?.readAt ?? null } };
+    // Doc health (#362): one or two Notion requests for the Doc Catalog, before the release gap takes what is left.
+    updates.docHealth = await attempt(() => loadDocHealth(fetcher, budget, env, config.status));
+    // The previous result lets the gap read start with the repositories read longest ago (QA on #381).
+    const priorGap = (await readJson<DashboardSnapshot>(bucket, SNAPSHOT_KEY))?.sections?.releaseGap?.value ?? null;
+    updates.releaseGap = gapRepos.length ? await attempt(() => loadReleaseGap(fetcher, budget, env, gapRepos, priorGap, now)) : { error: "Not configured" };
   } else {
     updates.cloudflare = await attempt(() => loadCloudflare(fetcher, budget, env, config, now));
     // Time Log switched off or never set (#304): clear its status so the Device sync line reads
@@ -365,6 +394,8 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
       sections.projects = { ...sections.projects, value: composeProjects(config, state.notion.projects, state.github) };
     }
     sections.activity = { value: composeActivity(config, state, sections, now), updatedAt: at, error: null };
+    // Client dates (#361): composed on the workspace tick from the saved calendar and tasks, with no requests.
+    if (group === "workspace") sections.clientDates = { value: composeClientDates({ refreshedAt: at, sections }, config.status.clientNames, now), updatedAt: at, error: null };
     if (state.projectDelivery && (group === "progress" || group === "github")) {
       // A capped Overview activity list is not evidence for a project merge count.
       const delivery = state.projectDelivery;
