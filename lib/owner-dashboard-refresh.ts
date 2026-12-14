@@ -48,7 +48,8 @@ import {
   Budget, BudgetExceeded, loadCloudflare, loadCronUsage, loadGitHub, loadNotionProjects, loadTasks, validateConfig,
   type CompletedTask, type CronCache, type WorkerScriptRef, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
 } from "./owner-dashboard-sources.ts";
-import { loadLimits, loadOwnerWaits } from "./owner-dashboard-workspace.ts";
+import { loadLimits, loadOwnerWaits, loadReleaseGap } from "./owner-dashboard-workspace.ts";
+import { PROJECT_DASHBOARDS } from "./owner-dashboard-projects.ts";
 import {
   composeGoals, loadCommitDevTime, loadGoalRows, loadHosted, loadMilestones, loadNotionPages, loadRecaps, loadRecentDrive, loadLastCommitDay, loadTimeLog, loadTimeLogStatus, parseMilestone, writeBackGoals,
   type GoalRow, type MilestoneProgress,
@@ -320,6 +321,11 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     // Waiting on you (#358): four GitHub searches per owner of a mapped repository.
     const owners = [...new Set(config.projects.map((row) => row.GitHubRepo.split("/")[0]).filter(Boolean))];
     updates.ownerWaits = owners.length ? await attempt(() => loadOwnerWaits(fetcher, budget, env, owners)) : { error: "Not configured" };
+    // Release gap (#357): one GraphQL request per mapped repository (Projects tab and project tabs), last so it uses what is left.
+    const gapRepos = [...new Set([...config.projects.map((row) => row.GitHubRepo), ...PROJECT_DASHBOARDS.flatMap((project) => project.githubRepos)].filter(Boolean))];
+    // The previous result lets the gap read start with the repositories read longest ago (QA on #381).
+    const priorGap = (await readJson<DashboardSnapshot>(bucket, SNAPSHOT_KEY))?.sections?.releaseGap?.value ?? null;
+    updates.releaseGap = gapRepos.length ? await attempt(() => loadReleaseGap(fetcher, budget, env, gapRepos, priorGap, now)) : { error: "Not configured" };
   } else {
     updates.cloudflare = await attempt(() => loadCloudflare(fetcher, budget, env, config, now));
     // Time Log switched off or never set (#304): clear its status so the Device sync line reads

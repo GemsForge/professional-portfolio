@@ -4,7 +4,7 @@ import { CONFIG_KEY, SNAPSHOT_KEY } from '../lib/owner-dashboard-keys.ts';
 import { refreshGroup } from '../lib/owner-dashboard-refresh.ts';
 import { Budget } from '../lib/owner-dashboard-sources.ts';
 import { todayItems } from '../lib/owner-dashboard.ts';
-import { decisionLine, githubExpiry, isAccessError, isReleaseTitle, limitsTodayItem, limitsView, loadLimits, loadOwnerWaits, ownerWaitGroups, ownerWaitsTodayItem, refusedSources, tokenLines } from '../lib/owner-dashboard-workspace.ts';
+import { decisionLine, gapStory, loadReleaseGap, releaseGapRows, githubExpiry, isAccessError, isReleaseTitle, limitsTodayItem, limitsView, loadLimits, loadOwnerWaits, ownerWaitGroups, ownerWaitsTodayItem, refusedSources, tokenLines } from '../lib/owner-dashboard-workspace.ts';
 
 /**
  * Workspace health (#357 to #362). All names, tokens and accounts are
@@ -186,6 +186,75 @@ test('the Waiting on you panel groups items and gives a Today count only above z
   assert.equal(ownerWaitsTodayItem(snap({ ownerWaits: failed('Source API returned HTTP 403') })), null);
 });
 
+/* ---------- Release gap (#357) ---------- */
+
+const commits = (...nodes) => ({ aheadBy: nodes.length + 1, commits: { nodes } });
+const merge = (n, branch, title) => ({ messageHeadline: `Merge pull request #${n} from example-org/${branch}`, messageBody: title });
+
+test('gap stories come from merge and squash commits, never release back-merges (#357)', () => {
+  assert.deepEqual(gapStory('example-org/lantern', 'Merge pull request #12 from example-org/feat/11-waitlist', 'feat(ui): #11 add the waitlist\n\nBody'), { number: 12, title: 'feat(ui): #11 add the waitlist', url: 'https://github.com/example-org/lantern/pull/12' });
+  assert.deepEqual(gapStory('example-org/lantern', 'fix(ui): #14 keep the footer down (#15)', ''), { number: 15, title: 'fix(ui): #14 keep the footer down', url: 'https://github.com/example-org/lantern/pull/15' });
+  assert.equal(gapStory('example-org/lantern', 'Merge pull request #16 from example-org/chore/13-release-2026-12-10', 'chore(ci): #13 release'), null);
+  assert.equal(gapStory('example-org/lantern', 'Merge branch main into staging', ''), null);
+  assert.equal(gapStory('example-org/lantern', 'docs: tidy README', ''), null);
+});
+
+test('loadReleaseGap reads one repository per request, prefers main, and skips without staging or access (#357)', async () => {
+  const { fetcher, calls } = fake({
+    'api.github.com/graphql': (url, init) => {
+      const { variables } = JSON.parse(init.body);
+      if (variables.name === 'lantern') return Response.json({ data: { repository: { staging: { name: 'staging' }, main: { name: 'main', compare: commits(merge(12, 'feat/11-waitlist', 'feat(ui): #11 add the waitlist'), merge(16, 'feat/15-pricing', 'feat(ui): #15 add pricing')) }, master: null } } });
+      if (variables.name === 'harbor') return Response.json({ data: { repository: { staging: { name: 'staging' }, main: null, master: { name: 'master', compare: { aheadBy: 0, commits: { nodes: [] } } } } } });
+      if (variables.name === 'notes') return Response.json({ data: { repository: { staging: null, main: { name: 'main', compare: null }, master: null } } });
+      return Response.json({ data: { repository: null }, errors: [{ type: 'NOT_FOUND' }] });
+    },
+  });
+  const value = await loadReleaseGap(fetcher, new Budget(), { GITHUB_TOKEN: 'g-test' }, ['example-org/lantern', 'example-org/harbor', 'example-org/notes', 'other-org/secret']);
+  assert.equal(calls.length, 4);
+  assert.deepEqual(value.repos.map((row) => [row.repo, row.production, row.ahead, row.stories.map((story) => story.number), row.compareUrl]), [
+    ['example-org/lantern', 'main', 3, [16, 12], 'https://github.com/example-org/lantern/compare/main...staging'],
+    ['example-org/harbor', 'master', 0, [], 'https://github.com/example-org/harbor/compare/master...staging'],
+  ]);
+  assert.deepEqual(value.skipped.map(({ repo, reason }) => ({ repo, reason })), [{ repo: 'example-org/notes', reason: 'No staging branch' }, { repo: 'other-org/secret', reason: 'Not readable by the dashboard token' }]);
+  // A spent budget leaves the rest for the next tick instead of failing.
+  const spent = new Budget(0);
+  const later = await loadReleaseGap(fetcher, spent, { GITHUB_TOKEN: 'g-test' }, ['example-org/lantern']);
+  assert.deepEqual(later.skipped, [{ repo: 'example-org/lantern', reason: 'Waiting for the next refresh' }]);
+});
+
+test('release gap reads rotate oldest first and keep earlier results, so every repository is revisited within the budget (#357, QA)', async () => {
+  const reads = [];
+  const { fetcher } = fake({ 'api.github.com/graphql': (url, init) => {
+    const { variables } = JSON.parse(init.body);
+    reads.push(variables.name);
+    return Response.json({ data: { repository: { staging: { name: 'staging' }, main: { name: 'main', compare: { aheadBy: variables.name.length, commits: { nodes: [] } } }, master: null } } });
+  } });
+  const repos = ['example-org/a', 'example-org/bb', 'example-org/ccc'];
+  const first = await loadReleaseGap(fetcher, new Budget(2), { GITHUB_TOKEN: 'g-test' }, repos, null, new Date('2026-12-13T10:00:00Z'));
+  assert.deepEqual(first.skipped.map((row) => [row.repo, row.reason]), [['example-org/ccc', 'Waiting for the next refresh']]);
+  const second = await loadReleaseGap(fetcher, new Budget(2), { GITHUB_TOKEN: 'g-test' }, repos, first, new Date('2026-12-13T10:25:00Z'));
+  const third = await loadReleaseGap(fetcher, new Budget(2), { GITHUB_TOKEN: 'g-test' }, repos, second, new Date('2026-12-13T10:50:00Z'));
+  assert.deepEqual(reads, ['a', 'bb', 'ccc', 'a', 'bb', 'a'], 'the never-read repository goes first, then the oldest (bb, read at 10:00, before a and ccc)');
+  assert.deepEqual(second.repos.map((row) => [row.repo, row.ahead, row.readAt]).sort(), [
+    ['example-org/a', 1, '2026-12-13T10:25:00.000Z'],
+    ['example-org/bb', 2, '2026-12-13T10:00:00.000Z'],
+    ['example-org/ccc', 3, '2026-12-13T10:25:00.000Z'],
+  ], 'the repository not read this time keeps its last result and time');
+  assert.deepEqual(second.skipped, []);
+  assert.equal(third.repos.length, 3);
+});
+
+test('release gap rows put repositories with something waiting first (#357)', () => {
+  const repos = [
+    { repo: 'example-org/harbor', production: 'master', ahead: 0, stories: [], compareUrl: 'https://github.com/example-org/harbor/compare/master...staging' },
+    { repo: 'example-org/lantern', production: 'main', ahead: 3, stories: [{ number: 16, title: 'Pricing', url: 'https://github.com/example-org/lantern/pull/16' }], compareUrl: 'https://github.com/example-org/lantern/compare/main...staging' },
+  ];
+  const view = releaseGapRows(snap({ releaseGap: ok({ repos, skipped: [{ repo: 'example-org/notes', reason: 'No staging branch' }] }) }));
+  assert.deepEqual(view.rows.map((row) => row.repo), ['example-org/lantern', 'example-org/harbor']);
+  assert.equal(view.waiting, 1);
+  assert.equal(view.skipped.length, 1);
+});
+
 /* ---------- The workspace refresh tick (#359) ---------- */
 
 class Bucket {
@@ -208,9 +277,10 @@ test('the workspace tick writes the limits section and leaves the other sections
     '/user/tokens/verify': () => Response.json({ success: true, result: { status: 'active' } }),
     '/rate_limit': () => Response.json({ resources: { core: { limit: 5000, remaining: 5000, reset: 0 } } }),
     'search/issues': () => Response.json({ items: [] }),
+    'api.github.com/graphql': () => Response.json({ data: { repository: { staging: { name: 'staging' }, main: { name: 'main', compare: { aheadBy: 0, commits: { nodes: [] } } }, master: null } } }),
   });
   const result = await refreshGroup('workspace', { BUCKET: bucket, CLOUDFLARE_TOKEN: 'c-test', GITHUB_TOKEN: 'g-test' }, { fetcher, now: NOW });
-  assert.equal(result.requests, 2 + 4, 'two token checks and four searches for the one owner (#358)');
+  assert.equal(result.requests, 2 + 4 + 3, 'two token checks, four searches for the one owner (#358), one release-gap read per repository (#357)');
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.ownerWaits.value.items, []);
   const saved = bucket.json(SNAPSHOT_KEY);
   assert.deepEqual(saved.sections.limits.value.tokens.map((row) => row.status), ['active', 'active']);
