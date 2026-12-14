@@ -1,0 +1,211 @@
+/**
+ * Workspace health (#357 to #362): the dashboard panels that watch the
+ * workspace itself rather than the work. Their data is read on the `workspace`
+ * refresh tick (see `lib/owner-dashboard-refresh.ts`), which joins the one
+ * existing `*\/5` rotation: no new Cron Trigger is added (the owner's account
+ * is at its 5-cron limit, #359).
+ *
+ * Readers here take the shared {@link Budget}; composers are pure, so each
+ * rule is unit tested with `node --test`. Nothing here ever writes a token,
+ * an account ID or a secret value into the snapshot: refused sources name the
+ * setting to fix (`NOTION_TOKEN`), never its value.
+ */
+import { DASHBOARD_LIMITS, cronLines, dateText, field, list, notSetUp, num, section, str, type CronLine, type DashboardSnapshot, type SectionName, type TodayItem } from "./owner-dashboard.ts";
+import { Budget, githubToken, type Fetcher, type SourceEnv } from "./owner-dashboard-sources.ts";
+
+const DAY_MS = 86_400_000;
+
+/* ---------- Limits and access (#359) ---------- */
+
+/** A token's state as its provider reports it. `expiresOn` is null when the provider doesn't say; it is never guessed. */
+export interface TokenStatus { service: string; setting: string; status: "active" | "refused" | "unknown"; expiresOn: string | null; note: string | null }
+/** GitHub's core API rate limit for the dashboard token. */
+export interface RateLimit { limit: number; remaining: number; resetAt: string | null }
+/** The `limits` section value. */
+export interface LimitsValue { tokens: TokenStatus[]; githubRate: RateLimit | null }
+
+/** Days before a token's expiry at which the dashboard starts warning. */
+export const TOKEN_WARN_DAYS = 14;
+
+/** One budgeted request that keeps the response headers (`jsonRequest` drops them). */
+async function rawGet(fetcher: Fetcher, budget: Budget, url: string, token: string): Promise<{ status: number; headers: Headers; body: Record<string, unknown> | null }> {
+  budget.take();
+  const response = await fetcher(url, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "User-Agent": "GemsForge-Owner-Dashboard" } });
+  const body = await response.json().catch(() => null) as Record<string, unknown> | null;
+  return { status: response.status, headers: response.headers, body };
+}
+
+/** GitHub's token expiry header ("2026-12-31 00:00:00 UTC") as ISO, or null when GitHub sends none (classic tokens with no expiry). */
+export function githubExpiry(header: string | null): string | null {
+  if (!header) return null;
+  const parsed = Date.parse(header.replace(" UTC", "Z").replace(" ", "T"));
+  return Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
+}
+
+/** A numeric response header, or null when missing or not a number. */
+const headerNum = (value: string | null) => (value && /^\d+$/.test(value.trim()) ? Number(value) : null);
+
+/**
+ * Reads the two token checks the providers offer (#359), two requests in all:
+ * Cloudflare's `/user/tokens/verify` (status and `expires_on`, when the token
+ * has an expiry) and GitHub's `/rate_limit` (core limit, and the
+ * `github-authentication-token-expiration` header fine-grained tokens carry).
+ * `/rate_limit` doesn't count against the limit. Never throws: a failed check
+ * becomes a `refused` or `unknown` row so the panel can say what to fix.
+ */
+export async function loadLimits(fetcher: Fetcher, budget: Budget, env: SourceEnv, githubOwner: string): Promise<LimitsValue> {
+  const tokens: TokenStatus[] = [];
+  let githubRate: RateLimit | null = null;
+
+  if (env.CLOUDFLARE_TOKEN) {
+    try {
+      const { status, body } = await rawGet(fetcher, budget, "https://api.cloudflare.com/client/v4/user/tokens/verify", env.CLOUDFLARE_TOKEN);
+      const result = field(body, "result");
+      const expires = str(field(result, "expires_on"));
+      if (status >= 200 && status < 300 && str(field(result, "status")) === "active") {
+        tokens.push({ service: "Cloudflare", setting: "CLOUDFLARE_TOKEN", status: "active", expiresOn: Number.isNaN(Date.parse(expires)) ? null : new Date(expires).toISOString(), note: null });
+      } else if (status === 401 || status === 403 || str(field(result, "status"))) {
+        // Account-owned tokens can't use the user endpoint; that isn't a refusal of the dashboard's reads.
+        tokens.push({ service: "Cloudflare", setting: "CLOUDFLARE_TOKEN", status: "unknown", expiresOn: null, note: "Cloudflare didn’t report this token’s expiry." });
+      } else tokens.push({ service: "Cloudflare", setting: "CLOUDFLARE_TOKEN", status: "unknown", expiresOn: null, note: `Token check returned HTTP ${status}.` });
+    } catch {
+      tokens.push({ service: "Cloudflare", setting: "CLOUDFLARE_TOKEN", status: "unknown", expiresOn: null, note: "Token check couldn’t run this time." });
+    }
+  }
+
+  const github = githubToken(env, githubOwner);
+  if (github) {
+    try {
+      const { status, headers, body } = await rawGet(fetcher, budget, "https://api.github.com/rate_limit", github);
+      const throttled = status === 429 || (status === 403 && headers.get("x-ratelimit-remaining") === "0");
+      const reset = headerNum(headers.get("x-ratelimit-reset"));
+      // Only a successful probe proves the token works (QA on #379); throttling or an outage is "unknown", never "active".
+      if (status >= 200 && status < 300) {
+        const core = field(field(body, "resources"), "core");
+        const limit = num(field(core, "limit"));
+        const remaining = num(field(core, "remaining"));
+        const coreReset = num(field(core, "reset"));
+        if (limit !== null && remaining !== null) githubRate = { limit, remaining, resetAt: coreReset === null ? null : new Date(coreReset * 1000).toISOString() };
+        tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "active", expiresOn: githubExpiry(headers.get("github-authentication-token-expiration")), note: null });
+      } else if (throttled) {
+        const limit = headerNum(headers.get("x-ratelimit-limit"));
+        if (limit !== null) githubRate = { limit, remaining: 0, resetAt: reset === null ? null : new Date(reset * 1000).toISOString() };
+        tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "unknown", expiresOn: null, note: `GitHub is throttling the token (HTTP ${status}), so it couldn’t be checked; it is checked again on the next refresh.` });
+      } else if (status === 401 || status === 403) {
+        tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "refused", expiresOn: null, note: status === 401 ? "GitHub refused the token: it expired or was revoked." : "GitHub refused the token (HTTP 403): it is blocked or lacks access." });
+      } else {
+        tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "unknown", expiresOn: null, note: `GitHub’s token check was unavailable (HTTP ${status}); it is checked again on the next refresh.` });
+      }
+    } catch {
+      tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "unknown", expiresOn: null, note: "Token check couldn’t run this time." });
+    }
+  }
+  return { tokens, githubRate };
+}
+
+/** A source the last refresh was refused by, with the setting or permission that fixes it (#359). */
+export interface RefusedSource { source: string; fix: string; since: string | null }
+
+/** The setting that fixes each section's access, by the tool it reads. Names only, never values. */
+const ACCESS_FIX: Partial<Record<SectionName, { source: string; fix: string }>> = {
+  projects: { source: "Notion projects", fix: "NOTION_TOKEN: share the projects list with the dashboard’s Notion integration." },
+  tasks: { source: "Notion tasks", fix: "NOTION_TOKEN: share each task database with the dashboard’s Notion integration." },
+  goals: { source: "Notion goals", fix: "NOTION_TOKEN: share the goals board with the dashboard’s Notion integration." },
+  notionPages: { source: "Notion pages", fix: "NOTION_TOKEN: check the integration still has access to your pages." },
+  calendar: { source: "Google Calendar", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs)." },
+  mail: { source: "Gmail", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs)." },
+  documents: { source: "Work folders", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again, or share the folder with your Google account." },
+  drive: { source: "Google Drive", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs)." },
+  recaps: { source: "Recaps (Gmail)", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs)." },
+  devtime: { source: "Hours (Time Log)", fix: "GOOGLE_REFRESH_TOKEN: run the consent helper again, or share the Time Log Sheet with your Google account." },
+  timeLog: { source: "Time Log", fix: "GOOGLE_REFRESH_TOKEN: run the consent helper again, or share the Time Log Sheet with your Google account." },
+  cloudflare: { source: "Cloudflare site health", fix: "CLOUDFLARE_TOKEN: needs Workers Scripts Read and Account Analytics Read on each account." },
+  hosted: { source: "Cloudflare hosted projects", fix: "CLOUDFLARE_TOKEN: needs Workers Scripts Read and Pages Read on each account." },
+  projectDelivery: { source: "GitHub project details", fix: "GITHUB_TOKEN (or GITHUB_TOKEN_<OWNER>): needs read access to each mapped repository." },
+};
+
+/** An error that means access was refused or a credential is missing, not a passing outage. */
+export const isAccessError = (error: string) => /\b(?:HTTP|status|code)\s*:?\s*40[13]\b|\b40[13] (?:Unauthorized|Forbidden)\b|refused|expired or was revoked|token is not configured|is not set up|inaccessible/i.test(error);
+
+/**
+ * Every source the last refresh was refused by (#359): sections whose error is
+ * an access error, Cloudflare accounts Hosted projects couldn't read, GitHub
+ * repositories the token can't read, and a refused token check. Each names the
+ * setting or permission to fix. Sections never set up are left to their panels.
+ */
+export function refusedSources(snapshot: DashboardSnapshot | null): RefusedSource[] {
+  const rows: RefusedSource[] = [];
+  for (const [name, fix] of Object.entries(ACCESS_FIX) as [SectionName, { source: string; fix: string }][]) {
+    const part = section(snapshot, name);
+    if (!snapshot?.sections[name] || notSetUp(part) || !part.error || !isAccessError(part.error)) continue;
+    rows.push({ ...fix, since: part.updatedAt });
+  }
+  const hosted = section(snapshot, "hosted");
+  for (const account of list(field(hosted.value, "accountErrors"))) {
+    const label = str(account.label);
+    rows.push({ source: label.includes(".") ? `Cloudflare account behind ${label}` : `Cloudflare account “${label}”`, fix: "CLOUDFLARE_TOKEN: add Workers Scripts Read and Pages Read on that account.", since: hosted.updatedAt });
+  }
+  for (const project of list(field(section(snapshot, "projects").value, "projects"))) {
+    if (/not readable by the dashboard token/i.test(str(project.deliveryStatus)) && str(project.repository)) {
+      rows.push({ source: `GitHub ${str(project.repository)}`, fix: "GITHUB_TOKEN (or GITHUB_TOKEN_<OWNER>): give it read access to this repository.", since: section(snapshot, "projects").updatedAt });
+    }
+  }
+  for (const token of list(field(section(snapshot, "limits").value, "tokens"))) {
+    if (token.status === "refused") rows.push({ source: `${str(token.service)} token`, fix: `${str(token.setting)}: ${str(token.note) || "create a new token and save it as this Worker secret."}`, since: section(snapshot, "limits").updatedAt });
+  }
+  return rows;
+}
+
+/** One token line in the panel: its expiry in words, and whether it needs the owner soon. */
+export interface TokenLine { service: string; setting: string; text: string; tone: "" | "warn" | "bad" | "quiet" }
+
+/**
+ * Token expiry lines (#359). "Expires Jan 2 (in 20 days)" when the provider
+ * reports a date, Needs you within {@link TOKEN_WARN_DAYS} days, Broken once
+ * expired; "No expiry reported" otherwise, never a guessed date.
+ */
+export function tokenLines(snapshot: DashboardSnapshot | null, now: Date): TokenLine[] {
+  return list(field(section(snapshot, "limits").value, "tokens")).map((token) => {
+    const base = { service: str(token.service), setting: str(token.setting) };
+    if (token.status === "refused") return { ...base, text: "Refused", tone: "bad" as const };
+    const at = Date.parse(str(token.expiresOn));
+    if (Number.isNaN(at)) return { ...base, text: str(token.note) || "No expiry reported", tone: "quiet" as const };
+    const days = Math.ceil((at - now.getTime()) / DAY_MS);
+    if (days <= 0) return { ...base, text: `Expired ${dateText(token.expiresOn)}`, tone: "bad" as const };
+    return { ...base, text: `Expires ${dateText(str(token.expiresOn).slice(0, 10))} (in ${days} ${days === 1 ? "day" : "days"})`, tone: days <= TOKEN_WARN_DAYS ? "warn" as const : "" as const };
+  });
+}
+
+/** "4,812 of 5,000 left", with Needs you under 10% left. Null when not read. */
+export function rateLine(snapshot: DashboardSnapshot | null): { text: string; tone: "" | "warn" } | null {
+  const rate = field(section(snapshot, "limits").value, "githubRate");
+  const limit = num(field(rate, "limit"));
+  const remaining = num(field(rate, "remaining"));
+  if (limit === null || remaining === null) return null;
+  return { text: `${remaining.toLocaleString("en-US")} of ${limit.toLocaleString("en-US")} requests left this hour`, tone: remaining < limit * 0.1 ? "warn" : "" };
+}
+
+/** Everything the Limits and access panel shows (#359), plus its chip. */
+export interface LimitsView { crons: CronLine[]; atLimit: number; rate: ReturnType<typeof rateLine>; tokens: TokenLine[]; refused: RefusedSource[]; summary: string; tone: "" | "warn" | "bad" }
+
+/** Builds the Limits and access panel from the saved snapshot: crons reuse the #336 data. */
+export function limitsView(snapshot: DashboardSnapshot | null, now: Date): LimitsView {
+  const crons = cronLines(section(snapshot, "cloudflare"));
+  const atLimit = crons.filter((line) => line.tone === "bad").length;
+  const tokens = tokenLines(snapshot, now);
+  const refused = refusedSources(snapshot);
+  const expiring = tokens.filter((line) => line.tone === "warn" || line.tone === "bad").length;
+  const rate = rateLine(snapshot);
+  // The chip names the most urgent problem only, so it stays short beside the title on a phone; the panel lists the rest.
+  const issues = refused.length + atLimit + expiring;
+  const first = refused.length ? `${refused.length} refused` : atLimit ? "Crons at limit" : expiring ? "Token expiring" : "";
+  return { crons, atLimit, rate, tokens, refused, summary: !first ? "Within limits" : issues > (refused.length || 1) ? `${first} · ${issues - (refused.length || 1)} more` : first, tone: refused.length ? "bad" : atLimit || expiring || rate?.tone ? "warn" : "" };
+}
+
+/** Today item for Limits and access (#359): one Needs-you line, or none when everything is within limits. */
+export function limitsTodayItem(view: LimitsView): TodayItem | null {
+  const parts = [view.refused.length ? `${view.refused.length} ${view.refused.length === 1 ? "source" : "sources"} refused` : "", view.atLimit ? "crons at the limit" : "",
+    view.tokens.some((line) => line.tone === "warn" || line.tone === "bad") ? "a token expires soon" : ""].filter(Boolean);
+  if (!parts.length) return null;
+  return { text: `Limits and access: ${parts.join(" · ")}`.slice(0, DASHBOARD_LIMITS.errorLength), tone: "warn", url: "#dash-limits-heading" };
+}
