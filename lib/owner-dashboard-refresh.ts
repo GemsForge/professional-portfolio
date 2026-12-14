@@ -2,17 +2,20 @@
  * Worker refresh of the owner dashboard (#211).
  *
  * One cron (`*\/5 * * * *`, production only) runs one source group per tick
- * in rotation, so each group refreshes every 15 minutes and every run stays
- * under the Workers Free limit of 50 subrequests:
+ * in rotation, and every run stays under the Workers Free limit of 50 subrequests:
  *
- * | Minute of the hour (÷5, mod 3) | Group      | Sections it refreshes          |
- * | ------------------------------ | ---------- | ------------------------------ |
- * | 0                              | notion     | projects, tasks                |
- * | 1                              | github     | projects (stages, open PRs)    |
- * | 2                              | cloudflare | cloudflare (site health)       |
- * | 3                              | progress   | goals (milestones), devtime    |
+ * | 5-minute slot (mod 5) | Group      | Sections it refreshes                      |
+ * | --------------------- | ---------- | ------------------------------------------ |
+ * | 0                     | notion     | projects, tasks                            |
+ * | 1                     | github     | projects (stages, open PRs)                |
+ * | 2                     | cloudflare | cloudflare (site health)                   |
+ * | 3                     | progress   | goals (milestones), devtime                |
+ * | 4                     | workspace  | limits and the Workspace health panels     |
  *
- * So each group refreshes every 20 minutes. The `progress` group (#343) took goal
+ * So each group refreshes every 25 minutes. The `workspace` group (#359) was
+ * added to the same cron rather than as a new Cron Trigger, because the
+ * owner's Cloudflare account is at its 5-cron limit. Slots count from the
+ * epoch, not the hour, so the rotation stays even across hours. The `progress` group (#343) took goal
  * milestones, the newest commit day and commit-based hours off the GitHub tick:
  * with nine mapped repositories the GitHub tick alone used its whole budget, so
  * those sections never loaded. The GitHub tick itself now stops cleanly at the
@@ -45,6 +48,7 @@ import {
   Budget, BudgetExceeded, loadCloudflare, loadCronUsage, loadGitHub, loadNotionProjects, loadTasks, validateConfig,
   type CompletedTask, type CronCache, type WorkerScriptRef, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
 } from "./owner-dashboard-sources.ts";
+import { loadLimits, loadOwnerWaits } from "./owner-dashboard-workspace.ts";
 import {
   composeGoals, loadCommitDevTime, loadGoalRows, loadHosted, loadMilestones, loadNotionPages, loadRecaps, loadRecentDrive, loadLastCommitDay, loadTimeLog, loadTimeLogStatus, parseMilestone, writeBackGoals,
   type GoalRow, type MilestoneProgress,
@@ -52,12 +56,16 @@ import {
 
 /** The one production cron. */
 export const REFRESH_CRON = "*/5 * * * *";
-export const REFRESH_GROUPS = ["notion", "github", "cloudflare", "progress"] as const;
+export const REFRESH_GROUPS = ["notion", "github", "cloudflare", "progress", "workspace"] as const;
 export type RefreshGroup = (typeof REFRESH_GROUPS)[number];
 
-/** The group a cron tick runs: minutes 0–4 Notion, 5–9 GitHub, 10–14 Cloudflare, 15–19 progress, repeating. */
+/**
+ * The group a cron tick runs: each 5-minute slot since the epoch takes the next
+ * group (Notion, GitHub, Cloudflare, progress, workspace), repeating, so every
+ * group runs every 25 minutes whatever the hour.
+ */
 export function groupForTime(scheduledTime: number): RefreshGroup {
-  return REFRESH_GROUPS[Math.floor(new Date(scheduledTime).getUTCMinutes() / 5) % REFRESH_GROUPS.length];
+  return REFRESH_GROUPS[Math.floor(scheduledTime / 300_000) % REFRESH_GROUPS.length];
 }
 
 interface WorkerState {
@@ -305,6 +313,13 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     }
     // Keep the established progress sources first; each new repo uses one budgeted read-only call.
     state.projectDelivery = await readProjectDelivery(fetcher, budget, env, now, state.projectDelivery);
+  } else if (group === "workspace") {
+    // Limits and access (#359): two token checks. The owner of the first mapped repository picks the GitHub token.
+    const githubOwner = config.projects.find((row) => row.GitHubRepo)?.GitHubRepo.split("/")[0] ?? "";
+    updates.limits = await attempt(() => loadLimits(fetcher, budget, env, githubOwner));
+    // Waiting on you (#358): four GitHub searches per owner of a mapped repository.
+    const owners = [...new Set(config.projects.map((row) => row.GitHubRepo.split("/")[0]).filter(Boolean))];
+    updates.ownerWaits = owners.length ? await attempt(() => loadOwnerWaits(fetcher, budget, env, owners)) : { error: "Not configured" };
   } else {
     updates.cloudflare = await attempt(() => loadCloudflare(fetcher, budget, env, config, now));
     // Time Log switched off or never set (#304): clear its status so the Device sync line reads

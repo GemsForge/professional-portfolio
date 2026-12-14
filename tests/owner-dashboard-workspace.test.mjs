@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { CONFIG_KEY, SNAPSHOT_KEY } from '../lib/owner-dashboard-keys.ts';
+import { refreshGroup } from '../lib/owner-dashboard-refresh.ts';
+import { Budget } from '../lib/owner-dashboard-sources.ts';
+import { todayItems } from '../lib/owner-dashboard.ts';
+import { decisionLine, githubExpiry, isAccessError, isReleaseTitle, limitsTodayItem, limitsView, loadLimits, loadOwnerWaits, ownerWaitGroups, ownerWaitsTodayItem, refusedSources, tokenLines } from '../lib/owner-dashboard-workspace.ts';
+
+/**
+ * Workspace health (#357 to #362). All names, tokens and accounts are
+ * fictional test values; no real account ID or token appears here.
+ */
+
+const NOW = new Date('2026-12-13T15:00:00Z');
+const at = '2026-12-13T14:00:00Z';
+const ok = (value) => ({ value, updatedAt: at, error: null });
+const failed = (error, updatedAt = '2026-12-12T10:00:00Z') => ({ value: {}, updatedAt, error });
+const snap = (sections) => ({ refreshedAt: at, sections });
+
+/** A fetcher that answers by URL and records every call. */
+function fake(routes) {
+  const calls = [];
+  const fetcher = async (url, init = {}) => {
+    calls.push({ url, init });
+    for (const [part, answer] of Object.entries(routes)) if (url.includes(part)) return typeof answer === 'function' ? answer(url, init) : answer();
+    throw new Error(`unexpected request ${url}`);
+  };
+  return { fetcher, calls };
+}
+
+/* ---------- Limits and access (#359) ---------- */
+
+test('loadLimits reads Cloudflare token status and expiry and GitHub rate limit and expiry in two requests (#359)', async () => {
+  const { fetcher, calls } = fake({
+    '/user/tokens/verify': () => Response.json({ success: true, result: { status: 'active', expires_on: '2026-12-20T00:00:00Z' } }),
+    '/rate_limit': () => new Response(JSON.stringify({ resources: { core: { limit: 5000, remaining: 4812, reset: 1765641600 } } }), { status: 200, headers: { 'github-authentication-token-expiration': '2027-03-01 08:00:00 UTC' } }),
+  });
+  const budget = new Budget();
+  const value = await loadLimits(fetcher, budget, { CLOUDFLARE_TOKEN: 'c-test', GITHUB_TOKEN: 'g-test' }, 'example-org');
+  assert.equal(budget.used, 2);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(value.tokens.map((row) => [row.service, row.status, row.expiresOn]), [
+    ['Cloudflare', 'active', '2026-12-20T00:00:00.000Z'],
+    ['GitHub', 'active', '2027-03-01T08:00:00.000Z'],
+  ]);
+  assert.deepEqual(value.githubRate, { limit: 5000, remaining: 4812, resetAt: new Date(1765641600 * 1000).toISOString() });
+  assert.ok(!JSON.stringify(value).includes('c-test') && !JSON.stringify(value).includes('g-test'), 'no token value in the section');
+});
+
+test('loadLimits never guesses an expiry and marks a refused GitHub token (#359)', async () => {
+  const { fetcher } = fake({
+    '/user/tokens/verify': () => Response.json({ success: false, errors: [{ code: 1000 }] }, { status: 401 }),
+    '/rate_limit': () => new Response('{}', { status: 401 }),
+  });
+  const value = await loadLimits(fetcher, new Budget(), { CLOUDFLARE_TOKEN: 'c-test', GITHUB_TOKEN: 'g-test' }, 'example-org');
+  assert.deepEqual(value.tokens.map((row) => [row.service, row.status, row.expiresOn]), [['Cloudflare', 'unknown', null], ['GitHub', 'refused', null]]);
+  assert.equal(value.githubRate, null);
+  // No tokens set: nothing to check, nothing requested.
+  const none = fake({});
+  assert.deepEqual(await loadLimits(none.fetcher, new Budget(), {}, 'example-org'), { tokens: [], githubRate: null });
+  assert.equal(none.calls.length, 0);
+  assert.equal(githubExpiry(null), null);
+  assert.equal(githubExpiry('not a date'), null);
+});
+
+test('only a successful GitHub probe counts as active: throttling, a 403 refusal and an outage are told apart (#359, QA)', async () => {
+  const github = async (response) => (await loadLimits(fake({ '/rate_limit': () => response }).fetcher, new Budget(), { GITHUB_TOKEN: 'g-test' }, 'example-org'));
+  const throttled403 = await github(new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-limit': '5000', 'x-ratelimit-reset': '1765641600' } }));
+  assert.deepEqual(throttled403.tokens.map((row) => row.status), ['unknown']);
+  assert.match(throttled403.tokens[0].note, /throttling/);
+  assert.deepEqual(throttled403.githubRate, { limit: 5000, remaining: 0, resetAt: new Date(1765641600 * 1000).toISOString() });
+  const throttled429 = await github(new Response('{}', { status: 429 }));
+  assert.deepEqual([throttled429.tokens[0].status, throttled429.githubRate], ['unknown', null]);
+  const blocked = await github(new Response('{}', { status: 403 }));
+  assert.deepEqual(blocked.tokens.map((row) => row.status), ['refused'], 'a 403 without throttling headers is a refusal');
+  const outage = await github(new Response('oops', { status: 502 }));
+  assert.deepEqual(outage.tokens.map((row) => row.status), ['unknown']);
+  assert.match(outage.tokens[0].note, /HTTP 502/);
+  assert.ok([throttled403, throttled429, outage].every((value) => !value.tokens.some((row) => row.status === 'active')), 'never active without a successful probe');
+});
+
+test('refused sources name the setting to fix, never a token or account id, and skip outages and unset sections (#359)', () => {
+  const snapshot = snap({
+    tasks: failed('Source API returned HTTP 403'),
+    calendar: failed('Google access has expired or was revoked. Run the consent helper again.'),
+    mail: failed('Source API returned HTTP 503'),
+    drive: { value: null, updatedAt: null, error: 'Not configured' },
+    hosted: ok({ projects: [], accountErrors: [{ label: 'www.example-lantern.test', error: 'Source API returned HTTP 403' }] }),
+    projects: ok({ projects: [{ name: 'Harbor', repository: 'other-org/harbor', deliveryStatus: 'GitHub repo not readable by the dashboard token' }] }),
+    limits: ok({ tokens: [{ service: 'GitHub', setting: 'GITHUB_TOKEN', status: 'refused', expiresOn: null, note: 'GitHub refused the token: it expired or was revoked.' }], githubRate: null }),
+  });
+  const rows = refusedSources(snapshot);
+  assert.deepEqual(rows.map((row) => row.source), ['Notion tasks', 'Google Calendar', 'Cloudflare account behind www.example-lantern.test', 'GitHub other-org/harbor', 'GitHub token']);
+  assert.match(rows[0].fix, /^NOTION_TOKEN: share/);
+  assert.match(rows[1].fix, /^GOOGLE_REFRESH_TOKEN/);
+  assert.match(rows[2].fix, /^CLOUDFLARE_TOKEN/);
+  assert.match(rows[3].fix, /^GITHUB_TOKEN/);
+  assert.ok(rows.every((row) => !/acct-|g-test|c-test/.test(JSON.stringify(row))));
+  assert.equal(isAccessError('Source API returned HTTP 503'), false);
+  assert.equal(isAccessError('Refresh stopped at the Workers subrequest limit.'), false);
+});
+
+test('token lines show reported expiry in days, warn within 14 days and never invent a date (#359)', () => {
+  const tokens = [
+    { service: 'Cloudflare', setting: 'CLOUDFLARE_TOKEN', status: 'active', expiresOn: '2026-12-20T00:00:00.000Z', note: null },
+    { service: 'GitHub', setting: 'GITHUB_TOKEN', status: 'active', expiresOn: null, note: null },
+    { service: 'Old', setting: 'OLD_TOKEN', status: 'active', expiresOn: '2026-12-01T00:00:00.000Z', note: null },
+    { service: 'Far', setting: 'FAR_TOKEN', status: 'active', expiresOn: '2027-06-01T00:00:00.000Z', note: null },
+  ];
+  const lines = tokenLines(snap({ limits: ok({ tokens, githubRate: null }) }), NOW);
+  assert.deepEqual([lines[0], lines[1], lines[3]].map((line) => [line.text, line.tone]), [
+    ['Expires Dec 20 (in 7 days)', 'warn'],
+    ['No expiry reported', 'quiet'],
+    ['Expires Jun 1 (in 170 days)', ''],
+  ]);
+  assert.match(lines[2].text, /^Expired Nov 30|^Expired Dec 1/);
+  assert.equal(lines[2].tone, 'bad');
+});
+
+test('the Limits panel reuses the #336 cron data and gives one Today item, linked to the panel (#359)', () => {
+  const cloudflare = ok({ sites: [], crons: [{ label: 'www.example-lantern.test', used: 5, limit: 5, pending: 0, workers: [{ name: 'lantern-site', crons: ['*/5 * * * *'] }], note: null }] });
+  const calm = limitsView(snap({ cloudflare: ok({ sites: [], crons: [{ label: 'Default account', used: 2, limit: 5, pending: 0, workers: [], note: null }] }), limits: ok({ tokens: [], githubRate: { limit: 5000, remaining: 4900, resetAt: null } }) }), NOW);
+  assert.equal(calm.summary, 'Within limits');
+  assert.equal(calm.crons[0].text, 'Crons 2 of 5');
+  assert.equal(calm.rate.text, '4,900 of 5,000 requests left this hour');
+  assert.equal(limitsTodayItem(calm), null);
+
+  const busy = limitsView(snap({ cloudflare, tasks: failed('Source API returned HTTP 401') }), NOW);
+  assert.equal(busy.atLimit, 1);
+  assert.equal(busy.summary, '1 refused · 1 more');
+  assert.equal(busy.tone, 'bad');
+  const item = limitsTodayItem(busy);
+  assert.deepEqual(item, { text: 'Limits and access: 1 source refused · crons at the limit', tone: 'warn', url: '#dash-limits-heading' });
+  // It joins the Today line after new leads.
+  const today = todayItems(snap({}), NOW, null, [item]);
+  assert.ok(today.some((row) => row.url === '#dash-limits-heading'));
+});
+
+/* ---------- Waiting on you (#358) ---------- */
+
+const pr = (repo, number, title, extra = {}) => ({ number, title, html_url: `https://github.com/${repo}/pull/${number}`, repository_url: `https://api.github.com/repos/${repo}`, ...extra });
+const issue = (repo, number, title, body) => ({ number, title, body, html_url: `https://github.com/${repo}/issues/${number}`, repository_url: `https://api.github.com/repos/${repo}` });
+
+test('decision lines count only when they ask for something (#358)', () => {
+  assert.equal(decisionLine('- **Decision needed:** which repository to trial in.'), 'which repository to trial in.');
+  assert.equal(decisionLine('Decision needed: none beyond that.'), null);
+  assert.equal(decisionLine('A panel lists stories whose Plan has a Decision needed item.'), null);
+  assert.equal(decisionLine(`Decision needed: ${'x'.repeat(200)}`).length, 120);
+  assert.equal(isReleaseTitle('chore(ci): #366 release staging to production'), true);
+  assert.equal(isReleaseTitle('feat(build): #357 show what is on staging but not yet released'), false);
+});
+
+test('loadOwnerWaits runs four searches per owner (release into main and into master), keeps each item once under its most urgent kind (#358)', async () => {
+  const { fetcher, calls } = fake({
+    'search/issues': (url) => {
+      const q = new URL(url).searchParams.get('q');
+      if (q.includes('in:title')) return Response.json({ items: q.includes('user:example-org') && q.includes('base:main') ? [pr('example-org/lantern', 12, 'chore(ci): #11 release staging to production'), pr('example-org/lantern', 13, 'feat(build): #9 release notes page')] : [] });
+      if (q.includes('review-requested')) return Response.json({ items: q.includes('user:example-org') ? [pr('example-org/lantern', 12, 'chore(ci): #11 release staging to production'), pr('example-org/lantern', 20, 'fix(ui): #19 align the footer')] : [] });
+      return Response.json({ items: q.includes('user:other-org') ? [issue('other-org/harbor', 5, 'Pick a host', 'Risks\n- Decision needed: Pages or Workers for the docs site.'), issue('other-org/harbor', 6, 'Mention only', 'Decision needed: none')] : [] });
+    },
+  });
+  const budget = new Budget();
+  const value = await loadOwnerWaits(fetcher, budget, { GITHUB_TOKEN: 'g-test' }, ['example-org', 'other-org']);
+  assert.equal(calls.length, 8);
+  assert.equal(budget.used, 8);
+  const releaseQueries = calls.map((call) => new URL(call.url).searchParams.get('q')).filter((q) => q.includes('in:title'));
+  assert.ok(releaseQueries.every((q) => /base:(main|master)\b/.test(q)), 'release searches only look at PRs into production branches');
+  assert.deepEqual(value.items.map((item) => [item.kind, `${item.repo}#${item.number}`, item.need]), [
+    ['release', 'example-org/lantern#12', 'Approve and merge the release'],
+    ['review', 'example-org/lantern#20', 'Your review is requested'],
+    ['decision', 'other-org/harbor#5', 'Pages or Workers for the docs site.'],
+  ]);
+  assert.ok(!JSON.stringify(value).includes('g-test'));
+});
+
+test('the Waiting on you panel groups items and gives a Today count only above zero (#358)', () => {
+  const items = [
+    { kind: 'decision', repo: 'other-org/harbor', number: 5, title: 'Pick a host', url: 'https://github.com/other-org/harbor/issues/5', need: 'Pages or Workers.' },
+    { kind: 'release', repo: 'example-org/lantern', number: 12, title: 'Release', url: 'https://github.com/example-org/lantern/pull/12', need: 'Approve and merge the release' },
+    { kind: 'review', repo: 'x/y', number: 1, title: 'Bad link', url: 'javascript:alert(1)', need: '' },
+  ];
+  const snapshot = snap({ ownerWaits: ok({ items, owners: ['example-org'], sourceUrl: 'https://github.com/pulls/review-requested' }) });
+  assert.deepEqual(ownerWaitGroups(snapshot).map((group) => [group.label, group.items.length]), [['Release to approve', 1], ['Decision needed', 1]]);
+  assert.deepEqual(ownerWaitsTodayItem(snapshot), { text: '2 approvals and decisions wait on you in GitHub', tone: 'warn', url: '#dash-waits-heading' });
+  assert.equal(ownerWaitsTodayItem(snap({ ownerWaits: ok({ items: [], owners: [] }) })), null);
+  assert.equal(ownerWaitsTodayItem(snap({ ownerWaits: failed('Source API returned HTTP 403') })), null);
+});
+
+/* ---------- The workspace refresh tick (#359) ---------- */
+
+class Bucket {
+  constructor(objects = {}) { this.objects = new Map(Object.entries(objects).map(([k, v]) => [k, { text: JSON.stringify(v), etag: 'v0' }])); this.n = 0; }
+  async get(key) { const o = this.objects.get(key); return o ? { etag: o.etag, json: async () => JSON.parse(o.text) } : null; }
+  async put(key, text) { this.n += 1; this.objects.set(key, { text, etag: `v${this.n}` }); return { etag: `v${this.n}` }; }
+  json(key) { const o = this.objects.get(key); return o ? JSON.parse(o.text) : undefined; }
+}
+
+const config = {
+  notionProjectSource: '11111111-2222-3333-4444-555555555555',
+  sourceLinks: { projects: '', tasks: '', cloudflare: 'https://dash.cloudflare.com/' },
+  projects: [{ NotionPageId: 'aaaaaaaa-0000-0000-0000-000000000001', GitHubRepo: 'example-org/lantern', GitHubProjectId: '', ProductionHostname: 'www.example-lantern.test', CloudflareWorker: 'lantern-site', CloudflareAccountId: 'acct-a' }],
+  taskSources: [], highlights: [],
+};
+
+test('the workspace tick writes the limits section and leaves the other sections alone (#359)', async () => {
+  const bucket = new Bucket({ [CONFIG_KEY]: config, [SNAPSHOT_KEY]: { refreshedAt: null, sections: { tasks: ok({ tasks: [] }) } } });
+  const { fetcher } = fake({
+    '/user/tokens/verify': () => Response.json({ success: true, result: { status: 'active' } }),
+    '/rate_limit': () => Response.json({ resources: { core: { limit: 5000, remaining: 5000, reset: 0 } } }),
+    'search/issues': () => Response.json({ items: [] }),
+  });
+  const result = await refreshGroup('workspace', { BUCKET: bucket, CLOUDFLARE_TOKEN: 'c-test', GITHUB_TOKEN: 'g-test' }, { fetcher, now: NOW });
+  assert.equal(result.requests, 2 + 4, 'two token checks and four searches for the one owner (#358)');
+  assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.ownerWaits.value.items, []);
+  const saved = bucket.json(SNAPSHOT_KEY);
+  assert.deepEqual(saved.sections.limits.value.tokens.map((row) => row.status), ['active', 'active']);
+  assert.equal(saved.sections.limits.updatedAt, NOW.toISOString());
+  assert.deepEqual(saved.sections.tasks, ok({ tasks: [] }));
+  assert.ok(!JSON.stringify(saved).includes('acct-a'), 'account ids stay out of the snapshot');
+});
+
+test('a release prompt needs the release title convention, so a staging chore about releases is not one (#358, QA)', () => {
+  assert.equal(isReleaseTitle('chore(ci): #366 release staging to production'), true);
+  assert.equal(isReleaseTitle('chore: #12 release staging to production'), true);
+  assert.equal(isReleaseTitle('chore(ci): #42 update release documentation'), false);
+  assert.equal(isReleaseTitle('chore(ci): #42 prepare the release checklist'), false);
+  assert.equal(isReleaseTitle('feat(build): #9 release notes page'), false);
+  assert.equal(isReleaseTitle('chore(ci): release staging to production'), false, 'no issue number, no release PR');
+});
