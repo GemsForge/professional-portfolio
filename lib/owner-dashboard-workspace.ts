@@ -42,6 +42,9 @@ export function githubExpiry(header: string | null): string | null {
   return Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
 }
 
+/** A numeric response header, or null when missing or not a number. */
+const headerNum = (value: string | null) => (value && /^\d+$/.test(value.trim()) ? Number(value) : null);
+
 /**
  * Reads the two token checks the providers offer (#359), two requests in all:
  * Cloudflare's `/user/tokens/verify` (status and `expires_on`, when the token
@@ -74,14 +77,24 @@ export async function loadLimits(fetcher: Fetcher, budget: Budget, env: SourceEn
   if (github) {
     try {
       const { status, headers, body } = await rawGet(fetcher, budget, "https://api.github.com/rate_limit", github);
-      if (status === 401) tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "refused", expiresOn: null, note: "GitHub refused the token: it expired or was revoked." });
-      else {
+      const throttled = status === 429 || (status === 403 && headers.get("x-ratelimit-remaining") === "0");
+      const reset = headerNum(headers.get("x-ratelimit-reset"));
+      // Only a successful probe proves the token works (QA on #379); throttling or an outage is "unknown", never "active".
+      if (status >= 200 && status < 300) {
         const core = field(field(body, "resources"), "core");
         const limit = num(field(core, "limit"));
         const remaining = num(field(core, "remaining"));
-        const reset = num(field(core, "reset"));
-        if (limit !== null && remaining !== null) githubRate = { limit, remaining, resetAt: reset === null ? null : new Date(reset * 1000).toISOString() };
+        const coreReset = num(field(core, "reset"));
+        if (limit !== null && remaining !== null) githubRate = { limit, remaining, resetAt: coreReset === null ? null : new Date(coreReset * 1000).toISOString() };
         tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "active", expiresOn: githubExpiry(headers.get("github-authentication-token-expiration")), note: null });
+      } else if (throttled) {
+        const limit = headerNum(headers.get("x-ratelimit-limit"));
+        if (limit !== null) githubRate = { limit, remaining: 0, resetAt: reset === null ? null : new Date(reset * 1000).toISOString() };
+        tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "unknown", expiresOn: null, note: `GitHub is throttling the token (HTTP ${status}), so it couldn’t be checked; it is checked again on the next refresh.` });
+      } else if (status === 401 || status === 403) {
+        tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "refused", expiresOn: null, note: status === 401 ? "GitHub refused the token: it expired or was revoked." : "GitHub refused the token (HTTP 403): it is blocked or lacks access." });
+      } else {
+        tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "unknown", expiresOn: null, note: `GitHub’s token check was unavailable (HTTP ${status}); it is checked again on the next refresh.` });
       }
     } catch {
       tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "unknown", expiresOn: null, note: "Token check couldn’t run this time." });

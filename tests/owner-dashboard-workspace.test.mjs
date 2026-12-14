@@ -63,6 +63,22 @@ test('loadLimits never guesses an expiry and marks a refused GitHub token (#359)
   assert.equal(githubExpiry('not a date'), null);
 });
 
+test('only a successful GitHub probe counts as active: throttling, a 403 refusal and an outage are told apart (#359, QA)', async () => {
+  const github = async (response) => (await loadLimits(fake({ '/rate_limit': () => response }).fetcher, new Budget(), { GITHUB_TOKEN: 'g-test' }, 'example-org'));
+  const throttled403 = await github(new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-limit': '5000', 'x-ratelimit-reset': '1765641600' } }));
+  assert.deepEqual(throttled403.tokens.map((row) => row.status), ['unknown']);
+  assert.match(throttled403.tokens[0].note, /throttling/);
+  assert.deepEqual(throttled403.githubRate, { limit: 5000, remaining: 0, resetAt: new Date(1765641600 * 1000).toISOString() });
+  const throttled429 = await github(new Response('{}', { status: 429 }));
+  assert.deepEqual([throttled429.tokens[0].status, throttled429.githubRate], ['unknown', null]);
+  const blocked = await github(new Response('{}', { status: 403 }));
+  assert.deepEqual(blocked.tokens.map((row) => row.status), ['refused'], 'a 403 without throttling headers is a refusal');
+  const outage = await github(new Response('oops', { status: 502 }));
+  assert.deepEqual(outage.tokens.map((row) => row.status), ['unknown']);
+  assert.match(outage.tokens[0].note, /HTTP 502/);
+  assert.ok([throttled403, throttled429, outage].every((value) => !value.tokens.some((row) => row.status === 'active')), 'never active without a successful probe');
+});
+
 test('refused sources name the setting to fix, never a token or account id, and skip outages and unset sections (#359)', () => {
   const snapshot = snap({
     tasks: failed('Source API returned HTTP 403'),
