@@ -323,7 +323,9 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     updates.ownerWaits = owners.length ? await attempt(() => loadOwnerWaits(fetcher, budget, env, owners)) : { error: "Not configured" };
     // Release gap (#357): one GraphQL request per mapped repository (Projects tab and project tabs), last so it uses what is left.
     const gapRepos = [...new Set([...config.projects.map((row) => row.GitHubRepo), ...PROJECT_DASHBOARDS.flatMap((project) => project.githubRepos)].filter(Boolean))];
-    updates.releaseGap = gapRepos.length ? await attempt(() => loadReleaseGap(fetcher, budget, env, gapRepos)) : { error: "Not configured" };
+    // The previous result lets the gap read start with the repositories read longest ago (QA on #381).
+    const priorGap = (await readJson<DashboardSnapshot>(bucket, SNAPSHOT_KEY))?.sections?.releaseGap?.value ?? null;
+    updates.releaseGap = gapRepos.length ? await attempt(() => loadReleaseGap(fetcher, budget, env, gapRepos, priorGap, now)) : { error: "Not configured" };
   } else {
     updates.cloudflare = await attempt(() => loadCloudflare(fetcher, budget, env, config, now));
     // Time Log switched off or never set (#304): clear its status so the Device sync line reads

@@ -215,11 +215,33 @@ test('loadReleaseGap reads one repository per request, prefers main, and skips w
     ['example-org/lantern', 'main', 3, [16, 12], 'https://github.com/example-org/lantern/compare/main...staging'],
     ['example-org/harbor', 'master', 0, [], 'https://github.com/example-org/harbor/compare/master...staging'],
   ]);
-  assert.deepEqual(value.skipped, [{ repo: 'example-org/notes', reason: 'No staging branch' }, { repo: 'other-org/secret', reason: 'Not readable by the dashboard token' }]);
+  assert.deepEqual(value.skipped.map(({ repo, reason }) => ({ repo, reason })), [{ repo: 'example-org/notes', reason: 'No staging branch' }, { repo: 'other-org/secret', reason: 'Not readable by the dashboard token' }]);
   // A spent budget leaves the rest for the next tick instead of failing.
   const spent = new Budget(0);
   const later = await loadReleaseGap(fetcher, spent, { GITHUB_TOKEN: 'g-test' }, ['example-org/lantern']);
   assert.deepEqual(later.skipped, [{ repo: 'example-org/lantern', reason: 'Waiting for the next refresh' }]);
+});
+
+test('release gap reads rotate oldest first and keep earlier results, so every repository is revisited within the budget (#357, QA)', async () => {
+  const reads = [];
+  const { fetcher } = fake({ 'api.github.com/graphql': (url, init) => {
+    const { variables } = JSON.parse(init.body);
+    reads.push(variables.name);
+    return Response.json({ data: { repository: { staging: { name: 'staging' }, main: { name: 'main', compare: { aheadBy: variables.name.length, commits: { nodes: [] } } }, master: null } } });
+  } });
+  const repos = ['example-org/a', 'example-org/bb', 'example-org/ccc'];
+  const first = await loadReleaseGap(fetcher, new Budget(2), { GITHUB_TOKEN: 'g-test' }, repos, null, new Date('2026-12-13T10:00:00Z'));
+  assert.deepEqual(first.skipped.map((row) => [row.repo, row.reason]), [['example-org/ccc', 'Waiting for the next refresh']]);
+  const second = await loadReleaseGap(fetcher, new Budget(2), { GITHUB_TOKEN: 'g-test' }, repos, first, new Date('2026-12-13T10:25:00Z'));
+  const third = await loadReleaseGap(fetcher, new Budget(2), { GITHUB_TOKEN: 'g-test' }, repos, second, new Date('2026-12-13T10:50:00Z'));
+  assert.deepEqual(reads, ['a', 'bb', 'ccc', 'a', 'bb', 'a'], 'the never-read repository goes first, then the oldest (bb, read at 10:00, before a and ccc)');
+  assert.deepEqual(second.repos.map((row) => [row.repo, row.ahead, row.readAt]).sort(), [
+    ['example-org/a', 1, '2026-12-13T10:25:00.000Z'],
+    ['example-org/bb', 2, '2026-12-13T10:00:00.000Z'],
+    ['example-org/ccc', 3, '2026-12-13T10:25:00.000Z'],
+  ], 'the repository not read this time keeps its last result and time');
+  assert.deepEqual(second.skipped, []);
+  assert.equal(third.repos.length, 3);
 });
 
 test('release gap rows put repositories with something waiting first (#357)', () => {

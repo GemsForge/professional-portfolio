@@ -311,9 +311,10 @@ export function ownerWaitsTodayItem(snapshot: DashboardSnapshot | null): TodayIt
 /** A story PR merged to `staging` but not yet on the production branch. */
 export interface GapStory { number: number; title: string; url: string }
 /** One repository's release gap: commits and story PRs on `staging` not on `production`. */
-export interface RepoGap { repo: string; production: string; ahead: number; stories: GapStory[]; compareUrl: string }
+/** One repository's gap; `readAt` is when it was last read, so the next refresh can start with the oldest (QA on #381). */
+export interface RepoGap { repo: string; production: string; ahead: number; stories: GapStory[]; compareUrl: string; readAt?: string }
 /** The `releaseGap` section value. `skipped` names repositories left out and why (no `staging`, unreadable). */
-export interface ReleaseGapValue { repos: RepoGap[]; skipped: { repo: string; reason: string }[] }
+export interface ReleaseGapValue { repos: RepoGap[]; skipped: { repo: string; reason: string; readAt?: string }[] }
 
 /** Story PRs listed per repository; the commit count still counts them all. */
 export const GAP_STORY_LIMIT = 10;
@@ -349,27 +350,46 @@ export function gapStory(repo: string, headline: string, body: string): GapStory
  * request per repository so one unreadable repository can't hide the rest.
  * The production branch is `main` or `master` (`main` when both exist). A
  * repository without `staging` or a production branch is skipped without an
- * error; one the token can't read is skipped and named. Stops quietly when
- * the run's budget is spent, naming the repositories left for the next tick.
+ * error; one the token can't read is skipped and named.
+ *
+ * Rotation (QA on #381): repositories are read oldest first, using each one's
+ * `readAt` in the previous value (`prior`), never-read ones before all. When
+ * the run's budget is spent, a repository read before keeps its last result
+ * (and its old `readAt`, so it goes first next time); only one never read is
+ * named "Waiting for the next refresh". So every repository is revisited
+ * within a few refreshes without raising the budget.
  */
-export async function loadReleaseGap(fetcher: Fetcher, budget: Budget, env: SourceEnv, repos: string[]): Promise<ReleaseGapValue> {
+export async function loadReleaseGap(fetcher: Fetcher, budget: Budget, env: SourceEnv, repos: string[], prior: unknown = null, now = new Date()): Promise<ReleaseGapValue> {
   const value: ReleaseGapValue = { repos: [], skipped: [] };
-  for (const repo of repos) {
+  const at = now.toISOString();
+  // The previous result per repository: a gap row, or a skip with its reason (a pending "Waiting" carries nothing).
+  const last = new Map<string, { row?: RepoGap; skip?: { repo: string; reason: string; readAt?: string }; readAt: string }>();
+  for (const row of list(field(prior, "repos"))) if (str(row.repo)) last.set(str(row.repo), { row: row as unknown as RepoGap, readAt: str(row.readAt) });
+  for (const row of list(field(prior, "skipped"))) if (str(row.repo) && str(row.readAt)) last.set(str(row.repo), { skip: { repo: str(row.repo), reason: str(row.reason), readAt: str(row.readAt) }, readAt: str(row.readAt) });
+  const order = [...new Set(repos)].map((repo, index) => ({ repo, index, readAt: last.get(repo)?.readAt ?? "" }))
+    .sort((a, b) => a.readAt.localeCompare(b.readAt) || a.index - b.index).map((entry) => entry.repo);
+  for (const repo of order) {
     const [owner, name] = repo.split("/");
     if (!owner || !name) continue;
-    if (budget.used >= budget.max) { value.skipped.push({ repo, reason: "Waiting for the next refresh" }); continue; }
+    if (budget.used >= budget.max) {
+      const kept = last.get(repo);
+      if (kept?.row) value.repos.push(kept.row);
+      else if (kept?.skip) value.skipped.push(kept.skip);
+      else value.skipped.push({ repo, reason: "Waiting for the next refresh" });
+      continue;
+    }
     let row: unknown;
     try {
       const result = await jsonRequest(fetcher, budget, "https://api.github.com/graphql", githubToken(env, owner), { method: "POST", body: { query: gapQuery, variables: { owner, name } } });
       row = field(result.data, "repository");
     } catch {
-      value.skipped.push({ repo, reason: "Not readable by the dashboard token" });
+      value.skipped.push({ repo, reason: "Not readable by the dashboard token", readAt: at });
       continue;
     }
-    if (!row) { value.skipped.push({ repo, reason: "Not readable by the dashboard token" }); continue; }
-    if (!field(row, "staging")) { value.skipped.push({ repo, reason: "No staging branch" }); continue; }
+    if (!row) { value.skipped.push({ repo, reason: "Not readable by the dashboard token", readAt: at }); continue; }
+    if (!field(row, "staging")) { value.skipped.push({ repo, reason: "No staging branch", readAt: at }); continue; }
     const production = field(row, "main") ? "main" : field(row, "master") ? "master" : "";
-    if (!production) { value.skipped.push({ repo, reason: "No main or master branch" }); continue; }
+    if (!production) { value.skipped.push({ repo, reason: "No main or master branch", readAt: at }); continue; }
     const compare = field(field(row, production), "compare");
     const ahead = num(field(compare, "aheadBy")) ?? 0;
     const stories = list(field(field(compare, "commits"), "nodes"))
@@ -377,7 +397,7 @@ export async function loadReleaseGap(fetcher: Fetcher, budget: Budget, env: Sour
       .filter((story): story is GapStory => Boolean(story))
       .reverse()
       .filter((story, index, all) => all.findIndex((other) => other.number === story.number) === index);
-    value.repos.push({ repo, production, ahead, stories: stories.slice(0, GAP_STORY_LIMIT), compareUrl: `https://github.com/${repo}/compare/${production}...staging` });
+    value.repos.push({ repo, production, ahead, stories: stories.slice(0, GAP_STORY_LIMIT), compareUrl: `https://github.com/${repo}/compare/${production}...staging`, readAt: at });
   }
   return value;
 }
