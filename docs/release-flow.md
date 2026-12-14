@@ -31,6 +31,16 @@ flowchart LR
 
 ## Release to production
 
+### From the Owner Dashboard (#399)
+
+- **Where:** Studio › Dashboard › **Release gap** panel › **Release to production…**.
+- **What it shows:** each mapped repository with commits on `staging` that production lacks, read live, with `staging`'s check state. Failing or running checks can't be ticked.
+- **What it does:** after **Release N repositories**, the Worker dispatches GemsForge/platform's `release-to-production.yml` with `owner/repo@<staging sha>`. That workflow opens the release issue, the `chore/<issue>-release-<date>` branch and the PR (with the `Staging SHA:` line this repository's release check needs), waits for checks and merges with a merge commit. Merging into `main` deploys production as below.
+- **Secrets:** Worker secret `GITHUB_RELEASE_TOKEN` (fine-grained, GemsForge/platform only, Actions read and write) and platform repository secret `RELEASE_TOKEN`. Without the first, the dialog names it and starts nothing.
+- **Example:** the dialog shows *professional-portfolio: 3 commits, checks passed*; confirming releases exactly that `staging` commit, and the dialog then shows **Released** with a link to the run.
+
+### By hand
+
 1. Open a release issue, for example
    `chore(ci): #N release staging to production`.
 2. Pick the staging commit to ship. It must be the commit whose staging run
