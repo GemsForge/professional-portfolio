@@ -13,7 +13,7 @@
  * the Goals section; it never fails the read.
  */
 import { dayKey } from "./owner-dashboard.ts";
-import { Budget, BudgetExceeded, githubToken, notionText, pick, type Fetcher, type SourceEnv, type WorkerScriptRef } from "./owner-dashboard-sources.ts";
+import { Budget, BudgetExceeded, githubToken, newest, notionText, pick, type Fetcher, type SourceEnv, type WorkerScriptRef } from "./owner-dashboard-sources.ts";
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -276,6 +276,8 @@ export function composeGoals(goals: GoalRow[], milestones: Record<string, Milest
     blockedCount: goals.filter((goal) => goal.status === "Blocked").length,
     stalledCount: active.filter((goal) => goal.stalled).length,
     writeNote, sourceUrl: boardUrl,
+    // newestAt (#360, QA): the newest edit to any goal row, for Stale data.
+    newestAt: newest(goals.map((goal) => goal.editedAt)),
   };
 }
 

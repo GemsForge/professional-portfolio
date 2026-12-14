@@ -42,6 +42,9 @@ export function githubExpiry(header: string | null): string | null {
   return Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
 }
 
+/** A numeric response header, or null when missing or not a number. */
+const headerNum = (value: string | null) => (value && /^\d+$/.test(value.trim()) ? Number(value) : null);
+
 /**
  * Reads the two token checks the providers offer (#359), two requests in all:
  * Cloudflare's `/user/tokens/verify` (status and `expires_on`, when the token
@@ -74,14 +77,24 @@ export async function loadLimits(fetcher: Fetcher, budget: Budget, env: SourceEn
   if (github) {
     try {
       const { status, headers, body } = await rawGet(fetcher, budget, "https://api.github.com/rate_limit", github);
-      if (status === 401) tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "refused", expiresOn: null, note: "GitHub refused the token: it expired or was revoked." });
-      else {
+      const throttled = status === 429 || (status === 403 && headers.get("x-ratelimit-remaining") === "0");
+      const reset = headerNum(headers.get("x-ratelimit-reset"));
+      // Only a successful probe proves the token works (QA on #379); throttling or an outage is "unknown", never "active".
+      if (status >= 200 && status < 300) {
         const core = field(field(body, "resources"), "core");
         const limit = num(field(core, "limit"));
         const remaining = num(field(core, "remaining"));
-        const reset = num(field(core, "reset"));
-        if (limit !== null && remaining !== null) githubRate = { limit, remaining, resetAt: reset === null ? null : new Date(reset * 1000).toISOString() };
+        const coreReset = num(field(core, "reset"));
+        if (limit !== null && remaining !== null) githubRate = { limit, remaining, resetAt: coreReset === null ? null : new Date(coreReset * 1000).toISOString() };
         tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "active", expiresOn: githubExpiry(headers.get("github-authentication-token-expiration")), note: null });
+      } else if (throttled) {
+        const limit = headerNum(headers.get("x-ratelimit-limit"));
+        if (limit !== null) githubRate = { limit, remaining: 0, resetAt: reset === null ? null : new Date(reset * 1000).toISOString() };
+        tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "unknown", expiresOn: null, note: `GitHub is throttling the token (HTTP ${status}), so it couldn’t be checked; it is checked again on the next refresh.` });
+      } else if (status === 401 || status === 403) {
+        tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "refused", expiresOn: null, note: status === 401 ? "GitHub refused the token: it expired or was revoked." : "GitHub refused the token (HTTP 403): it is blocked or lacks access." });
+      } else {
+        tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "unknown", expiresOn: null, note: `GitHub’s token check was unavailable (HTTP ${status}); it is checked again on the next refresh.` });
       }
     } catch {
       tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "unknown", expiresOn: null, note: "Token check couldn’t run this time." });
@@ -229,13 +242,21 @@ export function decisionLine(body: string): string | null {
   return null;
 }
 
-/** A release PR title such as `chore(ci): #366 release staging to production`. */
-export const isReleaseTitle = (title: string) => /^chore(\([^)]*\))?:/i.test(title) && /\brelease\b/i.test(title);
+/**
+ * A release PR title by the GemsForge convention (`standards/git-and-release.md`):
+ * `chore(<scope>): #<issue> release staging to production`. "release" must follow
+ * the issue number directly, so a staging chore such as
+ * `chore(ci): #42 update release documentation` is not a release (QA on #380).
+ */
+export const isReleaseTitle = (title: string) => /^chore(\([^)]*\))?:\s*#\d+\s+release\b/i.test(title.trim());
+/** Production branches a release PR targets; a release search runs once per branch, so a PR into staging never asks for production approval. */
+const RELEASE_BASES = ["main", "master"] as const;
 
 /**
- * Searches GitHub for what waits on the owner (#358), three searches per
+ * Searches GitHub for what waits on the owner (#358), four searches per
  * repository owner with that owner's token: open PRs requesting the token
- * user's review, open release PRs, and open issues with a `Decision needed:`
+ * user's review, open release PRs into main and into master (by title
+ * convention and target branch), and open issues with a `Decision needed:`
  * line. A PR found twice is listed once, under its most urgent kind. One
  * owner's failed search fails the section, so a partial list is never shown
  * as complete.
@@ -246,7 +267,7 @@ export async function loadOwnerWaits(fetcher: Fetcher, budget: Budget, env: Sour
   for (const owner of owners) {
     const token = githubToken(env, owner);
     const searches: { kind: WaitKind; q: string }[] = [
-      { kind: "release", q: `is:pr is:open archived:false draft:false user:${owner} release in:title` },
+      ...RELEASE_BASES.map((base) => ({ kind: "release" as const, q: `is:pr is:open archived:false draft:false user:${owner} base:${base} release in:title` })),
       { kind: "review", q: `is:pr is:open archived:false user:${owner} review-requested:@me` },
       { kind: "decision", q: `is:issue is:open archived:false user:${owner} "Decision needed" in:body` },
     ];
@@ -290,9 +311,10 @@ export function ownerWaitsTodayItem(snapshot: DashboardSnapshot | null): TodayIt
 /** A story PR merged to `staging` but not yet on the production branch. */
 export interface GapStory { number: number; title: string; url: string }
 /** One repository's release gap: commits and story PRs on `staging` not on `production`. */
-export interface RepoGap { repo: string; production: string; ahead: number; stories: GapStory[]; compareUrl: string }
+/** One repository's gap; `readAt` is when it was last read, so the next refresh can start with the oldest (QA on #381). */
+export interface RepoGap { repo: string; production: string; ahead: number; stories: GapStory[]; compareUrl: string; readAt?: string }
 /** The `releaseGap` section value. `skipped` names repositories left out and why (no `staging`, unreadable). */
-export interface ReleaseGapValue { repos: RepoGap[]; skipped: { repo: string; reason: string }[] }
+export interface ReleaseGapValue { repos: RepoGap[]; skipped: { repo: string; reason: string; readAt?: string }[] }
 
 /** Story PRs listed per repository; the commit count still counts them all. */
 export const GAP_STORY_LIMIT = 10;
@@ -328,27 +350,46 @@ export function gapStory(repo: string, headline: string, body: string): GapStory
  * request per repository so one unreadable repository can't hide the rest.
  * The production branch is `main` or `master` (`main` when both exist). A
  * repository without `staging` or a production branch is skipped without an
- * error; one the token can't read is skipped and named. Stops quietly when
- * the run's budget is spent, naming the repositories left for the next tick.
+ * error; one the token can't read is skipped and named.
+ *
+ * Rotation (QA on #381): repositories are read oldest first, using each one's
+ * `readAt` in the previous value (`prior`), never-read ones before all. When
+ * the run's budget is spent, a repository read before keeps its last result
+ * (and its old `readAt`, so it goes first next time); only one never read is
+ * named "Waiting for the next refresh". So every repository is revisited
+ * within a few refreshes without raising the budget.
  */
-export async function loadReleaseGap(fetcher: Fetcher, budget: Budget, env: SourceEnv, repos: string[]): Promise<ReleaseGapValue> {
+export async function loadReleaseGap(fetcher: Fetcher, budget: Budget, env: SourceEnv, repos: string[], prior: unknown = null, now = new Date()): Promise<ReleaseGapValue> {
   const value: ReleaseGapValue = { repos: [], skipped: [] };
-  for (const repo of repos) {
+  const at = now.toISOString();
+  // The previous result per repository: a gap row, or a skip with its reason (a pending "Waiting" carries nothing).
+  const last = new Map<string, { row?: RepoGap; skip?: { repo: string; reason: string; readAt?: string }; readAt: string }>();
+  for (const row of list(field(prior, "repos"))) if (str(row.repo)) last.set(str(row.repo), { row: row as unknown as RepoGap, readAt: str(row.readAt) });
+  for (const row of list(field(prior, "skipped"))) if (str(row.repo) && str(row.readAt)) last.set(str(row.repo), { skip: { repo: str(row.repo), reason: str(row.reason), readAt: str(row.readAt) }, readAt: str(row.readAt) });
+  const order = [...new Set(repos)].map((repo, index) => ({ repo, index, readAt: last.get(repo)?.readAt ?? "" }))
+    .sort((a, b) => a.readAt.localeCompare(b.readAt) || a.index - b.index).map((entry) => entry.repo);
+  for (const repo of order) {
     const [owner, name] = repo.split("/");
     if (!owner || !name) continue;
-    if (budget.used >= budget.max) { value.skipped.push({ repo, reason: "Waiting for the next refresh" }); continue; }
+    if (budget.used >= budget.max) {
+      const kept = last.get(repo);
+      if (kept?.row) value.repos.push(kept.row);
+      else if (kept?.skip) value.skipped.push(kept.skip);
+      else value.skipped.push({ repo, reason: "Waiting for the next refresh" });
+      continue;
+    }
     let row: unknown;
     try {
       const result = await jsonRequest(fetcher, budget, "https://api.github.com/graphql", githubToken(env, owner), { method: "POST", body: { query: gapQuery, variables: { owner, name } } });
       row = field(result.data, "repository");
     } catch {
-      value.skipped.push({ repo, reason: "Not readable by the dashboard token" });
+      value.skipped.push({ repo, reason: "Not readable by the dashboard token", readAt: at });
       continue;
     }
-    if (!row) { value.skipped.push({ repo, reason: "Not readable by the dashboard token" }); continue; }
-    if (!field(row, "staging")) { value.skipped.push({ repo, reason: "No staging branch" }); continue; }
+    if (!row) { value.skipped.push({ repo, reason: "Not readable by the dashboard token", readAt: at }); continue; }
+    if (!field(row, "staging")) { value.skipped.push({ repo, reason: "No staging branch", readAt: at }); continue; }
     const production = field(row, "main") ? "main" : field(row, "master") ? "master" : "";
-    if (!production) { value.skipped.push({ repo, reason: "No main or master branch" }); continue; }
+    if (!production) { value.skipped.push({ repo, reason: "No main or master branch", readAt: at }); continue; }
     const compare = field(field(row, production), "compare");
     const ahead = num(field(compare, "aheadBy")) ?? 0;
     const stories = list(field(field(compare, "commits"), "nodes"))
@@ -356,7 +397,7 @@ export async function loadReleaseGap(fetcher: Fetcher, budget: Budget, env: Sour
       .filter((story): story is GapStory => Boolean(story))
       .reverse()
       .filter((story, index, all) => all.findIndex((other) => other.number === story.number) === index);
-    value.repos.push({ repo, production, ahead, stories: stories.slice(0, GAP_STORY_LIMIT), compareUrl: `https://github.com/${repo}/compare/${production}...staging` });
+    value.repos.push({ repo, production, ahead, stories: stories.slice(0, GAP_STORY_LIMIT), compareUrl: `https://github.com/${repo}/compare/${production}...staging`, readAt: at });
   }
   return value;
 }
@@ -378,7 +419,12 @@ export function releaseGapRows(snapshot: DashboardSnapshot | null): { rows: Repo
 const STALE_DAYS_FALLBACK = 3;
 
 /** One checked source and how old its newest data is. `section` is the panel it belongs to, for the panel warning. */
-export interface SourceAge { id: "timeLog" | "tasks" | "projects" | "goals" | "calendar" | "github"; label: string; section: SectionName; at: string; days: number; stale: boolean }
+/**
+ * One watched source's age (#360). `measured` is false when the snapshot has no
+ * newest-data time for it yet (saved before the QA fix, or an empty source): it
+ * is then neither fresh nor stale, never judged by the fetch time.
+ */
+export interface SourceAge { id: "timeLog" | "tasks" | "projects" | "goals" | "calendar" | "github"; label: string; section: SectionName; at: string; days: number; stale: boolean; measured: boolean }
 
 /** Calendar days in the owner's time zone between a time (or a `YYYY-MM-DD` day) and now: yesterday is 1. */
 function daysSince(at: string, now: Date): number | null {
@@ -389,30 +435,37 @@ function daysSince(at: string, now: Date): number | null {
 
 /**
  * How old each watched source is (#360): the Time Log's newest logged day,
- * Notion tasks, projects and goals, Google Calendar, and when GitHub last
- * answered. A source is stale at `StaleDays` (default 3) or more days. A
- * source that never loaded is left out: its panel already says "Not set up".
+ * the newest edit in Notion tasks, projects and goals, the newest change to a
+ * Google Calendar event (each section's `newestAt`), and when GitHub last
+ * answered (its last successful read, per the Plan). The fetch time is never
+ * used as the data's age (QA on #382): a loaded section without `newestAt` is
+ * listed as not measured. A source is stale at `StaleDays` (default 3) or more
+ * days. A source that never loaded is left out: its panel already says "Not set up".
  */
 export function sourceAges(snapshot: DashboardSnapshot | null, now: Date): { threshold: number; sources: SourceAge[] } {
   const freshness = section(snapshot, "freshness").value;
   const threshold = num(field(freshness, "staleDays")) ?? STALE_DAYS_FALLBACK;
+  const newestOf = (name: SectionName) => str(field(section(snapshot, name).value, "newestAt"));
   const checks: { id: SourceAge["id"]; label: string; section: SectionName; at: string }[] = [
     { id: "timeLog", label: "Time Log (newest logged day)", section: "devtime", at: str(field(section(snapshot, "timeLog").value, "lastLogged")) },
-    { id: "tasks", label: "Notion tasks", section: "tasks", at: str(section(snapshot, "tasks").updatedAt) },
-    { id: "projects", label: "Notion projects", section: "projects", at: str(section(snapshot, "projects").updatedAt) },
-    { id: "goals", label: "Notion goals", section: "goals", at: str(section(snapshot, "goals").updatedAt) },
-    { id: "calendar", label: "Google Calendar", section: "calendar", at: str(section(snapshot, "calendar").updatedAt) },
+    { id: "tasks", label: "Notion tasks", section: "tasks", at: newestOf("tasks") },
+    { id: "projects", label: "Notion projects", section: "projects", at: newestOf("projects") },
+    { id: "goals", label: "Notion goals", section: "goals", at: newestOf("goals") },
+    { id: "calendar", label: "Google Calendar", section: "calendar", at: newestOf("calendar") },
     { id: "github", label: "GitHub", section: "activity", at: str(field(freshness, "githubReadAt")) },
   ];
   const sources = checks.flatMap((check) => {
     const days = check.at ? daysSince(check.at, now) : null;
-    return days === null ? [] : [{ ...check, days, stale: days >= threshold }];
+    if (days !== null) return [{ ...check, days, stale: days >= threshold, measured: true }];
+    // Loaded but no newest-data time: say so rather than call it fresh.
+    const loaded = check.id !== "timeLog" && check.id !== "github" && section(snapshot, check.section).value !== null;
+    return loaded ? [{ ...check, at: "", days: 0, stale: false, measured: false }] : [];
   });
   return { threshold, sources };
 }
 
-/** The warning a stale panel shows (#360): "Stale: last update Dec 9 (4 days ago)". */
-export const staleText = (source: SourceAge) => `Stale: last update ${dateText(source.at)} (${source.days} ${source.days === 1 ? "day" : "days"} ago)`;
+/** The warning a stale panel shows (#360): "Stale: newest data Dec 9 (4 days ago)"; GitHub says "last read". */
+export const staleText = (source: SourceAge) => `Stale: ${source.id === "github" ? "last read" : "newest data"} ${dateText(source.at)} (${source.days} ${source.days === 1 ? "day" : "days"} ago)`;
 
 /** Today item for Stale data (#360): the stale sources by name, linked to the panel. */
 export function staleTodayItem(ages: ReturnType<typeof sourceAges>): TodayItem | null {
