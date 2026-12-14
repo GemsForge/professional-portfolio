@@ -46,6 +46,7 @@ import { WAIT_KINDS, limitsTodayItem, limitsView, ownerWaitGroups, ownerWaitsTod
 import { requestJson } from "@/lib/homepage-content";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
+import { useDashboardFullScreen } from "@/hooks/use-dashboard-full-screen";
 import { PROJECT_DASHBOARDS, completeProjectMetric, ownerReleaseActions, projectDashboard, projectDashboardHref, projectLogo, orderStages, type ProjectDashboardConfig, type ProjectDelivery } from "@/lib/owner-dashboard-projects";
 
 /** Recent items shown before "Show all"; kept short so the panel never dominates the page. */
@@ -517,6 +518,8 @@ export function OwnerDashboard() {
   const [pick, setPick] = useState("");
   const [showAll, setShowAll] = useState(false);
   const actionsSlot = useStudioActionsSlot();
+  // Full screen mode (#385): hides the Studio menu so the dashboard fills the screen.
+  const [fullScreen, toggleFullScreen] = useDashboardFullScreen();
 
   /** Shows a loaded view. The first failure shows the error page; later ones keep the data and add a note. */
   const show = useCallback(({ data, error }: Awaited<ReturnType<typeof fetchView>>) => {
@@ -636,6 +639,10 @@ export function OwnerDashboard() {
     <div className="ws-actions">
       <p className={status.failures || status.overdue || reloadError ? "ws-draft-state dash-status dash-status-warn" : "ws-draft-state dash-status"} role="status" title={refreshing ? undefined : statusText}>{refreshing ? "Refreshing every source…" : statusText}</p>
       <button type="button" className="ws-bar-button" disabled={refreshing} onClick={() => void refreshNow()}>{refreshing ? "Refreshing…" : "Refresh now"}</button>
+      {/* Full screen (#385): the side menu and portfolio links step aside; Esc or the same button restores them. */}
+      <button type="button" className="ws-bar-button dash-full-toggle" onClick={toggleFullScreen}>
+        <span aria-hidden="true">{fullScreen ? "⤡ " : "⤢ "}</span>{fullScreen ? "Exit full screen" : "Full screen"}
+      </button>
     </div>
   );
 
