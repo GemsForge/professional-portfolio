@@ -238,13 +238,17 @@ export function notionText(property: Record<string, unknown> | undefined): strin
 }
 
 /** A Notion project as the Projects panel needs it, before GitHub progress is joined. */
-export interface NotionProject { id: string; name: string; status: string; url: string }
+export interface NotionProject { id: string; name: string; status: string; url: string; editedAt?: string }
+
+/** The newest of some ISO times, or null (#360: a source's newest data, for Stale data). */
+export const newest = (times: string[]) => times.filter((time) => !Number.isNaN(Date.parse(time))).sort().at(-1) ?? null;
+
 
 /** Reads the Notion projects list (named rows only). */
 export async function loadNotionProjects(fetcher: Fetcher, budget: Budget, env: SourceEnv, config: DashboardConfig): Promise<NotionProject[]> {
   if (!config.notionProjectSource) throw new Error("Not configured");
   const rows = await notionRows(fetcher, budget, env, config.notionProjectSource, 500);
-  return rows.map((row) => ({ id: row.id, name: notionText(row.properties?.Name), status: notionText(row.properties?.Status), url: row.url })).filter((row) => row.name);
+  return rows.map((row) => ({ id: row.id, name: notionText(row.properties?.Name), status: notionText(row.properties?.Status), url: row.url, editedAt: row.last_edited_time })).filter((row) => row.name);
 }
 
 /** Completed task, kept for the activity feed. */
@@ -264,9 +268,12 @@ export async function loadTasks(fetcher: Fetcher, budget: Budget, env: SourceEnv
   if (!userId) throw new Error("Set NOTION_USER_ID for the My Tasks assignee.");
   const found: { id: string; title: string; status: string; due: string; url: string; source: string }[] = [];
   const completed: CompletedTask[] = [];
+  // Stale data (#360, QA): the newest edit in any task source, so a fresh read of old tasks still reads as old.
+  const edited: string[] = [];
   for (const source of taskSources) {
     const done = (source.DoneStatuses ? source.DoneStatuses.split(",") : ["done", "complete", "completed"]).map((value) => value.trim().toLowerCase()).filter(Boolean);
     for (const row of await notionRows(fetcher, budget, env, source.DataSourceId, 500)) {
+      edited.push(row.last_edited_time);
       const props = row.properties ?? {};
       const people = (props[source.AssigneeProperty]?.people as { id: string }[] | undefined) ?? [];
       if (!people.some((person) => person.id === userId)) continue;
@@ -287,6 +294,7 @@ export async function loadTasks(fetcher: Fetcher, budget: Budget, env: SourceEnv
       sources: taskSources.map((source) => source.Label || "Notion"),
       tasks: counted.slice(0, 8), dueTasks: counted.slice(0, 50),
       completed: completed.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 10), sourceUrl: config.sourceLinks.tasks,
+      newestAt: newest(edited),
     },
     completed: completed.slice(0, 100),
   };

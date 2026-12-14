@@ -856,7 +856,7 @@ export function OwnerDashboard() {
             )) : <p className={waits.value === null ? "dash-empty" : "dash-muted"}>{waits.value === null ? "Appears after the next workspace refresh." : "Nothing is waiting on you in GitHub."}</p>}
           </Panel>
           {/* Stale data (#360): every watched source with its newest data; stale ones in words and an icon, not colour alone. */}
-          <Panel id="dash-stale" title="Stale data" summary={!ages.sources.length ? "Not set up" : ages.sources.some((row) => row.stale) ? `${ages.sources.filter((row) => row.stale).length} stale` : "All fresh"}
+          <Panel id="dash-stale" title="Stale data" summary={!ages.sources.length ? "Not set up" : ages.sources.some((row) => row.stale) ? `${ages.sources.filter((row) => row.stale).length} stale` : ages.sources.some((row) => !row.measured) ? "Partly measured" : "All fresh"}
             summaryTone={ages.sources.some((row) => row.stale) ? "warn" : undefined}
             summaryHint={`A source is stale when its newest data is ${ages.threshold} or more days old. Change it with a StaleDays row on the Settings tab of the configuration Sheet.`}
             part={{ value: ages.sources.length ? {} : null, updatedAt: snapshot?.refreshedAt ?? null, error: null }} name="Stale data">
@@ -865,8 +865,9 @@ export function OwnerDashboard() {
                 {ages.sources.map((row) => (
                   <li key={row.id}>
                     <span className="dash-meta"><strong>{row.label}</strong>
-                      <span className={row.stale ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-ok"}>{row.stale ? `Stale · ${row.days} ${row.days === 1 ? "day" : "days"}` : row.days === 0 ? "Today" : `${row.days} ${row.days === 1 ? "day" : "days"} old`}</span></span>
-                    <span className="dash-muted">Last update {dateText(row.at)}</span>
+                      {!row.measured ? <span className="dash-chip">Not measured</span>
+                        : <span className={row.stale ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-ok"}>{row.stale ? `Stale · ${row.days} ${row.days === 1 ? "day" : "days"}` : row.days === 0 ? "Today" : `${row.days} ${row.days === 1 ? "day" : "days"} old`}</span>}</span>
+                    <span className="dash-muted">{row.measured ? `${row.id === "github" ? "Last read" : row.id === "timeLog" ? "Newest logged day" : "Newest data"} ${dateText(row.at)}` : "No newest-data time yet; measured after the next refresh of this source."}</span>
                   </li>
                 ))}
               </ul>
@@ -875,9 +876,9 @@ export function OwnerDashboard() {
           {/* Client dates (#361): only the client, what is due and the date are saved, never an event's title or guests. */}
           <Panel id="dash-clients" title="Client dates" summary={summaryFor(clientPart, !clients.configured ? "Not set up" : clients.rows.length ? `${clients.rows.length} in 30 days` : "None in 30 days")}
             summaryTone={clientPart.error || clients.rows.some((row) => row.soon) ? "warn" : undefined}
-            summaryHint="Calendar events and Notion tasks in the next 30 days whose title names a client from the ClientNames row on the Settings tab. Dates within 3 days are flagged Soon."
+            summaryHint="Client commitments in the next 30 days: confirmed calendar events you marked with 🤝 in the title (naming a client from the ClientNames row) or with a “Client: name” line in the description, and Notion tasks whose title names a client. Prep, holds, tentative and unaccepted events are left out. Dates within 3 days are flagged Soon."
             part={clientPart} name="Client dates">
-            {!clients.configured ? <p className="dash-empty">Add a <strong>ClientNames</strong> row to the Settings tab of the configuration Sheet (client names, separated by commas) to list their handoffs and deadlines here.</p>
+            {!clients.configured ? <p className="dash-empty">Add a <strong>ClientNames</strong> row to the Settings tab of the configuration Sheet (client names, separated by commas) to list their handoffs and deadlines here. Mark a calendar event with 🤝 in its title, or a “Client: name” line in its description, to count it as a client commitment.</p>
               : clients.rows.length ? (
                 <ul className="dash-list dash-clients">
                   {clients.rows.map((row, index) => (

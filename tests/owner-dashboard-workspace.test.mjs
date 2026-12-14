@@ -5,7 +5,7 @@ import { refreshGroup } from '../lib/owner-dashboard-refresh.ts';
 import { Budget, DEFAULT_STALE_DAYS, DOC_CATALOG_LINK, DOC_CATALOG_SOURCE, auditDay, validateConfig } from '../lib/owner-dashboard-sources.ts';
 import { configFromTabs } from '../lib/owner-dashboard-google.ts';
 import { todayItems } from '../lib/owner-dashboard.ts';
-import { DOC_TESTS, docAuditLine, docHealthFrom, docHealthTodayItem, docHealthView, loadDocHealth, clientDateRows, clientDatesTodayItem, clientMatch, clientNames, composeClientDates, sourceAges, staleText, staleTodayItem, decisionLine, gapStory, loadReleaseGap, releaseGapRows, githubExpiry, isAccessError, isReleaseTitle, limitsTodayItem, limitsView, loadLimits, loadOwnerWaits, ownerWaitGroups, ownerWaitsTodayItem, refusedSources, tokenLines } from '../lib/owner-dashboard-workspace.ts';
+import { CLIENT_MARKER, clientCommitment, DOC_TESTS, docAuditLine, docHealthFrom, docHealthTodayItem, docHealthView, loadDocHealth, clientDateRows, clientDatesTodayItem, clientMatch, clientNames, composeClientDates, sourceAges, staleText, staleTodayItem, decisionLine, gapStory, loadReleaseGap, releaseGapRows, githubExpiry, isAccessError, isReleaseTitle, limitsTodayItem, limitsView, loadLimits, loadOwnerWaits, ownerWaitGroups, ownerWaitsTodayItem, refusedSources, tokenLines } from '../lib/owner-dashboard-workspace.ts';
 
 /**
  * Workspace health (#357 to #362). All names, tokens and accounts are
@@ -74,6 +74,22 @@ test('loadLimits never guesses an expiry and marks a refused GitHub token (#359)
   assert.equal(none.calls.length, 0);
   assert.equal(githubExpiry(null), null);
   assert.equal(githubExpiry('not a date'), null);
+});
+
+test('only a successful GitHub probe counts as active: throttling, a 403 refusal and an outage are told apart (#359, QA)', async () => {
+  const github = async (response) => (await loadLimits(fake({ '/rate_limit': () => response }).fetcher, new Budget(), { GITHUB_TOKEN: 'g-test' }, 'example-org'));
+  const throttled403 = await github(new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-limit': '5000', 'x-ratelimit-reset': '1765641600' } }));
+  assert.deepEqual(throttled403.tokens.map((row) => row.status), ['unknown']);
+  assert.match(throttled403.tokens[0].note, /throttling/);
+  assert.deepEqual(throttled403.githubRate, { limit: 5000, remaining: 0, resetAt: new Date(1765641600 * 1000).toISOString() });
+  const throttled429 = await github(new Response('{}', { status: 429 }));
+  assert.deepEqual([throttled429.tokens[0].status, throttled429.githubRate], ['unknown', null]);
+  const blocked = await github(new Response('{}', { status: 403 }));
+  assert.deepEqual(blocked.tokens.map((row) => row.status), ['refused'], 'a 403 without throttling headers is a refusal');
+  const outage = await github(new Response('oops', { status: 502 }));
+  assert.deepEqual(outage.tokens.map((row) => row.status), ['unknown']);
+  assert.match(outage.tokens[0].note, /HTTP 502/);
+  assert.ok([throttled403, throttled429, outage].every((value) => !value.tokens.some((row) => row.status === 'active')), 'never active without a successful probe');
 });
 
 test('refused sources name the setting to fix, never a token or account id, and skip outages and unset sections (#359)', () => {
@@ -147,19 +163,21 @@ test('decision lines count only when they ask for something (#358)', () => {
   assert.equal(isReleaseTitle('feat(build): #357 show what is on staging but not yet released'), false);
 });
 
-test('loadOwnerWaits runs three searches per owner, keeps each item once under its most urgent kind (#358)', async () => {
+test('loadOwnerWaits runs four searches per owner (release into main and into master), keeps each item once under its most urgent kind (#358)', async () => {
   const { fetcher, calls } = fake({
     'search/issues': (url) => {
       const q = new URL(url).searchParams.get('q');
-      if (q.includes('in:title')) return Response.json({ items: q.includes('user:example-org') ? [pr('example-org/lantern', 12, 'chore(ci): #11 release staging to production'), pr('example-org/lantern', 13, 'feat(build): #9 release notes page')] : [] });
+      if (q.includes('in:title')) return Response.json({ items: q.includes('user:example-org') && q.includes('base:main') ? [pr('example-org/lantern', 12, 'chore(ci): #11 release staging to production'), pr('example-org/lantern', 13, 'feat(build): #9 release notes page')] : [] });
       if (q.includes('review-requested')) return Response.json({ items: q.includes('user:example-org') ? [pr('example-org/lantern', 12, 'chore(ci): #11 release staging to production'), pr('example-org/lantern', 20, 'fix(ui): #19 align the footer')] : [] });
       return Response.json({ items: q.includes('user:other-org') ? [issue('other-org/harbor', 5, 'Pick a host', 'Risks\n- Decision needed: Pages or Workers for the docs site.'), issue('other-org/harbor', 6, 'Mention only', 'Decision needed: none')] : [] });
     },
   });
   const budget = new Budget();
   const value = await loadOwnerWaits(fetcher, budget, { GITHUB_TOKEN: 'g-test' }, ['example-org', 'other-org']);
-  assert.equal(calls.length, 6);
-  assert.equal(budget.used, 6);
+  assert.equal(calls.length, 8);
+  assert.equal(budget.used, 8);
+  const releaseQueries = calls.map((call) => new URL(call.url).searchParams.get('q')).filter((q) => q.includes('in:title'));
+  assert.ok(releaseQueries.every((q) => /base:(main|master)\b/.test(q)), 'release searches only look at PRs into production branches');
   assert.deepEqual(value.items.map((item) => [item.kind, `${item.repo}#${item.number}`, item.need]), [
     ['release', 'example-org/lantern#12', 'Approve and merge the release'],
     ['review', 'example-org/lantern#20', 'Your review is requested'],
@@ -210,11 +228,33 @@ test('loadReleaseGap reads one repository per request, prefers main, and skips w
     ['example-org/lantern', 'main', 3, [16, 12], 'https://github.com/example-org/lantern/compare/main...staging'],
     ['example-org/harbor', 'master', 0, [], 'https://github.com/example-org/harbor/compare/master...staging'],
   ]);
-  assert.deepEqual(value.skipped, [{ repo: 'example-org/notes', reason: 'No staging branch' }, { repo: 'other-org/secret', reason: 'Not readable by the dashboard token' }]);
+  assert.deepEqual(value.skipped.map(({ repo, reason }) => ({ repo, reason })), [{ repo: 'example-org/notes', reason: 'No staging branch' }, { repo: 'other-org/secret', reason: 'Not readable by the dashboard token' }]);
   // A spent budget leaves the rest for the next tick instead of failing.
   const spent = new Budget(0);
   const later = await loadReleaseGap(fetcher, spent, { GITHUB_TOKEN: 'g-test' }, ['example-org/lantern']);
   assert.deepEqual(later.skipped, [{ repo: 'example-org/lantern', reason: 'Waiting for the next refresh' }]);
+});
+
+test('release gap reads rotate oldest first and keep earlier results, so every repository is revisited within the budget (#357, QA)', async () => {
+  const reads = [];
+  const { fetcher } = fake({ 'api.github.com/graphql': (url, init) => {
+    const { variables } = JSON.parse(init.body);
+    reads.push(variables.name);
+    return Response.json({ data: { repository: { staging: { name: 'staging' }, main: { name: 'main', compare: { aheadBy: variables.name.length, commits: { nodes: [] } } }, master: null } } });
+  } });
+  const repos = ['example-org/a', 'example-org/bb', 'example-org/ccc'];
+  const first = await loadReleaseGap(fetcher, new Budget(2), { GITHUB_TOKEN: 'g-test' }, repos, null, new Date('2026-12-13T10:00:00Z'));
+  assert.deepEqual(first.skipped.map((row) => [row.repo, row.reason]), [['example-org/ccc', 'Waiting for the next refresh']]);
+  const second = await loadReleaseGap(fetcher, new Budget(2), { GITHUB_TOKEN: 'g-test' }, repos, first, new Date('2026-12-13T10:25:00Z'));
+  const third = await loadReleaseGap(fetcher, new Budget(2), { GITHUB_TOKEN: 'g-test' }, repos, second, new Date('2026-12-13T10:50:00Z'));
+  assert.deepEqual(reads, ['a', 'bb', 'ccc', 'a', 'bb', 'a'], 'the never-read repository goes first, then the oldest (bb, read at 10:00, before a and ccc)');
+  assert.deepEqual(second.repos.map((row) => [row.repo, row.ahead, row.readAt]).sort(), [
+    ['example-org/a', 1, '2026-12-13T10:25:00.000Z'],
+    ['example-org/bb', 2, '2026-12-13T10:00:00.000Z'],
+    ['example-org/ccc', 3, '2026-12-13T10:25:00.000Z'],
+  ], 'the repository not read this time keeps its last result and time');
+  assert.deepEqual(second.skipped, []);
+  assert.equal(third.repos.length, 3);
 });
 
 test('release gap rows put repositories with something waiting first (#357)', () => {
@@ -240,24 +280,35 @@ test('StaleDays comes from the Settings tab, 1 to 60 days, else 3 (#360)', () =>
   assert.equal(configFromTabs({ Settings: [{ Key: 'StaleDays', Value: '7' }] }, null).config.status.staleDays, 7);
 });
 
-test('each watched source is checked against the threshold; never-loaded sources are left out (#360)', () => {
+test('each watched source is judged by its newest data, never by when it was fetched (#360, QA)', () => {
   const snapshot = snap({
     timeLog: ok({ lastLogged: '2026-12-09', lastBlocks: '', lastManual: '', weeklyNote: '', lastCommitDay: '', sheetUrl: '' }),
-    tasks: ok({}),
-    projects: { value: {}, updatedAt: '2026-12-10T14:00:00Z', error: null },
-    goals: failed('Source API returned HTTP 503', '2026-12-12T15:00:00Z'),
+    // Fetched just now (updatedAt today), but the newest task was edited five days ago: stale.
+    tasks: ok({ newestAt: '2026-12-08T16:00:00Z' }),
+    projects: { value: { newestAt: '2026-12-10T14:00:00Z' }, updatedAt: '2026-12-13T14:00:00Z', error: null },
+    goals: { value: { newestAt: '2026-12-12T15:00:00Z' }, updatedAt: '2026-12-12T15:00:00Z', error: 'Source API returned HTTP 503' },
+    // Loaded, but saved before newestAt existed: not measured, never "fresh".
+    calendar: ok({ events: [] }),
     freshness: ok({ staleDays: 3, githubReadAt: '2026-12-08T15:00:00Z' }),
   });
   const ages = sourceAges(snapshot, NOW);
   assert.equal(ages.threshold, 3);
-  assert.deepEqual(ages.sources.map((row) => [row.id, row.days, row.stale]), [
-    ['timeLog', 4, true], ['tasks', 0, false], ['projects', 3, true], ['goals', 1, false], ['github', 5, true],
+  assert.deepEqual(ages.sources.map((row) => [row.id, row.days, row.stale, row.measured]), [
+    ['timeLog', 4, true, true], ['tasks', 5, true, true], ['projects', 3, true, true], ['goals', 1, false, true], ['calendar', 0, false, false], ['github', 5, true, true],
   ]);
-  assert.equal(staleText(ages.sources[0]), 'Stale: last update Dec 9 (4 days ago)');
-  assert.deepEqual(staleTodayItem(ages), { text: '3 sources are stale: Time Log, Notion projects, GitHub', tone: 'warn', url: '#dash-stale-heading' });
+  assert.equal(staleText(ages.sources[1]), 'Stale: newest data Dec 8, 11:00 AM (5 days ago)');
+  assert.equal(staleText(ages.sources[5]), 'Stale: last read Dec 8, 10:00 AM (5 days ago)', 'GitHub is judged by its last successful read, as the Plan says');
+  assert.deepEqual(staleTodayItem(ages), { text: '4 sources are stale: Time Log, Notion tasks, Notion projects, GitHub', tone: 'warn', url: '#dash-stale-heading' });
   // A higher StaleDays clears them; without a freshness section the default 3 applies.
   assert.equal(staleTodayItem(sourceAges(snap({ ...snapshot.sections, freshness: ok({ staleDays: 10, githubReadAt: null }) }), NOW)), null);
   assert.equal(sourceAges(snap({ tasks: ok({}) }), NOW).threshold, 3);
+  assert.deepEqual(sourceAges(snap({ tasks: ok({}) }), NOW).sources.map((row) => [row.id, row.measured, row.stale]), [['tasks', false, false]]);
+});
+
+test('loaders record each source\'s newest data time (#360, QA)', async () => {
+  const { newest } = await import('../lib/owner-dashboard-sources.ts');
+  assert.equal(newest(['2026-12-08T16:00:00Z', '', 'not a date', '2026-12-10T09:00:00.000Z']), '2026-12-10T09:00:00.000Z');
+  assert.equal(newest([]), null);
 });
 
 /* ---------- Client dates (#361) ---------- */
@@ -283,7 +334,8 @@ test('client dates come from calendar matches and Notion tasks, in date order, w
     { client: 'Harbor Bakery', what: 'Handoff', at: '2026-12-15T15:00:00.000Z', source: 'Calendar' },
   ]);
   assert.ok(!JSON.stringify(value).includes('invoice') && !JSON.stringify(value).includes('Water'), 'titles never reach the section');
-  assert.deepEqual(composeClientDates(snapshot, [], NOW), { configured: false, items: [] });
+  assert.deepEqual(composeClientDates(snap({ tasks: snapshot.sections.tasks }), [], NOW), { configured: false, items: [] });
+  assert.deepEqual(composeClientDates(snapshot, [], NOW).items.map((row) => row.source), ['Calendar'], 'marked calendar events count without a ClientNames row');
 
   const view = clientDateRows(snap({ clientDates: ok(value) }), NOW);
   assert.deepEqual(view.rows.map((row) => [row.client, row.when, row.soon]), [['Lantern', 'Tomorrow', true], ['Harbor Bakery', 'In 2 days', true]]);
@@ -317,7 +369,7 @@ test('the workspace tick writes the limits section and leaves the other sections
     'api.github.com/graphql': () => Response.json({ data: { repository: { staging: { name: 'staging' }, main: { name: 'main', compare: { aheadBy: 0, commits: { nodes: [] } } }, master: null } } }),
   });
   const result = await refreshGroup('workspace', { BUCKET: bucket, CLOUDFLARE_TOKEN: 'c-test', GITHUB_TOKEN: 'g-test', NOTION_TOKEN: 'n-test' }, { fetcher, now: NOW });
-  assert.equal(result.requests, 2 + 3 + 1 + 3, 'two token checks, three searches for the one owner (#358), one Doc Catalog read (#362), one release-gap read per repository (#357)');
+  assert.equal(result.requests, 2 + 4 + 1 + 3, 'two token checks, four searches for the one owner (#358), one Doc Catalog read (#362), one release-gap read per repository (#357)');
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.docHealth.value.counts, { pass: 1, fail: 0, notAudited: 0, total: 1 }, 'Doc health read on the workspace tick (#362)');
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.ownerWaits.value.items, []);
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.clientDates.value, { configured: false, items: [] }, 'client dates composed with no requests (#361)');
@@ -408,4 +460,33 @@ test('Workspace health Today items come last, so mail is never crowded out of th
   assert.ok(mail >= 0, 'mail keeps its slot');
   assert.ok(today.slice(mail + 1).every((item) => item.text.startsWith('Workspace item')), 'workspace items fill what is left');
   assert.ok(today.slice(0, mail).every((item) => !item.text.startsWith('Workspace item')));
+});
+
+test('a release prompt needs the release title convention, so a staging chore about releases is not one (#358, QA)', () => {
+  assert.equal(isReleaseTitle('chore(ci): #366 release staging to production'), true);
+  assert.equal(isReleaseTitle('chore: #12 release staging to production'), true);
+  assert.equal(isReleaseTitle('chore(ci): #42 update release documentation'), false);
+  assert.equal(isReleaseTitle('chore(ci): #42 prepare the release checklist'), false);
+  assert.equal(isReleaseTitle('feat(build): #9 release notes page'), false);
+  assert.equal(isReleaseTitle('chore(ci): release staging to production'), false, 'no issue number, no release PR');
+});
+
+test('a calendar event counts as a client date only when confirmed, accepted, not prep, and marked on purpose (#361, QA)', () => {
+  const names = ['Harbor Bakery', 'Lantern'];
+  // The QA cases: a solo tentative internal hold naming a client is not a handoff ...
+  assert.equal(clientCommitment({ title: 'Harbor Bakery handoff hold (internal)', status: 'tentative' }, names), null);
+  assert.equal(clientCommitment({ title: `${CLIENT_MARKER} Harbor Bakery handoff prep`, status: 'confirmed' }, names), null, 'prep is never a commitment');
+  // ... and an accepted booking with a generic title shows once it carries a Client: line.
+  assert.deepEqual(clientCommitment({ title: 'Discovery call', description: 'Agenda\nClient: lantern\nZoom link', status: 'confirmed', selfResponse: 'accepted' }, names), { client: 'Lantern', what: 'Meeting' });
+  assert.deepEqual(clientCommitment({ title: 'Kickoff', description: 'Client: Maple Clinic', status: 'confirmed' }, names), { client: 'Maple Clinic', what: 'Meeting' }, 'a name not in ClientNames still counts when stated on purpose');
+  // A name alone is not enough; the 🤝 marker or Client: line is.
+  assert.equal(clientCommitment({ title: 'Lantern handoff', status: 'confirmed' }, names), null);
+  assert.deepEqual(clientCommitment({ title: `${CLIENT_MARKER} Lantern handoff`, status: 'confirmed' }, names), { client: 'Lantern', what: 'Handoff' });
+  // Not accepted by the owner, or cancelled: left out.
+  assert.equal(clientCommitment({ title: `${CLIENT_MARKER} Lantern review`, status: 'confirmed', selfResponse: 'needsAction' }, names), null);
+  assert.equal(clientCommitment({ title: `${CLIENT_MARKER} Lantern review`, status: 'cancelled' }, names), null);
+  // Only the client and the keyword come back, never the title, notes or guests.
+  const result = clientCommitment({ title: 'Discovery call with Ana', description: 'Client: Lantern\nPhone 555-0100', status: 'confirmed' }, names);
+  assert.deepEqual(Object.keys(result).sort(), ['client', 'what']);
+  assert.ok(!JSON.stringify(result).includes('555') && !JSON.stringify(result).includes('Ana'));
 });

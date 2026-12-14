@@ -45,7 +45,7 @@ import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY, workerRefreshOn } from "./owner-da
 export { CONFIG_KEY, STATE_KEY, workerRefreshOn };
 import { GOOGLE_NOT_SET, googleAccessToken, googleConfigured, loadCalendar, loadDocuments, loadMail, loadSheetConfig, type GoogleEnv } from "./owner-dashboard-google.ts";
 import {
-  Budget, BudgetExceeded, loadCloudflare, loadCronUsage, loadGitHub, loadNotionProjects, loadTasks, validateConfig,
+  Budget, BudgetExceeded, loadCloudflare, loadCronUsage, loadGitHub, loadNotionProjects, loadTasks, newest, validateConfig,
   type CompletedTask, type CronCache, type WorkerScriptRef, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
 } from "./owner-dashboard-sources.ts";
 import { composeClientDates, loadDocHealth, loadLimits, loadOwnerWaits, loadReleaseGap } from "./owner-dashboard-workspace.ts";
@@ -140,7 +140,8 @@ export function composeProjects(config: DashboardConfig, notion: NotionProject[]
     };
   });
   const active = projects.filter((item) => item.status === "In progress");
-  return { activeCount: active.length, projects: active.slice(0, 12), sourceUrl: config.sourceLinks.projects };
+  // newestAt (#360, QA): the newest edit to any project row, read or not, for Stale data.
+  return { activeCount: active.length, projects: active.slice(0, 12), sourceUrl: config.sourceLinks.projects, newestAt: newest(notion.map((row) => row.editedAt ?? "")) };
 }
 
 /**
@@ -321,7 +322,7 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     // Limits and access (#359): two token checks. The owner of the first mapped repository picks the GitHub token.
     const githubOwner = config.projects.find((row) => row.GitHubRepo)?.GitHubRepo.split("/")[0] ?? "";
     updates.limits = await attempt(() => loadLimits(fetcher, budget, env, githubOwner));
-    // Waiting on you (#358): three GitHub searches per owner of a mapped repository.
+    // Waiting on you (#358): four GitHub searches per owner of a mapped repository.
     const owners = [...new Set(config.projects.map((row) => row.GitHubRepo.split("/")[0]).filter(Boolean))];
     updates.ownerWaits = owners.length ? await attempt(() => loadOwnerWaits(fetcher, budget, env, owners)) : { error: "Not configured" };
     // Release gap (#357): one GraphQL request per mapped repository (Projects tab and project tabs), last so it uses what is left.
@@ -330,7 +331,9 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     updates.freshness = { value: { staleDays: config.status.staleDays, githubReadAt: state.github?.readAt ?? null } };
     // Doc health (#362): one or two Notion requests for the Doc Catalog, before the release gap takes what is left.
     updates.docHealth = await attempt(() => loadDocHealth(fetcher, budget, env, config.status));
-    updates.releaseGap = gapRepos.length ? await attempt(() => loadReleaseGap(fetcher, budget, env, gapRepos)) : { error: "Not configured" };
+    // The previous result lets the gap read start with the repositories read longest ago (QA on #381).
+    const priorGap = (await readJson<DashboardSnapshot>(bucket, SNAPSHOT_KEY))?.sections?.releaseGap?.value ?? null;
+    updates.releaseGap = gapRepos.length ? await attempt(() => loadReleaseGap(fetcher, budget, env, gapRepos, priorGap, now)) : { error: "Not configured" };
   } else {
     updates.cloudflare = await attempt(() => loadCloudflare(fetcher, budget, env, config, now));
     // Time Log switched off or never set (#304): clear its status so the Device sync line reads
