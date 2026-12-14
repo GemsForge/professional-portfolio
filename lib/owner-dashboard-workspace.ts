@@ -474,3 +474,130 @@ export function staleTodayItem(ages: ReturnType<typeof sourceAges>): TodayItem |
   const names = stale.map((source) => source.label.replace(/ \(.*\)$/, ""));
   return { text: stale.length === 1 ? `${names[0]} is stale` : `${stale.length} sources are stale: ${names.join(", ")}`, tone: "warn", url: "#dash-stale-heading" };
 }
+
+/* ---------- Client dates (#361) ---------- */
+
+/** How far ahead client dates are listed, in days. The calendar read covers the same window. */
+export const CLIENT_DAYS_AHEAD = 30;
+/** Client dates this close (in days) are flagged "Soon". */
+export const CLIENT_SOON_DAYS = 3;
+
+/** A client handoff or deadline as the snapshot keeps it: client name, a keyword and the date only, never the title. */
+export interface ClientDate { client: string; what: string; at: string; source: "Calendar" | "Notion task" }
+/** The `clientDates` section value. `configured` is false when the Settings tab has no `ClientNames` row. */
+export interface ClientDatesValue { configured: boolean; items: ClientDate[] }
+
+/** Keywords that say what a client date is, first match wins; anything else is a "Date". */
+const CLIENT_WHAT: [RegExp, string][] = [
+  [/hand[\s-]?off/i, "Handoff"], [/deliver/i, "Delivery"], [/deadline/i, "Deadline"], [/launch|go[\s-]?live/i, "Launch"],
+  [/review/i, "Review"], [/\bdue\b/i, "Due"], [/meeting|call|check[\s-]?in|sync|kickoff/i, "Meeting"],
+];
+
+export { clientNames } from "./owner-dashboard-sources.ts";
+
+/** The calendar marker that makes an event a client commitment (#361, QA): 🤝 in the title, like 💼 marks a milestone. */
+export const CLIENT_MARKER = "\u{1F91D}";
+/** Prep and holds are work toward a commitment, not the commitment itself, so they are never listed. */
+const CLIENT_PREP = /\b(prep|prepare|preparing|hold|placeholder|internal|draft|tentative|block(?:ed)?\s+time)\b/i;
+
+/** The parts of a Google Calendar event the client check reads; nothing here is stored. */
+export interface CalendarEventFacts {
+  title: string;
+  /** Read only to find a `Client: <name>` line; never stored. */
+  description?: string;
+  /** Google's event status: confirmed, tentative or cancelled. */
+  status?: string;
+  /** The owner's own reply when the event has guests (accepted, tentative, declined, needsAction). */
+  selfResponse?: string;
+}
+
+/**
+ * Whether a calendar event is an intended client commitment and for whom (#361,
+ * QA on #383). A name in a title is not enough: the event must be confirmed,
+ * accepted by the owner when it has guests, not prep or a hold, and marked on
+ * purpose, either with 🤝 in the title or with a `Client: <name>` line in its
+ * description (for a booking with a generic title such as "Discovery call").
+ * The client is the named one from that line, else a ClientNames match in the
+ * title. Only the client, the keyword and nothing else leave this function.
+ */
+export function clientCommitment(event: CalendarEventFacts, names: string[]): { client: string; what: string } | null {
+  if ((event.status ?? "confirmed") !== "confirmed") return null;
+  if (event.selfResponse && event.selfResponse !== "accepted") return null;
+  if (CLIENT_PREP.test(event.title)) return null;
+  const line = /^\s*client\s*:\s*(.{2,60}?)\s*$/im.exec(event.description ?? "")?.[1] ?? "";
+  if (!line && !event.title.includes(CLIENT_MARKER)) return null;
+  const what = CLIENT_WHAT.find(([pattern]) => pattern.test(event.title))?.[1] ?? "Date";
+  if (line) {
+    const known = [...names].sort((a, b) => b.length - a.length).find((name) => name.toLowerCase() === line.toLowerCase());
+    return { client: known ?? line, what };
+  }
+  return clientMatch(event.title, names);
+}
+
+/**
+ * The client a title names and what the date is (#361), or null. Longer names
+ * are tried first so "Capital Tax Pros" wins over "Capital Tax". Only the
+ * client name and the keyword leave this function, never the title itself.
+ */
+export function clientMatch(title: string, names: string[]): { client: string; what: string } | null {
+  const lower = title.toLowerCase();
+  const client = [...names].sort((a, b) => b.length - a.length).find((name) => {
+    const at = lower.indexOf(name.toLowerCase());
+    return at !== -1 && !/[a-z0-9]/i.test(lower[at - 1] ?? "") && !/[a-z0-9]/i.test(lower[at + name.length] ?? "");
+  });
+  if (!client) return null;
+  return { client, what: CLIENT_WHAT.find(([pattern]) => pattern.test(title))?.[1] ?? "Date" };
+}
+
+/**
+ * Client dates (#361), composed on the workspace tick from saved data, with no
+ * requests: the calendar's client commitments (`clientEvents`, marked on purpose
+ * and already stripped to client, keyword and date, see {@link clientCommitment})
+ * and Notion tasks due whose title names a client.
+ * Past dates and dates beyond {@link CLIENT_DAYS_AHEAD} days are dropped.
+ */
+export function composeClientDates(snapshot: DashboardSnapshot | null, names: string[], now: Date): ClientDatesValue {
+  const marked = list(field(section(snapshot, "calendar").value, "clientEvents"));
+  // Set up by a ClientNames row, or by events already marked with a "Client:" line.
+  if (!names.length && !marked.length) return { configured: false, items: [] };
+  const today = dayKey(now);
+  const last = dayKey(new Date(now.getTime() + CLIENT_DAYS_AHEAD * DAY_MS));
+  const calendar = marked.map((row) => ({ client: str(row.client), what: str(row.what) || "Date", at: str(row.at), source: "Calendar" as const }));
+  const taskValue = section(snapshot, "tasks").value;
+  const tasks = (Array.isArray(field(taskValue, "dueTasks")) ? list(field(taskValue, "dueTasks")) : list(field(taskValue, "tasks"))).flatMap((task) => {
+    const match = clientMatch(str(task.title), names);
+    return match && str(task.due) ? [{ ...match, what: match.what === "Date" ? "Due" : match.what, at: str(task.due), source: "Notion task" as const }] : [];
+  });
+  const items = [...calendar, ...tasks].filter((row) => {
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(row.at) ? row.at : Number.isNaN(Date.parse(row.at)) ? "" : dayKey(new Date(row.at));
+    return row.client && day && day >= today && day <= last;
+  }).sort((a, b) => Date.parse(a.at.length === 10 ? `${a.at}T12:00:00Z` : a.at) - Date.parse(b.at.length === 10 ? `${b.at}T12:00:00Z` : b.at));
+  return { configured: true, items: items.slice(0, 20) };
+}
+
+/** One Client dates row as the panel shows it (#361): days left in words and whether it is soon. */
+export interface ClientDateRow extends ClientDate { daysLeft: number; when: string; soon: boolean }
+
+/** The panel's rows (#361), in date order, each with days left ("Today", "Tomorrow", "In 5 days"). */
+export function clientDateRows(snapshot: DashboardSnapshot | null, now: Date): { configured: boolean; rows: ClientDateRow[] } {
+  const value = section(snapshot, "clientDates").value;
+  const today = Date.parse(`${dayKey(now)}T12:00:00Z`);
+  const rows = list(field(value, "items")).flatMap((row) => {
+    const at = str(row.at);
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(at) ? at : Number.isNaN(Date.parse(at)) ? "" : dayKey(new Date(at));
+    if (!day || !str(row.client)) return [];
+    const daysLeft = Math.round((Date.parse(`${day}T12:00:00Z`) - today) / DAY_MS);
+    if (daysLeft < 0) return [];
+    const when = daysLeft === 0 ? "Today" : daysLeft === 1 ? "Tomorrow" : `In ${daysLeft} days`;
+    return [{ client: str(row.client), what: str(row.what) || "Date", at, source: str(row.source) === "Notion task" ? "Notion task" as const : "Calendar" as const, daysLeft, when, soon: daysLeft <= CLIENT_SOON_DAYS }];
+  });
+  return { configured: field(value, "configured") !== false, rows };
+}
+
+/** Today item for Client dates (#361): the soonest client date within 3 days, plus how many more. */
+export function clientDatesTodayItem(view: ReturnType<typeof clientDateRows>): TodayItem | null {
+  const soon = view.rows.filter((row) => row.soon);
+  if (!soon.length) return null;
+  const first = soon[0];
+  return { text: `${first.client} ${first.what.toLowerCase()} ${first.when.toLowerCase()}${soon.length > 1 ? ` (+${soon.length - 1} more soon)` : ""}`, tone: "warn", url: "#dash-clients-heading" };
+}
