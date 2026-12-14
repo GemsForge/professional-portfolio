@@ -223,6 +223,8 @@ test('GitHub: stage counts join projects, merged PRs reach activity, one unreada
   assert.deepEqual(merged, { at: '2026-12-05T15:02:11Z', title: 'Add date picker', category: 'Merged PR', url: 'https://github.com/example-org/lantern/pull/42', project: 'Lantern Booking App' });
   assert.ok(sections.activity.value.partialSources.includes('GitHub other-org/harbor'));
   assert.equal(env.BUCKET.json(STATE_KEY).github.unreadable['other-org/harbor'], 'Repository other-org/harbor is not readable.');
+  // Stale data (#360): a GitHub tick that answered records when, for the workspace tick's freshness section.
+  assert.equal(env.BUCKET.json(STATE_KEY).github.readAt, NOW.toISOString());
 });
 
 test('QA: one inaccessible GitHub Project fails only its repositories; others and merged PRs still refresh', async () => {
@@ -247,6 +249,7 @@ test('QA: stage counts kept after a failed GitHub refresh are flagged out of dat
   await run('notion', env, upstream().fetcher);
   await run('github', env, upstream().fetcher);
   await refreshGroup('github', env, { fetcher: upstream({ 'api.github.com': 401 }).fetcher, now: new Date(NOW.getTime() + 600_000) });
+  assert.equal(env.BUCKET.json(STATE_KEY).github.readAt, NOW.toISOString(), 'a failed tick keeps the last time GitHub answered (#360)');
   const lantern = env.BUCKET.json(SNAPSHOT_KEY).sections.projects.value.projects[0];
   assert.deepEqual(lantern.stages, { Todo: 1, Done: 2 }, 'last good counts kept');
   assert.equal(lantern.deliveryStatus, 'GitHub progress is out of date: the last refresh failed');
