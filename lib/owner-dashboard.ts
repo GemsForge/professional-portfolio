@@ -20,8 +20,11 @@ export const OWNER_DASHBOARD_API = "/api/owner-dashboard";
 /** Dates and "today" use the owner's time zone, as the Apps Script page did. */
 export const DASHBOARD_TIME_ZONE = "America/New_York";
 
-/** `goals`, `devtime`, `hosted`, `drive`, `notionPages` `recaps` and `timeLog` (Time Log behind) are the status panels (#300). */
-export const SECTION_NAMES = ["projects", "tasks", "calendar", "mail", "cloudflare", "documents", "activity", "goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog", "projectDelivery"] as const;
+/**
+ * `goals`, `devtime`, `hosted`, `drive`, `notionPages` `recaps` and `timeLog` (Time Log behind) are the status panels (#300).
+ * `limits` and the other Workspace health sections (#357 to #362) are read on the `workspace` refresh tick.
+ */
+export const SECTION_NAMES = ["projects", "tasks", "calendar", "mail", "cloudflare", "documents", "activity", "goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog", "projectDelivery", "limits", "ownerWaits", "releaseGap", "freshness", "clientDates", "docHealth"] as const;
 export type SectionName = (typeof SECTION_NAMES)[number];
 /**
  * Status panels (#300). Until their first refresh they are absent from older
@@ -29,7 +32,7 @@ export type SectionName = (typeof SECTION_NAMES)[number];
  * them does not report six "sources need attention" on every existing snapshot.
  * Their panels still show "not set up" while absent.
  */
-export const STATUS_SECTIONS: readonly SectionName[] = ["goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog", "projectDelivery"];
+export const STATUS_SECTIONS: readonly SectionName[] = ["goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog", "projectDelivery", "limits", "ownerWaits", "releaseGap", "freshness", "clientDates", "docHealth"];
 
 export interface Section {
   value: unknown;
@@ -259,8 +262,11 @@ export function mailProblem(error: string): TodayItem {
  * grey "not connected" item rather than disappearing. `leads` (#269) is the
  * live Messenger read; when it is absent or failed, no lead item is shown
  * (the Leads panel carries the note), so it never takes a slot from a known item.
+ * `workspace` (#357 to #362) holds the Workspace health items (refused access,
+ * approvals waiting, stale sources…); they come last, after mail and Worker
+ * errors, so they never push an existing item past the five-item limit (#362).
  */
-export function todayItems(snapshot: DashboardSnapshot | null, now: Date, leads?: Section | null): TodayItem[] {
+export function todayItems(snapshot: DashboardSnapshot | null, now: Date, leads?: Section | null, workspace: TodayItem[] = []): TodayItem[] {
   const items: TodayItem[] = [];
   const tasks = section(snapshot, "tasks");
   const calendar = section(snapshot, "calendar");
@@ -304,7 +310,6 @@ export function todayItems(snapshot: DashboardSnapshot | null, now: Date, leads?
 
   const newLeads = leads && !leads.error ? num(field(leads.value, "newCount")) ?? 0 : 0;
   if (newLeads > 0) items.push({ text: newLeads === 1 ? "1 new lead" : `${newLeads} new leads`, tone: "warn", url: MESSENGER_URL });
-
   if (mail.error) items.push(mailProblem(mail.error));
   else {
     const count = num(field(mail.value, "followUpCount")) ?? 0;
@@ -317,6 +322,8 @@ export function todayItems(snapshot: DashboardSnapshot | null, now: Date, leads?
     items.push({ text: `${str(erroring[0].worker) || str(erroring[0].hostname)} has ${count} Worker error${count === 1 ? "" : "s"}`, tone: "warn", url: cloudUrl });
   } else if (erroring.length > 1) items.push({ text: `${erroring.length} sites logged Worker errors`, tone: "warn", url: cloudUrl });
 
+  // Workspace health items (#359-#362) come last, so they never push mail or Worker errors past the five-item limit (#362).
+  items.push(...workspace);
   return items.slice(0, DASHBOARD_LIMITS.today);
 }
 

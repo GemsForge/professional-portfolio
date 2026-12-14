@@ -42,9 +42,11 @@ import {
 } from "@/lib/owner-dashboard";
 import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
 import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
+import { WAIT_KINDS, clientDateRows, clientDatesTodayItem, docHealthTodayItem, docHealthView, limitsTodayItem, limitsView, ownerWaitGroups, ownerWaitsTodayItem, releaseGapRows, sourceAges, staleText, staleTodayItem } from "@/lib/owner-dashboard-workspace";
 import { requestJson } from "@/lib/homepage-content";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
+import { useDashboardFullScreen } from "@/hooks/use-dashboard-full-screen";
 import { PROJECT_DASHBOARDS, completeProjectMetric, ownerReleaseActions, projectDashboard, projectDashboardHref, projectLogo, orderStages, type ProjectDashboardConfig, type ProjectDelivery } from "@/lib/owner-dashboard-projects";
 
 /** Recent items shown before "Show all"; kept short so the panel never dominates the page. */
@@ -52,7 +54,7 @@ const RECENT_PAGE = 5;
 /** How often an open, visible tab reloads the saved view (#269). The cron writes every 5 minutes. */
 const RELOAD_MS = 60_000;
 /** Source groups "Refresh now" runs, in the cron's order. */
-const REFRESH_GROUPS = ["notion", "github", "cloudflare", "progress"] as const;
+const REFRESH_GROUPS = ["notion", "github", "cloudflare", "progress", "workspace"] as const;
 /** Weekday labels for the activity grid rows (Sunday first, as the saved weeks are). */
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -89,6 +91,13 @@ const PANEL_ICON: Record<string, string> = {
   project: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  gauge: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4-6"/>',
+  limits: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4-6"/>',
+  clients: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/><path d="m9 15 2 2 4-4"/>',
+  stale: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>',
+  "release-gap": '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7M8.5 6h3a4 4 0 0 1 4 4"/>',
+  docs: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 14 2 2 4-4"/>',
+  waits: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 11-5.7"/><circle cx="18" cy="17" r="4"/><path d="M18 15v2l1.5 1"/>',
   pulls: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4"/>',
 };
 
@@ -96,6 +105,14 @@ const PANEL_ICON: Record<string, string> = {
 function PanelIcon({ id }: { id: string }) {
   const key = id.replace(/^dash-/, "").replace(/^project-.*/, "project");
   return <span className="dash-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: PANEL_ICON[key] ?? PANEL_ICON.project }} /></span>;
+}
+
+/**
+ * Link for a Today item (#359): a `#` link jumps to a panel on this page in the same tab;
+ * anything else is a source in another tool and opens in a new tab.
+ */
+function TodayLink({ url, children }: { url: string; children: ReactNode }) {
+  return url.startsWith("#") ? <a href={url}>{children}</a> : <a href={url} target="_blank" rel="noopener noreferrer">{children}</a>;
 }
 
 /** A kit stroke icon by name (#375); decorative, so hidden from screen readers. */
@@ -256,9 +273,12 @@ function Hint({ text, className, children }: { text: string; className?: string;
  * (`${id}-title`), so landmark lists don't repeat the link's description.
  * `wide` spans both grid columns; `tall` keeps one column and spans two rows (#300).
  */
-function Panel({ id, title, summary, summaryTone, summaryHint, part, name, source, wide, tall, children }: {
+function Panel({ id, title, summary, summaryTone, summaryHint, part, name, source, wide, tall, stale, children }: {
   id: string; title: string; summary: string; summaryTone?: "warn" | "bad"; summaryHint?: string; part: Section; name: string;
-  source?: { href: string | null; label: string; sameTab?: boolean }; wide?: boolean; tall?: boolean; children: ReactNode;
+  source?: { href: string | null; label: string; sameTab?: boolean }; wide?: boolean; tall?: boolean;
+  /** Stale data warning (#360), such as "Stale: last update Dec 9 (4 days ago)"; shown when the source is old but didn't fail. */
+  stale?: string;
+  children: ReactNode;
 }) {
   const note = sectionNote(part, name);
   // "Not set up" means no data yet, so it wears the key's Not connected tone (#370), not a warning.
@@ -280,6 +300,7 @@ function Panel({ id, title, summary, summaryTone, summaryHint, part, name, sourc
           : <span className={tone ? `dash-chip dash-chip-${tone}` : "dash-chip"}>{summary}</span>}
       </div>
       {note.stale ? <p className="dash-note dash-note-stale" title={note.title}>{note.text}</p> : null}
+      {stale && !note.stale ? <p className="dash-note dash-note-stale dash-stale-warning"><span aria-hidden="true">⚠ </span>{stale}</p> : null}
       {children}
       {note.stale ? null : <p className="dash-note dash-updated dash-time" title={note.title}>{note.text}</p>}
     </section>
@@ -505,6 +526,8 @@ export function OwnerDashboard() {
   const [pick, setPick] = useState("");
   const [showAll, setShowAll] = useState(false);
   const actionsSlot = useStudioActionsSlot();
+  // Full screen mode (#385): hides the Studio menu so the dashboard fills the screen.
+  const [fullScreen, toggleFullScreen] = useDashboardFullScreen();
 
   /** Shows a loaded view. The first failure shows the error page; later ones keep the data and add a note. */
   const show = useCallback(({ data, error }: Awaited<ReturnType<typeof fetchView>>) => {
@@ -563,7 +586,26 @@ export function OwnerDashboard() {
   const leads = leadsSection(leadsData);
   const leadRows = list(field(leads.value, "conversations"));
   const waitingSince = toDate(field(leads.value, "waitingSince"));
-  const today = todayItems(snapshot, now, leads);
+  // Workspace health (#359): its Today items join the line after new leads.
+  const limits = limitsView(snapshot, now);
+  // Waiting on you (#358): merges, reviews and decisions GitHub says wait on the owner.
+  const waits = section(snapshot, "ownerWaits");
+  const waitGroups = ownerWaitGroups(snapshot);
+  const waitCount = waitGroups.reduce((sum, group) => sum + group.items.length, 0);
+  // Release gap (#357): what is on staging but not live, per repository; an open release PR from Waiting on you is linked beside it.
+  const gapPart = section(snapshot, "releaseGap");
+  const gap = releaseGapRows(snapshot);
+  const releasePulls = waitGroups.find((group) => group.kind === "release")?.items ?? [];
+  // Stale data (#360): each watched source's age; a stale one warns on its panel and in the Today line.
+  const ages = sourceAges(snapshot, now);
+  // Client dates (#361): handoffs and deadlines naming a client, in date order.
+  const clientPart = section(snapshot, "clientDates");
+  const clients = clientDateRows(snapshot, now);
+  // Doc health (#362): the Doc Catalog's audit results and the next audit day.
+  const docsPart = section(snapshot, "docHealth");
+  const docs = docHealthView(snapshot, now);
+  const staleFor = (name: string) => { const hit = ages.sources.find((source) => source.stale && source.section === name); return hit ? staleText(hit) : undefined; };
+  const today = todayItems(snapshot, now, leads, [ownerWaitsTodayItem(snapshot), clientDatesTodayItem(clients), docHealthTodayItem(docs), limitsTodayItem(limits), staleTodayItem(ages)].filter((item): item is NonNullable<typeof item> => Boolean(item)));
   const grid = activityGrid(snapshot);
   const trend = weekTrend(snapshot, now);
   const cards = kpiCards(snapshot, now);
@@ -618,6 +660,10 @@ export function OwnerDashboard() {
     <div className="ws-actions">
       <p className={status.failures || status.overdue || reloadError ? "ws-draft-state dash-status dash-status-warn" : "ws-draft-state dash-status"} role="status" title={refreshing ? undefined : statusText}>{refreshing ? "Refreshing every source…" : statusText}</p>
       <button type="button" className="ws-bar-button" disabled={refreshing} onClick={() => void refreshNow()}>{refreshing ? "Refreshing…" : "Refresh now"}</button>
+      {/* Full screen (#385): the side menu and portfolio links step aside; Esc or the same button restores them. */}
+      <button type="button" className="ws-bar-button dash-full-toggle" onClick={toggleFullScreen}>
+        <span aria-hidden="true">{fullScreen ? "⤡ " : "⤢ "}</span>{fullScreen ? "Exit full screen" : "Full screen"}
+      </button>
     </div>
   );
 
@@ -712,7 +758,7 @@ export function OwnerDashboard() {
               const label = item.time ? item.text.slice(item.time.length + 3) : item.text;
               return (
                 <li key={item.text} className={`dash-step dash-step-${item.tone}`}>
-                  <div className="dash-step-top"><span className="dash-step-num" aria-hidden="true">{index + 1}</span><h3>{item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">{label}</a> : label}</h3></div>
+                  <div className="dash-step-top"><span className="dash-step-num" aria-hidden="true">{index + 1}</span><h3>{item.url ? <TodayLink url={item.url}>{label}</TodayLink> : label}</h3></div>
                   <span className={`dash-chip dash-chip-${item.tone}`}>{TONE_WORD[item.tone]}</span>
                   {item.time ? <span className="dash-time">{item.time}</span> : null}
                 </li>
@@ -728,7 +774,7 @@ export function OwnerDashboard() {
                 return (
                   <li key={item.text} className={`dash-other dash-other-${item.tone}`}>
                     <span className={`dash-chip dash-chip-${item.tone}`}>{TONE_WORD[item.tone]}</span>
-                    <span>{item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">{label}</a> : label}</span>
+                    <span>{item.url ? <TodayLink url={item.url}>{label}</TodayLink> : label}</span>
                     {item.time ? <span className="dash-time">{item.time}</span> : null}
                   </li>
                 );
@@ -756,11 +802,181 @@ export function OwnerDashboard() {
         </ul>
       </KitSection>
 
+      <KitSection icon="gauge" title="Workspace health" sub="Limits, access and anything that stops the panels below from filling in.">
+        <div className="dash-sec-grid dash-sec-grid-2">
+          {/* Limits and access (#359): crons per account (the #336 data), GitHub's rate limit, token expiry and refused sources. */}
+          <Panel id="dash-limits" title="Limits and access" summary={snapshot?.sections.limits || limits.crons.length || limits.refused.length ? limits.summary : "Not set up"} summaryTone={limits.tone || undefined}
+            summaryHint="Cron Triggers used per Cloudflare account, GitHub’s hourly API limit, token expiry where the provider reports it, and every source the last refresh was refused by."
+            part={snapshot?.sections.limits ? section(snapshot, "limits") : { value: limits.crons.length ? {} : null, updatedAt: section(snapshot, "cloudflare").updatedAt, error: null }} name="Limits and access">
+            <h3 className="dash-subhead">Refused access</h3>
+            {limits.refused.length ? (
+              <ul className="dash-list dash-limits-refused">
+                {limits.refused.map((row) => (
+                  <li key={row.source}>
+                    <span className="dash-meta"><strong>{row.source}</strong><span className="dash-chip dash-chip-bad">Refused</span></span>
+                    <span>{row.fix}</span>
+                    {row.since ? <span className="dash-muted">Last good data {dateText(row.since)}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="dash-muted">No source refused the last refresh.</p>}
+            <h3 className="dash-subhead">Limits</h3>
+            <ul className="dash-list dash-limits">
+              {limits.crons.map((line, index) => (
+                <li key={`${line.label}-${index}`}>
+                  <span className="dash-meta"><strong>Cron Triggers{limits.crons.length > 1 ? ` · ${line.label.replace(/^www\./, "")}` : ""}</strong>
+                    <span className={line.tone ? `dash-chip dash-chip-${line.tone}` : "dash-chip"}>{line.text}{line.tone === "bad" ? " · at the limit" : ""}</span></span>
+                  {line.detail ? <span className="dash-muted">{line.detail}</span> : null}
+                </li>
+              ))}
+              {limits.rate ? <li><span className="dash-meta"><strong>GitHub API</strong><span className={limits.rate.tone ? "dash-chip dash-chip-warn" : "dash-chip"}>{limits.rate.text}</span></span></li> : null}
+              {!limits.crons.length && !limits.rate ? <li className="dash-empty">Limits appear after the next Cloudflare and workspace refresh.</li> : null}
+            </ul>
+            <h3 className="dash-subhead">Token expiry</h3>
+            {limits.tokens.length ? (
+              <ul className="dash-list dash-limits">
+                {limits.tokens.map((line) => (
+                  <li key={line.setting}>
+                    <span className="dash-meta"><strong>{line.service}</strong><span className="dash-muted">{line.setting}</span>
+                      <span className={line.tone ? `dash-chip dash-chip-${line.tone}` : "dash-chip"}>{line.text}</span></span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="dash-muted">Token checks appear after the next workspace refresh.</p>}
+          </Panel>
+          {/* Waiting on you (#358): release PRs to approve, reviews requested and stories whose Plan needs a decision. */}
+          <Panel id="dash-waits" title="Waiting on you" summary={summaryFor(waits, waitCount ? `${waitCount} waiting` : "None waiting")} summaryTone={waits.error || waitCount ? "warn" : undefined}
+            summaryHint="Open release PRs, pull requests that request your review, and open stories with a Decision needed line, across the GitHub owners of your mapped repositories."
+            part={waits} name="GitHub" source={{ href: safeUrl(field(waits.value, "sourceUrl")), label: "Open your review requests on GitHub" }}>
+            {waitGroups.length ? waitGroups.map((group) => (
+              <div key={group.kind} className="dash-wait-group">
+                <h3 className="dash-subhead">{group.label} · {group.items.length}</h3>
+                <ul className="dash-list">
+                  {group.items.map((item) => (
+                    <li key={item.url}>
+                      <span className="dash-item-title"><a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}<span className="visually-hidden"> (opens in a new tab)</span></a></span>
+                      <span className="dash-muted">{item.repo.split("/")[1]}#{item.number} · {item.kind === "decision" ? <><strong>{WAIT_KINDS.decision.label}:</strong> {item.need}</> : item.need}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )) : <p className={waits.value === null ? "dash-empty" : "dash-muted"}>{waits.value === null ? "Appears after the next workspace refresh." : "Nothing is waiting on you in GitHub."}</p>}
+          </Panel>
+          {/* Stale data (#360): every watched source with its newest data; stale ones in words and an icon, not colour alone. */}
+          <Panel id="dash-stale" title="Stale data" summary={!ages.sources.length ? "Not set up" : ages.sources.some((row) => row.stale) ? `${ages.sources.filter((row) => row.stale).length} stale` : ages.sources.some((row) => !row.measured) ? "Partly measured" : "All fresh"}
+            summaryTone={ages.sources.some((row) => row.stale) ? "warn" : undefined}
+            summaryHint={`A source is stale when its newest data is ${ages.threshold} or more days old. Change it with a StaleDays row on the Settings tab of the configuration Sheet.`}
+            part={{ value: ages.sources.length ? {} : null, updatedAt: snapshot?.refreshedAt ?? null, error: null }} name="Stale data">
+            {ages.sources.length ? (
+              <ul className="dash-list dash-stale">
+                {ages.sources.map((row) => (
+                  <li key={row.id}>
+                    <span className="dash-meta"><strong>{row.label}</strong>
+                      {!row.measured ? <span className="dash-chip">Not measured</span>
+                        : <span className={row.stale ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-ok"}>{row.stale ? `Stale · ${row.days} ${row.days === 1 ? "day" : "days"}` : row.days === 0 ? "Today" : `${row.days} ${row.days === 1 ? "day" : "days"} old`}</span>}</span>
+                    <span className="dash-muted">{row.measured ? `${row.id === "github" ? "Last read" : row.id === "timeLog" ? "Newest logged day" : "Newest data"} ${dateText(row.at)}` : "No newest-data time yet; measured after the next refresh of this source."}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="dash-empty">Ages appear after the sources first load.</p>}
+          </Panel>
+          {/* Client dates (#361): only the client, what is due and the date are saved, never an event's title or guests. */}
+          <Panel id="dash-clients" title="Client dates" summary={summaryFor(clientPart, !clients.configured ? "Not set up" : clients.rows.length ? `${clients.rows.length} in 30 days` : "None in 30 days")}
+            summaryTone={clientPart.error || clients.rows.some((row) => row.soon) ? "warn" : undefined}
+            summaryHint="Client commitments in the next 30 days: confirmed calendar events you marked with 🤝 in the title (naming a client from the ClientNames row) or with a “Client: name” line in the description, and Notion tasks whose title names a client. Prep, holds, tentative and unaccepted events are left out. Dates within 3 days are flagged Soon."
+            part={clientPart} name="Client dates">
+            {!clients.configured ? <p className="dash-empty">Add a <strong>ClientNames</strong> row to the Settings tab of the configuration Sheet (client names, separated by commas) to list their handoffs and deadlines here. Mark a calendar event with 🤝 in its title, or a “Client: name” line in its description, to count it as a client commitment.</p>
+              : clients.rows.length ? (
+                <ul className="dash-list dash-clients">
+                  {clients.rows.map((row, index) => (
+                    <li key={`${row.client}-${row.at}-${index}`}>
+                      <span className="dash-meta"><strong>{row.client}</strong><span>{row.what}</span>
+                        <span className={row.soon ? "dash-chip dash-chip-warn" : "dash-chip"}>{row.soon ? `Soon · ${row.when}` : row.when}</span></span>
+                      <span className="dash-muted">{dateText(row.at)} · {row.source}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className={clientPart.value === null ? "dash-empty" : "dash-muted"}>{clientPart.value === null ? "Appears after the next workspace refresh." : "No client dates in the next 30 days."}</p>}
+          </Panel>
+          {/* Doc health (#362): Doc Catalog counts against the 7-test documentation standard, the top failing tests, failing docs (linking to their catalog rows) and the next audit. */}
+          <Panel id="dash-docs" title="Doc health" wide summary={summaryFor(docsPart, !docs ? "Not read yet" : docs.counts.fail ? `${docs.counts.fail} failing` : docs.counts.total ? "All pass" : "No docs")}
+            summaryTone={docsPart.error ? "warn" : docs?.counts.fail || docs?.audit.overdue ? "bad" : docs && !docs.audit.scheduled ? "warn" : undefined}
+            summaryHint="Catalogued docs (Archived and Superseded left out) by audit result in the Doc Catalog, against the 7-test documentation standard. Every doc is audited within 31 days."
+            part={docsPart} name="Doc Catalog" source={{ href: safeUrl(docs?.catalogUrl), label: "Open the Doc Catalog in Notion" }}>
+            {docs ? (
+              <>
+                <div className="dash-doc-head">
+                <p className="dash-meta dash-doc-counts">
+                  <span className="dash-chip dash-chip-ok">{docs.counts.pass} pass</span>
+                  <span className={docs.counts.fail ? "dash-chip dash-chip-bad" : "dash-chip"}>{docs.counts.fail} fail</span>
+                  <span className="dash-chip">{docs.counts.notAudited} not audited</span>
+                  <span className="dash-muted">of {docs.counts.total} docs</span>
+                </p>
+                <p className="dash-meta">
+                  <span className={docs.audit.overdue ? "dash-chip dash-chip-bad" : !docs.audit.scheduled || (docs.audit.daysLeft !== null && docs.audit.daysLeft <= 3) ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-ok"}>{docs.audit.scheduled ? (docs.audit.overdue ? "Audit overdue" : "Audit scheduled") : "Not scheduled"}</span>
+                  <span>{docs.audit.scheduled ? docs.audit.text.replace(/^Next audit /, "Next audit: ") : (docs.audit.day ? `${docs.audit.text.replace(/^Not scheduled · due/, "Due")} by the 31-day rule. ` : "") + "Add a NextDocAudit row to the Settings tab to schedule it."}</span>
+                </p>
+                </div>
+                <div className="dash-doc-grid">
+                <div>
+                {docs.tests.length ? (<>
+                  <h3 className="dash-subhead">Top failing tests</h3>
+                  <ul className="dash-list dash-doc-tests">
+                    {docs.tests.slice(0, 3).map((row) => <li key={row.test}><span className="dash-meta"><strong>{row.test}</strong><span className="dash-muted">{row.count} {row.count === 1 ? "doc" : "docs"}</span></span></li>)}
+                  </ul>
+                </>) : null}
+                </div>
+                <div>
+                {docs.failing.length ? (<>
+                  <h3 className="dash-subhead">Failing docs</h3>
+                  <ul className="dash-files">
+                    {docs.failing.slice(0, 5).map((doc) => (
+                      <li key={doc.url}><a href={safeUrl(doc.url) ?? undefined} target="_blank" rel="noopener noreferrer">{doc.docId ? `${doc.docId} ` : ""}{doc.title}<span className="visually-hidden"> (catalog row, opens in a new tab)</span></a>
+                        {doc.tests.length ? <span className="dash-muted"> · fails {doc.tests.join(", ")}</span> : null}</li>
+                    ))}
+                  </ul>
+                  {docs.counts.fail > 5 ? <p className="dash-muted">{docs.counts.fail - 5} more failing docs are in the <a href={safeUrl(docs.catalogUrl) ?? undefined} target="_blank" rel="noopener noreferrer">Doc Catalog<span className="visually-hidden"> (opens in a new tab)</span></a>.</p> : null}
+                </>) : null}
+                </div>
+                </div>
+              </>
+            ) : <p className="dash-empty">{docsPart.error ? "The Doc Catalog couldn’t be read. Limits and access names the fix." : "Appears after the next workspace refresh."}</p>}
+          </Panel>
+          {/* Release gap (#357): per repository, the commits and story PRs merged to staging that production doesn't have yet. */}
+          <Panel id="dash-release-gap" title="Release gap" wide summary={summaryFor(gapPart, gap.waiting ? `${gap.waiting} ${gap.waiting === 1 ? "repo" : "repos"} waiting` : "All released")} summaryTone={gapPart.error || gap.waiting ? "warn" : undefined}
+            summaryHint="Commits and story PRs on staging that the production branch (main or master) doesn't have yet, per mapped repository."
+            part={gapPart} name="GitHub">
+            {gap.rows.length ? (
+              <ul className="dash-list dash-gap">
+                {gap.rows.map((row) => {
+                  const release = releasePulls.find((pull) => pull.repo === row.repo);
+                  return (
+                    <li key={row.repo}>
+                      <span className="dash-meta">
+                        <span className="dash-item-title"><a href={row.compareUrl} target="_blank" rel="noopener noreferrer">{row.repo.split("/")[1]}<span className="visually-hidden">: compare staging with {row.production} on GitHub (opens in a new tab)</span></a></span>
+                        <span className={row.ahead ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-ok"}>{row.ahead ? `${row.ahead} commit${row.ahead === 1 ? "" : "s"} · ${row.stories.length}${row.stories.length >= 10 ? "+" : ""} stor${row.stories.length === 1 ? "y" : "ies"} waiting` : "Nothing waiting"}</span>
+                        {release ? <a className="dash-tag" href={release.url} target="_blank" rel="noopener noreferrer">Release PR #{release.number}<span className="visually-hidden"> (opens in a new tab)</span></a> : null}
+                      </span>
+                      {row.stories.length ? (
+                        <ul className="dash-files">
+                          {row.stories.map((story) => <li key={story.number}><a href={story.url} target="_blank" rel="noopener noreferrer">#{story.number} {story.title}</a></li>)}
+                        </ul>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : <p className={gapPart.value === null ? "dash-empty" : "dash-muted"}>{gapPart.value === null ? "Appears after the next workspace refresh." : "No mapped repository has a staging branch."}</p>}
+            {gap.skipped.length ? <p className="dash-muted">Skipped: {gap.skipped.map((row) => `${row.repo.split("/")[1]} (${row.reason.toLowerCase()})`).join(", ")}.</p> : null}
+          </Panel>
+        </div>
+      </KitSection>
+
       <KitSection icon="calendar" title="This week" sub="Your calendar and goals. The calendar keeps its own layout.">
         <div className="dash-sec-grid dash-sec-grid-2">
           {/* Next up (#300): a Monday-to-Sunday calendar week with Previous and Next, a date tile per day, then its events (start and end times) and the tasks due. */}
           <Panel id="dash-calendar" title="Next up" summaryHint="Calendar events and Notion tasks due in the week shown." summary={summaryFor(calendar, `${weekCount} this week`)} summaryTone={calendar.error || tasks.error ? "warn" : undefined}
-            part={calendar} name="Calendar" source={{ href: safeUrl(field(calendar.value, "sourceUrl")), label: "Open calendar" }}>
+            part={calendar} name="Calendar" stale={staleFor("calendar")} source={{ href: safeUrl(field(calendar.value, "sourceUrl")), label: "Open calendar" }}>
             <div className="dash-week-nav">
               <button type="button" className="dash-week-button" disabled={weekOffset <= -CALENDAR_WEEKS_AROUND} onClick={() => setWeekOffset(weekOffset - 1)} aria-label="Prev week"><span aria-hidden="true">‹ </span>Prev</button>
               <p className="dash-week-label" aria-live="polite">{weekOffset === 0 ? "This week" : weekOffset < 0 ? "Last week" : "Next week"} · {shownWeek.label}</p>
@@ -796,7 +1012,7 @@ export function OwnerDashboard() {
           </Panel>
           {/* Goals (#300): every In progress goal from "GemsForge Goals", with milestone or checklist progress. */}
           <Panel id="dash-goals" title="Goals" summaryHint="Goals on the Notion goals board whose Status is In progress; stalled means no edit for 14 days." summary={summaryFor(goals, countText(num(field(goals.value, "activeCount")), "in progress") + (stalled ? ` · ${stalled} stalled` : ""))} summaryTone={goals.error || stalled ? "warn" : undefined}
-            part={goals} name="The Notion goals board" source={{ href: safeUrl(field(goals.value, "sourceUrl")), label: "Open the goals board" }}>
+            part={goals} name="The Notion goals board" stale={staleFor("goals")} source={{ href: safeUrl(field(goals.value, "sourceUrl")), label: "Open the goals board" }}>
             {str(field(goals.value, "writeNote")) ? <p className="dash-note dash-note-stale">{str(field(goals.value, "writeNote"))}</p> : null}
             <CappedList max={2} label="Goals, scrollable">
             <ul className="dash-list">
@@ -834,7 +1050,7 @@ export function OwnerDashboard() {
         <div className="dash-sec-grid dash-sec-grid-2">
           {/* Recent progress takes one column beside Projects in motion and Hours per project, spanning both their rows; full width only on phones. */}
           <Panel id="dash-recent" title="Recent progress" summaryHint="Merged pull requests, completed tasks, milestones and highlights in the last 14 days." summary={summaryFor(activity, `${recentCount} recent ${recentCount === 1 ? "item" : "items"}`)} summaryTone={activity.error || partial ? "warn" : undefined}
-            part={activity} name="Activity">
+            part={activity} name="Activity" stale={staleFor("activity")}>
             <p className="dash-muted">Last 14 days{partial ? " · some sources could not be read, so counts may be incomplete" : ""}</p>
             {trend ? <p className="dash-trend">{trend.text}</p> : null}
             {/* 13-week activity grid (#269): one column per week, Sunday first. The summary is its text equivalent. */}
@@ -880,7 +1096,7 @@ export function OwnerDashboard() {
           {/* Hours per project (#300): this week and 30 days, from the Time Log Sheet or estimated from commits. It sits right above
               Recent progress and follows its project filter, so hours and the activity grid read together. */}
           <Panel id="dash-devtime" title="Hours per project" summaryHint="Hours this week (from Monday) from the Time Log Blocks tab, or estimated from commits when no Time Log is set." summary={summaryFor(devtime, num(field(devtime.value, "weekTotal")) === null ? "Hours unavailable" : `${num(field(devtime.value, "weekTotal"))} h this week`)} summaryTone={devtime.error ? "warn" : undefined}
-            part={devtime} name="Hours per project" source={{ href: safeUrl(field(devtime.value, "sourceUrl")), label: "Open where these hours come from" }}>
+            part={devtime} name="Hours per project" stale={staleFor("devtime")} source={{ href: safeUrl(field(devtime.value, "sourceUrl")), label: "Open where these hours come from" }}>
             {str(field(devtime.value, "source")) ? <p className="dash-muted">From {str(field(devtime.value, "source"))} · 30 days: {num(field(devtime.value, "monthTotal")) ?? "—"} h</p> : null}
             {/* Estimated hours (#343): say how to switch to the real Time Log, so an estimate never looks like the log. */}
             {/commit/i.test(str(field(devtime.value, "source"))) ? <p className="dash-muted">These are estimates. To use your Time Log, add a TimeLogSheetId row to the Settings tab of the dashboard Sheet.</p> : null}
