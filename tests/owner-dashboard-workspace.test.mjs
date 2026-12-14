@@ -64,6 +64,22 @@ test('loadLimits never guesses an expiry and marks a refused GitHub token (#359)
   assert.equal(githubExpiry('not a date'), null);
 });
 
+test('only a successful GitHub probe counts as active: throttling, a 403 refusal and an outage are told apart (#359, QA)', async () => {
+  const github = async (response) => (await loadLimits(fake({ '/rate_limit': () => response }).fetcher, new Budget(), { GITHUB_TOKEN: 'g-test' }, 'example-org'));
+  const throttled403 = await github(new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-limit': '5000', 'x-ratelimit-reset': '1765641600' } }));
+  assert.deepEqual(throttled403.tokens.map((row) => row.status), ['unknown']);
+  assert.match(throttled403.tokens[0].note, /throttling/);
+  assert.deepEqual(throttled403.githubRate, { limit: 5000, remaining: 0, resetAt: new Date(1765641600 * 1000).toISOString() });
+  const throttled429 = await github(new Response('{}', { status: 429 }));
+  assert.deepEqual([throttled429.tokens[0].status, throttled429.githubRate], ['unknown', null]);
+  const blocked = await github(new Response('{}', { status: 403 }));
+  assert.deepEqual(blocked.tokens.map((row) => row.status), ['refused'], 'a 403 without throttling headers is a refusal');
+  const outage = await github(new Response('oops', { status: 502 }));
+  assert.deepEqual(outage.tokens.map((row) => row.status), ['unknown']);
+  assert.match(outage.tokens[0].note, /HTTP 502/);
+  assert.ok([throttled403, throttled429, outage].every((value) => !value.tokens.some((row) => row.status === 'active')), 'never active without a successful probe');
+});
+
 test('refused sources name the setting to fix, never a token or account id, and skip outages and unset sections (#359)', () => {
   const snapshot = snap({
     tasks: failed('Source API returned HTTP 403'),
@@ -135,19 +151,21 @@ test('decision lines count only when they ask for something (#358)', () => {
   assert.equal(isReleaseTitle('feat(build): #357 show what is on staging but not yet released'), false);
 });
 
-test('loadOwnerWaits runs three searches per owner, keeps each item once under its most urgent kind (#358)', async () => {
+test('loadOwnerWaits runs four searches per owner (release into main and into master), keeps each item once under its most urgent kind (#358)', async () => {
   const { fetcher, calls } = fake({
     'search/issues': (url) => {
       const q = new URL(url).searchParams.get('q');
-      if (q.includes('in:title')) return Response.json({ items: q.includes('user:example-org') ? [pr('example-org/lantern', 12, 'chore(ci): #11 release staging to production'), pr('example-org/lantern', 13, 'feat(build): #9 release notes page')] : [] });
+      if (q.includes('in:title')) return Response.json({ items: q.includes('user:example-org') && q.includes('base:main') ? [pr('example-org/lantern', 12, 'chore(ci): #11 release staging to production'), pr('example-org/lantern', 13, 'feat(build): #9 release notes page')] : [] });
       if (q.includes('review-requested')) return Response.json({ items: q.includes('user:example-org') ? [pr('example-org/lantern', 12, 'chore(ci): #11 release staging to production'), pr('example-org/lantern', 20, 'fix(ui): #19 align the footer')] : [] });
       return Response.json({ items: q.includes('user:other-org') ? [issue('other-org/harbor', 5, 'Pick a host', 'Risks\n- Decision needed: Pages or Workers for the docs site.'), issue('other-org/harbor', 6, 'Mention only', 'Decision needed: none')] : [] });
     },
   });
   const budget = new Budget();
   const value = await loadOwnerWaits(fetcher, budget, { GITHUB_TOKEN: 'g-test' }, ['example-org', 'other-org']);
-  assert.equal(calls.length, 6);
-  assert.equal(budget.used, 6);
+  assert.equal(calls.length, 8);
+  assert.equal(budget.used, 8);
+  const releaseQueries = calls.map((call) => new URL(call.url).searchParams.get('q')).filter((q) => q.includes('in:title'));
+  assert.ok(releaseQueries.every((q) => /base:(main|master)\b/.test(q)), 'release searches only look at PRs into production branches');
   assert.deepEqual(value.items.map((item) => [item.kind, `${item.repo}#${item.number}`, item.need]), [
     ['release', 'example-org/lantern#12', 'Approve and merge the release'],
     ['review', 'example-org/lantern#20', 'Your review is requested'],
@@ -198,11 +216,33 @@ test('loadReleaseGap reads one repository per request, prefers main, and skips w
     ['example-org/lantern', 'main', 3, [16, 12], 'https://github.com/example-org/lantern/compare/main...staging'],
     ['example-org/harbor', 'master', 0, [], 'https://github.com/example-org/harbor/compare/master...staging'],
   ]);
-  assert.deepEqual(value.skipped, [{ repo: 'example-org/notes', reason: 'No staging branch' }, { repo: 'other-org/secret', reason: 'Not readable by the dashboard token' }]);
+  assert.deepEqual(value.skipped.map(({ repo, reason }) => ({ repo, reason })), [{ repo: 'example-org/notes', reason: 'No staging branch' }, { repo: 'other-org/secret', reason: 'Not readable by the dashboard token' }]);
   // A spent budget leaves the rest for the next tick instead of failing.
   const spent = new Budget(0);
   const later = await loadReleaseGap(fetcher, spent, { GITHUB_TOKEN: 'g-test' }, ['example-org/lantern']);
   assert.deepEqual(later.skipped, [{ repo: 'example-org/lantern', reason: 'Waiting for the next refresh' }]);
+});
+
+test('release gap reads rotate oldest first and keep earlier results, so every repository is revisited within the budget (#357, QA)', async () => {
+  const reads = [];
+  const { fetcher } = fake({ 'api.github.com/graphql': (url, init) => {
+    const { variables } = JSON.parse(init.body);
+    reads.push(variables.name);
+    return Response.json({ data: { repository: { staging: { name: 'staging' }, main: { name: 'main', compare: { aheadBy: variables.name.length, commits: { nodes: [] } } }, master: null } } });
+  } });
+  const repos = ['example-org/a', 'example-org/bb', 'example-org/ccc'];
+  const first = await loadReleaseGap(fetcher, new Budget(2), { GITHUB_TOKEN: 'g-test' }, repos, null, new Date('2026-12-13T10:00:00Z'));
+  assert.deepEqual(first.skipped.map((row) => [row.repo, row.reason]), [['example-org/ccc', 'Waiting for the next refresh']]);
+  const second = await loadReleaseGap(fetcher, new Budget(2), { GITHUB_TOKEN: 'g-test' }, repos, first, new Date('2026-12-13T10:25:00Z'));
+  const third = await loadReleaseGap(fetcher, new Budget(2), { GITHUB_TOKEN: 'g-test' }, repos, second, new Date('2026-12-13T10:50:00Z'));
+  assert.deepEqual(reads, ['a', 'bb', 'ccc', 'a', 'bb', 'a'], 'the never-read repository goes first, then the oldest (bb, read at 10:00, before a and ccc)');
+  assert.deepEqual(second.repos.map((row) => [row.repo, row.ahead, row.readAt]).sort(), [
+    ['example-org/a', 1, '2026-12-13T10:25:00.000Z'],
+    ['example-org/bb', 2, '2026-12-13T10:00:00.000Z'],
+    ['example-org/ccc', 3, '2026-12-13T10:25:00.000Z'],
+  ], 'the repository not read this time keeps its last result and time');
+  assert.deepEqual(second.skipped, []);
+  assert.equal(third.repos.length, 3);
 });
 
 test('release gap rows put repositories with something waiting first (#357)', () => {
@@ -273,7 +313,7 @@ test('the workspace tick writes the limits section and leaves the other sections
     'api.github.com/graphql': () => Response.json({ data: { repository: { staging: { name: 'staging' }, main: { name: 'main', compare: { aheadBy: 0, commits: { nodes: [] } } }, master: null } } }),
   });
   const result = await refreshGroup('workspace', { BUCKET: bucket, CLOUDFLARE_TOKEN: 'c-test', GITHUB_TOKEN: 'g-test' }, { fetcher, now: NOW });
-  assert.equal(result.requests, 2 + 3 + 3, 'two token checks, three searches for the one owner (#358), one release-gap read per repository (#357)');
+  assert.equal(result.requests, 2 + 4 + 3, 'two token checks, four searches for the one owner (#358), one release-gap read per repository (#357)');
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.ownerWaits.value.items, []);
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.freshness.value, { staleDays: 3, githubReadAt: null }, 'stale threshold saved with no requests (#360)');
   const saved = bucket.json(SNAPSHOT_KEY);
@@ -281,4 +321,13 @@ test('the workspace tick writes the limits section and leaves the other sections
   assert.equal(saved.sections.limits.updatedAt, NOW.toISOString());
   assert.deepEqual(saved.sections.tasks, ok({ tasks: [] }));
   assert.ok(!JSON.stringify(saved).includes('acct-a'), 'account ids stay out of the snapshot');
+});
+
+test('a release prompt needs the release title convention, so a staging chore about releases is not one (#358, QA)', () => {
+  assert.equal(isReleaseTitle('chore(ci): #366 release staging to production'), true);
+  assert.equal(isReleaseTitle('chore: #12 release staging to production'), true);
+  assert.equal(isReleaseTitle('chore(ci): #42 update release documentation'), false);
+  assert.equal(isReleaseTitle('chore(ci): #42 prepare the release checklist'), false);
+  assert.equal(isReleaseTitle('feat(build): #9 release notes page'), false);
+  assert.equal(isReleaseTitle('chore(ci): release staging to production'), false, 'no issue number, no release PR');
 });
