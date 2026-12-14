@@ -42,6 +42,9 @@ export function githubExpiry(header: string | null): string | null {
   return Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
 }
 
+/** A numeric response header, or null when missing or not a number. */
+const headerNum = (value: string | null) => (value && /^\d+$/.test(value.trim()) ? Number(value) : null);
+
 /**
  * Reads the two token checks the providers offer (#359), two requests in all:
  * Cloudflare's `/user/tokens/verify` (status and `expires_on`, when the token
@@ -74,14 +77,24 @@ export async function loadLimits(fetcher: Fetcher, budget: Budget, env: SourceEn
   if (github) {
     try {
       const { status, headers, body } = await rawGet(fetcher, budget, "https://api.github.com/rate_limit", github);
-      if (status === 401) tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "refused", expiresOn: null, note: "GitHub refused the token: it expired or was revoked." });
-      else {
+      const throttled = status === 429 || (status === 403 && headers.get("x-ratelimit-remaining") === "0");
+      const reset = headerNum(headers.get("x-ratelimit-reset"));
+      // Only a successful probe proves the token works (QA on #379); throttling or an outage is "unknown", never "active".
+      if (status >= 200 && status < 300) {
         const core = field(field(body, "resources"), "core");
         const limit = num(field(core, "limit"));
         const remaining = num(field(core, "remaining"));
-        const reset = num(field(core, "reset"));
-        if (limit !== null && remaining !== null) githubRate = { limit, remaining, resetAt: reset === null ? null : new Date(reset * 1000).toISOString() };
+        const coreReset = num(field(core, "reset"));
+        if (limit !== null && remaining !== null) githubRate = { limit, remaining, resetAt: coreReset === null ? null : new Date(coreReset * 1000).toISOString() };
         tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "active", expiresOn: githubExpiry(headers.get("github-authentication-token-expiration")), note: null });
+      } else if (throttled) {
+        const limit = headerNum(headers.get("x-ratelimit-limit"));
+        if (limit !== null) githubRate = { limit, remaining: 0, resetAt: reset === null ? null : new Date(reset * 1000).toISOString() };
+        tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "unknown", expiresOn: null, note: `GitHub is throttling the token (HTTP ${status}), so it couldn’t be checked; it is checked again on the next refresh.` });
+      } else if (status === 401 || status === 403) {
+        tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "refused", expiresOn: null, note: status === 401 ? "GitHub refused the token: it expired or was revoked." : "GitHub refused the token (HTTP 403): it is blocked or lacks access." });
+      } else {
+        tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "unknown", expiresOn: null, note: `GitHub’s token check was unavailable (HTTP ${status}); it is checked again on the next refresh.` });
       }
     } catch {
       tokens.push({ service: "GitHub", setting: "GITHUB_TOKEN", status: "unknown", expiresOn: null, note: "Token check couldn’t run this time." });
@@ -229,13 +242,21 @@ export function decisionLine(body: string): string | null {
   return null;
 }
 
-/** A release PR title such as `chore(ci): #366 release staging to production`. */
-export const isReleaseTitle = (title: string) => /^chore(\([^)]*\))?:/i.test(title) && /\brelease\b/i.test(title);
+/**
+ * A release PR title by the GemsForge convention (`standards/git-and-release.md`):
+ * `chore(<scope>): #<issue> release staging to production`. "release" must follow
+ * the issue number directly, so a staging chore such as
+ * `chore(ci): #42 update release documentation` is not a release (QA on #380).
+ */
+export const isReleaseTitle = (title: string) => /^chore(\([^)]*\))?:\s*#\d+\s+release\b/i.test(title.trim());
+/** Production branches a release PR targets; a release search runs once per branch, so a PR into staging never asks for production approval. */
+const RELEASE_BASES = ["main", "master"] as const;
 
 /**
- * Searches GitHub for what waits on the owner (#358), three searches per
+ * Searches GitHub for what waits on the owner (#358), four searches per
  * repository owner with that owner's token: open PRs requesting the token
- * user's review, open release PRs, and open issues with a `Decision needed:`
+ * user's review, open release PRs into main and into master (by title
+ * convention and target branch), and open issues with a `Decision needed:`
  * line. A PR found twice is listed once, under its most urgent kind. One
  * owner's failed search fails the section, so a partial list is never shown
  * as complete.
@@ -246,7 +267,7 @@ export async function loadOwnerWaits(fetcher: Fetcher, budget: Budget, env: Sour
   for (const owner of owners) {
     const token = githubToken(env, owner);
     const searches: { kind: WaitKind; q: string }[] = [
-      { kind: "release", q: `is:pr is:open archived:false draft:false user:${owner} release in:title` },
+      ...RELEASE_BASES.map((base) => ({ kind: "release" as const, q: `is:pr is:open archived:false draft:false user:${owner} base:${base} release in:title` })),
       { kind: "review", q: `is:pr is:open archived:false user:${owner} review-requested:@me` },
       { kind: "decision", q: `is:issue is:open archived:false user:${owner} "Decision needed" in:body` },
     ];
