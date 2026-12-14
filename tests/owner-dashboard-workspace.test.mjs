@@ -150,19 +150,21 @@ test('decision lines count only when they ask for something (#358)', () => {
   assert.equal(isReleaseTitle('feat(build): #357 show what is on staging but not yet released'), false);
 });
 
-test('loadOwnerWaits runs three searches per owner, keeps each item once under its most urgent kind (#358)', async () => {
+test('loadOwnerWaits runs four searches per owner (release into main and into master), keeps each item once under its most urgent kind (#358)', async () => {
   const { fetcher, calls } = fake({
     'search/issues': (url) => {
       const q = new URL(url).searchParams.get('q');
-      if (q.includes('in:title')) return Response.json({ items: q.includes('user:example-org') ? [pr('example-org/lantern', 12, 'chore(ci): #11 release staging to production'), pr('example-org/lantern', 13, 'feat(build): #9 release notes page')] : [] });
+      if (q.includes('in:title')) return Response.json({ items: q.includes('user:example-org') && q.includes('base:main') ? [pr('example-org/lantern', 12, 'chore(ci): #11 release staging to production'), pr('example-org/lantern', 13, 'feat(build): #9 release notes page')] : [] });
       if (q.includes('review-requested')) return Response.json({ items: q.includes('user:example-org') ? [pr('example-org/lantern', 12, 'chore(ci): #11 release staging to production'), pr('example-org/lantern', 20, 'fix(ui): #19 align the footer')] : [] });
       return Response.json({ items: q.includes('user:other-org') ? [issue('other-org/harbor', 5, 'Pick a host', 'Risks\n- Decision needed: Pages or Workers for the docs site.'), issue('other-org/harbor', 6, 'Mention only', 'Decision needed: none')] : [] });
     },
   });
   const budget = new Budget();
   const value = await loadOwnerWaits(fetcher, budget, { GITHUB_TOKEN: 'g-test' }, ['example-org', 'other-org']);
-  assert.equal(calls.length, 6);
-  assert.equal(budget.used, 6);
+  assert.equal(calls.length, 8);
+  assert.equal(budget.used, 8);
+  const releaseQueries = calls.map((call) => new URL(call.url).searchParams.get('q')).filter((q) => q.includes('in:title'));
+  assert.ok(releaseQueries.every((q) => /base:(main|master)\b/.test(q)), 'release searches only look at PRs into production branches');
   assert.deepEqual(value.items.map((item) => [item.kind, `${item.repo}#${item.number}`, item.need]), [
     ['release', 'example-org/lantern#12', 'Approve and merge the release'],
     ['review', 'example-org/lantern#20', 'Your review is requested'],
@@ -208,11 +210,20 @@ test('the workspace tick writes the limits section and leaves the other sections
     'search/issues': () => Response.json({ items: [] }),
   });
   const result = await refreshGroup('workspace', { BUCKET: bucket, CLOUDFLARE_TOKEN: 'c-test', GITHUB_TOKEN: 'g-test' }, { fetcher, now: NOW });
-  assert.equal(result.requests, 2 + 3, 'two token checks and three searches for the one owner (#358)');
+  assert.equal(result.requests, 2 + 4, 'two token checks and four searches for the one owner (#358)');
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.ownerWaits.value.items, []);
   const saved = bucket.json(SNAPSHOT_KEY);
   assert.deepEqual(saved.sections.limits.value.tokens.map((row) => row.status), ['active', 'active']);
   assert.equal(saved.sections.limits.updatedAt, NOW.toISOString());
   assert.deepEqual(saved.sections.tasks, ok({ tasks: [] }));
   assert.ok(!JSON.stringify(saved).includes('acct-a'), 'account ids stay out of the snapshot');
+});
+
+test('a release prompt needs the release title convention, so a staging chore about releases is not one (#358, QA)', () => {
+  assert.equal(isReleaseTitle('chore(ci): #366 release staging to production'), true);
+  assert.equal(isReleaseTitle('chore: #12 release staging to production'), true);
+  assert.equal(isReleaseTitle('chore(ci): #42 update release documentation'), false);
+  assert.equal(isReleaseTitle('chore(ci): #42 prepare the release checklist'), false);
+  assert.equal(isReleaseTitle('feat(build): #9 release notes page'), false);
+  assert.equal(isReleaseTitle('chore(ci): release staging to production'), false, 'no issue number, no release PR');
 });

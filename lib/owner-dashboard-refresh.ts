@@ -317,7 +317,7 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     // Limits and access (#359): two token checks. The owner of the first mapped repository picks the GitHub token.
     const githubOwner = config.projects.find((row) => row.GitHubRepo)?.GitHubRepo.split("/")[0] ?? "";
     updates.limits = await attempt(() => loadLimits(fetcher, budget, env, githubOwner));
-    // Waiting on you (#358): three GitHub searches per owner of a mapped repository.
+    // Waiting on you (#358): four GitHub searches per owner of a mapped repository.
     const owners = [...new Set(config.projects.map((row) => row.GitHubRepo.split("/")[0]).filter(Boolean))];
     updates.ownerWaits = owners.length ? await attempt(() => loadOwnerWaits(fetcher, budget, env, owners)) : { error: "Not configured" };
   } else {

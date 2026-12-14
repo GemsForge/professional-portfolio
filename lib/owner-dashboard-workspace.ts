@@ -241,13 +241,21 @@ export function decisionLine(body: string): string | null {
   return null;
 }
 
-/** A release PR title such as `chore(ci): #366 release staging to production`. */
-export const isReleaseTitle = (title: string) => /^chore(\([^)]*\))?:/i.test(title) && /\brelease\b/i.test(title);
+/**
+ * A release PR title by the GemsForge convention (`standards/git-and-release.md`):
+ * `chore(<scope>): #<issue> release staging to production`. "release" must follow
+ * the issue number directly, so a staging chore such as
+ * `chore(ci): #42 update release documentation` is not a release (QA on #380).
+ */
+export const isReleaseTitle = (title: string) => /^chore(\([^)]*\))?:\s*#\d+\s+release\b/i.test(title.trim());
+/** Production branches a release PR targets; a release search runs once per branch, so a PR into staging never asks for production approval. */
+const RELEASE_BASES = ["main", "master"] as const;
 
 /**
- * Searches GitHub for what waits on the owner (#358), three searches per
+ * Searches GitHub for what waits on the owner (#358), four searches per
  * repository owner with that owner's token: open PRs requesting the token
- * user's review, open release PRs, and open issues with a `Decision needed:`
+ * user's review, open release PRs into main and into master (by title
+ * convention and target branch), and open issues with a `Decision needed:`
  * line. A PR found twice is listed once, under its most urgent kind. One
  * owner's failed search fails the section, so a partial list is never shown
  * as complete.
@@ -258,7 +266,7 @@ export async function loadOwnerWaits(fetcher: Fetcher, budget: Budget, env: Sour
   for (const owner of owners) {
     const token = githubToken(env, owner);
     const searches: { kind: WaitKind; q: string }[] = [
-      { kind: "release", q: `is:pr is:open archived:false draft:false user:${owner} release in:title` },
+      ...RELEASE_BASES.map((base) => ({ kind: "release" as const, q: `is:pr is:open archived:false draft:false user:${owner} base:${base} release in:title` })),
       { kind: "review", q: `is:pr is:open archived:false user:${owner} review-requested:@me` },
       { kind: "decision", q: `is:issue is:open archived:false user:${owner} "Decision needed" in:body` },
     ];
