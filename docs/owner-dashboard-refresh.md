@@ -88,6 +88,11 @@ How it runs (`lib/owner-dashboard-refresh.ts`):
 - Hosted projects (#343): an account the Cloudflare token can't read is named
   on the panel by its site, and the other accounts still list. The fix is to
   give the token Workers Scripts Read and Pages Read on that account.
+- Limits and access (#396): each mapped production site appears with the
+  24-hour Worker request count already saved by Site health. A site with no
+  Worker, or analytics the Cloudflare token could not read, says usage is
+  unavailable instead of showing zero. The panel names the Site health update
+  time; Cloudflare request quota remaining is not inferred from these counts.
 - Each section fails on its own and keeps its last good value. A revoked token
   shows a stale note on that section only.
 - `activity` is rebuilt after every run from what is saved.
