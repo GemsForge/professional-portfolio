@@ -48,12 +48,12 @@ export function useDashboardFullScreen(): [boolean, () => void] {
     return () => document.removeEventListener("keydown", onKey);
   }, [on]);
 
+  // The browser call runs in the click itself, never inside a state updater (React may run updaters twice).
   const toggle = useCallback(() => {
-    setOn((current) => {
-      void applyFullScreen(document, !current, window.sessionStorage);
-      return !current;
-    });
-  }, []);
+    const next = !on;
+    setOn(next);
+    void applyFullScreen(document, next, window.sessionStorage);
+  }, [on]);
 
   return [on, toggle];
 }
