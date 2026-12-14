@@ -50,7 +50,9 @@ next-env.d.ts
 /.wrangler/
 # Checkout-local execution profile and tool state; never publish them.
 /.sites-runtime/
-/.agents/
+/.agents/*
+# Shared skills for Codex, written by the GemsForge/platform installer; keep them tracked.
+!/.agents/skills/
 /.codex/
 /outputs/
 /work/
