@@ -122,26 +122,53 @@ export function mergeGitHub(prior: WorkerState["github"], run: GitHubProgress, s
   return { counts, unreadable, merges, partialRepos, open, projectIds: run.projectIds, cursor: run.cursor, staleRepos, error: null };
 }
 
-/** Projects section value: Notion identity joined with GitHub stage counts and open pull requests (#269), as `loadProjects_` builds it. */
+/** Returns every distinct repository mapped to a Notion project, preserving sheet order (#233). */
+export function projectRepositories(config: DashboardConfig, projectId: string): string[] {
+  const seen = new Set<string>();
+  return config.projects.filter(row => row.NotionPageId.replace(/-/g, "").toLowerCase() === projectId.replace(/-/g, "").toLowerCase())
+    .map(row => row.GitHubRepo).filter(repo => {
+      const key = repo.toLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+/** GitHub repository names are case-insensitive even when Sheet rows use different casing. */
+function repoValue<T>(values: Record<string, T> | undefined, repo: string): T | undefined {
+  if (!values) return undefined;
+  const key = Object.keys(values).find(name => name.toLowerCase() === repo.toLowerCase());
+  return key === undefined ? undefined : values[key];
+}
+
+/** Joins project identity with counts across its repositories. Unreadable repositories remain named. */
 export function composeProjects(config: DashboardConfig, notion: NotionProject[], github: WorkerState["github"]) {
-  const projects = notion.map((row) => {
-    const map = config.projects.find((item) => item.NotionPageId.replace(/-/g, "") === row.id.replace(/-/g, ""));
-    const repository = map?.GitHubRepo ?? "";
-    const stages = (repository && github?.counts[repository]) || {};
-    // Open pull requests (#269): null when the repository was not read, so the page shows no count.
-    const openPulls = repository && !github?.error ? github?.open?.[repository] ?? null : null;
-    return {
-      ...row, repository, githubUrl: repository ? `https://github.com/${repository}` : "", stages, openPulls,
-      // Counts kept from before a failed GitHub refresh are shown, but flagged as out of date.
-      deliveryStatus: !repository ? ""
-        : (github?.error || github?.staleRepos?.includes(repository)) && Object.keys(stages).length ? "GitHub progress is out of date: the last refresh failed"
-        : github?.unreadable[repository] || github?.error ? "GitHub repo not readable by the dashboard token"
-        : !Object.keys(stages).length ? "Not on a GitHub Project board" : "",
-    };
+  const projects = notion.map(row => {
+    const repositories = projectRepositories(config, row.id);
+    const repository = repositories[0] ?? "";
+    const stages: Record<string, number> = {};
+    const notes: string[] = [];
+    let openPulls: number | null = null;
+    const repositoryDetails = repositories.map(repo => {
+      const counts = repoValue(github?.counts, repo) ?? {};
+      const stale = Boolean((github?.error || github?.staleRepos?.some(name => name.toLowerCase() === repo.toLowerCase())) && Object.keys(counts).length);
+      const unreadable = Boolean(repoValue(github?.unreadable, repo) || github?.error);
+      const note = stale ? "GitHub progress is out of date: the last refresh failed"
+        : unreadable ? "GitHub repo not readable by the dashboard token"
+        : !Object.keys(counts).length ? "Not on a GitHub Project board" : "";
+      if (note) notes.push(repositories.length > 1 ? `${repo}: ${note}` : note);
+      for (const [stage, count] of Object.entries(counts)) stages[stage] = (stages[stage] ?? 0) + count;
+      const pulls = !unreadable ? repoValue(github?.open, repo) ?? null : null;
+      if (pulls !== null) openPulls = (openPulls ?? 0) + pulls;
+      return { repository: repo, githubUrl: `https://github.com/${repo}`, openPulls: pulls, deliveryStatus: note };
+    });
+    return { ...row, repository, githubUrl: repository ? `https://github.com/${repository}` : "",
+      repositories: repositoryDetails, stages, openPulls,
+      partialOpenPulls: repositoryDetails.some(repo => repo.openPulls === null),
+      cappedOpenPulls: repositoryDetails.some(repo => repo.openPulls !== null && repo.openPulls >= 100), deliveryStatus: notes.join(" · ") };
   });
-  const active = projects.filter((item) => item.status === "In progress");
-  // newestAt (#360, QA): the newest edit to any project row, read or not, for Stale data.
-  return { activeCount: active.length, projects: active.slice(0, 12), sourceUrl: config.sourceLinks.projects, newestAt: newest(notion.map((row) => row.editedAt ?? "")) };
+  const active = projects.filter(item => item.status === "In progress");
+  return { activeCount: active.length, projects: active.slice(0, 12), sourceUrl: config.sourceLinks.projects, newestAt: newest(notion.map(row => row.editedAt ?? "")) };
 }
 
 /**
@@ -175,8 +202,7 @@ export function composeActivity(config: DashboardConfig, state: WorkerState, sec
   const names: Record<string, string> = {};
   for (const project of state.notion?.projects ?? []) {
     names[project.id.replace(/-/g, "")] = project.name;
-    const repo = config.projects.find((row) => row.NotionPageId.replace(/-/g, "") === project.id.replace(/-/g, ""))?.GitHubRepo;
-    if (repo) names[repo] = project.name;
+    for (const repo of projectRepositories(config, project.id)) names[repo.toLowerCase()] = project.name;
   }
   type Item = { at: string; title: string; category: string; url: string; project?: string };
   const items: Item[] = config.highlights.filter((row) => row.Pinned.toLowerCase() === "yes").map((row) => ({ at: row.Date, title: row.Title, category: row.Category || "Highlight", url: row.URL }));
@@ -189,7 +215,7 @@ export function composeActivity(config: DashboardConfig, state: WorkerState, sec
     const row = config.projects.find((item) => item.ProductionHostname === site.hostname);
     items.push({ at: site.deployedAt, title: `Deployed ${site.hostname}`, category: "Deployment", url: site.url, project: (row && names[row.NotionPageId.replace(/-/g, "")]) || site.hostname });
   }
-  for (const merge of state.github?.merges ?? []) items.push({ at: merge.at, title: merge.title, category: "Merged PR", url: merge.url, project: names[merge.repo] || merge.repo.split("/")[1] });
+  for (const merge of state.github?.merges ?? []) items.push({ at: merge.at, title: merge.title, category: "Merged PR", url: merge.url, project: names[merge.repo.toLowerCase()] || merge.repo.split("/")[1] });
   for (const repo of state.github?.partialRepos ?? []) partialSources.push(`GitHub ${repo}`);
   if (state.github?.error) partialSources.push("GitHub");
   if (state.google?.error) partialSources.push("Configuration Sheet");
