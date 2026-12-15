@@ -3,7 +3,7 @@
 import "./integration-register.css";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { EMPTY_REGISTER, INTEGRATIONS, PUBLIC_LIMITS, METHODS, QUOTA_KINDS, allowanceStatus, validateRegister, type Allowance, type IntegrationId, type IntegrationRegister } from "@/lib/integration-register";
+import { EMPTY_REGISTER, INTEGRATIONS, PUBLIC_LIMITS, METHODS, QUOTA_KINDS, allowanceStatus, validateRegister, updateAllowance, type Allowance, type IntegrationId, type IntegrationRegister } from "@/lib/integration-register";
 
 /** Creates an empty manual record. No public default is copied into an account allowance. */
 function newAllowance(integration: IntegrationId): Allowance {
@@ -153,12 +153,15 @@ export function IntegrationRegisterPanel() {
                   {status.state === "measured" ? `${a.used} / ${a.limit} ${a.unit} · ${Math.round(status.percent!)}% · ${status.remaining} remaining${status.warning ? ` · ${status.warning}% warning` : ""}` : `${status.state}${a.used !== null ? ` · last reading ${a.used} ${a.unit}` : ""}`}
                 </p>
                 <p className="dash-muted">Plan {a.planName ?? "Unknown"} · Allowance {a.limit ?? "unknown"} {a.unit} · {a.plan} · {a.evidence} · verified {a.verifiedAt || "unknown"} · measured {a.measuredAt || "unknown"} · reset {a.resetAt || "unknown"} {a.timezone}</p>
-                <button type="button" className="studio-button studio-button-secondary" onClick={() => setEditing(a)}>Edit allowance</button>
+                <button type="button" className="studio-button studio-button-secondary" onClick={() => setEditing(a)}>Edit allowance</button>{" "}
+                <button type="button" className="studio-button studio-button-secondary" disabled={busy} onClick={() => {
+                  if (window.confirm("Remove this allowance from the register?")) void save({ ...register, allowances: register.allowances.filter(row => row.id !== a.id) });
+                }}>Remove allowance</button>
               </div>;
             })}
             <button type="button" className="studio-button studio-button-secondary" onClick={() => setEditing(newAllowance(provider.id))}>Add allowance</button>
             {editing?.integration === provider.id && <AllowanceEditor key={editing.id} initial={editing} onCancel={() => setEditing(null)}
-              onSave={a => void save({ ...register, allowances: [...register.allowances.filter(row => row.id !== a.id), a] })} />}
+              onSave={a => void save(updateAllowance(register, a))} />}
           </li>)}
         </ul>
       </details>

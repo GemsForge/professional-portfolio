@@ -1,3 +1,4 @@
+import { updateAllowance } from "../lib/integration-register.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { EMPTY_REGISTER, INTEGRATIONS, allowanceStatus, quotaRetry, validateRegister } from "../lib/integration-register.ts";
@@ -108,4 +109,17 @@ test("named subscription plans remain backward compatible and validate input", (
  assert.ok(validateRegister(register));
  for (const planName of ["Free", "Vedic Mercury", "Business Standard"]) assert.ok(validateRegister({...register, allowances:[{...row,planName}]}));
  assert.equal(validateRegister({...register,allowances:[{...row,planName:"person@example.com"}]}),false);
+});
+
+test("editing a shared pool updates all members and permits removal", () => {
+  const second = { ...row, id: "example-2", integration: "gmail" };
+  const initial = { ...register, allowances: [row, second] };
+  const next = updateAllowance(initial, { ...row, used: 95 });
+  assert.ok(validateRegister(next));
+  assert.equal(next.allowances[1].used, 95);
+  assert.equal(initial.allowances[1].used, row.used);
+  assert.ok(validateRegister({ ...next, allowances: next.allowances.filter(a => a.id !== row.id) }));
+  const moved = updateAllowance(initial, { ...row, shared: "Other", used: 95 });
+  assert.equal(moved.allowances[1].used, row.used);
+  assert.ok(validateRegister(moved));
 });

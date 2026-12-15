@@ -148,3 +148,17 @@ export function quotaRetry(status: number, retryAfter: string | null, longWindow
   // Only short, explicitly retryable waits fit a dashboard refresh budget.
   return { quota: true, delayMs: longWindow ? null : delay !== null && delay <= 2000 ? delay : null };
 }
+
+/** Updates the common measurement fields for members of an existing shared pool.
+ * Changing the pool name moves the edited entry without changing its former pool.
+ */
+export function updateAllowance(register: IntegrationRegister, edited: Allowance): IntegrationRegister {
+  const prior = register.allowances.find(row => row.id === edited.id);
+  const samePool = !!prior?.shared && prior.shared.toLowerCase() === edited.shared.toLowerCase();
+  const { kind, unit, window, timezone, limit, used, measuredAt, resetAt } = edited;
+  const common = { kind, unit, window, timezone, limit, used, measuredAt, resetAt };
+  const allowances = register.allowances.map(row => row.id === edited.id ? edited :
+    samePool && row.shared.toLowerCase() === edited.shared.toLowerCase() ? { ...row, ...common } : row);
+  if (!prior) allowances.push(edited);
+  return { ...register, allowances };
+}

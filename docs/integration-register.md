@@ -23,8 +23,9 @@ or non-identifying account alias. Never enter credentials, emails or private IDs
 - Use the same shared allowance alias for records drawing from one pool.
   Shared records must have identical units, windows, limits and readings.
   The panel shows the shared pool on each relevant integration and does not
-  sum the rows. Update shared records together by first clearing the shared
-  alias, editing the readings, then restoring matching aliases.
+  sum the rows. Editing an existing shared pool updates its common measurement
+  fields across all members. Remove obsolete entries with **Remove allowance**.
+  Changing the alias moves the edited record out of its previous pool.
 - Set three increasing warning percentages in the panel. Defaults are 70, 90
   and 100. Disabled, optional and unavailable records remain visible.
 
