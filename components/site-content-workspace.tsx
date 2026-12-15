@@ -15,7 +15,8 @@ type Tool = "components" | "header" | "pages";
 export function SiteContentWorkspace() {
   const [tool, setTool] = useState<Tool>("components");
   const [route, setRoute] = useState<string | undefined>();
-  const openPage = (next?: string) => { setRoute(next); setTool("pages"); };
+  const [createPage, setCreatePage] = useState(false);
+  const openPage = (next?: string, create = false) => { setRoute(next); setCreatePage(create); setTool("pages"); };
   return (
     <>
       <div className="home-device site-content-tools" role="group" aria-label="What to edit">
@@ -23,8 +24,8 @@ export function SiteContentWorkspace() {
         <button type="button" aria-pressed={tool === "header"} onClick={() => setTool("header")}>Homepage header</button>
         <button type="button" aria-pressed={tool === "pages"} onClick={() => openPage()}>Page text</button>
       </div>
-      {tool === "components" ? <ComponentInventory onProfile={() => setTool("header")} onPage={openPage} onCreate={() => openPage()} />
-        : tool === "header" ? <HomepageEditor /> : <PageTextEditor initialRoute={route} />}
+      {tool === "components" ? <ComponentInventory onProfile={() => setTool("header")} onPage={openPage} onCreate={() => openPage(undefined, true)} />
+        : tool === "header" ? <HomepageEditor /> : <PageTextEditor initialRoute={route} initialCreate={createPage} />}
     </>
   );
 }
