@@ -37,7 +37,7 @@ for a program rather than a person. It can only reach files shared with it,
 so it can edit BRAND.md and nothing else.
 
 The kit is one brand (the current GemsForge brand) and a reference only: it
-can drive selected surfaces through [Studio Settings](brand-kit-application.md). See **Scope** under
+does not restyle the studio, the site, or Templates. See **Scope** under
 Brand kit in the README.
 
 ## What is set up today
