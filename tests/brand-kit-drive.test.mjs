@@ -66,5 +66,8 @@ test('the editor links the Doc instead of offering a Drive write, and the docs s
   assert.match(block, /BRAND_GUIDE_DOC\.url/);
   assert.doesNotMatch(block, /fetch\(/);
   assert.match(doc, /Retired 13 Dec 2026/);
+  assert.ok(doc.includes(BRAND_GUIDE_DOC.url));
+  assert.match(doc, /superseded history copy/);
+  assert.doesNotMatch(doc, /npx wrangler secret put|Update BRAND\.md in Drive/);
   assert.doesNotMatch(readme, /The studio is the source of truth/);
 });
