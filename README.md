@@ -69,7 +69,7 @@ The list starts empty, so the page shows nothing until products are added. Publi
 
 The studio does not write Gmail templates, Canva, or mail signatures.
 
-**Scope: one brand, a reference only.** There is a single Brand kit: the current GemsForge brand. Do not add multiple or per-client brand kits. Saving the kit does not restyle the studio, the public site, or **Templates**: the studio and site use their own CSS, and the client email still reads the fixed palette in `lib/brand-guide.ts`. Applying the kit to the app (studio theme, site colors and fonts, email colors) is planned work that needs new studio settings to choose what the kit drives; until then the kit only feeds its own downloads.
+**Scope: one brand.** Studio Settings can apply the saved kit to the Studio theme, public site colors, public site fonts, and Templates email colors independently. All switches start off. Settings maps colors by name for light and dark modes and checks contrast before applying them. See [Brand kit application](docs/brand-kit-application.md) for the workflow and fallbacks. There is one GemsForge brand and no per-client kit.
 
 Run `npm test` for the full suite (every `tests/*.test.mjs` file). Run `npm run test:admin` after brand changes; it covers validation, contrast pairs, both downloads, the API, and the retired Drive route (#369).
 
