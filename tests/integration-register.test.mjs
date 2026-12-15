@@ -103,3 +103,9 @@ test("register accepts real reset timezones and rejects invalid zones", () => {
   }
   assert.equal(validateRegister({ ...register, allowances: [{ ...row, timezone: "not-a-zone" }] }), false);
 });
+
+test("named subscription plans remain backward compatible and validate input", () => {
+ assert.ok(validateRegister(register));
+ for (const planName of ["Free", "Vedic Mercury", "Business Standard"]) assert.ok(validateRegister({...register, allowances:[{...row,planName}]}));
+ assert.equal(validateRegister({...register,allowances:[{...row,planName:"person@example.com"}]}),false);
+});
