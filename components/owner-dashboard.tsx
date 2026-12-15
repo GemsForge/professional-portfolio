@@ -45,6 +45,7 @@ import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-
 import { WAIT_KINDS, clientDateRows, clientDatesTodayItem, docHealthTodayItem, docHealthView, limitsTodayItem, limitsView, ownerWaitGroups, ownerWaitsTodayItem, releaseGapRows, sourceAges, staleText, staleTodayItem } from "@/lib/owner-dashboard-workspace";
 import { requestJson } from "@/lib/homepage-content";
 import { ReleaseButton } from "@/components/owner-dashboard-release";
+import { IntegrationRegisterPanel } from "@/components/integration-register";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { useDashboardFullScreen } from "@/hooks/use-dashboard-full-screen";
@@ -844,6 +845,8 @@ export function OwnerDashboard() {
                 ))}
               </ul>
             ) : <p className="dash-muted">Token checks appear after the next workspace refresh.</p>}
+            {/* The manual register is independent of the scheduled snapshot. */}
+            <IntegrationRegisterPanel />
           </Panel>
           {/* Waiting on you (#358): release PRs to approve, reviews requested and stories whose Plan needs a decision. */}
           <Panel id="dash-waits" title="Waiting on you" summary={summaryFor(waits, waitCount ? `${waitCount} waiting` : "None waiting")} summaryTone={waits.error || waitCount ? "warn" : undefined}
