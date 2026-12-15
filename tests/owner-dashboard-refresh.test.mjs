@@ -1112,6 +1112,18 @@ test('#345: a title band above a tab\'s column names is skipped; tabs without on
   assert.deepEqual(tabRows([['Dashboard settings'], ['Key', 'Value'], ['TimeLogSheetId', '']]), [{ Key: 'TimeLogSheetId', Value: '' }]);
 });
 
+test("#396 does not report missing Cloudflare analytics as zero usage", async () => {
+  const { loadCloudflare, Budget } = await import("../lib/owner-dashboard-sources.ts");
+  const one = { ...config, projects: [config.projects[0]] };
+  for (const accounts of [[], [{ workersInvocationsAdaptive: [] }], [{ workersInvocationsAdaptive: [{ sum: { errors: 0 } }] }]]) {
+    const fetcher = async (url) => {
+      if (url.endsWith("/graphql")) return Response.json({ data: { viewer: { accounts } } });
+      return Response.json({ result: { deployments: [] } });
+    };
+    await assert.rejects(loadCloudflare(fetcher, new Budget(), { CLOUDFLARE_TOKEN: "synthetic" }, one, NOW), /No Cloudflare account could be read/);
+  }
+});
+
 test("#233 sums distinct mapped repositories and names partial failures and merged activity", () => {
   const multi = { ...config, projects: [
     config.projects[0],

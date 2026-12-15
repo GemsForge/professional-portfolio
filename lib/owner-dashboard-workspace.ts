@@ -188,10 +188,26 @@ export function rateLine(snapshot: DashboardSnapshot | null): { text: string; to
   return { text: `${remaining.toLocaleString("en-US")} of ${limit.toLocaleString("en-US")} requests left this hour`, tone: remaining < limit * 0.1 ? "warn" : "" };
 }
 
-/** Everything the Limits and access panel shows (#359), plus its chip. */
-export interface LimitsView { crons: CronLine[]; atLimit: number; rate: ReturnType<typeof rateLine>; tokens: TokenLine[]; refused: RefusedSource[]; summary: string; tone: "" | "warn" | "bad" }
+/** Worker request usage for each mapped site; missing analytics is never presented as zero. */
+export function siteRequestLines(snapshot: DashboardSnapshot | null): { hostname: string; text: string; measured: boolean }[] {
+  return list(field(section(snapshot, "cloudflare").value, "sites")).map((site) => {
+    const hostname = str(site.hostname);
+    const requests = num(site.requests);
+    const worker = str(site.worker);
+    return {
+      hostname,
+      text: !worker ? "Uptime only · request usage unavailable"
+        : requests === null ? "Worker request usage unavailable"
+          : `${requests.toLocaleString("en-US")} ${requests === 1 ? "request" : "requests"} in 24 h`,
+      measured: Boolean(worker) && requests !== null,
+    };
+  }).filter((line) => line.hostname);
+}
 
-/** Builds the Limits and access panel from the saved snapshot: crons reuse the #336 data. */
+/** Limits and access view: account crons, per-site requests, GitHub rate, token states and its status chip. */
+export interface LimitsView { crons: CronLine[]; atLimit: number; rate: ReturnType<typeof rateLine>; sites: ReturnType<typeof siteRequestLines>; tokens: TokenLine[]; refused: RefusedSource[]; summary: string; tone: "" | "warn" | "bad" }
+
+/** Builds Limits from saved Cloudflare site analytics and crons plus the workspace token and GitHub checks. */
 export function limitsView(snapshot: DashboardSnapshot | null, now: Date): LimitsView {
   const crons = cronLines(section(snapshot, "cloudflare"));
   const atLimit = crons.filter((line) => line.tone === "bad").length;
@@ -199,10 +215,11 @@ export function limitsView(snapshot: DashboardSnapshot | null, now: Date): Limit
   const refused = refusedSources(snapshot);
   const expiring = tokens.filter((line) => line.tone === "warn" || line.tone === "bad").length;
   const rate = rateLine(snapshot);
+  const sites = siteRequestLines(snapshot);
   // The chip names the most urgent problem only, so it stays short beside the title on a phone; the panel lists the rest.
   const issues = refused.length + atLimit + expiring;
   const first = refused.length ? `${refused.length} refused` : atLimit ? "Crons at limit" : expiring ? "Token expiring" : "";
-  return { crons, atLimit, rate, tokens, refused, summary: !first ? "Within limits" : issues > (refused.length || 1) ? `${first} · ${issues - (refused.length || 1)} more` : first, tone: refused.length ? "bad" : atLimit || expiring || rate?.tone ? "warn" : "" };
+  return { crons, atLimit, rate, sites, tokens, refused, summary: !first ? "Within limits" : issues > (refused.length || 1) ? `${first} · ${issues - (refused.length || 1)} more` : first, tone: refused.length ? "bad" : atLimit || expiring || rate?.tone ? "warn" : "" };
 }
 
 /** Today item for Limits and access (#359): one Needs-you line, or none when everything is within limits. */

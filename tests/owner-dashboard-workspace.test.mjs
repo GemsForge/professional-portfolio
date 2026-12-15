@@ -5,7 +5,7 @@ import { refreshGroup } from '../lib/owner-dashboard-refresh.ts';
 import { Budget, DEFAULT_STALE_DAYS, DOC_CATALOG_LINK, DOC_CATALOG_SOURCE, auditDay, validateConfig } from '../lib/owner-dashboard-sources.ts';
 import { configFromTabs } from '../lib/owner-dashboard-google.ts';
 import { todayItems } from '../lib/owner-dashboard.ts';
-import { CLIENT_MARKER, clientCommitment, DOC_TESTS, docAuditLine, docHealthFrom, docHealthTodayItem, docHealthView, loadDocHealth, clientDateRows, clientDatesTodayItem, clientMatch, clientNames, composeClientDates, sourceAges, staleText, staleTodayItem, decisionLine, gapStory, loadReleaseGap, releaseGapRows, githubExpiry, isAccessError, isReleaseTitle, limitsTodayItem, limitsView, loadLimits, loadOwnerWaits, ownerWaitGroups, ownerWaitsTodayItem, refusedSources, tokenLines } from '../lib/owner-dashboard-workspace.ts';
+import { CLIENT_MARKER, clientCommitment, DOC_TESTS, docAuditLine, docHealthFrom, docHealthTodayItem, docHealthView, loadDocHealth, clientDateRows, clientDatesTodayItem, clientMatch, clientNames, composeClientDates, sourceAges, staleText, staleTodayItem, decisionLine, gapStory, loadReleaseGap, releaseGapRows, githubExpiry, isAccessError, isReleaseTitle, limitsTodayItem, limitsView, loadLimits, loadOwnerWaits, ownerWaitGroups, ownerWaitsTodayItem, refusedSources, siteRequestLines, tokenLines } from '../lib/owner-dashboard-workspace.ts';
 
 /**
  * Workspace health (#357 to #362). All names, tokens and accounts are
@@ -147,6 +147,27 @@ test('the Limits panel reuses the #336 cron data and gives one Today item, linke
   // It joins the Today line after new leads.
   const today = todayItems(snap({}), NOW, null, [item]);
   assert.ok(today.some((row) => row.url === '#dash-limits-heading'));
+});
+
+test('connected site request lines reuse 24-hour analytics and never turn missing data into zero (#396)', () => {
+  const sites = [
+    { hostname: 'www.example-lantern.test', worker: 'lantern-site', requests: 5120 },
+    { hostname: 'app.example-harbor.test', worker: 'harbor-site', requests: 1 },
+    { hostname: 'zero.example.test', worker: 'quiet-site', requests: 0 },
+    { hostname: 'unreadable.example.test', worker: 'unreadable-site', monitoring: 'Cloudflare read failed: HTTP 403' },
+    { hostname: 'external.example.test', worker: '', monitoring: 'Uptime check only' },
+  ];
+  const snapshot = snap({ cloudflare: ok({ sites }) });
+  const lines = siteRequestLines(snapshot);
+  assert.deepEqual(lines.map(({ hostname, text, measured }) => [hostname, text, measured]), [
+    ['www.example-lantern.test', '5,120 requests in 24 h', true],
+    ['app.example-harbor.test', '1 request in 24 h', true],
+    ['zero.example.test', '0 requests in 24 h', true],
+    ['unreadable.example.test', 'Worker request usage unavailable', false],
+    ['external.example.test', 'Uptime only · request usage unavailable', false],
+  ]);
+  assert.deepEqual(limitsView(snapshot, NOW).sites, lines);
+  assert.deepEqual(siteRequestLines(snap({})), []);
 });
 
 /* ---------- Waiting on you (#358) ---------- */

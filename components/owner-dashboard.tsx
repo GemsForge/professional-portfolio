@@ -518,6 +518,7 @@ function subscribeDashboardUrl(notify: () => void) {
 const readDashboardProject = () => new URLSearchParams(window.location.search).get("project");
 const initialDashboardProject = () => null;
 
+/** Owner workspace view; Limits reuses saved per-site Worker analytics and marks missing counts unavailable (#396). */
 export function OwnerDashboard() {
   const activeProject = useSyncExternalStore(subscribeDashboardUrl, readDashboardProject, initialDashboardProject);
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
@@ -822,9 +823,9 @@ export function OwnerDashboard() {
 
       <KitSection icon="gauge" title="Workspace health" sub="Limits, access and anything that stops the panels below from filling in.">
         <div className="dash-sec-grid dash-sec-grid-2">
-          {/* Limits and access (#359): crons per account (the #336 data), GitHub's rate limit, token expiry and refused sources. */}
-          <Panel id="dash-limits" title="Limits and access" summary={snapshot?.sections.limits || limits.crons.length || limits.refused.length ? limits.summary : "Not set up"} summaryTone={limits.tone || undefined}
-            summaryHint="Cron Triggers used per Cloudflare account, GitHub’s hourly API limit, token expiry where the provider reports it, and every source the last refresh was refused by."
+          {/* Limits and access (#359, #396): account crons, per-site Worker requests, GitHub's limit, expiry and refused sources. */}
+          <Panel id="dash-limits" title="Limits and access" summary={snapshot?.sections.limits || limits.crons.length || limits.sites.length || limits.refused.length ? limits.summary : "Not set up"} summaryTone={limits.tone || undefined}
+            summaryHint="Cron Triggers used per Cloudflare account, 24-hour Worker requests per connected site, GitHub’s hourly API limit, token expiry where reported, and sources refused by the last refresh. Cloudflare request quotas are not reported here."
             part={snapshot?.sections.limits ? section(snapshot, "limits") : { value: limits.crons.length ? {} : null, updatedAt: section(snapshot, "cloudflare").updatedAt, error: null }} name="Limits and access">
             <h3 className="dash-subhead">Refused access</h3>
             {limits.refused.length ? (
@@ -848,8 +849,14 @@ export function OwnerDashboard() {
                 </li>
               ))}
               {limits.rate ? <li><span className="dash-meta"><strong>GitHub API</strong><span className={limits.rate.tone ? "dash-chip dash-chip-warn" : "dash-chip"}>{limits.rate.text}</span></span></li> : null}
-              {!limits.crons.length && !limits.rate ? <li className="dash-empty">Limits appear after the next Cloudflare and workspace refresh.</li> : null}
+              {limits.sites.map((line) => (
+                <li key={line.hostname}>
+                  <span className="dash-meta"><strong>Site requests · {line.hostname}</strong><span className={line.measured ? "dash-chip" : "dash-chip dash-chip-quiet"}>{line.text}</span></span>
+                </li>
+              ))}
+              {!limits.crons.length && !limits.rate && !limits.sites.length ? <li className="dash-empty">Limits appear after the next Cloudflare and workspace refresh.</li> : null}
             </ul>
+            {limits.sites.length ? <p className="dash-muted">Cloudflare Worker requests from Site health{cloud.updatedAt ? ` · updated ${dateText(cloud.updatedAt)}` : ""}{cloud.error ? " · last good data; refresh failed" : ""}. Cloudflare request quotas are not reported here.</p> : null}
             <h3 className="dash-subhead">Token expiry</h3>
             {limits.tokens.length ? (
               <ul className="dash-list dash-limits">
