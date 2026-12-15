@@ -1,5 +1,7 @@
 "use client";
 
+import "./integration-register.css";
+
 import { useEffect, useState, type FormEvent } from "react";
 import { EMPTY_REGISTER, INTEGRATIONS, PUBLIC_LIMITS, METHODS, QUOTA_KINDS, allowanceStatus, validateRegister, type Allowance, type IntegrationId, type IntegrationRegister } from "@/lib/integration-register";
 
