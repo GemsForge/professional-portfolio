@@ -1,0 +1,81 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { BRAND_APPLICATION_API, EMAIL_ROLES, MODE_ROLES, SURFACES, brandSurfaceProblem, type BrandApplication, type BrandSurface } from "@/lib/brand-application";
+import { requestJson } from "@/lib/homepage-content";
+import type { BrandKitColor, BrandKitContent } from "@/lib/brand-kit-content";
+
+const LABELS: Record<BrandSurface, string> = {
+  studio: "Studio theme", siteColors: "Public site colors", siteFonts: "Public site fonts", email: "Templates email colors",
+};
+interface ApplicationResponse {
+  settings: BrandApplication;
+  savedAt: string | null;
+  colors: BrandKitColor[];
+  unavailable: boolean;
+  problems: Record<BrandSurface, string | null>;
+}
+
+/** Owner controls for applying a saved kit. Changes take effect together when saved. */
+export function BrandApplicationSettings({ onStudioChange }: { onStudioChange: (enabled: boolean) => void }) {
+  const [data, setData] = useState<ApplicationResponse | null>(null);
+  const [draft, setDraft] = useState<BrandApplication | null>(null);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void requestJson<ApplicationResponse>(BRAND_APPLICATION_API, { cache: "no-store" }).then(({ data, error }) => {
+      if (!active) return;
+      if (data) { setData(data); setDraft(data.settings); onStudioChange(data.settings.enabled.studio); } else setMessage(error ?? "Could not load Brand kit settings.");
+    });
+    return () => { active = false; };
+  }, [onStudioChange]);
+  // Surface validation needs only the saved color list.
+  const kit = data?.savedAt ? { colors: data.colors } as BrandKitContent : null;
+  const problem = (surface: BrandSurface) => draft ? brandSurfaceProblem(surface, draft, kit) : null;
+  const save = async () => {
+    if (!draft) return;
+    for (const surface of SURFACES) {
+      if (draft.enabled[surface] && problem(surface)) { setMessage(LABELS[surface] + ": " + problem(surface)); return; }
+    }
+    setBusy(true);
+    const result = await requestJson<ApplicationResponse>(BRAND_APPLICATION_API, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(draft),
+    });
+    setBusy(false);
+    if (!result.data) { setMessage(result.error ?? "Could not save Brand kit settings."); return; }
+    setData(result.data); setDraft(result.data.settings); onStudioChange(result.data.settings.enabled.studio);
+    setMessage("Saved. Reload Studio to see the applied theme.");
+  };
+  const change = (group: "light" | "dark" | "email", role: string, value: string) => {
+    setDraft((current) => current ? { ...current, [group]: { ...current[group], [role]: value } } : current);
+    setMessage("");
+  };
+  return (
+    <section className="settings-card" aria-labelledby="brand-application-heading">
+      <h3 id="brand-application-heading">Brand kit</h3>
+      <p>Choose which surfaces use the saved kit. <Link href="/admin/brand-kit">Open Brand kit</Link></p>
+      {data && draft ? <>
+        <p>Kit saved {data.savedAt ? <time dateTime={data.savedAt}>{new Date(data.savedAt).toLocaleString()}</time> : "never"}.</p>
+        {SURFACES.map((surface) => <div key={surface}>
+          <label><input type="checkbox" checked={draft.enabled[surface]} disabled={busy}
+            onChange={(event) => { const checked = event.target.checked; setDraft({ ...draft, enabled: { ...draft.enabled, [surface]: checked } }); setMessage(""); }} /> {LABELS[surface]}</label>
+          <p className="home-hint">{problem(surface) && (draft.enabled[surface] ? "Using built-in fallback until fixed. " : "")}{problem(surface) ?? (data.unavailable ? "Storage unavailable." : "Ready.")}</p>
+        </div>)}
+        {(["light", "dark", "email"] as const).map((group) => <fieldset key={group} disabled={busy}>
+          <legend>{group === "email" ? "Email colors" : group === "light" ? "Light mode colors" : "Dark mode colors"}</legend>
+          {(group === "email" ? EMAIL_ROLES : MODE_ROLES).map((role) => <label key={role} className="home-field">
+            <span>{role}</span>
+            <select value={(draft[group] as Record<string, string>)[role]} onChange={(event) => change(group, role, event.target.value)}>
+              <option value="">Choose a saved color</option>
+              {data.colors.map((color, index) => <option key={index} value={color.name}>{color.name} · {color.hex}</option>)}
+            </select>
+          </label>)}
+        </fieldset>)}
+        <button type="button" className="studio-button" disabled={busy} onClick={() => void save()}>Save Brand kit settings</button>
+      </> : null}
+      <p role="status" className="home-status">{message}</p>
+    </section>
+  );
+}

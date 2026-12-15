@@ -286,3 +286,23 @@ export function contrastRatio(a: string, b: string): number {
   const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (light + 0.05) / (dark + 0.05);
 }
+
+/** Renders validated Brand kit roles using the same token rules as catalog themes. */
+export function renderCustomSiteThemeCss(
+  light: Record<"background" | "surface" | "text" | "muted" | "accent" | "focus", string>,
+  dark: Record<"background" | "surface" | "text" | "muted" | "accent" | "focus", string>,
+  studio: boolean,
+): string {
+  const values = [...Object.values(light), ...Object.values(dark)];
+  if (values.some((value) => !/^#[0-9a-f]{6}$/i.test(value))) return "";
+  const palette = (m: typeof light, base: SiteThemeModePalette): SiteThemeModePalette => ({
+    ...base, bg: m.background, surface: m.surface, surface2: m.surface, surface3: m.surface,
+    ink: m.text, muted: m.muted, line: m.muted, lineStrong: m.muted, accent: m.accent,
+    focus: m.focus, soft: m.surface, goldInk: m.accent, codeBg: m.surface, codeInk: m.text,
+  });
+  const base = siteTheme(DEFAULT_SITE_THEME);
+  const theme: SiteTheme = { ...base, light: palette(light, base.light), dark: palette(dark, base.dark),
+    band: dark.background, onBand: dark.text, onBandMuted: dark.muted, gold: dark.accent,
+    brand: { forest: dark.background, green: light.accent, mint: light.surface } };
+  return themeRules(theme, "html", studio).join("\n");
+}

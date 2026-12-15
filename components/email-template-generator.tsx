@@ -13,6 +13,8 @@ import {
   validateEmailFields,
   type EmailFields,
 } from "@/lib/email-templates";
+import { BRAND_APPLICATION_API } from "@/lib/brand-application";
+import { type EMAIL_COLORS } from "@/lib/email-templates";
 import { gmailComposeUrl } from "@/lib/inquiry-content";
 import { OWNER_MESSENGER_API, templatePrefill } from "@/lib/messenger-content";
 import { requestJson } from "@/lib/homepage-content";
@@ -74,6 +76,8 @@ export interface EmailTemplateGeneratorProps {
  * error-summary link opens its field's section before moving focus there.
  */
 export function EmailTemplateGenerator({ senderAddress, brandRevision }: EmailTemplateGeneratorProps) {
+  const [palette, setPalette] = useState<Partial<Record<keyof typeof EMAIL_COLORS, string>> | undefined>();
+  const [paletteReady, setPaletteReady] = useState(false);
   const [fields, setFields] = useState<EmailFields>(DEFAULT_EMAIL_FIELDS);
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
   const [status, setStatus] = useState<{ message: string; error: boolean }>({ message: "", error: false });
@@ -96,8 +100,15 @@ export function EmailTemplateGenerator({ senderAddress, brandRevision }: EmailTe
       setFields((current) => ({ ...current, firstName: prefill.firstName || current.firstName, project: prefill.project || current.project }));
     });
   }, []);
+  // Read the current owner palette once for preview and every export path.
+  useEffect(() => {
+    let active = true;
+    void requestJson<{ emailPalette: Partial<Record<keyof typeof EMAIL_COLORS, string>> | null }>(BRAND_APPLICATION_API, { cache: "no-store" })
+      .then(({ data }) => { if (active) { setPalette(data?.emailPalette ?? undefined); setPaletteReady(true); } });
+    return () => { active = false; };
+  }, []);
   const errors = useMemo(() => validateEmailFields(fields), [fields]);
-  const html = useMemo(() => renderEmailHtml(fields), [fields]);
+  const html = useMemo(() => renderEmailHtml(fields, palette), [fields, palette]);
 
   /** Updates one field and clears the status line, which described the previous content. */
   const set = <K extends keyof EmailFields>(key: K, value: EmailFields[K]) => {
@@ -108,6 +119,7 @@ export function EmailTemplateGenerator({ senderAddress, brandRevision }: EmailTe
 
   /** Blocks export and shows every problem when the email is not ready. */
   const ready = () => {
+    if (!paletteReady) return false;
     if (!errors.length) return true;
     setShowErrors(true);
     setSection(sectionOf(errors[0].field));

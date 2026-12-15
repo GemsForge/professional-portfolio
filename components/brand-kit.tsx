@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND_APPLICATION_API, SURFACES, brandSurfaceProblem, type BrandApplication } from "@/lib/brand-application";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/ui-states";
 import { createPortal, flushSync } from "react-dom";
@@ -140,6 +141,7 @@ function withFont(draft: BrandKitContent, key: FontKey, next: Partial<BrandCusto
  */
 export function BrandKit() {
   const [section, setSection] = useState<BrandSectionId>("logo");
+  const [application, setApplication] = useState<BrandApplication | null>(null);
   const [content, setContent] = useState<BrandKitContent | null>(null);
   const [saved, setSaved] = useState<BrandKitSaved | null>(null);
   const [baseline, setBaseline] = useState("");
@@ -150,6 +152,13 @@ export function BrandKit() {
   const [uploading, setUploading] = useState<string | null>(null);
   const historyRef = useRef<HTMLDialogElement>(null);
   const actionsSlot = useStudioActionsSlot();
+
+  useEffect(() => {
+    let active = true;
+    void requestJson<{ settings: BrandApplication }>(BRAND_APPLICATION_API, { cache: "no-store" })
+      .then(({ data }) => { if (active && data) setApplication(data.settings); });
+    return () => { active = false; };
+  }, []);
 
   const load = useCallback(async () => {
     const { data, error } = await requestJson<{ kit: BrandKitSaved | null; versions: Omit<BrandKitVersion, "content">[]; defaults: BrandKitContent }>(BRAND_KIT_API, { headers: { Accept: "application/json" }, cache: "no-store" });
@@ -171,6 +180,8 @@ export function BrandKit() {
     return () => { active = false; };
   }, [load]);
 
+  const brandWarnings = application && content ? SURFACES.filter((surface) => application.enabled[surface])
+    .map((surface) => ({ surface, problem: brandSurfaceProblem(surface, application, content) })).filter((item) => item.problem) : [];
   const dirty = !!content && JSON.stringify(content) !== baseline;
   // Warn before leaving with unsaved edits; uploads are kept, but the kit is not saved until Save.
   useEffect(() => {
@@ -218,7 +229,8 @@ export function BrandKit() {
     setSaved(data.saved);
     setContent(data.saved.content);
     setBaseline(JSON.stringify(data.saved.content));
-    setMessage("Saved. Downloads now use this version.");
+    const affected = application ? SURFACES.filter((surface) => application.enabled[surface] && brandSurfaceProblem(surface, application, data.saved.content)) : [];
+    setMessage(affected.length ? "Saved. These surfaces use their built-in fallback: " + affected.join(", ") + "." : "Saved. Downloads now use this version.");
     const { data: fresh } = await requestJson<{ versions: Omit<BrandKitVersion, "content">[] }>(BRAND_KIT_API, { headers: { Accept: "application/json" }, cache: "no-store" });
     if (fresh) setVersions(fresh.versions);
   };
@@ -394,6 +406,9 @@ export function BrandKit() {
 
   return (
     <div className="brand-kit home-editor ws-editor">
+      {brandWarnings.length ? <div role="status" className="home-error">Saving this kit leaves these surfaces on their built-in fallback.
+        <ul>{brandWarnings.map(({ surface, problem }) => <li key={surface}>{surface}: {problem}</li>)}</ul>
+      </div> : null}
       {actionsSlot ? createPortal(actions, actionsSlot) : actions}
       {fontFaces ? <style>{fontFaces}</style> : null}
       <p className="home-status" role="status" aria-live="polite">{message}</p>
