@@ -1,5 +1,7 @@
 "use client";
 
+import "./component-inventory.css";
+
 import { useEffect, useState } from "react";
 import { PAGE_CONTENT_API } from "@/lib/page-content";
 import { requestJson } from "@/lib/homepage-content";

@@ -1253,8 +1253,3 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-release-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
 .dash-release-actions .studio-button{align-self:auto}
 .dash-release .studio-button:disabled{opacity:.5;cursor:not-allowed}
-
-/* Keep component actions and their route details readable on narrow screens. */
-.component-inventory h3 { margin: 1.25rem 0 .5rem; }
-.component-inventory ul { display: grid; gap: .75rem; padding-left: 1.25rem; }
-.component-inventory li span { display: block; margin-top: .25rem; overflow-wrap: anywhere; }
