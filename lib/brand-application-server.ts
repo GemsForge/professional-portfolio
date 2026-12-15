@@ -30,7 +30,7 @@ export async function readBrandApplication(env: Cloudflare.Env) {
 
 /** Reports effective surface state without exposing contacts or other kit content. */
 function status(state: Awaited<ReturnType<typeof readBrandApplication>>) {
-  return { settings: state.settings, savedAt: state.savedAt, colors: state.kit?.colors ?? [],
+  return { settings: state.settings, revision: state.revision, savedAt: state.savedAt, colors: state.kit?.colors ?? [],
     unavailable: state.unavailable, problems: Object.fromEntries(SURFACES.map((surface) => [surface,
       state.unavailable ? "Brand kit storage is unavailable." : brandSurfaceProblem(surface, state.settings, state.kit)])) };
 }
@@ -50,6 +50,8 @@ export async function brandApplicationRequest(request: Request, env: Cloudflare.
   const body = await request.json().catch(() => null);
   const state = await readBrandApplication(env);
   if (state.unavailable) return json({ error: "Brand kit storage is unavailable." }, 503);
+  // Compare the revision the editor loaded before attempting the conditional write.
+  if (request.headers.get("X-Brand-Revision") !== state.revision) return json({ error: "Settings changed in another window. Reload and try again." }, 409);
   const result = validateBrandApplication(body, state.kit);
   if (!result.value) return json({ error: result.error }, 422);
   const modeChanged = JSON.stringify([result.value.light, result.value.dark]) !== JSON.stringify([state.settings.light, state.settings.dark]);
@@ -64,7 +66,9 @@ export async function brandApplicationRequest(request: Request, env: Cloudflare.
     onlyIf: state.settingsEtag ? { etagMatches: state.settingsEtag } : { etagDoesNotMatch: "*" },
   });
   if (!written) return json({ error: "Settings changed in another window. Reload and try again." }, 409);
-  return json(status({ ...state, settings: result.value }));
+  // Return the new revision so the next save from this editor remains valid.
+  return json(status({ ...state, settings: result.value, settingsEtag: written.etag,
+    revision: written.etag + ":" + state.revision.split(":")[1] }));
 }
 
 /** Serves only the currently applied heading or body font, with its verified type. */

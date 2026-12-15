@@ -304,5 +304,8 @@ export function renderCustomSiteThemeCss(
   const theme: SiteTheme = { ...base, light: palette(light, base.light), dark: palette(dark, base.dark),
     band: dark.background, onBand: dark.text, onBandMuted: dark.muted, gold: dark.accent,
     brand: { forest: dark.background, green: light.accent, mint: light.surface } };
-  return themeRules(theme, "html", studio).join("\n");
+  // A saved Brand kit overrides a visitor's previously selected theme in both modes.
+  const rules = themeRules(theme, "html", studio);
+  if (!studio) rules.push(...themeRules(theme, "html:root[data-visitor-theme]", false));
+  return rules.join("\n");
 }

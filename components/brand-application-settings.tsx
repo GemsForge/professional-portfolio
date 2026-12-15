@@ -11,6 +11,7 @@ const LABELS: Record<BrandSurface, string> = {
 };
 interface ApplicationResponse {
   settings: BrandApplication;
+  revision: string;
   savedAt: string | null;
   colors: BrandKitColor[];
   unavailable: boolean;
@@ -35,13 +36,13 @@ export function BrandApplicationSettings({ onStudioChange }: { onStudioChange: (
   const kit = data?.savedAt ? { colors: data.colors } as BrandKitContent : null;
   const problem = (surface: BrandSurface) => draft ? brandSurfaceProblem(surface, draft, kit) : null;
   const save = async () => {
-    if (!draft) return;
+    if (!draft || !data) return;
     for (const surface of SURFACES) {
       if (draft.enabled[surface] && problem(surface)) { setMessage(LABELS[surface] + ": " + problem(surface)); return; }
     }
     setBusy(true);
     const result = await requestJson<ApplicationResponse>(BRAND_APPLICATION_API, {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(draft),
+      method: "PUT", headers: { "Content-Type": "application/json", "X-Brand-Revision": data.revision }, body: JSON.stringify(draft),
     });
     setBusy(false);
     if (!result.data) { setMessage(result.error ?? "Could not save Brand kit settings."); return; }
@@ -73,7 +74,15 @@ export function BrandApplicationSettings({ onStudioChange }: { onStudioChange: (
             </select>
           </label>)}
         </fieldset>)}
-        <button type="button" className="studio-button" disabled={busy} onClick={() => void save()}>Save Brand kit settings</button>
+        <button type="button" className="studio-button" disabled={busy} onClick={() => void save()}>Save Brand kit settings</button>{" "}
+        <button type="button" className="studio-button studio-button-secondary" disabled={busy} onClick={() => {
+          if (!window.confirm("Reload settings and discard unsaved changes?")) return;
+          setBusy(true);
+          void requestJson<ApplicationResponse>(BRAND_APPLICATION_API, { cache: "no-store" }).then(({ data, error }) => {
+            if (data) { setData(data); setDraft(data.settings); onStudioChange(data.settings.enabled.studio); setMessage("Settings reloaded."); }
+            else setMessage(error ?? "Could not reload settings.");
+          }).finally(() => setBusy(false));
+        }}>Reload settings</button>
       </> : null}
       <p role="status" className="home-status">{message}</p>
     </section>

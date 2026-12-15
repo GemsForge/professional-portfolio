@@ -27,3 +27,7 @@ Hard-coded colors in gradients, shadows and some dark bands remain in
 `site.css`. Review each public page type after changing the palette and track
 any remaining mismatches separately. Visitor appearance preferences remain
 independent. Drive, mail signatures and other applications are unchanged.
+
+Settings saves carry the revision loaded by the editor. A stale tab receives a
+conflict and must reload before saving again. Public Brand kit colors take
+precedence over a previously selected visitor palette while enabled.
