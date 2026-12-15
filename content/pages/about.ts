@@ -39,7 +39,7 @@ export const aboutContent: AboutContent = {
     ],
     gemsforge: {
       name: "GemsForge",
-      tagline: ["Forging simplicity from digital complexity.", "Practical digital organization, workflow support, and automation."],
+      tagline: ["Refined for real life.", "Practical digital organization, workflow support, and automation."],
       logo: { src: "/assets/gemsforge-logo.png", alt: "GemsForge diamond logo", width: 64, height: 64, loading: "lazy" },
     },
   },

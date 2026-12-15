@@ -1,3 +1,4 @@
+import { quotaRead } from "./quota-read.ts";
 /**
  * Google access for the owner dashboard Worker (#212, slice A).
  *
@@ -86,8 +87,7 @@ export async function exchangeRefreshToken(fetcher: Fetcher, budget: Budget, gra
 
 /** Authenticated read-only Google GET. */
 async function googleGet(fetcher: Fetcher, budget: Budget, url: string, accessToken: string, notFound?: string): Promise<Record<string, unknown>> {
-  budget.take();
-  const response = await fetcher(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+  const response = await quotaRead(fetcher, budget, url, { headers: { Authorization: `Bearer ${accessToken}` } });
   if (response.status === 401) throw new Error(GRANT_EXPIRED);
   // Only 404 means "not visible to this grant"; 403 is also quota or a disabled API, so it keeps its status.
   if (notFound && response.status === 404) throw new Error(notFound);

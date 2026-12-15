@@ -28,6 +28,10 @@ Manage Project Assets: https://www.gemsforge.com/admin/assets/
 - `public/assets/gallery.js`: public project galleries.
 - `tests/media.test.mjs`: authorization and draft/publish lifecycle tests.
 
+The dashboard's **Limits and access** panel also includes the owner-maintained
+[API integration register](docs/integration-register.md). Public defaults and
+manually verified account allowances are displayed separately.
+
 ## Editing case study content
 
 Each case study's text lives in `content/case-studies/<slug>.ts` as an ordered

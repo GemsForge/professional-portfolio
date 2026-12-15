@@ -1,3 +1,4 @@
+import { quotaRead } from "./quota-read.ts";
 /**
  * Worker-side source readers for the owner dashboard (#211).
  *
@@ -177,6 +178,8 @@ export class BudgetExceeded extends Error {
 /** Counts outbound requests for one cron run (Workers Free allows 50; 45 leaves headroom). */
 export class Budget {
   used = 0;
+  /** API scopes exhausted during this run must not be queried again. */
+  readonly exhausted = new Set<string>();
   readonly max: number;
   constructor(max = 45) { this.max = max; }
   /** Reserves one request, or throws {@link BudgetExceeded}. */
@@ -186,14 +189,17 @@ export class Budget {
 export type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** Authenticated JSON request with the Apps Script error wording. */
-export async function jsonRequest(fetcher: Fetcher, budget: Budget, url: string, token: string | undefined, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}) {
+export async function jsonRequest(fetcher: Fetcher, budget: Budget, url: string, token: string | undefined, init: { method?: string; body?: unknown; headers?: Record<string, string>; readOnly?: boolean } = {}) {
   if (!token) throw new Error("Read-only API token is not configured.");
-  budget.take();
-  const response = await fetcher(url, {
+  const request = {
     method: init.method ?? "GET",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "User-Agent": "GemsForge-Owner-Dashboard", ...init.headers },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
-  });
+  };
+  // POST queries opt in only when the operation is explicitly read-only.
+  let response: Response;
+  if (request.method.toUpperCase() === "GET" || init.readOnly) response = await quotaRead(fetcher, budget, url, request, undefined, init.readOnly);
+  else { budget.take(); response = await fetcher(url, request); }
   if (response.status < 200 || response.status >= 300) throw new Error(`Source API returned HTTP ${response.status}`);
   const result = await response.json() as Record<string, unknown>;
   if (Array.isArray(result.errors) && result.errors.length) throw new Error("Source API query failed.");
@@ -221,7 +227,7 @@ export async function notionRows(fetcher: Fetcher, budget: Budget, env: SourceEn
     const body: Record<string, unknown> = { page_size: Math.min(100, limit - rows.length) };
     if (cursor) body.start_cursor = cursor;
     const result = await jsonRequest(fetcher, budget, `https://api.notion.com/v1/data_sources/${encodeURIComponent(dataSourceId)}/query`, env.NOTION_TOKEN,
-      { method: "POST", body, headers: { "Notion-Version": NOTION_VERSION } });
+      { method: "POST", readOnly: true, body, headers: { "Notion-Version": NOTION_VERSION } });
     rows.push(...((result.results as NotionRow[]) ?? []));
     cursor = result.has_more ? (result.next_cursor as string) : null;
   } while (cursor && rows.length < limit);
@@ -365,7 +371,7 @@ async function readGitHub(fetcher: Fetcher, budget: Budget, env: SourceEnv, conf
   const projectIds = progress.projectIds!;
   const repos = config.projects.filter((row) => row.GitHubRepo);
   const graphql = async (token: string | undefined, query: string, variables: Record<string, unknown>) =>
-    (await jsonRequest(fetcher, budget, "https://api.github.com/graphql", token, { method: "POST", body: { query, variables }, headers: { Accept: "application/vnd.github+json" } })).data as unknown;
+    (await jsonRequest(fetcher, budget, "https://api.github.com/graphql", token, { method: "POST", readOnly: true, body: { query, variables }, headers: { Accept: "application/vnd.github+json" } })).data as unknown;
 
   const projectFor: Record<string, string> = {};
   for (const row of repos) {
@@ -513,7 +519,7 @@ export async function loadCloudflare(fetcher: Fetcher, budget: Budget, env: Sour
       const deployments = await jsonRequest(fetcher, budget, `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(site.accountId)}/workers/scripts/${encodeURIComponent(site.worker)}/deployments`, env.CLOUDFLARE_TOKEN);
       health.deployedAt = ((deployments.result as { deployments?: { created_on?: string }[] } | undefined)?.deployments?.[0]?.created_on) ?? null;
       const metrics = await jsonRequest(fetcher, budget, "https://api.cloudflare.com/client/v4/graphql", env.CLOUDFLARE_TOKEN, {
-        method: "POST", body: { query: ANALYTICS_QUERY, variables: { accountTag: site.accountId, datetimeStart: start, datetimeEnd: checkedAt, scriptName: site.worker } },
+        method: "POST", readOnly: true, body: { query: ANALYTICS_QUERY, variables: { accountTag: site.accountId, datetimeStart: start, datetimeEnd: checkedAt, scriptName: site.worker } },
       });
       const rows = pick(metrics, "data", "viewer", "accounts", 0, "workersInvocationsAdaptive") as { sum?: { errors?: number; requests?: number } }[] | undefined;
       // An empty or malformed analytics response cannot establish a measured zero.

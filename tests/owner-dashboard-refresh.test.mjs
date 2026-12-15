@@ -1,3 +1,4 @@
+import { composeProjects, composeActivity } from "../lib/owner-dashboard-refresh.ts";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY } from '../lib/owner-dashboard-keys.ts';
@@ -1121,4 +1122,49 @@ test("#396 does not report missing Cloudflare analytics as zero usage", async ()
     };
     await assert.rejects(loadCloudflare(fetcher, new Budget(), { CLOUDFLARE_TOKEN: "synthetic" }, one, NOW), /No Cloudflare account could be read/);
   }
+});
+
+test("#233 sums distinct mapped repositories and names partial failures and merged activity", () => {
+  const multi = { ...config, projects: [
+    config.projects[0],
+    { ...config.projects[0], GitHubRepo: "example-org/second" },
+    { ...config.projects[0], GitHubRepo: "EXAMPLE-ORG/SECOND" },
+    { ...config.projects[0], GitHubRepo: "example-org/unreadable" },
+    config.projects[1],
+  ] };
+  const projects = [{ id: notionProjects[0].id, name: "Lantern Booking App", status: "In progress", url: "https://example.test/project", editedAt: "" }];
+  const github = {
+    counts: { "example-org/lantern": { Todo: 2, Done: 3 }, "example-org/second": { Todo: 4, Done: 5 } },
+    open: { "example-org/lantern": 2, "example-org/second": 1 },
+    unreadable: { "example-org/unreadable": "Denied" }, error: null,
+    merges: [{ at: "2026-12-05T15:02:11Z", title: "Second change", url: "https://example.test/pull/1", repo: "example-org/second" }],
+    partialRepos: [],
+  };
+  const view = composeProjects(multi, projects, github).projects[0];
+  assert.deepEqual(view.stages, { Todo: 6, Done: 8 });
+  assert.equal(view.openPulls, 3);
+  assert.equal(view.partialOpenPulls, true);
+  assert.equal(view.cappedOpenPulls, false);
+  assert.deepEqual(view.repositories.map(r => r.repository), ["example-org/lantern", "example-org/second", "example-org/unreadable"]);
+  assert.match(view.deliveryStatus, /example-org\/unreadable: GitHub repo not readable/);
+  const activity = composeActivity(multi, { notion: { projects, completed: [] }, github }, {}, NOW);
+  assert.equal(activity.items.find(item => item.title === "Second change").project, "Lantern Booking App");
+});
+
+test("#233 preserves stale counts with the affected repository named", () => {
+  const multi = { ...config, projects: [config.projects[0], { ...config.projects[0], GitHubRepo: "example-org/second" }] };
+  const projects = [{ id: notionProjects[0].id, name: "Lantern", status: "In progress" }];
+  const view = composeProjects(multi, projects, {
+    counts: { "example-org/lantern": { Todo: 2 }, "example-org/second": { Todo: 3 } },
+    staleRepos: ["example-org/second"], unreadable: { "example-org/second": "Denied" }, open: {}, error: null,
+  }).projects[0];
+  assert.deepEqual(view.stages, { Todo: 5 });
+  assert.match(view.deliveryStatus, /example-org\/second: GitHub progress is out of date/);
+});
+
+test("#233 marks capped pull request counts as a lower bound", () => {
+  const view = composeProjects(config, [{ id: notionProjects[0].id, name: "Lantern", status: "In progress" }], {
+    counts: {}, unreadable: {}, open: { "example-org/lantern": 100 }, error: null,
+  }).projects[0];
+  assert.equal(view.cappedOpenPulls, true);
 });

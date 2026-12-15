@@ -30,6 +30,7 @@ import { MESSENGER_URL, OWNER_DASHBOARD_API, validateSnapshot, type LeadsValue, 
 import { STATUS_LABELS } from "./inquiry-content.ts";
 import { openConversations } from "./messenger-server.ts";
 import { isOwner } from "./media-server.ts";
+import { integrationRegisterRequest } from "./integration-register-server.ts";
 import { SNAPSHOT_KEY } from "./owner-dashboard-keys.ts";
 import { DEVICE_SYNC_API, deviceIngestRequest, loadDevices, type DeviceEnv } from "./owner-dashboard-devices.ts";
 import { REFRESH_GROUPS, refreshGroup, type RefreshEnv } from "./owner-dashboard-refresh.ts";
@@ -87,6 +88,8 @@ export async function ownerDashboardRequest(request: Request, env: OwnerDashboar
     return json({ error: "Only the portfolio owner can view the dashboard." }, request.headers.get("oai-authenticated-user-id") ? 403 : 401);
   }
   const url = new URL(request.url);
+  // The register shares the dashboard owner gate and keeps its own R2 object.
+  if (url.pathname === `${OWNER_DASHBOARD_API}/integrations`) return integrationRegisterRequest(request, env.BUCKET);
   if (url.pathname === OWNER_DASHBOARD_REFRESH_API) return refreshRequest(request, url, env);
   if (url.pathname === OWNER_DASHBOARD_RELEASE_API || url.pathname === `${OWNER_DASHBOARD_RELEASE_API}/run`) {
     const saved = env.BUCKET ? await env.BUCKET.get(SNAPSHOT_KEY) : null;
