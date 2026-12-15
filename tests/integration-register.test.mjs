@@ -95,3 +95,11 @@ test("quota reads retry once within budget and suppress long-window exhaustion",
   assert.deepEqual(quotaRetry(429, "3600", false), { quota: true, delayMs: null });
   await assert.rejects(quotaRead(fetcher, budget, "https://example.test/v1/items", { method: "POST" }), /require a read/);
 });
+
+/** Timezones are provider reset metadata, separate from privacy-safe aliases. */
+test("register accepts real reset timezones and rejects invalid zones", () => {
+  for (const timezone of ["UTC", "America/New_York", "Asia/Kolkata", ""]) {
+    assert.ok(validateRegister({ ...register, allowances: [{ ...row, timezone }] }));
+  }
+  assert.equal(validateRegister({ ...register, allowances: [{ ...row, timezone: "not-a-zone" }] }), false);
+});

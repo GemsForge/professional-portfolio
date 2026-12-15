@@ -20,7 +20,7 @@ export const INTEGRATIONS = [
   { id: "quran", name: "Quran Foundation", app: "Aura Logbook", method: "REST", url: "https://qf-api-docs.pages.dev/docs/tutorials/faq/", note: "Provider advises backoff on HTTP 429." },
   { id: "quran-fallback", name: "Quran.com fallback", app: "Aura Logbook", method: "REST", url: "https://api-docs.quran.com/", note: "Fallback connection; verify its scope and terms." },
   { id: "sefaria", name: "Sefaria", app: "Aura Logbook", method: "REST", url: "https://developers.sefaria.org/", note: "No verified account allowance recorded." },
-  { id: "api-bible", name: "API.Bible", app: "Aura Logbook", method: "REST", url: "https://docs.api.bible/getting-started/rate-limiting/", note: "Public default: 5,000 queries per day per key or app. Confirm commercial terms.", optional: true },
+  { id: "api-bible", name: "API.Bible", app: "Aura Logbook", method: "REST", url: "https://docs.api.bible/common-questions/", note: "Optional translation provider; disabled by default in Aura. Confirm the subscribed plan and commercial terms.", optional: true },
 ] as const;
 
 /** Published examples checked against the linked provider pages on 14 Dec 2026.
@@ -37,7 +37,7 @@ export const PUBLIC_LIMITS: Partial<Record<IntegrationId, string[]>> = {
   slides: ["REST writes: 600/minute per project, 60 per user per project.", "MCP Standard Tier: 5,000 requests/day per project, midnight Pacific reset."],
   meteo: ["Free non-commercial API: fewer than 10,000 calls/day, 5,000/hour and 600/minute."],
   bible: ["Public limit: 15 requests per 30 seconds per IP address."],
-  "api-bible": ["Public default: 5,000 queries/day per key or app."],
+  "api-bible": ["Starter: 5,000 calls/month. Pro: 150,000 calls/month. Older daily-limit guidance conflicts with current plan documentation."],
 };
 
 /** Quota categories stay separate because their units and reset windows differ. */
@@ -63,6 +63,12 @@ export interface IntegrationRegister { thresholds: number[]; allowances: Allowan
 export const EMPTY_REGISTER: IntegrationRegister = { thresholds: [70, 90, 100], allowances: [] };
 
 const aliasPattern = /^[a-zA-Z][a-zA-Z0-9 _-]{0,31}$/;
+/** Accept UTC and IANA zone identifiers without treating them as account aliases. */
+const timezoneValid = (value: unknown): value is string => {
+  if (typeof value !== "string" || value.length > 64) return false;
+  if (value === "") return true;
+  try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; } catch { return false; }
+};
 const dateValid = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(v) && Number.isFinite(Date.parse(v));
 const amount = (v: unknown): v is number | null => v === null || (typeof v === "number" && Number.isFinite(v) && v >= 0);
 
@@ -87,7 +93,8 @@ export function validateRegister(raw: unknown): raw is IntegrationRegister {
       !["minute","hour","day","month","total","unknown"].includes(a.window) ||
       !["verified","configured","unknown"].includes(a.plan) ||
       ![a.app,a.unit].every(v => typeof v === "string" && aliasPattern.test(v)) ||
-      ![a.alias,a.shared,a.timezone].every(v => typeof v === "string" && (v === "" || aliasPattern.test(v))) ||
+      !timezoneValid(a.timezone) ||
+      ![a.alias,a.shared].every(v => typeof v === "string" && (v === "" || aliasPattern.test(v))) ||
       !amount(a.limit) || !amount(a.used) || ![a.verifiedAt,a.measuredAt,a.resetAt].every(v => v === "" || dateValid(v))) return false;
     if ((a.limit !== null || a.used !== null) && (a.evidence === "unknown" || (!a.alias && !a.shared))) return false;
     if (a.limit !== null && (a.limit === 0 || a.plan === "unknown" || !a.verifiedAt)) return false;

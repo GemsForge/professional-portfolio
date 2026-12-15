@@ -40,7 +40,7 @@ function AllowanceEditor({ initial, onSave, onCancel }: { initial: Allowance; on
     <div className="integration-fields">
       {(["app", "alias", "shared", "unit", "timezone"] as const).map(key => <label key={key}>
         {{ app: "Consuming app", alias: "Account or project alias", shared: "Shared allowance alias", unit: "Unit", timezone: "Reset timezone" }[key]}
-        <input value={draft[key]} maxLength={32} onChange={e => change(key, e.target.value)} />
+        <input value={draft[key]} maxLength={key === "timezone" ? 64 : 32} onChange={e => change(key, e.target.value)} />
       </label>)}
       {([
         ["method", METHODS], ["environment", ["production", "staging", "development", "unknown"]],
@@ -101,6 +101,11 @@ export function IntegrationRegisterPanel() {
       if (active) setMessage(error instanceof Error ? error.message : "Could not read the register.");
     }).finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
+  }, []);
+  // Recompute freshness while the panel stays open, including minute-window readings.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
   }, []);
   const save = async (next: IntegrationRegister) => {
     if (!validateRegister(next)) { setMessage("Check thresholds and shared allowances. Shared entries must have matching measurements."); return; }
