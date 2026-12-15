@@ -1,3 +1,4 @@
+import type { ContentAudit } from "./content-audit.ts";
 /**
  * Editable text for the site pages (#257): shared by the build, the owner API
  * (`lib/page-content-server.ts`), the Worker, and the Site content editor.
@@ -350,13 +351,13 @@ export function layoutTemplate(layout: PageLayout, route: string): string {
 export type PageValues = Record<string, string | PageListItem[] | PageCardArrangement | PageImageValue>;
 
 /** A saved private draft of one page's text. */
-export interface PageDraft {
+export interface PageDraft extends ContentAudit {
   values: PageValues;
   savedAt: string;
 }
 
 /** One published version of a page's text. */
-export interface PageVersion {
+export interface PageVersion extends ContentAudit {
   versionId: string;
   publishedAt: string;
   values: PageValues;

@@ -102,3 +102,5 @@ authoritative.
 brand-dependent behavior updates the matching article's last-verified date (and
 status, if it changed) in the same delivery. Say so in the PR body. Private
 owner and client details stay out of these articles.
+
+See [Editable portfolio components](editable-components.md) for supported groups, publishing and recovery.

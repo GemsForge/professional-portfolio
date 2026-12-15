@@ -174,3 +174,5 @@ isolated staging site and its automatic deploys are covered in [the staging runb
 promoting staging to production in [the release flow](docs/release-flow.md).
 
 No application credentials belong in source. Hosted owner sign-in is provided by Cloudflare Access; `lib/cloudflare-access.ts` derives the identity headers from the verified Access token. Only the owner workspace requires sign-in. Browser-level visual/accessibility and hosted owner-login walkthroughs remain to be verified.
+
+For the Studio component inventory and publishing workflow, see [Editable portfolio components](docs/editable-components.md).

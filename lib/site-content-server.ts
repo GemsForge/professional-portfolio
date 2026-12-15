@@ -1,3 +1,4 @@
+import { contentOwner } from "./content-audit.ts";
 /**
  * Owner-only homepage content API and public homepage rendering (#158).
  *
@@ -85,7 +86,7 @@ export function readStored(content: unknown) {
  * even the lenient check is returned unchanged for the editor to report on save.
  */
 function cleanStored<T extends { content: HomepageContent }>(record: T | null): T | null {
-  if (!record) return null;
+  if (!record || ("unpublished" in record && record.unpublished)) return null;
   const result = readStored(record.content);
   return result.ok ? { ...record, content: result.content } : record;
 }
@@ -227,10 +228,10 @@ export function nextSavedAt(previous: string | null, now = Date.now()): string {
 }
 
 /** Writes a new version and makes it the published homepage. */
-async function publish(bucket: R2Bucket, content: HomepageContent, restoredFrom?: string): Promise<HomepageVersion> {
+async function publish(bucket: R2Bucket, content: HomepageContent, updatedBy: string, restoredFrom?: string): Promise<HomepageVersion> {
   const now = new Date();
   const versionId = `${now.toISOString().replace(/[:.]/g, "-")}-${crypto.randomUUID().slice(0, 8)}`;
-  const version: HomepageVersion = { versionId, publishedAt: now.toISOString(), content, ...(restoredFrom ? { restoredFrom } : {}) };
+  const version: HomepageVersion = { versionId, publishedAt: now.toISOString(), content, updatedBy, ...(restoredFrom ? { restoredFrom } : {}) };
   const body = JSON.stringify(version);
   await bucket.put(`${VERSION_PREFIX}${versionId}.json`, body);
   await bucket.put(PUBLISHED_KEY, body);
@@ -262,7 +263,7 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
     const source = url.searchParams.get("source") === "published" ? "published" : "draft";
     const stored = source === "draft"
       ? (await readJson<HomepageDraft>(bucket, DRAFT_KEY))?.content
-      : (await readJson<HomepageVersion>(bucket, PUBLISHED_KEY))?.content;
+      : await publishedHomepageContent(bucket);
     const clean = stored ? readStored(stored) : null;
     // Unreadable stored content previews as saved, matching what the editor shows.
     const html = applyHomepageContent(context.homeHtml, clean?.ok ? clean.content : stored ?? DEFAULT_HOMEPAGE_CONTENT);
@@ -283,7 +284,7 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
     const current = await bucket.get(DRAFT_KEY);
     const currentSavedAt = current ? (await current.json<HomepageDraft>()).savedAt : null;
     if ((body?.baseSavedAt ?? null) !== currentSavedAt) return json({ error: DRAFT_CHANGED }, 409);
-    const draft: HomepageDraft = { content: result.content, savedAt: nextSavedAt(currentSavedAt) };
+    const draft: HomepageDraft = { content: result.content, savedAt: nextSavedAt(currentSavedAt), updatedBy: contentOwner(request) };
     const saved = await bucket.put(DRAFT_KEY, JSON.stringify(draft), { onlyIf: draftUnchanged(current) });
     if (!saved) return json({ error: DRAFT_CHANGED }, 409);
     return json({ saved: true, draft });
@@ -303,14 +304,27 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
     // Publishing what is already live would only add an identical version to the history,
     // unless its photo has since been unpublished: publishing again makes it visible again.
     const sameAsLive = JSON.stringify(result.content) === JSON.stringify(live?.content ?? DEFAULT_HOMEPAGE_CONTENT);
-    if (sameAsLive && (await avatarLoadable(bucket, result.content))) {
+    if (!live?.unpublished && sameAsLive && (await avatarLoadable(bucket, result.content))) {
       return json({ published: live, unchanged: true });
     }
     const circleErrors = await circleImageErrors(bucket, result.content);
     if (circleErrors.length) return invalid(circleErrors);
     const avatarError = await prepareAvatar(bucket, result.content);
     if (avatarError) return invalid([avatarError]);
-    return json({ published: await publish(bucket, result.content) });
+    return json({ published: await publish(bucket, result.content, contentOwner(request)) });
+  }
+
+  if (request.method === "POST" && action === "unpublish") {
+    const body = await request.json().catch(() => null) as { versionId?: unknown } | null;
+    const current = await bucket.get(PUBLISHED_KEY);
+    const live = current ? await current.json<HomepageVersion>() : null;
+    if (!current || !live || live.unpublished || body?.versionId !== live.versionId) return json({ error: "The published homepage changed. Reload and try again." }, 409);
+    // Keep the draft and version history. A tombstone restores the built-in page.
+    const saved = await bucket.put(PUBLISHED_KEY, JSON.stringify({ ...live, unpublished: true, updatedAt: new Date().toISOString(), updatedBy: contentOwner(request) }), { onlyIf: draftUnchanged(current) });
+    if (!saved) return json({ error: "The published homepage changed. Reload and try again." }, 409);
+    publishGeneration += 1;
+    publishedCache.delete(bucket);
+    return json({ unpublished: true });
   }
 
   if (request.method === "POST" && action === "restore") {
@@ -331,12 +345,12 @@ export async function siteContentRequest(request: Request, env: Cloudflare.Env, 
     if (circleErrors.length) return invalid(circleErrors);
     const avatarError = await prepareAvatar(bucket, result.content);
     if (avatarError) return invalid([avatarError]);
-    const published = await publish(bucket, result.content, versionId);
+    const published = await publish(bucket, result.content, contentOwner(request), versionId);
     // The draft follows the restore so the editor shows what is now live, but only
     // if no other tab saved a draft while the version was being published. The
     // version is already live by then, so that case succeeds with a warning and
     // keeps the newer draft instead of failing.
-    const draft: HomepageDraft = { content: result.content, savedAt: nextSavedAt(currentSavedAt, Date.parse(published.publishedAt)) };
+    const draft: HomepageDraft = { content: result.content, savedAt: nextSavedAt(currentSavedAt, Date.parse(published.publishedAt)), updatedBy: contentOwner(request) };
     const saved = await bucket.put(DRAFT_KEY, JSON.stringify(draft), { onlyIf: draftUnchanged(current) });
     if (!saved) return json({ published, draft: null, draftChanged: true, warning: RESTORED_DRAFT_KEPT });
     return json({ published, draft });
@@ -363,7 +377,7 @@ export async function publishedHomepage(env: Cloudflare.Env, homeHtml: string, n
     if (!cached || now - cached.at >= PUBLISHED_CACHE_MS) {
       const generation = publishGeneration;
       const published = await readJson<HomepageVersion>(bucket, PUBLISHED_KEY);
-      const result = published ? readStored(published.content) : null;
+      const result = published && !published.unpublished ? readStored(published.content) : null;
       cached = { at: now, content: result?.ok ? await withLoadableAvatar(bucket, result.content) : null };
       // A publish during the read may have made this content stale: serve it to
       // this one visit, but do not cache it, so the next visit reads R2 again.
@@ -373,4 +387,10 @@ export async function publishedHomepage(env: Cloudflare.Env, homeHtml: string, n
   } catch {
     return homeHtml;
   }
+}
+
+/** Returns the active published content, excluding an unpublished override. */
+async function publishedHomepageContent(bucket: R2Bucket): Promise<HomepageContent | undefined> {
+  const version = await readJson<HomepageVersion>(bucket, PUBLISHED_KEY);
+  return version?.unpublished ? undefined : version?.content;
 }

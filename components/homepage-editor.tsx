@@ -339,6 +339,9 @@ export function HomepageEditor() {
     <div className="ws-actions">
       <p className="ws-draft-state">{draftState}</p>
       <button type="button" className="ws-bar-button" onClick={() => historyRef.current?.showModal()}>History</button>
+      {published ? <button type="button" className="ws-bar-button" disabled={busy} onClick={() => {
+        if (window.confirm("Unpublish homepage changes? Visitors will see the built-in homepage. Draft and history are kept.")) void editor.unpublish();
+      }}>Unpublish changes</button> : null}
       <button type="submit" form={FORM_ID} className="ws-bar-button" disabled={busy}>{status === "saving" ? "Saving…" : "Save draft"}</button>
       <button
         type="button"

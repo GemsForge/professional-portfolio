@@ -32,7 +32,7 @@ export interface LibraryImage {
 }
 
 /** What the editor is doing; drives button states and the status message. */
-export type EditorStatus = "loading" | "ready" | "saving" | "publishing" | "restoring" | "uploading" | "error";
+export type EditorStatus = "loading" | "ready" | "saving" | "publishing" | "restoring" | "unpublishing" | "uploading" | "error";
 
 const JSON_HEADERS = { Accept: "application/json", "Content-Type": "application/json" };
 /** Media library folder whose draft images a homepage publish makes public (matches `lib/site-content-server.ts`). */
@@ -239,6 +239,20 @@ export function useHomepageEditor() {
     setPreviewKey((key) => key + 1);
   };
 
+  /** Restores the built-in homepage while preserving the saved draft and history. */
+  const unpublish = async () => {
+    if (!published) return;
+    setStatus("unpublishing");
+    const { data, error } = await requestJson<{ unpublished: boolean }>(`${SITE_CONTENT_API}/unpublish`, {
+      method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ versionId: published.versionId }),
+    });
+    if (!data) { setStatus("ready"); setMessage(error ?? "Could not unpublish the homepage changes."); return; }
+    await load();
+    setStatus("ready");
+    setMessage("Unpublished. Visitors see the built-in homepage. Draft and history are kept.");
+    setPreviewKey((key) => key + 1);
+  };
+
   /**
    * Publishes an earlier version again and loads it into the editor. Sends the
    * savedAt of the loaded draft, so the server refuses (409) to replace a draft
@@ -289,6 +303,6 @@ export function useHomepageEditor() {
 
   return {
     content, setContent, draft, published, versions, images, errors, status, message, previewKey, dirty, publishable, photoHidden, photoUnknown,
-    saveDraft, publishDraft, restoreVersion, uploadImage, retry,
+    saveDraft, publishDraft, unpublish, restoreVersion, uploadImage, retry,
   };
 }

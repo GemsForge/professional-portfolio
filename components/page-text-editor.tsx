@@ -115,9 +115,9 @@ body:hover [${EDITABLE_ATTRIBUTE}]{outline-color:rgba(127,127,127,.45)}
  * in code. Actions portal into the studio top bar, so mount only one editor
  * that does so at a time.
  */
-export function PageTextEditor() {
+export function PageTextEditor({ initialRoute }: { initialRoute?: string }) {
   const [pages, setPages] = useState<PageSummary[] | null>(null);
-  const [route, setRoute] = useState("/about/");
+  const [route, setRoute] = useState(initialRoute ?? "/about/");
   const [layouts, setLayouts] = useState<LayoutSummary[]>([]);
   const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState("");
@@ -141,10 +141,10 @@ export function PageTextEditor() {
       if (!data) return setLoadError(error ?? "Could not load the site pages.");
       setPages(data.pages);
       setLayouts(data.layouts ?? []);
-      if (!data.pages.some((page) => page.route === "/about/") && data.pages[0]) setRoute(data.pages[0].route);
+      if (!data.pages.some((page) => page.route === (initialRoute ?? "/about/")) && data.pages[0]) setRoute(data.pages[0].route);
     });
     return () => { active = false; };
-  }, []);
+  }, [initialRoute]);
 
   if (!pages) return loadError ? <p className="home-status" role="status">{loadError}</p> : <Loading label="Loading site pages…" />;
 
@@ -663,6 +663,9 @@ function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (na
     <div className="ws-actions">
       <p className="ws-draft-state">{draftState}</p>
       <button type="button" className="ws-bar-button" onClick={() => historyRef.current?.showModal()}>History</button>
+      {published && !created ? <button type="button" className="ws-bar-button" disabled={busy} onClick={() => {
+        if (window.confirm("Unpublish these changes? Visitors will see the built-in page. Draft and history are kept.")) void editor.unpublish();
+      }}>Unpublish changes</button> : null}
       <button type="submit" form={FORM_ID} className="ws-bar-button" disabled={busy}>{status === "saving" ? "Saving…" : "Save draft"}</button>
       <button type="button" className="ws-bar-button ws-bar-primary" disabled={busy || !publishable} onClick={() => void editor.publish()}>
         {status === "publishing" ? "Publishing…" : dirty ? "Save and publish" : "Publish draft"}
