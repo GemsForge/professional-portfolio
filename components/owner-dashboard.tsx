@@ -170,12 +170,18 @@ function ProjectLanes({ projects, active }: { projects: Section; active: Record<
         const openPulls = num(project.openPulls);
         const pullsUrl = safeUrl(`${str(project.githubUrl)}/pulls`);
         const repository = str(project.repository);
+        const repositories = list(project.repositories);
         const delivery = str(project.deliveryStatus);
         return (
           <li key={str(project.id) || index} className="dash-lane">
             <div className="dash-lane-name">
               <h3><ProjectLogoMark name={str(project.name)} />{safeUrl(project.url) ? <a href={safeUrl(project.url)!} target="_blank" rel="noopener noreferrer">{str(project.name)}</a> : str(project.name)}</h3>
-              <small>{repository ? repository + (delivery ? ` · ${delivery}` : "") : "No repository mapped"}</small>
+              {repositories.length > 1 ? <>
+                <ul aria-label="Mapped repositories">{repositories.map(repo => <li key={str(repo.repository)}>
+                  {safeUrl(repo.githubUrl) ? <a href={safeUrl(repo.githubUrl)!} target="_blank" rel="noopener noreferrer">{str(repo.repository)}<span className="visually-hidden"> (opens in a new tab)</span></a> : str(repo.repository)}
+                </li>)}</ul>
+                {delivery ? <small>{delivery}</small> : null}
+              </> : <small>{repository ? repository + (delivery ? ` · ${delivery}` : "") : "No repository mapped"}</small>}
             </div>
             <ol className="dash-lane-flow">
               {stageList.length ? stageList.map(([name, count], step) => {
@@ -183,7 +189,10 @@ function ProjectLanes({ projects, active }: { projects: Section; active: Record<
                 const tone = last ? "ok" : (num(count) ?? 0) > 0 && step === stageList.length - 2 ? "progress" : "plain";
                 return <li key={name} className={`dash-lane-step dash-lane-${tone}`}><b>{name}</b><span>{num(count)} {num(count) === 1 ? "item" : "items"}</span></li>;
               }) : <li className="dash-lane-step dash-lane-progress"><b>Status</b><span>{str(project.status) || "In progress"}</span></li>}
-              {openPulls !== null && pullsUrl ? (
+              {openPulls !== null && repositories.length > 1 ? (
+                <li className={`dash-lane-step ${openPulls ? "dash-lane-warn" : "dash-lane-plain"}`}><b>Pull requests</b>
+                  <span>{openPulls}{project.cappedOpenPulls ? "+" : ""} open{project.partialOpenPulls ? " · partial" : ""}</span></li>
+              ) : openPulls !== null && pullsUrl ? (
                 <li className={`dash-lane-step ${openPulls ? "dash-lane-warn" : "dash-lane-plain"}`}><b>Pull requests</b>
                   <a href={pullsUrl} target="_blank" rel="noopener noreferrer">{openPulls >= 100 ? "100+" : openPulls} open<span className="visually-hidden"> pull requests for {str(project.name)} (opens in a new tab)</span></a></li>
               ) : null}

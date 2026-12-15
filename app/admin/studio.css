@@ -1253,3 +1253,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-release-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
 .dash-release-actions .studio-button{align-self:auto}
 .dash-release .studio-button:disabled{opacity:.5;cursor:not-allowed}
+
+/* Project lanes list each mapped repository and keep long names within the card (#233). */
+.dash-lane-name ul{display:grid;gap:4px;margin:6px 0;padding-left:18px;font-size:13px;overflow-wrap:anywhere}
+.dash-lane-name{min-width:0;overflow-wrap:anywhere}
