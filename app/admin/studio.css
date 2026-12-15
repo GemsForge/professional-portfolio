@@ -1253,3 +1253,13 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-release-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
 .dash-release-actions .studio-button{align-self:auto}
 .dash-release .studio-button:disabled{opacity:.5;cursor:not-allowed}
+
+/* The register wraps fields within the dashboard card at phone widths (#408). */
+.integration-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px;margin:12px 0}
+.integration-fields label{display:grid;gap:4px;min-width:0;font-size:14px}
+.integration-fields input,.integration-fields select{box-sizing:border-box;width:100%;min-width:0;min-height:44px;padding:8px;border:1px solid var(--line);border-radius:var(--radius-ctl);background:var(--surface-3);color:var(--ink);font:inherit}
+.integration-fields :focus-visible,.dash-register summary:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.dash-register{display:grid;gap:10px;min-width:0}
+.dash-register fieldset{min-width:0;border:1px solid var(--line);border-radius:var(--radius-ctl);padding:12px}
+.dash-register summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:700}
+.dash-register .studio-button{font-size:14px;min-height:44px}
