@@ -515,9 +515,15 @@ export async function loadCloudflare(fetcher: Fetcher, budget: Budget, env: Sour
       const metrics = await jsonRequest(fetcher, budget, "https://api.cloudflare.com/client/v4/graphql", env.CLOUDFLARE_TOKEN, {
         method: "POST", body: { query: ANALYTICS_QUERY, variables: { accountTag: site.accountId, datetimeStart: start, datetimeEnd: checkedAt, scriptName: site.worker } },
       });
-      const rows = ((pick(metrics, "data", "viewer", "accounts", 0, "workersInvocationsAdaptive") as unknown[] | undefined) ?? []) as { sum?: { errors?: number; requests?: number } }[];
-      health.errors = rows.reduce((total, row) => total + Number(row.sum?.errors ?? 0), 0);
-      health.requests = rows.reduce((total, row) => total + Number(row.sum?.requests ?? 0), 0);
+      const rows = pick(metrics, "data", "viewer", "accounts", 0, "workersInvocationsAdaptive") as { sum?: { errors?: number; requests?: number } }[] | undefined;
+      // An empty or malformed analytics response cannot establish a measured zero.
+      if (!Array.isArray(rows) || !rows.length || rows.some(row =>
+        typeof row?.sum?.errors !== "number" || !Number.isFinite(row.sum.errors) || row.sum.errors < 0 ||
+        typeof row.sum.requests !== "number" || !Number.isFinite(row.sum.requests) || row.sum.requests < 0)) {
+        throw new Error("Worker analytics returned no usable measurements.");
+      }
+      health.errors = rows.reduce((total, row) => total + row.sum!.errors!, 0);
+      health.requests = rows.reduce((total, row) => total + row.sum!.requests!, 0);
       health.monitoring = "Worker analytics";
     } catch (error) {
       if (error instanceof BudgetExceeded) throw error;
