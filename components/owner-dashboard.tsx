@@ -40,6 +40,7 @@ import {
   type Tone,
   statusTone,
 } from "@/lib/owner-dashboard";
+import { isRulesInventory, rulesState, type RulesRepo } from "@/lib/shared-rules";
 import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
 import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
 import { WAIT_KINDS, clientDateRows, clientDatesTodayItem, docHealthTodayItem, docHealthView, limitsTodayItem, limitsView, ownerWaitGroups, ownerWaitsTodayItem, releaseGapRows, sourceAges, staleText, staleTodayItem } from "@/lib/owner-dashboard-workspace";
@@ -591,6 +592,12 @@ export function OwnerDashboard() {
   const limits = limitsView(snapshot, now);
   // Waiting on you (#358): merges, reviews and decisions GitHub says wait on the owner.
   const waits = section(snapshot, "ownerWaits");
+  const rules = section(snapshot, "sharedRules");
+  const inventory = isRulesInventory(rules.value) ? rules.value : null;
+  const ruleRows: RulesRepo[] = Array.isArray(inventory?.repos) ? inventory.repos : [];
+  const drift = ruleRows.filter(row => [row.staging, row.live].some(v => ["behind", "not installed"].includes(rulesState(v, inventory?.reference ?? null))));
+  const listingComplete = Boolean(inventory && Object.values(inventory.owners).every(owner => owner.complete && !owner.error));
+  const checkedCount = ruleRows.filter(row => row.checkedAt).length;
   const waitGroups = ownerWaitGroups(snapshot);
   const waitCount = waitGroups.reduce((sum, group) => sum + group.items.length, 0);
   // Release gap (#357): what is on staging but not live, per repository; an open release PR from Waiting on you is linked beside it.
@@ -844,6 +851,27 @@ export function OwnerDashboard() {
                 ))}
               </ul>
             ) : <p className="dash-muted">Token checks appear after the next workspace refresh.</p>}
+          </Panel>
+          {/* Shared rules (#323): keep the inventory collapsed so the dashboard stays compact. */}
+          <Panel id="dash-shared-rules" title="Shared agent rules" summary={!inventory ? "Not set up" : `${drift.length} need attention${!listingComplete || checkedCount < ruleRows.length ? " · scanning" : ""}`}
+            summaryTone={drift.length || rules.error || inventory?.referenceError ? "warn" : undefined}
+            summaryHint="Compares staging and production AGENTS.md versions with GemsForge/platform staging."
+            part={rules} name="Shared agent rules">
+            <p className="dash-muted">Platform staging · {inventory?.reference ? `v${inventory.reference}` : "unavailable"}{inventory?.referenceError ? ` · ${inventory.referenceError}` : ""}</p>
+            {inventory && <>
+              <p className="dash-muted">{checkedCount} of {ruleRows.length} listed repositories checked. {!listingComplete ? "Repository listing is incomplete." : ""}</p>
+              {Object.entries(inventory.owners).filter(([, owner]) => owner.error).map(([owner, value]) => <p key={owner} className="dash-muted">{owner} · {value.error}</p>)}
+              <details><summary>Repository versions · {ruleRows.length}</summary>
+                <ul className="dash-list">{ruleRows.map(row => <li key={row.name}>
+                  <strong>{row.name}</strong>
+                  {([["Staging", row.staging], [row.production || "Production", row.live]] as const).map(([label, branch]) => <span key={label}>
+                    {label} · {branch.version ? `v${branch.version} · ` : ""}{rulesState(branch, inventory.reference)}
+                  </span>)}
+                  {row.installPr && <a href={row.installPr} target="_blank" rel="noopener noreferrer">Install PR<span className="visually-hidden"> for {row.name} (opens in a new tab)</span></a>}
+                  <span className="dash-muted">{row.checkedAt ? `Checked ${dateText(row.checkedAt)}` : "Not checked yet"}</span>
+                </li>)}</ul>
+              </details>
+            </>}
           </Panel>
           {/* Waiting on you (#358): release PRs to approve, reviews requested and stories whose Plan needs a decision. */}
           <Panel id="dash-waits" title="Waiting on you" summary={summaryFor(waits, waitCount ? `${waitCount} waiting` : "None waiting")} summaryTone={waits.error || waitCount ? "warn" : undefined}
