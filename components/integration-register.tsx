@@ -8,7 +8,7 @@ function newAllowance(integration: IntegrationId): Allowance {
   const provider = INTEGRATIONS.find(p => p.id === integration)!;
   return {
     id: crypto.randomUUID(), integration, app: provider.app, method: provider.method.startsWith("REST") ? "REST" : "Apps Script",
-    environment: "unknown", alias: "", shared: "", kind: "rate", unit: "requests", window: "unknown",
+    planName: "Unknown", environment: "unknown", alias: "", shared: "", kind: "rate", unit: "requests", window: "unknown",
     timezone: "", plan: "unknown", limit: null, used: null, verifiedAt: "", measuredAt: "", resetAt: "", state: "active", evidence: "unknown",
   };
 }
@@ -36,6 +36,7 @@ function AllowanceEditor({ initial, onSave, onCancel }: { initial: Allowance; on
   return <form onSubmit={submit} className="dash-wait-group">
     <p className="dash-muted">Use short, non-identifying aliases. Never enter keys, emails or private account IDs. Enter measurements only when verified for this allowance.</p>
     <div className="integration-fields">
+      <label>Subscription plan name<input value={draft.planName ?? "Unknown"} maxLength={64} onChange={e => change("planName", e.target.value)} /></label>
       {(["app", "alias", "shared", "unit", "timezone"] as const).map(key => <label key={key}>
         {{ app: "Consuming app", alias: "Account or project alias", shared: "Shared allowance alias", unit: "Unit", timezone: "Reset timezone" }[key]}
         <input value={draft[key]} maxLength={key === "timezone" ? 64 : 32} onChange={e => change(key, e.target.value)} />
@@ -121,7 +122,7 @@ export function IntegrationRegisterPanel() {
   };
   return <div className="dash-register">
     <h3 className="dash-subhead">API integration register</h3>
-    <p className="dash-muted">Public guidance is separate from account allowances. Usage is manually verified unless a live source is shown above.</p>
+    <p className="dash-muted">Public guidance is separate from account allowances. Usage is manually verified unless a live source is shown above. Google’s own MCP Standard Tier enforcement across projects is announced for April 1, 2027; those quotas do not establish a ChatGPT connector allowance.</p>
     {message && <p role="status">{message}</p>}
     <button type="button" className="studio-button studio-button-secondary" disabled={busy} onClick={() => { setBusy(true); void load(); }}>Reload register</button>
     {loaded && <>
@@ -149,7 +150,7 @@ export function IntegrationRegisterPanel() {
                 <p className={status.warning ? "dash-chip dash-chip-warn" : "dash-muted"}>
                   {status.state === "measured" ? `${a.used} / ${a.limit} ${a.unit} · ${Math.round(status.percent!)}% · ${status.remaining} remaining${status.warning ? ` · ${status.warning}% warning` : ""}` : `${status.state}${a.used !== null ? ` · last reading ${a.used} ${a.unit}` : ""}`}
                 </p>
-                <p className="dash-muted">Allowance {a.limit ?? "unknown"} {a.unit} · {a.plan} · {a.evidence} · verified {a.verifiedAt || "unknown"} · measured {a.measuredAt || "unknown"} · reset {a.resetAt || "unknown"} {a.timezone}</p>
+                <p className="dash-muted">Plan {a.planName ?? "Unknown"} · Allowance {a.limit ?? "unknown"} {a.unit} · {a.plan} · {a.evidence} · verified {a.verifiedAt || "unknown"} · measured {a.measuredAt || "unknown"} · reset {a.resetAt || "unknown"} {a.timezone}</p>
                 <button type="button" className="studio-button studio-button-secondary" onClick={() => setEditing(a)}>Edit allowance</button>
               </div>;
             })}
