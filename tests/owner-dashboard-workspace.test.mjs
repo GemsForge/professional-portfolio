@@ -364,12 +364,17 @@ test('the workspace tick writes the limits section and leaves the other sections
   const { fetcher } = fake({
     '/user/tokens/verify': () => Response.json({ success: true, result: { status: 'active' } }),
     '/rate_limit': () => Response.json({ resources: { core: { limit: 5000, remaining: 5000, reset: 0 } } }),
+    '/repos/GemsForge/platform/contents/AGENTS.md': () => Response.json({ encoding: 'base64', content: Buffer.from('GemsForge engine v0.18.0').toString('base64') }),
+    '/user/repos?': () => Response.json([]),
+    '/user': () => Response.json({ login: 'GemsForge' }),
+    '/orgs/GemsForge-LLC/repos': () => Response.json([]),
     'search/issues': () => Response.json({ items: [] }),
     'api.notion.com/v1/data_sources/': () => Response.json({ results: [catalogRow({ n: 1, title: 'Field notes', result: 'Pass' })], has_more: false }),
     'api.github.com/graphql': () => Response.json({ data: { repository: { staging: { name: 'staging' }, main: { name: 'main', compare: { aheadBy: 0, commits: { nodes: [] } } }, master: null } } }),
   });
   const result = await refreshGroup('workspace', { BUCKET: bucket, CLOUDFLARE_TOKEN: 'c-test', GITHUB_TOKEN: 'g-test', NOTION_TOKEN: 'n-test' }, { fetcher, now: NOW });
-  assert.equal(result.requests, 2 + 4 + 1 + 3, 'two token checks, four searches for the one owner (#358), one Doc Catalog read (#362), one release-gap read per repository (#357)');
+  assert.equal(result.requests, 2 + 4 + 1 + 3 + 4, 'existing workspace reads plus platform reference, identity and two repository listings (#323)');
+  assert.equal(bucket.json(SNAPSHOT_KEY).sections.sharedRules.value.reference, '0.18.0');
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.docHealth.value.counts, { pass: 1, fail: 0, notAudited: 0, total: 1 }, 'Doc health read on the workspace tick (#362)');
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.ownerWaits.value.items, []);
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.clientDates.value, { configured: false, items: [] }, 'client dates composed with no requests (#361)');

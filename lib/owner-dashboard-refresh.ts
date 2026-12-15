@@ -39,6 +39,8 @@
  */
 import { SECTION_NAMES, dayKey, validateSnapshot, type DashboardSnapshot, type Section, type SectionName } from "./owner-dashboard.ts";
 import { readProjectDelivery } from "./owner-dashboard-project-delivery.ts";
+import { loadSharedRules } from "./owner-dashboard-shared-rules.ts";
+import { isRulesInventory } from "./shared-rules.ts";
 import type { ProjectDelivery } from "./owner-dashboard-projects.ts";
 import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY, workerRefreshOn } from "./owner-dashboard-keys.ts";
 
@@ -345,6 +347,9 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     // Keep the established progress sources first; each new repo uses one budgeted read-only call.
     state.projectDelivery = await readProjectDelivery(fetcher, budget, env, now, state.projectDelivery);
   } else if (group === "workspace") {
+    // The inventory rotates through repositories across ticks and keeps its own dated snapshot.
+    const previousRules = (await readJson<DashboardSnapshot>(bucket, SNAPSHOT_KEY))?.sections?.sharedRules?.value;
+    updates.sharedRules = await attempt(() => loadSharedRules(fetcher, budget, env, isRulesInventory(previousRules) ? previousRules : null, now));
     // Limits and access (#359): two token checks. The owner of the first mapped repository picks the GitHub token.
     const githubOwner = config.projects.find((row) => row.GitHubRepo)?.GitHubRepo.split("/")[0] ?? "";
     updates.limits = await attempt(() => loadLimits(fetcher, budget, env, githubOwner));
