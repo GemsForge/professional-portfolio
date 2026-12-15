@@ -12,12 +12,12 @@ export const INTEGRATIONS = [
   { id: "slides", name: "Google Slides", app: "Studio", method: "REST / connector", url: "https://developers.google.com/workspace/slides/api/limits", note: "Read and write requests have separate quotas." },
   { id: "script", name: "Google Apps Script", app: "Unverified", method: "Apps Script", url: "https://developers.google.com/apps-script/guides/services/quotas", note: "Runtime and service quotas vary by account.", candidate: true },
   { id: "forms", name: "Google Forms", app: "Unverified", method: "REST / connector", url: "https://developers.google.com/workspace/forms/api/limits", note: "Read and write quotas apply per project and user.", candidate: true },
-  { id: "freeastro", name: "FreeAstroAPI", app: "Aura Logbook", method: "REST", url: "https://www.freeastroapi.com/docs/rate-limits", note: "Check the subscribed plan and endpoint limits." },
-  { id: "freeastrology", name: "FreeAstrologyAPI", app: "Aura Logbook", method: "REST", url: "https://freeastrologyapi.com/", note: "Confirm the plan and daily allowance." },
+  { id: "freeastro", name: "FreeAstroAPI", app: "Aura Logbook", method: "REST", url: "https://www.freeastroapi.com/pricing", note: "Check the subscribed plan and endpoint limits." },
+  { id: "freeastrology", name: "FreeAstrologyAPI", app: "Aura Logbook", method: "REST", url: "https://freeastrologyapi.com/pricing", note: "Confirm the plan and daily allowance." },
   { id: "meteo", name: "Open-Meteo", app: "Aura Logbook", method: "REST", url: "https://open-meteo.com/en/terms", note: "Free access has non-commercial terms and rate limits." },
   { id: "spotify", name: "Spotify", app: "Aura Logbook", method: "REST", url: "https://developer.spotify.com/documentation/web-api/concepts/rate-limits", note: "Rate and developer-account quota restrictions may differ." },
   { id: "bible", name: "bible-api.com", app: "Aura Logbook", method: "REST", url: "https://bible-api.com/", note: "No verified account allowance recorded." },
-  { id: "quran", name: "Quran Foundation", app: "Aura Logbook", method: "REST", url: "https://qf-api-docs.pages.dev/docs/tutorials/faq/", note: "Provider advises backoff on HTTP 429." },
+  { id: "quran", name: "Quran Foundation", app: "Aura Logbook", method: "REST", url: "https://api-docs.quran.foundation/docs/tutorials/faq/", note: "Provider advises backoff on HTTP 429." },
   { id: "quran-fallback", name: "Quran.com fallback", app: "Aura Logbook", method: "REST", url: "https://api-docs.quran.com/", note: "Fallback connection; verify its scope and terms." },
   { id: "sefaria", name: "Sefaria", app: "Aura Logbook", method: "REST", url: "https://developers.sefaria.org/", note: "No verified account allowance recorded." },
   { id: "api-bible", name: "API.Bible", app: "Aura Logbook", method: "REST", url: "https://docs.api.bible/common-questions/", note: "Optional translation provider; disabled by default in Aura. Confirm the subscribed plan and commercial terms.", optional: true },
@@ -28,16 +28,24 @@ export const INTEGRATIONS = [
  */
 export const PUBLIC_LIMITS: Partial<Record<IntegrationId, string[]>> = {
   notion: ["Other workspace plans: 180 requests/minute per connection. Business and Enterprise: 600/minute.", "Data source queries: about 3 requests/second per connection."],
-  resend: ["Default API rate: 10 requests/second per account. Sending quotas depend on plan."],
+  "resend": ["Plans: Free, Pro, Scale, Enterprise. Default API rate: 10 requests/second per team across keys. Free sending: 3,000 emails/month, 100/day."],
   gmail: ["REST: 1,200,000 quota units/minute per project and 6,000 per user per project.", "MCP has separate query costs and Standard Tier daily limits."],
   calendar: ["REST: 10,000 requests/minute per project and 600 per user per project.", "MCP Standard Tier: 5,000 requests/day per project, midnight Pacific reset."],
-  drive: ["MCP Standard Tier: 5,000 requests/day per project, midnight Pacific reset. REST quotas vary by request category."],
+  "drive": ["REST: 1,000,000 quota units/minute/project, 325,000/user/project; method costs vary. Storage is separate."],
   docs: ["REST reads: 3,000/minute per project, 300 per user per project. Writes: 600 and 60 respectively.", "MCP Standard Tier: 5,000 requests/day per project, midnight Pacific reset."],
-  sheets: ["MCP reads: 3,000/minute per project, 60 per user per project. Writes: 600 and 60 respectively.", "MCP Standard Tier: 5,000 requests/day per project, midnight Pacific reset."],
-  slides: ["REST writes: 600/minute per project, 60 per user per project.", "MCP Standard Tier: 5,000 requests/day per project, midnight Pacific reset."],
+  "sheets": ["REST reads and writes each: 300/minute/project, 60/user/project. Google MCP quotas are separate."],
+  "slides": ["REST reads: 3,000/minute/project, 600/user/project; writes 600/project, 60/user/project; thumbnails 300/project, 60/user/project."],
   meteo: ["Free non-commercial API: fewer than 10,000 calls/day, 5,000/hour and 600/minute."],
   bible: ["Public limit: 15 requests per 30 seconds per IP address."],
   "api-bible": ["Starter: 5,000 calls/month. Pro: 150,000 calls/month. Older daily-limit guidance conflicts with current plan documentation."],
+  "freeastro": ["Free: 200 requests/day, 1/second. Entry: 50,000/month, 5/second. High: 500,000/month, 10/second."],
+  "freeastrology": ["Free Plan: 500 requests/day, 1/second. Vedic Mercury: 50,000/month, 10/second. Vedic Venus: 200,000/month, 100/second. Vedic Saturn: 500,000/month, 1,000/second."],
+  "script": ["Consumer / Google Workspace: URL Fetch 20,000 / 100,000 per day; trigger runtime 90 minutes / 6 hours per day; 6 minutes per execution."],
+  "forms": ["REST per minute: reads 975/project, 390/user/project; response-list reads 450/project, 180/user/project; writes 375/project, 150/user/project. No daily request cap within per-minute quotas."],
+  "spotify": ["Personal-tier numeric quota buckets are unpublished; shared across developer apps. Respect HTTP 429 and Retry-After."],
+  "quran": ["Provider currently states no fixed rate limits are enforced. HTTP 429 can still occur; honor Retry-After."],
+  "quran-fallback": ["Legacy fallback allowance unverified; do not inherit the Quran Foundation allowance."],
+  "sefaria": ["Numeric quota not confirmed. Free API keys are available; keyless usage restrictions are planned for 2027."],
 };
 
 /** Quota categories stay separate because their units and reset windows differ. */
@@ -54,6 +62,8 @@ export interface Allowance {
   alias: string; shared: string; kind: QuotaKind; unit: string;
   window: "minute" | "hour" | "day" | "month" | "total" | "unknown";
   timezone: string; plan: "verified" | "configured" | "unknown";
+  /** Optional named subscription; absent on older saved records. */
+  planName?: string;
   limit: number | null; used: number | null; verifiedAt: string;
   measuredAt: string; resetAt: string; state: "active" | "disabled" | "optional" | "unavailable";
   evidence: "unknown" | "provider console" | "response headers" | "manual report";
@@ -83,7 +93,8 @@ export function validateRegister(raw: unknown): raw is IntegrationRegister {
   const ids = new Set<string>();
   const shared = new Map<string, string>();
   return r.allowances.every(a => {
-    if (!a || typeof a !== "object" || Object.keys(a).some(k => !["id","integration","app","method","environment","alias","shared","kind","unit","window","timezone","plan","limit","used","verifiedAt","measuredAt","resetAt","state","evidence"].includes(k))) return false;
+    if (!a || typeof a !== "object" || Object.keys(a).some(k => !["planName","id","integration","app","method","environment","alias","shared","kind","unit","window","timezone","plan","limit","used","verifiedAt","measuredAt","resetAt","state","evidence"].includes(k))) return false;
+    if (a.planName !== undefined && (typeof a.planName !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9 ._+/-]{0,63}$/.test(a.planName))) return false;
     if (typeof a.id !== "string" || !/^[a-z0-9-]{1,40}$/.test(a.id) || ids.has(a.id)) return false;
     ids.add(a.id);
     if (!INTEGRATIONS.some(p => p.id === a.integration) || !METHODS.includes(a.method) ||
