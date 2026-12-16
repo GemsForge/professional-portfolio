@@ -107,6 +107,8 @@
 /* GemsForge UI form parts in the Studio (#434). The library spaces fields with a bottom margin; Studio forms are grids with their own gap, so the margin is dropped. The links group keeps the bordered box the old fieldset had. */
 .studio-main :is(.gf-field,.gf-fieldset,.gf-error-summary){margin:0}
 .studio-main .gf-form-actions{margin-top:0}
+/* The site's unlayered link colour outranks the library's layered button colour, so a solid link button restates it (#444). */
+.studio-main a.gf-btn:not(.gf-btn--outline,.gf-btn--secondary,.gf-btn--ghost,.gf-btn--outline-danger,.gf-btn--dark,.gf-btn--danger){color:var(--on-accent)}
 .studio-field-group{display:grid;gap:12px;padding:14px;border:1px solid var(--line);border-radius:var(--radius-card)}
 .studio-field-group > .gf-btn{justify-self:start}
 .home-error{margin:0;color:var(--danger);font-size:14px;font-weight:600}
@@ -704,9 +706,10 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 /* Editable Brand kit (#240): sections stack their fields; color and contact rows wrap; the aside holds the downloads. */
 .brand-pane,.brand-pane > section{display:grid;gap:16px;min-width:0}
 .brand-pane > section[hidden]{display:none}
-.brand-kit .home-field input[type=file]{max-width:100%;font:inherit;font-size:14px}
-.brand-kit .home-field :is(input,textarea):focus-visible{outline:3px solid var(--focus);outline-offset:2px}
-.brand-kit .home-remove{justify-self:start}
+/* Brand kit fields and buttons are GemsForge UI parts (#444); these rules only place them. */
+.brand-kit input[type=file]{max-width:100%}
+.brand-hex-inputs input[type=color]:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.brand-kit .gf-btn{justify-self:start}
 .brand-row-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
 .brand-image-field{display:grid;grid-template-columns:minmax(120px,200px) minmax(0,1fr);gap:16px;align-items:start;padding:14px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface)}
 .brand-image-preview{display:grid;place-items:center;min-height:120px;padding:12px;border:1px dashed var(--line-strong);border-radius:8px;background:#ffffff}
@@ -730,7 +733,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .brand-font legend{padding:0 4px;font-weight:700}
 .brand-specimen{margin:0;font-size:28px;line-height:1.2;overflow-wrap:anywhere}
 .ws-aside.brand-source{align-content:start}
-.ws-aside.brand-source .studio-button{align-self:stretch;width:100%}
+.ws-aside.brand-source .gf-btn{align-self:stretch;width:100%}
 .ws-aside.brand-source h2 + .home-hint{margin-top:-4px}
 .ws-aside.brand-source #brand-source-heading{margin-top:12px}
 /* Brand kit rows respond to the form's own width, not the window's: the studio rail, outline and aside all
@@ -874,8 +877,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 /* Added font types (#240): the platforms a type is used on, as a wrapping row of checkboxes. */
 .brand-font-platforms{display:flex;flex-wrap:wrap;gap:4px 14px;min-width:0;margin:0;padding:0;border:0}
 .brand-font-platforms legend{padding:0;margin-bottom:4px;font-size:14px;font-weight:600}
-.brand-font-platform{display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:14px}
-.brand-font-platforms .home-error{flex-basis:100%;margin:0}
+.brand-font-platforms .gf-error{flex-basis:100%;margin:0}
 /* Quick replies (#251): one-click acknowledgments above the reply form; acknowledgments read lighter in the thread. */
 .msgr-quick{display:flex;flex-wrap:wrap;gap:6px}
 .msgr-chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 12px;border:1px solid var(--line-strong);border-radius:999px;background:var(--surface);color:var(--ink);font:inherit;font-size:.85rem;cursor:pointer}

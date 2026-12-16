@@ -7,6 +7,8 @@ import { createPortal, flushSync } from "react-dom";
 import { BrandGuideLink } from "@/components/brand-drive-update";
 import { BrandRulesField } from "@/components/brand-rules-field";
 import { WorkspaceOutline } from "@/components/workspace-outline";
+import { Button, Field, FieldGroup } from "@gemsforge/ui";
+import { StudioCheck, StudioFileField, StudioTextArea, StudioTextField } from "@/components/studio-form";
 import { useSectionEdit, type SectionEdit } from "@/hooks/use-section-edit";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import {
@@ -192,22 +194,21 @@ export function BrandKit() {
   }, [dirty]);
 
   const fieldError = (field: string) => errors.find((error) => error.field === field)?.message;
-  /** Props that tie an input to its error message, if it has one. */
-  const invalid = (field: string) => fieldError(field) ? { "aria-invalid": true, "aria-describedby": `${brandFieldId(field)}-error` } : {};
-  const errorText = (field: string) => fieldError(field) ? <p className="home-error" id={`${brandFieldId(field)}-error`}>{fieldError(field)}</p> : null;
+  /** Error text for a list-level problem (such as too many banners); single fields show theirs through the library `Field`. */
+  const errorText = (field: string) => fieldError(field) ? <p className="gf-error" id={`${brandFieldId(field)}-error`}>{fieldError(field)}</p> : null;
   const issues = (id: BrandSectionId) => errors.filter((error) => brandSectionOf(error.field) === id).length;
   const update = (change: (draft: BrandKitContent) => BrandKitContent) => setContent((current) => (current ? change(current) : current));
   // Colors and contact identities show read-only until Edit (#240); a section with errors stays open so the
   // summary can focus the field. Edit focuses the first field, or the Add button when the list is empty.
   const firstOr = (fieldId: string, heading: string) => () =>
-    document.getElementById(fieldId) ?? document.querySelector<HTMLElement>(`[aria-labelledby="${heading}"] .studio-button`);
+    document.getElementById(fieldId) ?? document.getElementById(`${heading}-add`);
   const colorsEdit = useSectionEdit(errors.some((error) => brandSectionOf(error.field) === "palette"), firstOr(brandFieldId("colors.0.name"), "brand-palette-heading"));
   const fontsEdit = useSectionEdit(errors.some((error) => error.field.startsWith("type")), () => document.getElementById(brandFieldId("type.headings.family")));
   const contactsEdit = useSectionEdit(errors.some((error) => brandSectionOf(error.field) === "contacts"), firstOr(brandFieldId("contacts.0.address"), "brand-contacts-heading"));
   /** Edit or Done for a read-only section; Done is hidden while errors keep the section open. */
   const editToggle = (edit: SectionEdit, label: string) => edit.open
-    ? (edit.locked ? null : <button type="button" className="home-remove" onClick={() => edit.setEditing(false)}>Done<span className="visually-hidden"> editing {label}</span></button>)
-    : <button ref={edit.editRef} type="button" className="home-remove" onClick={() => edit.setEditing(true)}>Edit<span className="visually-hidden"> {label}</span></button>;
+    ? (edit.locked ? null : <Button variant="outline" tone="neutral" onPress={() => edit.setEditing(false)}>Done<span className="visually-hidden"> editing {label}</span></Button>)
+    : <Button ref={edit.editRef} variant="outline" tone="neutral" onPress={() => edit.setEditing(true)}>Edit<span className="visually-hidden"> {label}</span></Button>;
 
   /** Validates, then saves; on errors opens the first one's section and focuses the summary. */
   const save = async () => {
@@ -305,21 +306,12 @@ export function BrandKit() {
         {picture ? <img src={assetUrl(picture.id)} alt="" /> : <span className="home-hint">No file yet</span>}
       </div>
       <div className="brand-image-controls">
-        <div className="home-field">
-          <label htmlFor={brandFieldId(field)}>{label}</label>
-          <input id={brandFieldId(field)} type="file" accept="image/png,image/jpeg,image/webp" disabled={uploading === field} {...invalid(field)}
-            onChange={(event) => { void uploadImage(field, event.currentTarget.files?.[0], place, picture); event.currentTarget.value = ""; }} />
-          <p className="home-hint">{uploading === field ? "Uploading…" : hint}</p>
-          {errorText(field)}
-        </div>
+        <StudioFileField id={brandFieldId(field)} label={label} accept="image/png,image/jpeg,image/webp" disabled={uploading === field}
+          hint={uploading === field ? "Uploading…" : hint} error={fieldError(field)}
+          onFile={(file) => void uploadImage(field, file, place, picture)} />
         {picture ? <>
-          <div className="home-field">
-            <label htmlFor={brandFieldId(`${field}.alt`)}>Alt text</label>
-            <input id={brandFieldId(`${field}.alt`)} type="text" value={picture.alt} maxLength={160} {...invalid(`${field}.alt`)}
-              onChange={(event) => place({ ...picture, alt: event.currentTarget.value })} />
-            {errorText(`${field}.alt`)}
-          </div>
-          <button type="button" className="home-remove" onClick={() => place(null)}>Remove {label.toLowerCase()}</button>
+          <StudioTextField id={brandFieldId(`${field}.alt`)} label="Alt text" value={picture.alt} maxLength={160} error={fieldError(`${field}.alt`)} onChange={(value) => place({ ...picture, alt: value })} />
+          <Button variant="outline" tone="neutral" onPress={() => place(null)}>Remove {label.toLowerCase()}</Button>
         </> : null}
       </div>
     </div>
@@ -346,23 +338,16 @@ export function BrandKit() {
     const field = `type.custom.${index}`;
     const set = (next: Partial<BrandCustomFont>) => update((draft) => withFont(draft, `custom.${index}`, next));
     return <>
-      <div className="home-field">
-        <label htmlFor={brandFieldId(`${field}.label`)}>Font type name</label>
-        <input id={brandFieldId(`${field}.label`)} type="text" value={font.label} maxLength={40} {...invalid(`${field}.label`)} onChange={(event) => set({ label: event.currentTarget.value })} />
-        <p className="home-hint">Such as Display, Captions or Signature.</p>
-        {errorText(`${field}.label`)}
-      </div>
-      <fieldset className="brand-font-platforms" id={brandFieldId(`${field}.platforms`)} tabIndex={-1} aria-describedby={fieldError(`${field}.platforms`) ? `${brandFieldId(`${field}.platforms`)}-error` : undefined}>
-        <legend>Used on</legend>
+      <StudioTextField id={brandFieldId(`${field}.label`)} label="Font type name" value={font.label} maxLength={40} hint="Such as Display, Captions or Signature." error={fieldError(`${field}.label`)} onChange={(value) => set({ label: value })} />
+      {/* The id and tabIndex let the error summary focus the group for a "pick a platform" error. */}
+      <FieldGroup legend="Used on" className="brand-font-platforms" id={brandFieldId(`${field}.platforms`)} tabIndex={-1} error={fieldError(`${field}.platforms`)}>
         {BRAND_FONT_PLATFORMS.map((platform) => (
-          <label key={platform.id} className="brand-font-platform">
-            <input type="checkbox" checked={font.platforms.includes(platform.id)}
-              onChange={(event) => { const on = event.currentTarget.checked; set({ platforms: BRAND_FONT_PLATFORMS.filter((item) => item.id === platform.id ? on : font.platforms.includes(item.id)).map((item) => item.id) }); }} />
+          <StudioCheck key={platform.id} checked={font.platforms.includes(platform.id)}
+            onChange={(on) => set({ platforms: BRAND_FONT_PLATFORMS.filter((item) => item.id === platform.id ? on : font.platforms.includes(item.id)).map((item) => item.id) })}>
             {platform.label}
-          </label>
+          </StudioCheck>
         ))}
-        {errorText(`${field}.platforms`)}
-      </fieldset>
+      </FieldGroup>
     </>;
   };
 
@@ -372,35 +357,21 @@ export function BrandKit() {
     const index = customIndex(key);
     const set = (next: Partial<BrandFont>) => update((draft) => withFont(draft, key, next));
     return (
-      <fieldset className="brand-font">
-        <legend>{label}</legend>
+      <FieldGroup legend={label} className="brand-font">
         {index >= 0 ? customFontFields(index, font as BrandCustomFont) : null}
         <p className="brand-specimen" style={{ fontFamily: previewStack(role, font) }} aria-hidden="true">{specimenText(role)}</p>
-        <div className="home-field">
-          <label htmlFor={brandFieldId(`type.${role}.family`)}>Font family</label>
-          <input id={brandFieldId(`type.${role}.family`)} type="text" value={font.family} maxLength={60} {...invalid(`type.${role}.family`)} onChange={(event) => set({ family: event.currentTarget.value })} />
-          {errorText(`type.${role}.family`)}
-        </div>
-        <div className="home-field">
-          <label htmlFor={brandFieldId(`type.${role}.fallback`)}>Fallback fonts</label>
-          <input id={brandFieldId(`type.${role}.fallback`)} type="text" value={font.fallback} maxLength={120} {...invalid(`type.${role}.fallback`)} onChange={(event) => set({ fallback: event.currentTarget.value })} />
-          <p className="home-hint">Separate with commas, such as Arial, Helvetica, sans-serif.</p>
-          {errorText(`type.${role}.fallback`)}
-        </div>
-        <div className="home-field">
-          <label htmlFor={brandFieldId(`type.${role}.file`)}>Font file (optional)</label>
-          <input id={brandFieldId(`type.${role}.file`)} type="file" accept=".woff2,.woff,.ttf,.otf" disabled={uploading === `type.${role}.file`} {...invalid(`type.${role}.file`)}
-            onChange={(event) => { void uploadFont(role, event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />
-          <p className="home-hint">{uploading === `type.${role}.file` ? "Uploading…" : font.file ? `Using ${font.file.name}.` : "WOFF2, WOFF, TTF or OTF, up to 2 MB. Upload only fonts your licence lets you embed."}</p>
-          {errorText(`type.${role}.file`)}
-          {font.file ? <button type="button" className="home-remove" onClick={() => set({ file: null })}>Remove font file</button> : null}
-        </div>
+        <StudioTextField id={brandFieldId(`type.${role}.family`)} label="Font family" value={font.family} maxLength={60} error={fieldError(`type.${role}.family`)} onChange={(value) => set({ family: value })} />
+        <StudioTextField id={brandFieldId(`type.${role}.fallback`)} label="Fallback fonts" value={font.fallback} maxLength={120} hint="Separate with commas, such as Arial, Helvetica, sans-serif." error={fieldError(`type.${role}.fallback`)} onChange={(value) => set({ fallback: value })} />
+        <StudioFileField id={brandFieldId(`type.${role}.file`)} label="Font file (optional)" accept=".woff2,.woff,.ttf,.otf" disabled={uploading === `type.${role}.file`}
+          hint={uploading === `type.${role}.file` ? "Uploading…" : font.file ? `Using ${font.file.name}.` : "WOFF2, WOFF, TTF or OTF, up to 2 MB. Upload only fonts your licence lets you embed."}
+          error={fieldError(`type.${role}.file`)} onFile={(file) => void uploadFont(role, file)} />
+        {font.file ? <Button variant="outline" tone="neutral" onPress={() => set({ file: null })}>Remove font file</Button> : null}
         {index >= 0 ? (
-          <button type="button" className="home-remove" onClick={() => update((draft) => ({ ...draft, type: { ...draft.type, custom: draft.type.custom.filter((_, at) => at !== index) } }))}>
+          <Button variant="outline" tone="neutral" onPress={() => update((draft) => ({ ...draft, type: { ...draft.type, custom: draft.type.custom.filter((_, at) => at !== index) } }))}>
             Remove font type<span className="visually-hidden"> {label}</span>
-          </button>
+          </Button>
         ) : null}
-      </fieldset>
+      </FieldGroup>
     );
   };
 
@@ -435,18 +406,8 @@ export function BrandKit() {
           <section aria-labelledby="brand-logo-heading" hidden={section !== "logo"}>
             <h2 id="brand-logo-heading">Logo and banners</h2>
             <div className="brand-row-2">
-              <div className="home-field">
-                <label htmlFor={brandFieldId("identity.name")}>Brand name</label>
-                <input id={brandFieldId("identity.name")} type="text" value={content.identity.name} maxLength={80} {...invalid("identity.name")}
-                  onChange={(event) => update((draft) => ({ ...draft, identity: { ...draft.identity, name: event.currentTarget.value } }))} />
-                {errorText("identity.name")}
-              </div>
-              <div className="home-field">
-                <label htmlFor={brandFieldId("identity.tagline")}>Tagline (optional)</label>
-                <input id={brandFieldId("identity.tagline")} type="text" value={content.identity.tagline} maxLength={160} {...invalid("identity.tagline")}
-                  onChange={(event) => update((draft) => ({ ...draft, identity: { ...draft.identity, tagline: event.currentTarget.value } }))} />
-                {errorText("identity.tagline")}
-              </div>
+              <StudioTextField id={brandFieldId("identity.name")} label="Brand name" value={content.identity.name} maxLength={80} error={fieldError("identity.name")} onChange={(value) => update((draft) => ({ ...draft, identity: { ...draft.identity, name: value } }))} />
+              <StudioTextField id={brandFieldId("identity.tagline")} label="Tagline (optional)" value={content.identity.tagline} maxLength={160} error={fieldError("identity.tagline")} onChange={(value) => update((draft) => ({ ...draft, identity: { ...draft.identity, tagline: value } }))} />
             </div>
             {imageField("logo", "Logo", content.logo, (picture) => update((draft) => ({ ...draft, logo: picture })), "PNG, JPEG or WebP, up to 3 MB. SVG is not accepted.")}
             {imageField("logoOnDark", "Logo for dark backgrounds", content.logoOnDark, (picture) => update((draft) => ({ ...draft, logoOnDark: picture })), "Optional. Shown on a dark tile in the brand book.", true)}
@@ -459,23 +420,14 @@ export function BrandKit() {
               return (
                 <div className="brand-banner" key={banner.id}>
                   {imageField(`banners.${index}`, `Banner ${index + 1}`, banner, place, "Replace with a new file, or remove it.")}
-                  <div className="home-field">
-                    <label htmlFor={brandFieldId(`banners.${index}.label`)}>Banner {index + 1} label</label>
-                    <input id={brandFieldId(`banners.${index}.label`)} type="text" value={banner.label} maxLength={60} placeholder="Email header" {...invalid(`banners.${index}.label`)}
-                      onChange={(event) => update((draft) => ({ ...draft, banners: draft.banners.map((item, i) => (i === index ? { ...item, label: event.currentTarget.value } : item)) }))} />
-                    {errorText(`banners.${index}.label`)}
-                  </div>
+                  <StudioTextField id={brandFieldId(`banners.${index}.label`)} label={`Banner ${index + 1} label`} value={banner.label} maxLength={60} placeholder="Email header" error={fieldError(`banners.${index}.label`)} onChange={(value) => update((draft) => ({ ...draft, banners: draft.banners.map((item, i) => (i === index ? { ...item, label: value } : item)) }))} />
                 </div>
               );
             })}
             {content.banners.length < BRAND_LIMITS.banners ? (
-              <div className="home-field">
-                <label htmlFor={brandFieldId("banners.new")}>Add a banner</label>
-                <input id={brandFieldId("banners.new")} type="file" accept="image/png,image/jpeg,image/webp" disabled={uploading === "banners.new"} {...invalid("banners.new")}
-                  onChange={(event) => { void uploadImage("banners.new", event.currentTarget.files?.[0], (picture) => update((draft) => ({ ...draft, banners: [...draft.banners, { ...picture, label: "" } as BrandBanner] })), null); event.currentTarget.value = ""; }} />
-                <p className="home-hint">{uploading === "banners.new" ? "Uploading…" : "PNG, JPEG or WebP, up to 3 MB."}</p>
-                {errorText("banners.new")}
-              </div>
+              <StudioFileField id={brandFieldId("banners.new")} label="Add a banner" accept="image/png,image/jpeg,image/webp" disabled={uploading === "banners.new"}
+                hint={uploading === "banners.new" ? "Uploading…" : "PNG, JPEG or WebP, up to 3 MB."} error={fieldError("banners.new")}
+                onFile={(file) => void uploadImage("banners.new", file, (picture) => update((draft) => ({ ...draft, banners: [...draft.banners, { ...picture, label: "" } as BrandBanner] })), null)} />
             ) : null}
           </section>
 
@@ -496,35 +448,27 @@ export function BrandKit() {
                 return (
                   <li key={index} className="brand-color-row">
                     <span className="brand-swatch" style={{ background: HEX.test(color.hex) ? color.hex : "transparent" }} aria-hidden="true" />
-                    <div className="home-field">
-                      <label htmlFor={brandFieldId(`colors.${index}.name`)}>Name</label>
-                      <input id={brandFieldId(`colors.${index}.name`)} type="text" value={color.name} maxLength={40} {...invalid(`colors.${index}.name`)} onChange={(event) => set({ name: event.currentTarget.value })} />
-                      {errorText(`colors.${index}.name`)}
-                    </div>
-                    <div className="home-field brand-hex">
-                      <label htmlFor={brandFieldId(`colors.${index}.hex`)}>Hex</label>
-                      <div className="brand-hex-inputs">
+                    <StudioTextField id={brandFieldId(`colors.${index}.name`)} label="Name" value={color.name} maxLength={40} error={fieldError(`colors.${index}.name`)} onChange={(value) => set({ name: value })} />
+                    <Field id={brandFieldId(`colors.${index}.hex`)} label="Hex" className="brand-hex" error={fieldError(`colors.${index}.hex`)}>
+                      {(control) => <div className="brand-hex-inputs">
+                        {/* The native colour picker stays: the library has no colour part. */}
                         <input type="color" aria-label={`Pick ${name}`} value={HEX.test(color.hex) ? color.hex : "#000000"} onChange={(event) => set({ hex: event.currentTarget.value })} />
-                        <input id={brandFieldId(`colors.${index}.hex`)} type="text" value={color.hex} maxLength={7} spellCheck={false} {...invalid(`colors.${index}.hex`)} onChange={(event) => set({ hex: event.currentTarget.value })} />
-                      </div>
-                      {errorText(`colors.${index}.hex`)}
-                    </div>
-                    <div className="home-field brand-role">
-                      <label htmlFor={brandFieldId(`colors.${index}.role`)}>Role</label>
-                      <input id={brandFieldId(`colors.${index}.role`)} type="text" value={color.role} maxLength={160} {...invalid(`colors.${index}.role`)} onChange={(event) => set({ role: event.currentTarget.value })} />
-                      {errorText(`colors.${index}.role`)}
-                    </div>
+                        <input {...control} className="gf-input" type="text" value={color.hex} maxLength={7} spellCheck={false} onChange={(event) => set({ hex: event.currentTarget.value })} />
+                      </div>}
+                    </Field>
+                    <StudioTextField id={brandFieldId(`colors.${index}.role`)} label="Role" value={color.role} maxLength={160} className="brand-role" error={fieldError(`colors.${index}.role`)} onChange={(value) => set({ role: value })} />
                     <div className="brand-row-actions">
-                      <button type="button" className="home-remove" disabled={index === 0} aria-label={`Move ${name} up`} onClick={() => move(index - 1)}>Up</button>
-                      <button type="button" className="home-remove" disabled={index === content.colors.length - 1} aria-label={`Move ${name} down`} onClick={() => move(index + 1)}>Down</button>
-                      <button type="button" className="home-remove" disabled={content.colors.length === 1} aria-label={`Remove ${name}`} onClick={() => update((draft) => ({ ...draft, colors: draft.colors.filter((_, i) => i !== index) }))}>Remove</button>
+                      <Button variant="outline" tone="neutral" disabled={index === 0} label={`Move ${name} up`} onPress={() => move(index - 1)}>Up</Button>
+                      <Button variant="outline" tone="neutral" disabled={index === content.colors.length - 1} label={`Move ${name} down`} onPress={() => move(index + 1)}>Down</Button>
+                      <Button variant="outline" tone="neutral" disabled={content.colors.length === 1} label={`Remove ${name}`} onPress={() => update((draft) => ({ ...draft, colors: draft.colors.filter((_, i) => i !== index) }))}>Remove</Button>
                     </div>
                   </li>
                 );
               })}
             </ol>
-            <button type="button" className="studio-button studio-button-secondary" disabled={content.colors.length >= BRAND_LIMITS.colors}
-              onClick={() => update((draft) => ({ ...draft, colors: [...draft.colors, { name: "", hex: "#365e3c", role: "" }] }))}>Add a color</button>
+            {/* The id lets Edit focus this button when the list is empty. */}
+            <Button id="brand-palette-heading-add" variant="outline" disabled={content.colors.length >= BRAND_LIMITS.colors}
+              onPress={() => update((draft) => ({ ...draft, colors: [...draft.colors, { name: "", hex: "#365e3c", role: "" }] }))}>Add a color</Button>
             </> : (
               <ul className="brand-color-view" aria-labelledby="brand-palette-heading">
                 {content.colors.map((color, index) => (
@@ -571,20 +515,14 @@ export function BrandKit() {
               {content.type.custom.map((font, index) => <div key={`custom-${index}`}>{fontField(`custom.${index}`, font.label.trim() || `Added font type ${index + 1}`)}</div>)}
             </div>
             {/* The id lets the error summary focus this button for the `type.custom` (too many types) error. */}
-            <button id={brandFieldId("type.custom")} type="button" className="studio-button studio-button-secondary" disabled={content.type.custom.length >= BRAND_LIMITS.customFonts}
-              onClick={() => {
+            <Button id={brandFieldId("type.custom")} variant="outline" disabled={content.type.custom.length >= BRAND_LIMITS.customFonts}
+              onPress={() => {
                 update((draft) => ({ ...draft, type: { ...draft.type, custom: [...draft.type.custom, { label: "", family: "", fallback: "", file: null, platforms: [] }] } }));
                 // Focus the newest row after it renders, even after quick repeated clicks.
                 requestAnimationFrame(() => [...document.querySelectorAll<HTMLInputElement>('[id^="brand-type-custom-"][id$="-label"]')].pop()?.focus());
-              }}>Add a font type</button>
+              }}>Add a font type</Button>
             {content.type.custom.length >= BRAND_LIMITS.customFonts ? <p className="home-hint">Up to {BRAND_LIMITS.customFonts} added font types.</p> : null}
-            <div className="home-field">
-              <label htmlFor={brandFieldId("type.notes")}>Type notes (optional)</label>
-              <input id={brandFieldId("type.notes")} type="text" value={content.type.notes} maxLength={400} {...invalid("type.notes")}
-                onChange={(event) => update((draft) => ({ ...draft, type: { ...draft.type, notes: event.currentTarget.value } }))} />
-              <p className="home-hint">For example, which font a platform uses instead.</p>
-              {errorText("type.notes")}
-            </div>
+            <StudioTextField id={brandFieldId("type.notes")} label="Type notes (optional)" value={content.type.notes} maxLength={400} hint="For example, which font a platform uses instead." error={fieldError("type.notes")} onChange={(value) => update((draft) => ({ ...draft, type: { ...draft.type, notes: value } }))} />
             </> : <>
               <ul className="brand-font-view" aria-labelledby="brand-fonts-heading">
                 {fontKeys.map((key) => {
@@ -619,29 +557,17 @@ export function BrandKit() {
                 const set = (next: Partial<typeof contact>) => update((draft) => ({ ...draft, contacts: draft.contacts.map((item, i) => (i === index ? { ...item, ...next } : item)) }));
                 return (
                   <li key={index} className="brand-contact-row">
-                    <div className="home-field">
-                      <label htmlFor={brandFieldId(`contacts.${index}.address`)}>Address</label>
-                      <input id={brandFieldId(`contacts.${index}.address`)} type="email" value={contact.address} maxLength={120} {...invalid(`contacts.${index}.address`)} onChange={(event) => set({ address: event.currentTarget.value })} />
-                      {errorText(`contacts.${index}.address`)}
-                    </div>
-                    <div className="home-field">
-                      <label htmlFor={brandFieldId(`contacts.${index}.role`)}>Use it for</label>
-                      <input id={brandFieldId(`contacts.${index}.role`)} type="text" value={contact.role} maxLength={240} {...invalid(`contacts.${index}.role`)} onChange={(event) => set({ role: event.currentTarget.value })} />
-                      {errorText(`contacts.${index}.role`)}
-                    </div>
-                    <button type="button" className="home-remove" aria-label={`Remove ${contact.address || `address ${index + 1}`}`} onClick={() => update((draft) => ({ ...draft, contacts: draft.contacts.filter((_, i) => i !== index) }))}>Remove</button>
+                    <StudioTextField id={brandFieldId(`contacts.${index}.address`)} label="Address" value={contact.address} maxLength={120} type="email" error={fieldError(`contacts.${index}.address`)} onChange={(value) => set({ address: value })} />
+                    <StudioTextField id={brandFieldId(`contacts.${index}.role`)} label="Use it for" value={contact.role} maxLength={240} error={fieldError(`contacts.${index}.role`)} onChange={(value) => set({ role: value })} />
+                    <Button variant="outline" tone="neutral" label={`Remove ${contact.address || `address ${index + 1}`}`} onPress={() => update((draft) => ({ ...draft, contacts: draft.contacts.filter((_, i) => i !== index) }))}>Remove</Button>
                   </li>
                 );
               })}
             </ol>
-            <button type="button" className="studio-button studio-button-secondary" disabled={content.contacts.length >= BRAND_LIMITS.contacts}
-              onClick={() => update((draft) => ({ ...draft, contacts: [...draft.contacts, { address: "", role: "" }] }))}>Add an address</button>
-            <div className="home-field">
-              <label htmlFor={brandFieldId("contactNote")}>Note (optional)</label>
-              <textarea id={brandFieldId("contactNote")} rows={3} value={content.contactNote} maxLength={400} {...invalid("contactNote")}
-                onChange={(event) => update((draft) => ({ ...draft, contactNote: event.currentTarget.value }))} />
-              {errorText("contactNote")}
-            </div>
+            <Button id="brand-contacts-heading-add" variant="outline" disabled={content.contacts.length >= BRAND_LIMITS.contacts}
+              onPress={() => update((draft) => ({ ...draft, contacts: [...draft.contacts, { address: "", role: "" }] }))}>Add an address</Button>
+            <StudioTextArea id={brandFieldId("contactNote")} label="Note (optional)" rows={3} value={content.contactNote} maxLength={400} error={fieldError("contactNote")}
+              onChange={(value) => update((draft) => ({ ...draft, contactNote: value }))} />
             </> : <>
               {content.contacts.length ? (
                 <dl className="brand-contact-view" aria-labelledby="brand-contacts-heading">
@@ -720,9 +646,9 @@ export function BrandKit() {
         <aside className="ws-aside brand-source" aria-labelledby="brand-export-heading">
           <h2 id="brand-export-heading">Downloads</h2>
           <p className="home-hint">{dirty ? "You have unsaved changes. Downloads use the last save, so save first." : saved ? "From the version saved " + new Date(saved.savedAt).toLocaleString() + "." : "From the starting values until you save."}</p>
-          <a className="studio-button" href={`${BRAND_KIT_API}/book`} download>Download brand book</a>
-          <a className="studio-button studio-button-secondary" href={`${BRAND_KIT_API}/book?view=1`} target="_blank" rel="noopener">Open to print as PDF<span className="visually-hidden"> (opens in a new tab)</span></a>
-          <a className="studio-button studio-button-secondary" href={`${BRAND_KIT_API}/brand.md`} download>Download BRAND.md</a>
+          <Button href={`${BRAND_KIT_API}/book`} download>Download brand book</Button>
+          <Button variant="outline" href={`${BRAND_KIT_API}/book?view=1`} target="_blank" rel="noopener">Open to print as PDF<span className="visually-hidden"> (opens in a new tab)</span></Button>
+          <Button variant="outline" href={`${BRAND_KIT_API}/brand.md`} download>Download BRAND.md</Button>
           <BrandGuideLink />
           <h2 id="brand-source-heading">Source</h2>
           <dl aria-labelledby="brand-source-heading">
