@@ -56,8 +56,8 @@ import { PROJECT_DASHBOARDS, completeProjectMetric, ownerReleaseActions, project
 const RECENT_PAGE = 5;
 /** How often an open, visible tab reloads the saved view (#269). The cron writes every 5 minutes. */
 const RELOAD_MS = 60_000;
-/** Source groups "Refresh now" runs, in the cron's order. */
-const REFRESH_GROUPS = ["notion", "github", "cloudflare", "progress", "workspace"] as const;
+/** Plain names for the source group a "Refresh now" click ran (#439). */
+const GROUP_LABELS: Record<string, string> = { notion: "Notion", github: "GitHub", cloudflare: "Cloudflare and Google", progress: "goals and hours", workspace: "workspace health" };
 /** Weekday labels for the activity grid rows (Sunday first, as the saved weeks are). */
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -569,19 +569,25 @@ export function OwnerDashboard() {
     return () => { active = false; window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
   }, [show]);
 
-  /** Runs each source group now (owner-only API), then reloads; reports sections that failed. */
+  /**
+   * Runs one source group now (owner-only API), then reloads; reports sections that failed.
+   * One group per click (#439): the server picks the one refreshed longest ago (`next`) and
+   * refuses a second click within two minutes, because five heavy runs back to back pushed
+   * the Worker past the Workers Free CPU limit (Error 1102). The cron refreshes the rest.
+   */
   const refreshNow = async () => {
     setRefreshing(true);
     setRefreshNote(null);
-    const problems: string[] = [];
-    for (const group of REFRESH_GROUPS) {
-      const { data, error } = await requestJson<{ errors?: Record<string, string>; skipped?: string }>(`${OWNER_DASHBOARD_API}/refresh`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ group }) });
-      if (!data) problems.push(`${group}: ${error ?? "no answer"}`);
-      else if (data.skipped) problems.push(`${group}: ${data.skipped}`);
-      else problems.push(...Object.entries(data.errors ?? {}).map(([name, reason]) => `${name}: ${reason}`));
-    }
-    show(await fetchView());
-    setRefreshNote({ text: problems.length ? `Refresh finished with ${problems.length} ${problems.length === 1 ? "problem" : "problems"}.` : "Refresh finished. Every source answered.", problems });
+    const { data, error } = await requestJson<{ group?: string; errors?: Record<string, string>; skipped?: string }>(`${OWNER_DASHBOARD_API}/refresh`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ group: "next" }) });
+    const label = GROUP_LABELS[data?.group ?? ""] ?? "One source";
+    const problems = !data ? [] : data.skipped ? [data.skipped] : Object.entries(data.errors ?? {}).map(([name, reason]) => `${name}: ${reason}`);
+    if (data) show(await fetchView());
+    setRefreshNote({
+      text: !data ? (error ?? "The refresh did not answer.")
+        : problems.length ? `Refreshed ${label} with ${problems.length} ${problems.length === 1 ? "problem" : "problems"}.`
+        : `Refreshed ${label}. The other sources refresh on their own every 25 minutes.`,
+      problems,
+    });
     setRefreshing(false);
   };
 
@@ -677,7 +683,7 @@ export function OwnerDashboard() {
   const statusText = !snapshot ? "No snapshot saved yet · the dashboard fills in after the first refresh" : reloadError ? `${status.text} · couldn’t reload just now, showing the view loaded earlier` : status.text;
   const statusLine = (
     <div className="ws-actions">
-      <p className={status.failures || status.overdue || reloadError ? "ws-draft-state dash-status dash-status-warn" : "ws-draft-state dash-status"} role="status" title={refreshing ? undefined : statusText}>{refreshing ? "Refreshing every source…" : statusText}</p>
+      <p className={status.failures || status.overdue || reloadError ? "ws-draft-state dash-status dash-status-warn" : "ws-draft-state dash-status"} role="status" title={refreshing ? undefined : statusText}>{refreshing ? "Refreshing the oldest source…" : statusText}</p>
       <button type="button" className="ws-bar-button" disabled={refreshing} onClick={() => void refreshNow()}>{refreshing ? "Refreshing…" : "Refresh now"}</button>
       {/* Full screen (#385): the side menu and portfolio links step aside; Esc or the same button restores them. */}
       <button type="button" className="ws-bar-button dash-full-toggle" onClick={toggleFullScreen}>

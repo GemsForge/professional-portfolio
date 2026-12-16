@@ -25,9 +25,17 @@ folders show "Google access is not set up." instead of looking current.
 - **The page reloads itself.** An open, visible tab re-reads the snapshot every
   minute and again when it regains focus. A reload that fails keeps the data
   on screen and says so in the top bar.
-- **Refresh now** (top bar) runs the Notion, GitHub and Cloudflare groups on
-  demand, then reloads. Any section that failed is named in the status line.
-  It is the button form of the console snippet below and works on staging.
+- **Refresh now** (top bar) runs one group on demand: the one the cron runs
+  next, which is the one refreshed longest ago. Then it reloads and names the
+  group, or any section that failed. A second click within two minutes runs
+  nothing and says how long to wait (#439). It works on staging.
+- **Why only one group (#439):** on 16 Dec 2026 one click ran all five groups
+  back to back, 200 to 650 ms CPU each. Beside the cron, that pushed the
+  Worker past the Workers Free 10 ms CPU limit, and Cloudflare answered every
+  dashboard request with Error 1102 for a few minutes. The two-minute gap is
+  kept in the empty R2 object `owner/dashboard/manual-refresh`; the cron never
+  reads it. To refresh more groups, wait two minutes between clicks, or name a
+  group in the console snippet below.
 - **The header names the oldest source.** When a source needs attention it
   reads, for example, "Refreshed Dec 9, 9:50 PM · 3 sources need attention ·
   oldest data Dec 8, 11:09 PM". If no run has finished for 20 minutes it
@@ -112,10 +120,13 @@ Turning it on (owner):
    browser console on `/admin/dashboard`:
 
    ```javascript
-   for (const group of ['notion', 'github', 'cloudflare', 'progress']) console.log(await (await fetch('/api/owner-dashboard/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ group }) })).json());
+   const group = 'notion'; // then github, cloudflare, progress, workspace
+   console.log(await (await fetch('/api/owner-dashboard/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ group }) })).json());
    ```
 
-   Each result lists the request count and any section errors, never data.
+   Run one group at a time, two minutes apart (#439): a sooner call answers
+   429 with how long to wait. Each result lists the request count and any
+   section errors, never data.
    Compare the page with the Google Site.
 4. For production, set the GitHub `production` environment variable
    `DASHBOARD_WORKER_REFRESH` to `on` and deploy. Staging never runs the cron;
