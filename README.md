@@ -170,6 +170,8 @@ worker preview started by `npm run start` read the same override: set `PORT` (or
 For example, `PORT=5199 npm run dev` serves the app at
 `http://127.0.0.1:5199`. Hosted deployments retain their platform-assigned port.
 
+The Studio's shared components come from the GemsForge UI library, vendored in `vendor/gemsforge/` (#429); see "GemsForge UI library" in [docs/ui-development-workflow.md](docs/ui-development-workflow.md).
+
 Node.js 22.13+ is required. `npm run build` prepares static content then builds the Cloudflare Worker into `dist/`, and `npx wrangler deploy` publishes it to the owner's Cloudflare account. `npm run test:media` checks core storage and authorization behavior.
 
 For the production deployment sequence, source-of-truth rules, rollback, and

@@ -7,6 +7,8 @@
  * (lib/image-manager.html) so the two owner surfaces read as one workspace.
  * Overrides the site's large marketing h1/h2/h3 and section padding inside the studio only.
  */
+/* The GemsForge UI library styles, layered so every rule below still wins (#429). */
+@import "../../design/gemsforge-ui.css";
 
 /* Main content */
 /* Page titles are workspace labels, not marketing headlines: keep them small so work content starts high. */

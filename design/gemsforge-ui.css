@@ -1,0 +1,25 @@
+/*
+ * The GemsForge UI library styles for the Studio (#429).
+ *
+ * Everything here sits in cascade layers, so this repository's own unlayered CSS (site.css, studio.css)
+ * always wins: loading this file changes nothing on its own. Library components (`gf-` classes, from
+ * `@gemsforge/ui`) pick the styles up when a screen starts using them.
+ *
+ *   gf.tokens                    design/tokens.css, generated from @gemsforge/tokens.
+ *   gf.components, gf.utilities  design/gemsforge-components.css, the library's component classes
+ *                                without its gf.base element reset (which moved existing screens).
+ *
+ * Both files are generated: never edit them by hand; run `node scripts/sync-gemsforge-ui.mjs`.
+ */
+@layer gf.tokens, gf.base, gf.components, gf.utilities;
+@import "./tokens.css" layer(gf.tokens);
+@import "./gemsforge-components.css";
+
+/*
+ * Mode bridge. This site marks an explicit light or dark choice with <html data-theme="light|dark">, while
+ * the library reads data-mode, so its tokens don't follow an explicit Dark choice yet (#432 wires that).
+ * studio.css already read --accent, which only the library defines; keep it readable in explicit dark.
+ */
+:root[data-theme="dark"] {
+  --accent: var(--accent-text);
+}
