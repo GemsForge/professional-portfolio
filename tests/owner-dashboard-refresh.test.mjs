@@ -1,10 +1,11 @@
 import { composeProjects, composeActivity } from "../lib/owner-dashboard-refresh.ts";
+import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY } from '../lib/owner-dashboard-keys.ts';
 import { cronAccounts, groupForTime, refreshGroup, REFRESH_CRON } from '../lib/owner-dashboard-refresh.ts';
 import { Budget, validateConfig, githubToken, loadCronUsage, CRON_MAX_AGE_MS, CRON_UNAVAILABLE, WORKERS_FREE_CRON_LIMIT } from '../lib/owner-dashboard-sources.ts';
-import { ownerDashboardRequest, OWNER_DASHBOARD_REFRESH_API } from '../lib/owner-dashboard-server.ts';
+import { MANUAL_REFRESH_KEY, ownerDashboardRequest, OWNER_DASHBOARD_REFRESH_API } from '../lib/owner-dashboard-server.ts';
 import { cronsFor, dashboardRefreshVarsFor, DASHBOARD_REFRESH_CRON } from '../scripts/deploy-target.mjs';
 import { GOOGLE_SCOPES, allDayStart, configFromTabs, findGmailLabel, labelKey, plainLabel, tabRows } from '../lib/owner-dashboard-google.ts';
 import { SCOPES as CONSENT_SCOPES } from '../scripts/google-consent.mjs';
@@ -430,6 +431,32 @@ test('the on-demand refresh is owner-only, same-origin, and returns a summary, n
     const body = await response.json();
     assert.deepEqual(Object.keys(body).sort(), ['errors', 'group', 'requests']);
   } finally { globalThis.fetch = original; }
+});
+
+test('#439 one on-demand refresh per two minutes, the next group by default, and the cron never touches the marker', async () => {
+  const env = envWith();
+  const at = (iso) => new Date(iso);
+  const call = (now, body = { group: 'next' }) => ownerDashboardRequest(new Request(site + OWNER_DASHBOARD_REFRESH_API, { method: 'POST', headers: { 'Content-Type': 'application/json', ...owner, Origin: site }, body: JSON.stringify(body) }), env, now);
+  const original = globalThis.fetch;
+  globalThis.fetch = upstream().fetcher;
+  try {
+    // 15:00Z is a cloudflare slot, so `next` is the progress group (the one the cron runs next, refreshed longest ago).
+    const first = await call(at('2026-12-07T15:00:00Z'));
+    assert.equal(first.status, 200);
+    assert.equal((await first.json()).group, 'progress');
+    assert.equal(env.BUCKET.objects.get(MANUAL_REFRESH_KEY).meta.at, '2026-12-07T15:00:00.000Z');
+    const again = await call(at('2026-12-07T15:01:30Z'), { group: 'notion' });
+    assert.equal(again.status, 429, 'a second click within two minutes runs nothing');
+    assert.equal(again.headers.get('Retry-After'), '30');
+    assert.equal(again.headers.get('Cache-Control'), 'private, no-store');
+    assert.deepEqual(await again.json(), { error: 'A refresh ran less than two minutes ago. Try again in 30 seconds.', retryAfter: 30 });
+    assert.equal((await call(at('2026-12-07T15:02:00Z'))).status, 200, 'allowed again after two minutes');
+  } finally { globalThis.fetch = original; }
+  const worker = await readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(worker, /MANUAL_REFRESH_KEY|manual-refresh/, 'the cron path never reads or writes the cooldown marker');
+  const page = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  assert.match(page, /body: JSON\.stringify\(\{ group: "next" \}\)/, 'Refresh now sends one request for the next group');
+  assert.doesNotMatch(page, /for \(const group of REFRESH_GROUPS\)/, 'Refresh now no longer loops over every group');
 });
 
 /* ---------- Google access and the configuration Sheet (#212, slice A) ---------- */
