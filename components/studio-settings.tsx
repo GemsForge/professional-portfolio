@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { FieldGroup } from "@gemsforge/ui";
 import { BrandApplicationSettings } from "@/components/brand-application-settings";
+import { StudioRadio } from "@/components/studio-form";
 import { OwnerProfileSection } from "@/components/owner-profile-form";
 import { ConfigurationsSection } from "@/components/settings-configurations";
 import { WorkspaceOutline, type WorkspaceSection } from "@/components/workspace-outline";
@@ -168,15 +170,13 @@ function AppearancePreference() {
   const appearance = useSyncExternalStore(subscribeAppearance, readAppearance, () => "system" as Appearance);
   return (
     <>
-      <fieldset className="settings-radios">
-        <legend>Appearance on this device</legend>
+      <FieldGroup legend="Appearance on this device" className="settings-radios">
         {(["system", "light", "dark"] as const).map((value) => (
-          <label key={value}>
-            <input type="radio" name="appearance" value={value} checked={appearance === value} onChange={() => applyAppearance(value)} />
+          <StudioRadio key={value} name="appearance" value={value} checked={appearance === value} onChange={() => applyAppearance(value)}>
             {value === "system" ? "Match this device" : value === "light" ? "Light" : "Dark"}
-          </label>
+          </StudioRadio>
         ))}
-      </fieldset>
+      </FieldGroup>
       <p className="home-hint">Saved in this browser only, and shared with the theme button in the top bar. Visitors are not affected.</p>
     </>
   );

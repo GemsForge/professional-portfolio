@@ -111,3 +111,21 @@ test("the Brand kit editor's fields and buttons render through GemsForge UI part
   assert.doesNotMatch(rules, /<button\b|className="home-(field|remove|hint)"/);
   for (const source of [kit, rules]) assert.doesNotMatch(source, /@gemsforge\/ui\/forms/);
 });
+
+test("the release dialog, Content promotion, appearance choice and Messenger actions use GemsForge UI parts (#446)", async () => {
+  const [helper, release, promotion, settings, messenger, css] = await Promise.all(["components/studio-form.tsx", "components/owner-dashboard-release.tsx",
+    "components/content-promotion.tsx", "components/studio-settings.tsx", "components/owner-messenger.tsx", "app/admin/studio.css"].map((file) => readFile(file, "utf8")));
+  assert.match(helper, /export function StudioRadio\(/);
+  assert.doesNotMatch(release, /<(input|button|fieldset)\b/, "the release dialog has no hand-built control");
+  assert.match(release, /<StudioCheck id=\{id\}.*aria-describedby=\{`\$\{id\}-detail`\}/, "each repository's detail still describes its checkbox");
+  assert.match(promotion, /<StudioFileField id="promo-file" label="Content package \(\.json\)"/);
+  // Named exception: Content promotion's top bar button (#432).
+  assert.equal((promotion.match(/<button\b/g) ?? []).length, 1);
+  assert.match(settings, /<FieldGroup legend="Appearance on this device" className="settings-radios">/);
+  assert.doesNotMatch(settings, /name="appearance" value=\{value\} checked=\{appearance === value\} onChange=\{\(\) => applyAppearance\(value\)\} \/>/, "the appearance radios are StudioRadio");
+  // Messenger's submit, link and load buttons are library Buttons; its compact fields and own widgets are named exceptions.
+  assert.doesNotMatch(messenger, /className="studio-button/);
+  assert.match(messenger, /<Button type="submit" disabled=\{busy \|\| !body\.trim\(\)/);
+  assert.doesNotMatch(css, /\.dash-release[^{]*\.studio-button|\.msgr-actions \.studio-button/);
+  for (const source of [release, promotion, settings, messenger]) assert.doesNotMatch(source, /@gemsforge\/ui\/forms/);
+});

@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button, FieldGroup } from "@gemsforge/ui";
+import { StudioCheck } from "@/components/studio-form";
 import { OWNER_DASHBOARD_API } from "@/lib/owner-dashboard";
 import { requestJson } from "@/lib/homepage-content";
 import type { CheckState, ReleaseCandidate, ReleasePreview, ReleaseRun, RepoResult } from "@/lib/owner-dashboard-release";
@@ -124,15 +126,15 @@ export function ReleaseButton({ onFinished }: { onFinished?: () => void }) {
   return (
     <>
       <div className="dash-release-bar">
-        <button type="button" className="studio-button dash-release-open" onClick={() => void open()}>
+        <Button className="dash-release-open" onPress={() => void open()}>
           Release to production…
-        </button>
+        </Button>
         <p className="dash-muted">Shows what ships and asks before anything merges.</p>
       </div>
       <dialog ref={dialogRef} className="home-history ws-history dash-release" aria-labelledby="dash-release-heading" onClose={() => { if (phase !== "closed") close(); }}>
         <div className="ws-history-head">
           <h2 id="dash-release-heading" ref={headingRef} tabIndex={-1}>{heading}</h2>
-          <button type="button" className="home-remove" onClick={close}>{done ? "Done" : "Close"}</button>
+          <Button variant="outline" tone="neutral" onPress={close}>{done ? "Done" : "Close"}</Button>
         </div>
 
         {phase === "loading" ? <p className="dash-muted" role="status">Reading staging in every repository…</p> : null}
@@ -145,16 +147,16 @@ export function ReleaseButton({ onFinished }: { onFinished?: () => void }) {
             ) : null}
             <p className="dash-release-lead"><b>What ships:</b> {waiting.length ? `${plural(waiting.length, "repository has", "repositories have")} work on staging that production doesn’t have.` : "Every repository is already released."}</p>
             {waiting.length ? (
-              <fieldset className="dash-release-pick">
-                <legend>Repositories to release</legend>
+              <FieldGroup legend="Repositories to release" className="dash-release-pick">
                 <ul className="dash-list">
                   {waiting.map((candidate) => {
                     const check = CHECK_LABEL[candidate.checks];
                     const id = `dash-release-${candidate.repo.replace(/[^A-Za-z0-9]/g, "-")}`;
                     return (
                       <li key={candidate.repo} className="dash-release-row">
-                        <input type="checkbox" id={id} checked={picked.includes(candidate.repo)} disabled={!canPick(candidate) || !preview.configured} onChange={() => toggle(candidate.repo)} aria-describedby={`${id}-detail`} />
-                        <label htmlFor={id}><b>{short(candidate.repo)}</b></label>
+                        <StudioCheck id={id} checked={picked.includes(candidate.repo)} disabled={!canPick(candidate) || !preview.configured} onChange={() => toggle(candidate.repo)} aria-describedby={`${id}-detail`}>
+                          <b>{short(candidate.repo)}</b>
+                        </StudioCheck>
                         <span id={`${id}-detail`} className="dash-release-detail">
                           <span>{plural(candidate.ahead, "commit", "commits")} · {plural(candidate.stories.length, "story", "stories")} into {candidate.production}</span>
                           <span className={`dash-chip dash-chip-${check.tone}`}>{check.text}</span>
@@ -164,12 +166,12 @@ export function ReleaseButton({ onFinished }: { onFinished?: () => void }) {
                     );
                   })}
                 </ul>
-              </fieldset>
+              </FieldGroup>
             ) : null}
             {preview.skipped.length ? <p className="dash-muted">Not releasable here: {preview.skipped.map((row) => `${short(row.repo)} (${row.reason.toLowerCase()})`).join(", ")}.</p> : null}
             {preview.lastRun ? <p className="dash-muted">Last release run: <a href={preview.lastRun.url} target="_blank" rel="noopener noreferrer">{new Date(preview.lastRun.startedAt).toLocaleString()}<span className="visually-hidden"> (opens in a new tab)</span></a>.</p> : null}
             <div className="dash-release-actions">
-              <button type="button" className="studio-button" disabled={!chosen.length || !preview.configured} onClick={() => setPhase("confirm")}>Review {chosen.length ? plural(chosen.length, "repository", "repositories") : "release"}</button>
+              <Button disabled={!chosen.length || !preview.configured} onPress={() => setPhase("confirm")}>Review {chosen.length ? plural(chosen.length, "repository", "repositories") : "release"}</Button>
             </div>
           </>
         ) : null}
@@ -187,8 +189,8 @@ export function ReleaseButton({ onFinished }: { onFinished?: () => void }) {
             </ul>
             {error ? <p className="dash-release-error" role="alert">{error}</p> : null}
             <div className="dash-release-actions">
-              <button type="button" className="studio-button studio-button-secondary" disabled={phase === "starting"} onClick={() => { setError(""); setPhase("pick"); }}>Back</button>
-              <button type="button" className="studio-button" disabled={phase === "starting"} onClick={() => void start()}>{phase === "starting" ? "Starting…" : `Release ${plural(chosen.length, "repository", "repositories")}`}</button>
+              <Button variant="outline" disabled={phase === "starting"} onPress={() => { setError(""); setPhase("pick"); }}>Back</Button>
+              <Button disabled={phase === "starting"} onPress={() => void start()}>{phase === "starting" ? "Starting…" : `Release ${plural(chosen.length, "repository", "repositories")}`}</Button>
             </div>
           </>
         ) : null}
