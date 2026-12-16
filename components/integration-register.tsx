@@ -3,6 +3,8 @@
 import "./integration-register.css";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { Button, ErrorSummary, FieldGroup, FormActions } from "@gemsforge/ui";
+import { StudioSelect, StudioTextField } from "@/components/studio-form";
 import { EMPTY_REGISTER, INTEGRATIONS, PUBLIC_LIMITS, METHODS, QUOTA_KINDS, allowanceStatus, validateRegister, updateAllowance, type Allowance, type IntegrationId, type IntegrationRegister } from "@/lib/integration-register";
 
 /** Creates an empty manual record. No public default is copied into an account allowance. */
@@ -22,7 +24,10 @@ function localTime(value: string): string {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
-/** Edits one allowance without changing the saved register until the owner submits. */
+/**
+ * Edits one allowance without changing the saved register until the owner submits.
+ * Fields, the problem summary and the buttons are GemsForge UI library parts (#436).
+ */
 function AllowanceEditor({ initial, onSave, onCancel }: { initial: Allowance; onSave: (a: Allowance) => void; onCancel: () => void }) {
   const [draft, setDraft] = useState(initial);
   const [error, setError] = useState("");
@@ -38,31 +43,29 @@ function AllowanceEditor({ initial, onSave, onCancel }: { initial: Allowance; on
   return <form onSubmit={submit} className="dash-wait-group">
     <p className="dash-muted">Use short, non-identifying aliases. Never enter keys, emails or private account IDs. Enter measurements only when verified for this allowance.</p>
     <div className="integration-fields">
-      <label>Subscription plan name<input value={draft.planName ?? "Unknown"} maxLength={64} onChange={e => change("planName", e.target.value)} /></label>
-      {(["app", "alias", "shared", "unit", "timezone"] as const).map(key => <label key={key}>
-        {{ app: "Consuming app", alias: "Account or project alias", shared: "Shared allowance alias", unit: "Unit", timezone: "Reset timezone" }[key]}
-        <input value={draft[key]} maxLength={key === "timezone" ? 64 : 32} onChange={e => change(key, e.target.value)} />
-      </label>)}
+      <StudioTextField label="Subscription plan name" value={draft.planName ?? "Unknown"} maxLength={64} onChange={value => change("planName", value)} />
+      {(["app", "alias", "shared", "unit", "timezone"] as const).map(key => <StudioTextField key={key}
+        label={{ app: "Consuming app", alias: "Account or project alias", shared: "Shared allowance alias", unit: "Unit", timezone: "Reset timezone" }[key]}
+        value={draft[key]} maxLength={key === "timezone" ? 64 : 32} onChange={value => change(key, value)} />)}
       {([
         ["method", METHODS], ["environment", ["production", "staging", "development", "unknown"]],
         ["kind", QUOTA_KINDS], ["window", ["minute", "hour", "day", "month", "total", "unknown"]],
         ["plan", ["verified", "configured", "unknown"]], ["state", ["active", "disabled", "optional", "unavailable"]],
         ["evidence", ["unknown", "provider console", "response headers", "manual report"]],
-      ] as const).map(([key, options]) => <label key={key}>
-        {{ method: "Connection", environment: "Environment", kind: "Quota type", window: "Window", plan: "Allowance type", state: "State", evidence: "Verification source" }[key]}
-        <select value={draft[key]} onChange={e => change(key, e.target.value as never)}>{options.map(option => <option key={option}>{option}</option>)}</select>
-      </label>)}
-      {(["limit", "used"] as const).map(key => <label key={key}>{key === "limit" ? "Allowance" : "Measured usage"}
-        <input type="number" min={key === "limit" ? 1 : 0} step="any" value={draft[key] ?? ""} onChange={e => change(key, e.target.value === "" ? null : Number(e.target.value))} />
-      </label>)}
-      {(["verifiedAt", "measuredAt", "resetAt"] as const).map(key => <label key={key}>
-        {{ verifiedAt: "Verified at", measuredAt: "Measured at", resetAt: "Next reset (if known)" }[key]}
-        <input type="datetime-local" value={localTime(draft[key])} onChange={e => change(key, e.target.value ? new Date(e.target.value).toISOString() : "")} />
-      </label>)}
+      ] as const).map(([key, options]) => <StudioSelect key={key}
+        label={{ method: "Connection", environment: "Environment", kind: "Quota type", window: "Window", plan: "Allowance type", state: "State", evidence: "Verification source" }[key]}
+        value={draft[key]} onChange={value => change(key, value as never)}>{options.map(option => <option key={option}>{option}</option>)}</StudioSelect>)}
+      {(["limit", "used"] as const).map(key => <StudioTextField key={key} label={key === "limit" ? "Allowance" : "Measured usage"}
+        type="number" min={key === "limit" ? 1 : 0} step="any" value={draft[key] === null ? "" : String(draft[key])} onChange={value => change(key, value === "" ? null : Number(value))} />)}
+      {(["verifiedAt", "measuredAt", "resetAt"] as const).map(key => <StudioTextField key={key}
+        label={{ verifiedAt: "Verified at", measuredAt: "Measured at", resetAt: "Next reset (if known)" }[key]}
+        type="datetime-local" value={localTime(draft[key])} onChange={value => change(key, value ? new Date(value).toISOString() : "")} />)}
     </div>
-    {error && <p role="alert">{error}</p>}
-    <button type="submit" className="studio-button studio-button-secondary">Save allowance</button>{" "}
-    <button type="button" className="studio-button studio-button-secondary" onClick={onCancel}>Cancel</button>
+    <ErrorSummary errors={[]} formError={error || undefined} title="This allowance can't be saved yet" titleLevel={4} />
+    <FormActions align="start">
+      <Button type="submit" variant="outline">Save allowance</Button>
+      <Button variant="outline" tone="neutral" onPress={onCancel}>Cancel</Button>
+    </FormActions>
   </form>;
 }
 
@@ -126,15 +129,13 @@ export function IntegrationRegisterPanel() {
     <h3 className="dash-subhead">API integration register</h3>
     <p className="dash-muted">Public guidance is separate from account allowances. Usage is manually verified unless a live source is shown above. Google’s own MCP Standard Tier enforcement across projects is announced for April 1, 2027; those quotas do not establish a ChatGPT connector allowance.</p>
     {message && <p role="status">{message}</p>}
-    <button type="button" className="studio-button studio-button-secondary" disabled={busy} onClick={() => { setBusy(true); void load(); }}>Reload register</button>
+    <Button variant="outline" disabled={busy} onPress={() => { setBusy(true); void load(); }}>Reload register</Button>
     {loaded && <>
-      <fieldset disabled={busy}>
-        <legend>Warning thresholds (%)</legend>
-        <div className="integration-fields">{thresholds.map((value, index) => <label key={index}>Threshold {index + 1}
-          <input type="number" min="1" max="100" value={value || ""} onChange={e => setThresholds(old => old.map((n, i) => i === index ? Number(e.target.value) : n))} />
-        </label>)}</div>
-        <button type="button" className="studio-button studio-button-secondary" onClick={() => void save({ ...register, thresholds })}>Save thresholds</button>
-      </fieldset>
+      <FieldGroup legend="Warning thresholds (%)" disabled={busy}>
+        <div className="integration-fields">{thresholds.map((value, index) => <StudioTextField key={index} label={`Threshold ${index + 1}`}
+          type="number" min="1" max="100" value={value ? String(value) : ""} onChange={next => setThresholds(old => old.map((n, i) => i === index ? Number(next) : n))} />)}</div>
+        <Button variant="outline" onPress={() => void save({ ...register, thresholds })}>Save thresholds</Button>
+      </FieldGroup>
       <details><summary>Integration inventory · {INTEGRATIONS.length} providers</summary>
         <ul className="dash-list dash-limits">
           {INTEGRATIONS.map(provider => <li key={provider.id}>
@@ -153,13 +154,13 @@ export function IntegrationRegisterPanel() {
                   {status.state === "measured" ? `${a.used} / ${a.limit} ${a.unit} · ${Math.round(status.percent!)}% · ${status.remaining} remaining${status.warning ? ` · ${status.warning}% warning` : ""}` : `${status.state}${a.used !== null ? ` · last reading ${a.used} ${a.unit}` : ""}`}
                 </p>
                 <p className="dash-muted">Plan {a.planName ?? "Unknown"} · Allowance {a.limit ?? "unknown"} {a.unit} · {a.plan} · {a.evidence} · verified {a.verifiedAt || "unknown"} · measured {a.measuredAt || "unknown"} · reset {a.resetAt || "unknown"} {a.timezone}</p>
-                <button type="button" className="studio-button studio-button-secondary" onClick={() => setEditing(a)}>Edit allowance</button>{" "}
-                <button type="button" className="studio-button studio-button-secondary" disabled={busy} onClick={() => {
+                <Button variant="outline" onPress={() => setEditing(a)}>Edit allowance</Button>{" "}
+                <Button variant="outline" tone="neutral" disabled={busy} onPress={() => {
                   if (window.confirm("Remove this allowance from the register?")) void save({ ...register, allowances: register.allowances.filter(row => row.id !== a.id) });
-                }}>Remove allowance</button>
+                }}>Remove allowance</Button>
               </div>;
             })}
-            <button type="button" className="studio-button studio-button-secondary" onClick={() => setEditing(newAllowance(provider.id))}>Add allowance</button>
+            <Button variant="outline" onPress={() => setEditing(newAllowance(provider.id))}>Add allowance</Button>
             {editing?.integration === provider.id && <AllowanceEditor key={editing.id} initial={editing} onCancel={() => setEditing(null)}
               onSave={a => void save(updateAllowance(register, a))} />}
           </li>)}

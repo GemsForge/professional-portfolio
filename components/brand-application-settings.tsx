@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { Button, FieldGroup, FormActions } from "@gemsforge/ui";
+import { StudioCheck, StudioSelect } from "@/components/studio-form";
 import { BRAND_APPLICATION_API, EMAIL_ROLES, MODE_ROLES, SURFACES, brandSurfaceProblem, type BrandApplication, type BrandSurface } from "@/lib/brand-application";
 import { requestJson } from "@/lib/homepage-content";
 import type { BrandKitColor, BrandKitContent } from "@/lib/brand-kit-content";
@@ -18,7 +20,10 @@ interface ApplicationResponse {
   problems: Record<BrandSurface, string | null>;
 }
 
-/** Owner controls for applying a saved kit. Changes take effect together when saved. */
+/**
+ * Owner controls for applying a saved kit. Changes take effect together when saved.
+ * The surface toggles, colour drop-downs and buttons are GemsForge UI library parts (#436).
+ */
 export function BrandApplicationSettings({ onStudioChange }: { onStudioChange: (enabled: boolean) => void }) {
   const [data, setData] = useState<ApplicationResponse | null>(null);
   const [draft, setDraft] = useState<BrandApplication | null>(null);
@@ -60,29 +65,29 @@ export function BrandApplicationSettings({ onStudioChange }: { onStudioChange: (
       {data && draft ? <>
         <p>Kit saved {data.savedAt ? <time dateTime={data.savedAt}>{new Date(data.savedAt).toLocaleString()}</time> : "never"}.</p>
         {SURFACES.map((surface) => <div key={surface}>
-          <label><input type="checkbox" checked={draft.enabled[surface]} disabled={busy}
-            onChange={(event) => { const checked = event.target.checked; setDraft({ ...draft, enabled: { ...draft.enabled, [surface]: checked } }); setMessage(""); }} /> {LABELS[surface]}</label>
+          <StudioCheck checked={draft.enabled[surface]} disabled={busy}
+            onChange={(checked) => { setDraft({ ...draft, enabled: { ...draft.enabled, [surface]: checked } }); setMessage(""); }}>{LABELS[surface]}</StudioCheck>
           <p className="home-hint">{problem(surface) && (draft.enabled[surface] ? "Using built-in fallback until fixed. " : "")}{problem(surface) ?? (data.unavailable ? "Storage unavailable." : "Ready.")}</p>
         </div>)}
-        {(["light", "dark", "email"] as const).map((group) => <fieldset key={group} disabled={busy}>
-          <legend>{group === "email" ? "Email colors" : group === "light" ? "Light mode colors" : "Dark mode colors"}</legend>
-          {(group === "email" ? EMAIL_ROLES : MODE_ROLES).map((role) => <label key={role} className="home-field">
-            <span>{role}</span>
-            <select value={(draft[group] as Record<string, string>)[role]} onChange={(event) => change(group, role, event.target.value)}>
-              <option value="">Choose a saved color</option>
-              {data.colors.map((color, index) => <option key={index} value={color.name}>{color.name} · {color.hex}</option>)}
-            </select>
-          </label>)}
-        </fieldset>)}
-        <button type="button" className="studio-button" disabled={busy} onClick={() => void save()}>Save Brand kit settings</button>{" "}
-        <button type="button" className="studio-button studio-button-secondary" disabled={busy} onClick={() => {
-          if (!window.confirm("Reload settings and discard unsaved changes?")) return;
-          setBusy(true);
-          void requestJson<ApplicationResponse>(BRAND_APPLICATION_API, { cache: "no-store" }).then(({ data, error }) => {
-            if (data) { setData(data); setDraft(data.settings); onStudioChange(data.settings.enabled.studio); setMessage("Settings reloaded."); }
-            else setMessage(error ?? "Could not reload settings.");
-          }).finally(() => setBusy(false));
-        }}>Reload settings</button>
+        {(["light", "dark", "email"] as const).map((group) => <FieldGroup key={group} disabled={busy} className="studio-field-group"
+          legend={group === "email" ? "Email colors" : group === "light" ? "Light mode colors" : "Dark mode colors"}>
+          {(group === "email" ? EMAIL_ROLES : MODE_ROLES).map((role) => <StudioSelect key={role} label={role}
+            value={(draft[group] as Record<string, string>)[role]} onChange={(value) => change(group, role, value)}>
+            <option value="">Choose a saved color</option>
+            {data.colors.map((color, index) => <option key={index} value={color.name}>{color.name} · {color.hex}</option>)}
+          </StudioSelect>)}
+        </FieldGroup>)}
+        <FormActions align="start">
+          <Button disabled={busy} onPress={() => void save()}>Save Brand kit settings</Button>
+          <Button variant="outline" disabled={busy} onPress={() => {
+            if (!window.confirm("Reload settings and discard unsaved changes?")) return;
+            setBusy(true);
+            void requestJson<ApplicationResponse>(BRAND_APPLICATION_API, { cache: "no-store" }).then(({ data, error }) => {
+              if (data) { setData(data); setDraft(data.settings); onStudioChange(data.settings.enabled.studio); setMessage("Settings reloaded."); }
+              else setMessage(error ?? "Could not reload settings.");
+            }).finally(() => setBusy(false));
+          }}>Reload settings</Button>
+        </FormActions>
       </> : null}
       <p role="status" className="home-status">{message}</p>
     </section>

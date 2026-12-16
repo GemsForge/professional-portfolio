@@ -1,12 +1,12 @@
 "use client";
 
-import type { InputHTMLAttributes, ReactNode } from "react";
+import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
 import { Field } from "@gemsforge/ui";
 
 /** Props for {@link StudioTextField}. */
 export interface StudioTextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "id" | "value" | "onChange" | "className"> {
-  /** Id of the input. The error summary links to it, and the error text gets `<id>-error`. */
-  id: string;
+  /** Id of the input. The error summary links to it, and the error text gets `<id>-error`. Left out, the library makes one. */
+  id?: string;
   /** Visible label. */
   label: string;
   value: string;
@@ -30,6 +30,33 @@ export function StudioTextField({ id, label, value, onChange, error, hint, type 
   return (
     <Field id={id} label={label} hint={hint} error={error || undefined}>
       {(control) => <input {...input} {...control} className="gf-input" type={type} value={value} onChange={(event) => onChange(event.currentTarget.value)} />}
+    </Field>
+  );
+}
+
+/** Props for {@link StudioSelect}. */
+export interface StudioSelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, "id" | "value" | "onChange" | "className"> {
+  /** Id of the select. Left out, the library makes one. */
+  id?: string;
+  /** Visible label. */
+  label: string;
+  value: string;
+  /** Called with the chosen option's value. */
+  onChange: (value: string) => void;
+  error?: ReactNode;
+  hint?: ReactNode;
+  /** The `<option>` elements. */
+  children: ReactNode;
+}
+
+/**
+ * A Studio drop-down drawn with the GemsForge UI library (#436): the library's `Field` around a native
+ * `<select>` in the `gf-input` style. The library has no select part yet.
+ */
+export function StudioSelect({ id, label, value, onChange, error, hint, children, ...select }: StudioSelectProps) {
+  return (
+    <Field id={id} label={label} hint={hint} error={error || undefined}>
+      {(control) => <select {...select} {...control} className="gf-input" value={value} onChange={(event) => onChange(event.currentTarget.value)}>{children}</select>}
     </Field>
   );
 }
