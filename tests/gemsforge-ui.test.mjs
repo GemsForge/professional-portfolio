@@ -105,7 +105,7 @@ test("the Brand kit editor's fields and buttons render through GemsForge UI part
   assert.match(rules, /import \{ Button \} from "@gemsforge\/ui";/);
   // Named exceptions: the top bar's History and Save (#432), the History dialog's Close and Restore (#432),
   // and the native colour picker beside each hex field.
-  assert.equal((kit.match(/<button\b/g) ?? []).length, 4, "only the top bar and History dialog keep hand-built buttons");
+  assert.doesNotMatch(kit, /<button\b/, "the top bar and History dialog buttons moved to the library Button in #448");
   assert.deepEqual(kit.match(/<input\b[^>]*type="[a-z]+"/g)?.map((tag) => tag.match(/type="([a-z]+)"/)[1]), ["color", "text"], "the colour picker and its hex box");
   assert.doesNotMatch(kit, /<(select|textarea|fieldset)\b|className="home-field/);
   assert.doesNotMatch(rules, /<button\b|className="home-(field|remove|hint)"/);
@@ -119,8 +119,8 @@ test("the release dialog, Content promotion, appearance choice and Messenger act
   assert.doesNotMatch(release, /<(input|button|fieldset)\b/, "the release dialog has no hand-built control");
   assert.match(release, /<StudioCheck id=\{id\}.*aria-describedby=\{`\$\{id\}-detail`\}/, "each repository's detail still describes its checkbox");
   assert.match(promotion, /<StudioFileField id="promo-file" label="Content package \(\.json\)"/);
-  // Named exception: Content promotion's top bar button (#432).
-  assert.equal((promotion.match(/<button\b/g) ?? []).length, 1);
+  // The top bar button moved to the library Button in #448.
+  assert.doesNotMatch(promotion, /<button\b/);
   assert.match(settings, /<FieldGroup legend="Appearance on this device" className="settings-radios">/);
   assert.doesNotMatch(settings, /name="appearance" value=\{value\} checked=\{appearance === value\} onChange=\{\(\) => applyAppearance\(value\)\} \/>/, "the appearance radios are StudioRadio");
   // Messenger's submit, link and load buttons are library Buttons; its compact fields and own widgets are named exceptions.
@@ -128,4 +128,24 @@ test("the release dialog, Content promotion, appearance choice and Messenger act
   assert.match(messenger, /<Button type="submit" disabled=\{busy \|\| !body\.trim\(\)/);
   assert.doesNotMatch(css, /\.dash-release[^{]*\.studio-button|\.msgr-actions \.studio-button/);
   for (const source of [release, promotion, settings, messenger]) assert.doesNotMatch(source, /@gemsforge\/ui\/forms/);
+});
+
+test("the Studio top bar, History dialogs and home actions use the GemsForge UI Button (#448)", async () => {
+  const [booking, kit, promotion, dashboard, next, workspace, inventory, css] = await Promise.all(["components/booking-editor.tsx", "components/brand-kit.tsx",
+    "components/content-promotion.tsx", "components/owner-dashboard.tsx", "components/studio-next-actions.tsx", "components/studio-workspace.tsx",
+    "components/component-inventory.tsx", "app/admin/studio.css"].map((file) => readFile(file, "utf8")));
+  // Top bar actions keep the light-on-forest skin (.ws-bar-button) on top of the library Button.
+  for (const source of [booking, kit, promotion, dashboard]) {
+    assert.doesNotMatch(source, /<(button|a) [^>]*className="ws-bar-button/, "no hand-built top bar control is left");
+    assert.match(source, /<Button [^>]*className="ws-bar-button/);
+  }
+  assert.match(booking, /<Button type="submit" form=\{FORM_ID\} className="ws-bar-button" disabled=\{busy\}>Save draft<\/Button>/);
+  assert.match(kit, /<Button type="submit" form=\{FORM_ID\} className="ws-bar-button ws-bar-primary"/);
+  // History dialogs, the waiting-work action and the component inventory have no hand-built button.
+  for (const source of [booking, next, inventory]) assert.doesNotMatch(source, /<button\b|className="(studio-button|home-remove)/);
+  assert.doesNotMatch(kit, /className="(studio-button|home-remove)/);
+  // The server-rendered tool card keeps its native link and takes the library's classes.
+  assert.match(workspace, /"gf-btn gf-btn--outline"/);
+  assert.doesNotMatch(workspace, /studio-button/);
+  assert.match(css, /\.ws-bar-button\{min-height:44px/);
 });

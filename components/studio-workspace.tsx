@@ -131,7 +131,7 @@ function StudioToolCard({ tool }: { tool: StudioTool }) {
       <h3 id={headingId}>{tool.label}</h3>
       <p>{tool.description}</p>
       {!planned && isStatTool(tool.id) ? <StudioToolStats toolId={tool.id} /> : null}
-      <a className={planned ? "studio-card-link" : "studio-button studio-button-secondary"} href={tool.href}>
+      <a className={planned ? "studio-card-link" : "gf-btn gf-btn--outline"} href={tool.href}>
         {planned ? null : <StudioIcon name={tool.icon} />}
         <span>{planned ? `See the ${tool.label} plan` : (tool.actionLabel ?? `Open ${tool.label}`)}</span>
         {planned ? <StudioIcon name="arrow" /> : null}
