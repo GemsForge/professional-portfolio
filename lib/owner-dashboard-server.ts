@@ -17,7 +17,9 @@
  *
  * Signed out answers 401 and a signed-in non-owner 403, with no data.
  * - `POST /api/owner-dashboard/refresh` (#211): owner-only, same-origin; runs one
- *   source group now instead of waiting for the cron.
+ *   source group now instead of waiting for the cron. At most one on-demand run
+ *   every two minutes (#439), so clicks can't stack heavy runs on the Workers
+ *   Free CPU limit.
  * - `POST /api/owner-dashboard/devices` (#300): the Mac's device sync report,
  *   authenticated by the owner's `DEVICE_SYNC_TOKEN` bearer token instead of a
  *   browser sign-in (see `owner-dashboard-devices.ts`). The GET above returns
@@ -30,9 +32,10 @@ import { MESSENGER_URL, OWNER_DASHBOARD_API, validateSnapshot, type LeadsValue, 
 import { STATUS_LABELS } from "./inquiry-content.ts";
 import { openConversations } from "./messenger-server.ts";
 import { isOwner } from "./media-server.ts";
+import { integrationRegisterRequest } from "./integration-register-server.ts";
 import { SNAPSHOT_KEY } from "./owner-dashboard-keys.ts";
 import { DEVICE_SYNC_API, deviceIngestRequest, loadDevices, type DeviceEnv } from "./owner-dashboard-devices.ts";
-import { REFRESH_GROUPS, refreshGroup, type RefreshEnv } from "./owner-dashboard-refresh.ts";
+import { REFRESH_GROUPS, groupForTime, refreshGroup, type RefreshEnv } from "./owner-dashboard-refresh.ts";
 import { releaseRequest, trackedRepos, type ReleaseEnv } from "./owner-dashboard-release.ts";
 
 export { SNAPSHOT_KEY };
@@ -66,16 +69,46 @@ export const OWNER_DASHBOARD_RELEASE_API = `${OWNER_DASHBOARD_API}/release`;
 export const OWNER_DASHBOARD_REFRESH_API = `${OWNER_DASHBOARD_API}/refresh`;
 
 /**
- * `POST /api/owner-dashboard/refresh` with `{ "group": "notion" | "github" | "cloudflare" | "progress" }`.
- * Owner-only and same-origin; answers the run summary (request count and
- * per-section errors), never the data itself.
+ * Empty R2 marker for the last on-demand refresh (#439). Its `customMetadata.at`
+ * is read with `head()`, so the check parses no JSON and costs almost no CPU.
+ * Only the on-demand route reads or writes it; the cron never does.
  */
-async function refreshRequest(request: Request, url: URL, env: OwnerDashboardEnv): Promise<Response> {
+export const MANUAL_REFRESH_KEY = "owner/dashboard/manual-refresh";
+/**
+ * Gap between on-demand refreshes (#439). On 16 Dec 2026 one Refresh now click
+ * ran all five groups back to back (200 to 650 ms CPU each); with the cron
+ * beside it, Cloudflare then held every request to the Workers Free 10 ms CPU
+ * limit and the dashboard showed Error 1102. One run per two minutes keeps an
+ * on-demand burst no bigger than a cron tick.
+ */
+export const MANUAL_REFRESH_COOLDOWN_MS = 120_000;
+
+/**
+ * `POST /api/owner-dashboard/refresh` with `{ "group": "notion" | "github" | "cloudflare" | "progress" | "workspace" | "next" }`.
+ * `next` (#439) is the group the cron runs next, which is the one refreshed
+ * longest ago. Owner-only and same-origin; answers the run summary (request
+ * count and per-section errors), never the data itself. Within two minutes of
+ * the last on-demand run it answers 429 with `error` and `retryAfter`
+ * (seconds) and runs nothing.
+ */
+async function refreshRequest(request: Request, url: URL, env: OwnerDashboardEnv, now: Date): Promise<Response> {
   if (request.method !== "POST") return json({ error: "Start a refresh with POST." }, 405);
   if (request.headers.get("Origin") !== url.origin) return json({ error: "Please start the refresh from this website." }, 403);
   const body = await request.json().catch(() => null) as { group?: unknown } | null;
-  const group = REFRESH_GROUPS.find((name) => name === body?.group);
-  if (!group) return json({ error: `Choose a group: ${REFRESH_GROUPS.join(", ")}.` }, 400);
+  const group = body?.group === "next" ? groupForTime(now.getTime() + 300_000) : REFRESH_GROUPS.find((name) => name === body?.group);
+  if (!group) return json({ error: `Choose a group: ${REFRESH_GROUPS.join(", ")}, or next.` }, 400);
+  if (env.BUCKET) {
+    const last = Date.parse((await env.BUCKET.head(MANUAL_REFRESH_KEY))?.customMetadata?.at ?? "");
+    const wait = Number.isNaN(last) ? 0 : last + MANUAL_REFRESH_COOLDOWN_MS - now.getTime();
+    if (wait > 0) {
+      const retryAfter = Math.ceil(wait / 1000);
+      return Response.json(
+        { error: `A refresh ran less than two minutes ago. Try again in ${retryAfter} seconds.`, retryAfter },
+        { status: 429, headers: { ...PRIVATE_HEADERS, "Retry-After": String(retryAfter) } },
+      );
+    }
+    await env.BUCKET.put(MANUAL_REFRESH_KEY, "", { customMetadata: { at: now.toISOString() } });
+  }
   return json(await refreshGroup(group, env));
 }
 
@@ -87,7 +120,9 @@ export async function ownerDashboardRequest(request: Request, env: OwnerDashboar
     return json({ error: "Only the portfolio owner can view the dashboard." }, request.headers.get("oai-authenticated-user-id") ? 403 : 401);
   }
   const url = new URL(request.url);
-  if (url.pathname === OWNER_DASHBOARD_REFRESH_API) return refreshRequest(request, url, env);
+  // The register shares the dashboard owner gate and keeps its own R2 object.
+  if (url.pathname === `${OWNER_DASHBOARD_API}/integrations`) return integrationRegisterRequest(request, env.BUCKET);
+  if (url.pathname === OWNER_DASHBOARD_REFRESH_API) return refreshRequest(request, url, env, now);
   if (url.pathname === OWNER_DASHBOARD_RELEASE_API || url.pathname === `${OWNER_DASHBOARD_RELEASE_API}/run`) {
     const saved = env.BUCKET ? await env.BUCKET.get(SNAPSHOT_KEY) : null;
     const raw = saved ? await saved.json<unknown>().catch(() => null) : null;

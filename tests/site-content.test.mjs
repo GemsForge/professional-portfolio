@@ -732,3 +732,19 @@ test('highlight circles are editable: label, link, story, cover, and theme colou
   const { circles: _omitted, ...older } = structuredClone(DEFAULT_HOMEPAGE_CONTENT);
   assert.deepEqual(validateHomepageContent(older, { stored: true }).content.circles, DEFAULT_HOMEPAGE_CONTENT.circles);
 });
+
+test('unpublishing homepage overrides keeps draft and history and allows republishing', async () => {
+  const env = { BUCKET: new Bucket() };
+  const content = { ...DEFAULT_HOMEPAGE_CONTENT, role: 'Synthetic role' };
+  const saved = await (await call(env, API, { method: 'PUT', body: { content, baseSavedAt: null } })).json();
+  assert.equal(saved.draft.updatedBy, owner['oai-authenticated-user-id']);
+  const live = await (await call(env, API + '/publish', { method: 'POST', body: { savedAt: saved.draft.savedAt } })).json();
+  assert.equal(live.published.updatedBy, owner['oai-authenticated-user-id']);
+  assert.equal((await call(env, API + '/unpublish', { method: 'POST', body: { versionId: 'stale' } })).status, 409);
+  assert.equal((await call(env, API + '/unpublish', { method: 'POST', body: { versionId: live.published.versionId } })).status, 200);
+  const state = await (await call(env, API)).json();
+  assert.equal(state.published, null);
+  assert.equal(state.versions.length, 1);
+  assert.equal(await publishedHomepage(env, context.homeHtml), context.homeHtml);
+  assert.ok((await (await call(env, API + '/publish', { method: 'POST', body: { savedAt: saved.draft.savedAt } })).json()).published);
+});

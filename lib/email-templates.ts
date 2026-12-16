@@ -43,6 +43,11 @@ export const EMAIL_COLORS = {
   divider: paletteHex("Forest green"),
 } as const;
 
+/** Resolves the email palette while preserving the built-in correspondence colors by default. */
+export function emailColors(palette?: Partial<Record<keyof typeof EMAIL_COLORS, string>>) {
+  return { ...EMAIL_COLORS, ...palette };
+}
+
 /** Where the first template came from, shown on the page so the owner can trace it. */
 export const WHAT_I_NEED_SOURCE = {
   name: "What I need from you",
@@ -223,13 +228,13 @@ const shown = (value: string, hint: string) => escapeHtml(value.trim() || `[${hi
 const plainShown = (value: string, hint: string) => value.trim() || `[${hint}]`;
 
 const SECURITY_NOTE = "For your security, please don’t email passwords, Social Security numbers, or sensitive client documents. If I need account access, I’ll ask you to invite me through that service.";
-const SECTION_LABEL = `margin:0 0 6px;font:700 10px Verdana,Geneva,sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:${EMAIL_COLORS.accent}`;
+const sectionLabel = (colors: ReturnType<typeof emailColors>) => `margin:0 0 6px;font:700 10px Verdana,Geneva,sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:${colors.accent}`;
 
 /** Checklist rows as Gmail-safe table rows with an empty checkbox glyph. */
-function checklistHtml(value: string) {
+function checklistHtml(value: string, colors: ReturnType<typeof emailColors>) {
   return lines(value).map((line) => {
     const { label, detail } = checklistRow(line);
-    return `<tr><td width="22" valign="top" style="padding:0 5px 7px 0;color:${EMAIL_COLORS.accent};font-size:16px;line-height:1.3">☐</td><td style="padding:0 0 7px"><strong>${escapeHtml(label)}</strong>${detail ? ` — ${escapeHtml(detail)}` : ""}</td></tr>`;
+    return `<tr><td width="22" valign="top" style="padding:0 5px 7px 0;color:${colors.accent};font-size:16px;line-height:1.3">☐</td><td style="padding:0 0 7px"><strong>${escapeHtml(label)}</strong>${detail ? ` — ${escapeHtml(detail)}` : ""}</td></tr>`;
   }).join("");
 }
 
@@ -238,14 +243,16 @@ function checklistHtml(value: string) {
  * header with the subject as its only headline, white card, and body text.
  * The folder button appears only with a valid https link. No signature.
  */
-export function renderEmailHtml(fields: EmailFields): string {
+export function renderEmailHtml(fields: EmailFields, palette?: Partial<Record<keyof typeof EMAIL_COLORS, string>>): string {
+  const colors = emailColors(palette);
+  const SECTION_LABEL = sectionLabel(colors);
   const folderUrl = fields.includeFolder ? safeHttpsUrl(fields.folderUrl) : null;
-  const table = (rows: string) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font:13px/1.5 Verdana,Geneva,sans-serif;color:${EMAIL_COLORS.text}">${rows}</table>`;
-  const needed = checklistHtml(fields.needed);
-  const review = checklistHtml(fields.review);
+  const table = (rows: string) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font:13px/1.5 Verdana,Geneva,sans-serif;color:${colors.text}">${rows}</table>`;
+  const needed = checklistHtml(fields.needed, colors);
+  const review = checklistHtml(fields.review, colors);
   const tasks = lines(fields.nextTasks).map((task) => `<li style="margin:0 0 4px">${escapeHtml(task)}</li>`).join("");
   const folderButton = folderUrl
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 12px"><tr><td bgcolor="${EMAIL_COLORS.accent}" style="background:${EMAIL_COLORS.accent};border-radius:3px"><a href="${escapeHtml(folderUrl)}" style="display:inline-block;padding:11px 18px;border:1px solid ${EMAIL_COLORS.accent};border-radius:3px;font:700 11px Verdana,Geneva,sans-serif;letter-spacing:.5px;text-transform:uppercase;color:${EMAIL_COLORS.onDark};text-decoration:none">Review your project folder&nbsp; →</a></td></tr></table>`
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 12px"><tr><td bgcolor="${colors.accent}" style="background:${colors.accent};border-radius:3px"><a href="${escapeHtml(folderUrl)}" style="display:inline-block;padding:11px 18px;border:1px solid ${colors.accent};border-radius:3px;font:700 11px Verdana,Geneva,sans-serif;letter-spacing:.5px;text-transform:uppercase;color:${colors.onDark};text-decoration:none">Review your project folder&nbsp; →</a></td></tr></table>`
     : "";
   const folder = fields.includeFolder
     ? `${folderButton}<p style="margin:0 0 12px">The folder includes ${shown(fields.files, "FILES")}. Please leave existing files in place and upload new materials to ${shown(fields.uploadFolder, "FOLDER")}.</p>`
@@ -262,7 +269,7 @@ export function renderEmailHtml(fields: EmailFields): string {
     `<p style="margin:0">Thanks,</p>`,
   ].join("");
   const subject = shown(fields.subject, "SUBJECT");
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${subject}</title></head><body style="margin:0;padding:0;background:${EMAIL_COLORS.canvas}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${EMAIL_COLORS.canvas}" style="width:100%;background:${EMAIL_COLORS.canvas}"><tr><td align="center" style="padding:18px 10px;font:13px/1.55 Verdana,Geneva,sans-serif;color:${EMAIL_COLORS.text}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:720px;background:${EMAIL_COLORS.surface}"><tr><td bgcolor="${EMAIL_COLORS.header}" style="background:${EMAIL_COLORS.header};padding:18px 22px 20px"><p style="margin:0 0 8px;font:700 10px Verdana,Geneva,sans-serif;letter-spacing:1.8px;text-transform:uppercase;color:${EMAIL_COLORS.eyebrow}">GemsForge · Client correspondence</p><h1 style="margin:0;font:400 26px/1.25 Georgia,serif;color:${EMAIL_COLORS.onDark}">${subject}</h1></td></tr><tr><td aria-hidden="true" bgcolor="${EMAIL_COLORS.surface}" style="background:${EMAIL_COLORS.surface};padding:4px 18px 5px;font:8px/10px Verdana,Geneva,sans-serif;letter-spacing:5px;color:${EMAIL_COLORS.divider};white-space:nowrap;overflow:hidden">● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ●</td></tr><tr><td style="padding:18px 22px 22px;font:13px/1.55 Verdana,Geneva,sans-serif;color:${EMAIL_COLORS.text}">${body}</td></tr></table></td></tr></table></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${subject}</title></head><body style="margin:0;padding:0;background:${colors.canvas}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${colors.canvas}" style="width:100%;background:${colors.canvas}"><tr><td align="center" style="padding:18px 10px;font:13px/1.55 Verdana,Geneva,sans-serif;color:${colors.text}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:720px;background:${colors.surface}"><tr><td bgcolor="${colors.header}" style="background:${colors.header};padding:18px 22px 20px"><p style="margin:0 0 8px;font:700 10px Verdana,Geneva,sans-serif;letter-spacing:1.8px;text-transform:uppercase;color:${colors.eyebrow}">GemsForge · Client correspondence</p><h1 style="margin:0;font:400 26px/1.25 Georgia,serif;color:${colors.onDark}">${subject}</h1></td></tr><tr><td aria-hidden="true" bgcolor="${colors.surface}" style="background:${colors.surface};padding:4px 18px 5px;font:8px/10px Verdana,Geneva,sans-serif;letter-spacing:5px;color:${colors.divider};white-space:nowrap;overflow:hidden">● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ● ●</td></tr><tr><td style="padding:18px 22px 22px;font:13px/1.55 Verdana,Geneva,sans-serif;color:${colors.text}">${body}</td></tr></table></td></tr></table></body></html>`;
 }
 
 /** The same message as plain text, with the subject on the first line and ☐ checklist rows. */

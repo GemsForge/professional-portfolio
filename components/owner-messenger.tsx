@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Button } from "@gemsforge/ui";
+import { StudioCheck } from "@/components/studio-form";
 import { EmptyState, Loading } from "@/components/ui-states";
 import { INQUIRY_STATUSES, LIMITS, OWNER_INQUIRY_API, REPLY_FROM, STATUS_LABELS, gmailComposeUrl, type InquiryStatus } from "@/lib/inquiry-content";
 import {
@@ -375,12 +377,12 @@ export function OwnerMessenger() {
               <textarea rows={5} aria-label={`Your reply to ${thread.conversation.name}`} value={body} placeholder={`Write your reply to ${who}…`} onChange={(event) => setBody(event.currentTarget.value)} />
               <div className="msgr-actions">
                 <span className="home-hint">Sends from {REPLY_FROM} in your Gmail Reply design, so it’s in Sent mail too.</span>
-                <a className="studio-button studio-button-secondary" href={gmailComposeUrl({ to: thread.conversation.email, subject: subject || replySubject(latest.topic), body })} target="_blank" rel="noopener noreferrer" onClick={() => replyOpened("plain")}>
+                <Button variant="outline" href={gmailComposeUrl({ to: thread.conversation.email, subject: subject || replySubject(latest.topic), body })} target="_blank" rel="noopener noreferrer" onPress={() => replyOpened("plain")}>
                   <Icon name="mail" /> Open in Gmail<span className="visually-hidden"> (opens a new tab)</span>
-                </a>
-                <button type="submit" className="studio-button" disabled={busy || !body.trim() || body.trim() === `Hi ${who},`}>
+                </Button>
+                <Button type="submit" disabled={busy || !body.trim() || body.trim() === `Hi ${who},`}>
                   <Icon name="send" /> Send
-                </button>
+                </Button>
               </div>
             </form>
           ) : null}
@@ -391,9 +393,9 @@ export function OwnerMessenger() {
               <p className="msgr-to"><span>Template</span> <b>What I need from you</b></p>
               <div className="msgr-actions">
                 <span className="home-hint">Opens Templates with {who}’s name and project filled in. Save it as a Gmail draft there.</span>
-                <a className="studio-button" href={templateReplyUrl({ email: thread.conversation.email, name: thread.conversation.name, topic: latest.topic })} onClick={() => replyOpened("template")}>
+                <Button href={templateReplyUrl({ email: thread.conversation.email, name: thread.conversation.name, topic: latest.topic })} onPress={() => replyOpened("template")}>
                   <Icon name="doc" /> Open in Templates
-                </a>
+                </Button>
               </div>
             </div>
           ) : null}
@@ -403,7 +405,7 @@ export function OwnerMessenger() {
               <textarea rows={3} aria-label="Private note" maxLength={LIMITS.note} value={note} placeholder={`Only you can see this. e.g. Called ${who}, sending the contract Friday`} onChange={(event) => setNote(event.currentTarget.value)} />
               <div className="msgr-actions">
                 <span className="home-hint"><Icon name="lock" /> Not sent to {who}.</span>
-                <button type="submit" className="studio-button studio-button-secondary" disabled={busy || !note.trim()}>Save note</button>
+                <Button type="submit" variant="outline" disabled={busy || !note.trim()}>Save note</Button>
               </div>
             </form>
           ) : null}
@@ -413,7 +415,7 @@ export function OwnerMessenger() {
               <label className="msgr-subj"><span>Next</span><input maxLength={LIMITS.nextAction} value={nextAction} placeholder="e.g. Send the design review link" onChange={(event) => setNextAction(event.currentTarget.value)} /></label>
               <div className="msgr-actions">
                 <span className="home-hint">Shown on the card so you know what’s next.</span>
-                <button type="submit" className="studio-button studio-button-secondary" disabled={busy}>Save next action</button>
+                <Button type="submit" variant="outline" disabled={busy}>Save next action</Button>
               </div>
             </form>
           ) : null}
@@ -447,10 +449,11 @@ export function OwnerMessenger() {
       {/* What each status means, read with its view button (STATUS_HINTS). */}
       <div hidden>{INQUIRY_STATUSES.map((status) => <span key={status} id={`msgr-hint-${status}`}>{STATUS_HINTS[status]}</span>)}</div>
       {autoAck !== null ? (
-        <label className="msgr-auto">
-          <input type="checkbox" checked={autoAck} onChange={(event) => void toggleAutoAck(event.currentTarget.checked)} />
-          <span>Automatic replies: confirm Contact-form messages right away, and send “Message received” to emails left unopened for 10 minutes</span>
-        </label>
+        <div className="msgr-auto">
+          <StudioCheck checked={autoAck} onChange={(on) => void toggleAutoAck(on)}>
+            <span>Automatic replies: confirm Contact-form messages right away, and send “Message received” to emails left unopened for 10 minutes</span>
+          </StudioCheck>
+        </div>
       ) : null}
       <p className="home-status" role="status" aria-live="polite">{message}</p>
 
@@ -489,8 +492,8 @@ export function OwnerMessenger() {
         </ul>
       ) : busy ? <Loading label="Loading conversations…" /> : <EmptyState message="No conversations match." hint="Try another view or clear the search." />}
       {nextCursor ? (
-        <button type="button" className="studio-button studio-button-secondary msgr-more" disabled={busy}
-          onClick={() => { setBusy(true); void load(view, channel, query, nextCursor); }}>Load older conversations</button>
+        <Button variant="outline" className="msgr-more" disabled={busy}
+          onPress={() => { setBusy(true); void load(view, channel, query, nextCursor); }}>Load older conversations</Button>
       ) : null}
     </div>
   );

@@ -1,9 +1,11 @@
+import { composeProjects, composeActivity } from "../lib/owner-dashboard-refresh.ts";
+import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY } from '../lib/owner-dashboard-keys.ts';
 import { cronAccounts, groupForTime, refreshGroup, REFRESH_CRON } from '../lib/owner-dashboard-refresh.ts';
 import { Budget, validateConfig, githubToken, loadCronUsage, CRON_MAX_AGE_MS, CRON_UNAVAILABLE, WORKERS_FREE_CRON_LIMIT } from '../lib/owner-dashboard-sources.ts';
-import { ownerDashboardRequest, OWNER_DASHBOARD_REFRESH_API } from '../lib/owner-dashboard-server.ts';
+import { MANUAL_REFRESH_KEY, ownerDashboardRequest, OWNER_DASHBOARD_REFRESH_API } from '../lib/owner-dashboard-server.ts';
 import { cronsFor, dashboardRefreshVarsFor, DASHBOARD_REFRESH_CRON } from '../scripts/deploy-target.mjs';
 import { GOOGLE_SCOPES, allDayStart, configFromTabs, findGmailLabel, labelKey, plainLabel, tabRows } from '../lib/owner-dashboard-google.ts';
 import { SCOPES as CONSENT_SCOPES } from '../scripts/google-consent.mjs';
@@ -429,6 +431,32 @@ test('the on-demand refresh is owner-only, same-origin, and returns a summary, n
     const body = await response.json();
     assert.deepEqual(Object.keys(body).sort(), ['errors', 'group', 'requests']);
   } finally { globalThis.fetch = original; }
+});
+
+test('#439 one on-demand refresh per two minutes, the next group by default, and the cron never touches the marker', async () => {
+  const env = envWith();
+  const at = (iso) => new Date(iso);
+  const call = (now, body = { group: 'next' }) => ownerDashboardRequest(new Request(site + OWNER_DASHBOARD_REFRESH_API, { method: 'POST', headers: { 'Content-Type': 'application/json', ...owner, Origin: site }, body: JSON.stringify(body) }), env, now);
+  const original = globalThis.fetch;
+  globalThis.fetch = upstream().fetcher;
+  try {
+    // 15:00Z is a cloudflare slot, so `next` is the progress group (the one the cron runs next, refreshed longest ago).
+    const first = await call(at('2026-12-07T15:00:00Z'));
+    assert.equal(first.status, 200);
+    assert.equal((await first.json()).group, 'progress');
+    assert.equal(env.BUCKET.objects.get(MANUAL_REFRESH_KEY).meta.at, '2026-12-07T15:00:00.000Z');
+    const again = await call(at('2026-12-07T15:01:30Z'), { group: 'notion' });
+    assert.equal(again.status, 429, 'a second click within two minutes runs nothing');
+    assert.equal(again.headers.get('Retry-After'), '30');
+    assert.equal(again.headers.get('Cache-Control'), 'private, no-store');
+    assert.deepEqual(await again.json(), { error: 'A refresh ran less than two minutes ago. Try again in 30 seconds.', retryAfter: 30 });
+    assert.equal((await call(at('2026-12-07T15:02:00Z'))).status, 200, 'allowed again after two minutes');
+  } finally { globalThis.fetch = original; }
+  const worker = await readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(worker, /MANUAL_REFRESH_KEY|manual-refresh/, 'the cron path never reads or writes the cooldown marker');
+  const page = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  assert.match(page, /body: JSON\.stringify\(\{ group: "next" \}\)/, 'Refresh now sends one request for the next group');
+  assert.doesNotMatch(page, /for \(const group of REFRESH_GROUPS\)/, 'Refresh now no longer loops over every group');
 });
 
 /* ---------- Google access and the configuration Sheet (#212, slice A) ---------- */
@@ -1109,4 +1137,61 @@ test('#345: a title band above a tab\'s column names is skipped; tabs without on
   assert.deepEqual(tabRows([['Settings'], ['Key and Value rows go below.']]), []);
   // A blank value in a data row still reads (the header is found by its own row, not by its data).
   assert.deepEqual(tabRows([['Dashboard settings'], ['Key', 'Value'], ['TimeLogSheetId', '']]), [{ Key: 'TimeLogSheetId', Value: '' }]);
+});
+
+test("#396 does not report missing Cloudflare analytics as zero usage", async () => {
+  const { loadCloudflare, Budget } = await import("../lib/owner-dashboard-sources.ts");
+  const one = { ...config, projects: [config.projects[0]] };
+  for (const accounts of [[], [{ workersInvocationsAdaptive: [] }], [{ workersInvocationsAdaptive: [{ sum: { errors: 0 } }] }]]) {
+    const fetcher = async (url) => {
+      if (url.endsWith("/graphql")) return Response.json({ data: { viewer: { accounts } } });
+      return Response.json({ result: { deployments: [] } });
+    };
+    await assert.rejects(loadCloudflare(fetcher, new Budget(), { CLOUDFLARE_TOKEN: "synthetic" }, one, NOW), /No Cloudflare account could be read/);
+  }
+});
+
+test("#233 sums distinct mapped repositories and names partial failures and merged activity", () => {
+  const multi = { ...config, projects: [
+    config.projects[0],
+    { ...config.projects[0], GitHubRepo: "example-org/second" },
+    { ...config.projects[0], GitHubRepo: "EXAMPLE-ORG/SECOND" },
+    { ...config.projects[0], GitHubRepo: "example-org/unreadable" },
+    config.projects[1],
+  ] };
+  const projects = [{ id: notionProjects[0].id, name: "Lantern Booking App", status: "In progress", url: "https://example.test/project", editedAt: "" }];
+  const github = {
+    counts: { "example-org/lantern": { Todo: 2, Done: 3 }, "example-org/second": { Todo: 4, Done: 5 } },
+    open: { "example-org/lantern": 2, "example-org/second": 1 },
+    unreadable: { "example-org/unreadable": "Denied" }, error: null,
+    merges: [{ at: "2026-12-05T15:02:11Z", title: "Second change", url: "https://example.test/pull/1", repo: "example-org/second" }],
+    partialRepos: [],
+  };
+  const view = composeProjects(multi, projects, github).projects[0];
+  assert.deepEqual(view.stages, { Todo: 6, Done: 8 });
+  assert.equal(view.openPulls, 3);
+  assert.equal(view.partialOpenPulls, true);
+  assert.equal(view.cappedOpenPulls, false);
+  assert.deepEqual(view.repositories.map(r => r.repository), ["example-org/lantern", "example-org/second", "example-org/unreadable"]);
+  assert.match(view.deliveryStatus, /example-org\/unreadable: GitHub repo not readable/);
+  const activity = composeActivity(multi, { notion: { projects, completed: [] }, github }, {}, NOW);
+  assert.equal(activity.items.find(item => item.title === "Second change").project, "Lantern Booking App");
+});
+
+test("#233 preserves stale counts with the affected repository named", () => {
+  const multi = { ...config, projects: [config.projects[0], { ...config.projects[0], GitHubRepo: "example-org/second" }] };
+  const projects = [{ id: notionProjects[0].id, name: "Lantern", status: "In progress" }];
+  const view = composeProjects(multi, projects, {
+    counts: { "example-org/lantern": { Todo: 2 }, "example-org/second": { Todo: 3 } },
+    staleRepos: ["example-org/second"], unreadable: { "example-org/second": "Denied" }, open: {}, error: null,
+  }).projects[0];
+  assert.deepEqual(view.stages, { Todo: 5 });
+  assert.match(view.deliveryStatus, /example-org\/second: GitHub progress is out of date/);
+});
+
+test("#233 marks capped pull request counts as a lower bound", () => {
+  const view = composeProjects(config, [{ id: notionProjects[0].id, name: "Lantern", status: "In progress" }], {
+    counts: {}, unreadable: {}, open: { "example-org/lantern": 100 }, error: null,
+  }).projects[0];
+  assert.equal(view.cappedOpenPulls, true);
 });

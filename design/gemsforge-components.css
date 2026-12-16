@@ -1,0 +1,1251 @@
+/* Generated from @gemsforge/tokens components.css without its gf.base layer. Do not edit: run node scripts/sync-gemsforge-ui.mjs. */
+/*
+ * GemsForge UI components. Framework-free CSS: plain HTML, React or server-rendered pages use the
+ * same classes. Load after a tokens file (dist/tokens.css or dist/themes/<name>.css).
+ *
+ * Rules for this file:
+ *   - Colours, sizes, radii, shadows and timings come from tokens (var(--…)). No raw hex values.
+ *   - Everything sits in cascade layers, so a product's own unlayered CSS wins without !important.
+ *   - Every control has a visible focus ring and a 44px minimum target.
+ * Guide: docs/components.md. Catalog: catalog/index.html.
+ */
+@layer gf.base, gf.components, gf.utilities;
+
+/* ---------- Base: element defaults ---------- */
+
+/* ---------- Components ---------- */
+@layer gf.components {
+  /* Skip link: first focusable element on every page */
+  .gf-skip {
+    position: absolute;
+    left: var(--space-3);
+    top: -100px;
+    z-index: 100;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--r-ctl);
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: var(--fw-strong);
+  }
+  .gf-skip:focus {
+    top: var(--space-3);
+  }
+
+  /* Text styles */
+  .gf-kicker {
+    margin: 0 0 var(--space-3);
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-title);
+    letter-spacing: var(--tracking-kicker);
+    text-transform: uppercase;
+    color: var(--accent-text);
+  }
+  .gf-lead {
+    font-size: var(--fs-lead);
+    color: var(--muted);
+    max-width: var(--layout-measure);
+  }
+  .gf-fine {
+    font-size: var(--fs-small);
+    color: var(--muted);
+  }
+  .gf-display {
+    font-family: var(--font-serif);
+  }
+
+  /* Button: primary by default */
+  .gf-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: var(--target-min);
+    padding: 0 var(--space-5);
+    border: 1.5px solid transparent;
+    border-radius: var(--r-ctl);
+    background: var(--accent);
+    color: var(--on-accent);
+    font: inherit;
+    font-size: var(--fs-small);
+    font-weight: var(--fw-strong);
+    letter-spacing: 0.01em;
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+      background var(--dur-base) var(--ease-standard),
+      border-color var(--dur-base) var(--ease-standard),
+      transform var(--dur-base) var(--ease-standard);
+  }
+  .gf-btn:hover {
+    background: var(--accent-hover);
+  }
+  .gf-btn:active,
+  .gf-btn[data-pressed] {
+    transform: translateY(1px);
+  }
+  .gf-btn--secondary {
+    background: var(--surface);
+    color: var(--heading);
+    border-color: var(--control-line);
+  }
+  .gf-btn--secondary:hover {
+    background: var(--surface-2);
+  }
+  .gf-btn--ghost {
+    background: transparent;
+    color: inherit;
+    border-color: currentColor;
+  }
+  .gf-btn--ghost:hover {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  .gf-btn--dark {
+    background: var(--dark);
+    color: var(--on-dark);
+    /* A faint rim keeps the button's edge visible when dark sits on a dark page (dark mode). */
+    border-color: color-mix(in srgb, var(--on-dark) 22%, transparent);
+  }
+  .gf-btn--dark:hover {
+    background: var(--dark-hover);
+  }
+  .gf-btn--lg {
+    min-height: 52px;
+    padding: 0 26px;
+    font-size: 16px;
+  }
+  .gf-btn:disabled,
+  .gf-btn[aria-disabled='true']:not([data-pending]) {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  /* Card */
+  .gf-card {
+    padding: var(--space-6);
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
+    background: var(--surface);
+    box-shadow: var(--sh-1);
+    color: var(--ink);
+  }
+  .gf-card__title {
+    margin: 0 0 var(--space-2);
+    font-size: var(--fs-card-title);
+  }
+  .gf-card__body {
+    margin: 0;
+    font-size: var(--fs-small);
+    color: var(--muted);
+  }
+  .gf-card--interactive {
+    transition:
+      transform var(--dur-base) var(--ease-standard),
+      box-shadow var(--dur-base) var(--ease-standard),
+      border-color var(--dur-base) var(--ease-standard);
+  }
+  .gf-card--interactive:hover {
+    transform: translateY(-3px);
+    border-color: var(--accent);
+    box-shadow: var(--sh-2);
+  }
+
+  /* Inverse area: featured cards, footers, dark bands. Focus switches to the on-dark ring. */
+  .gf-inverse,
+  .gf-card--featured {
+    background: var(--dark);
+    color: var(--on-dark);
+    border-color: transparent;
+  }
+  .gf-inverse :is(h1, h2, h3, h4),
+  .gf-card--featured :is(h1, h2, h3, h4) {
+    color: var(--on-dark);
+  }
+  .gf-inverse :is(p, .gf-fine, .gf-card__body),
+  .gf-card--featured :is(p, .gf-fine, .gf-card__body) {
+    color: var(--on-dark-muted);
+  }
+  /* Form parts on a dark surface (GemsForge/ui#17): legends and labels read like headings there. */
+  .gf-inverse :is(.gf-legend, .gf-label),
+  .gf-card--featured :is(.gf-legend, .gf-label) {
+    color: var(--on-dark);
+  }
+  .gf-inverse a:not(.gf-btn),
+  .gf-card--featured a:not(.gf-btn) {
+    color: var(--on-dark);
+  }
+  .gf-inverse :focus-visible,
+  .gf-card--featured :focus-visible {
+    outline-color: var(--focus-on-dark);
+  }
+
+  /* Badge: short status labels */
+  .gf-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 2px var(--space-2);
+    border-radius: var(--r-pill);
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-title);
+    line-height: 1.5;
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+  }
+  .gf-badge--accent {
+    background: var(--tint);
+    color: var(--accent-text);
+    box-shadow: inset 0 0 0 1px var(--tint-line);
+  }
+  .gf-badge--ok {
+    background: var(--ok-bg);
+    color: var(--ok);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 35%, transparent);
+  }
+  .gf-badge--warn {
+    background: var(--warn-bg);
+    color: var(--warn);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 35%, transparent);
+  }
+  .gf-badge--danger {
+    background: var(--danger-bg);
+    color: var(--danger);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent);
+  }
+  .gf-badge--info {
+    background: var(--info-bg);
+    color: var(--info);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--info) 35%, transparent);
+  }
+
+  /* Form field: label, control, hint, error */
+  .gf-field {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0 0 var(--space-4);
+  }
+  .gf-label {
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-title);
+    color: var(--heading);
+  }
+  .gf-hint {
+    margin: 0;
+    font-size: var(--fs-caption);
+    color: var(--muted);
+  }
+  .gf-error {
+    margin: 0;
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-title);
+    color: var(--danger);
+  }
+  .gf-input {
+    width: 100%;
+    min-height: var(--target-min);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--control-line);
+    border-radius: var(--r-ctl);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: var(--fs-small);
+  }
+  textarea.gf-input {
+    min-height: 112px;
+    resize: vertical;
+  }
+  .gf-input::placeholder {
+    color: var(--muted);
+  }
+  .gf-input:hover {
+    border-color: var(--ink);
+  }
+  .gf-input:focus-visible {
+    outline-offset: 1px;
+  }
+  .gf-input[aria-invalid='true'] {
+    border-color: var(--danger);
+    border-width: 2px;
+  }
+  .gf-input:disabled {
+    background: var(--surface-2);
+    color: var(--muted);
+    cursor: not-allowed;
+  }
+
+  /* Checkbox and radio with a label; the whole row is the target */
+  .gf-check {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: var(--target-min);
+    font-size: var(--fs-small);
+    cursor: pointer;
+  }
+  .gf-check input {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+
+  /* Alert: inline status message. Use role="status" (polite) or role="alert" (errors). */
+  .gf-alert {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--r-ctl);
+    border-left: 4px solid var(--info);
+    background: var(--info-bg);
+    color: var(--info);
+    font-size: var(--fs-small);
+  }
+  .gf-alert > :last-child {
+    margin-bottom: 0;
+  }
+  .gf-alert strong {
+    font-weight: var(--fw-strong);
+  }
+  .gf-alert--ok {
+    border-left-color: var(--ok);
+    background: var(--ok-bg);
+    color: var(--ok);
+  }
+  .gf-alert--warn {
+    border-left-color: var(--warn);
+    background: var(--warn-bg);
+    color: var(--warn);
+  }
+  .gf-alert--danger {
+    border-left-color: var(--danger);
+    background: var(--danger-bg);
+    color: var(--danger);
+  }
+
+  /* Form kit (GemsForge/ui#9): fieldset and legend, the button row, the error summary and search */
+  .gf-fieldset {
+    min-width: 0;
+    margin: 0 0 var(--space-4);
+    padding: 0;
+    border: 0;
+  }
+  .gf-legend {
+    margin-bottom: var(--space-2);
+    padding: 0;
+    font-size: var(--fs-small);
+    font-weight: var(--fw-title);
+    color: var(--heading);
+  }
+  .gf-fieldset > .gf-hint {
+    margin-bottom: var(--space-2);
+  }
+  .gf-form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-3);
+    margin-top: var(--space-2);
+  }
+  .gf-form-actions--start {
+    justify-content: flex-start;
+  }
+  .gf-error-summary {
+    margin-bottom: var(--space-4);
+  }
+  .gf-error-summary:focus {
+    outline: var(--focus-width) solid var(--focus);
+    outline-offset: 2px;
+  }
+  .gf-error-summary__title {
+    margin: 0 0 var(--space-1);
+    font-size: var(--fs-small);
+    font-weight: var(--fw-strong);
+    color: inherit;
+  }
+  .gf-error-summary__message {
+    margin: 0;
+  }
+  .gf-error-summary__list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .gf-error-summary__list li {
+    display: flex;
+  }
+  /* Padding rather than centring in a min-height, so wrapped and one-line links are spaced alike;
+     one line is exactly the 44px target. */
+  .gf-error-summary__list a {
+    display: inline-block;
+    padding-block: calc((var(--target-min) - 1.5em) / 2);
+    line-height: 1.5;
+    color: inherit;
+    font-weight: var(--fw-title);
+    text-decoration: underline;
+  }
+  .gf-search {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--space-2);
+  }
+  .gf-search > .gf-field {
+    margin: 0;
+  }
+  .gf-search > .gf-alert {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+
+  /* Navigation link: mark the current page with aria-current="page" */
+  .gf-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .gf-nav-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--target-min);
+    padding: 0 var(--space-3);
+    border-radius: var(--r-ctl);
+    color: var(--heading);
+    font-size: var(--fs-small);
+    font-weight: var(--fw-title);
+    text-decoration: none;
+  }
+  .gf-nav-link:hover {
+    background: var(--surface-2);
+  }
+  .gf-nav-link[aria-current='page'] {
+    background: var(--tint);
+    color: var(--accent-text);
+    box-shadow: inset 0 0 0 1px var(--tint-line);
+  }
+
+  /* Layouts (GemsForge/ui#10). Widths from --layout-*; the one breakpoint is 900px, --bp-md (media queries
+     can't read custom properties, so the value is repeated here and checked by a test). */
+  .gf-shell {
+    min-height: 100dvh;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    background: var(--bg);
+  }
+  .gf-shell__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: calc(var(--target-min) + 2 * var(--space-3));
+    padding: var(--space-2) var(--space-5);
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .gf-shell__brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--heading);
+    font-weight: var(--fw-strong);
+  }
+  .gf-shell__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  /* Below --bp-md: a tab bar fixed to the bottom */
+  .gf-shell__nav {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 10;
+    padding: var(--space-1) var(--space-2) max(var(--space-1), env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .gf-shell__nav .gf-nav {
+    flex-wrap: nowrap;
+    justify-content: space-around;
+  }
+  .gf-shell__nav li {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .gf-shell__nav .gf-nav-link {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    width: 100%;
+    min-height: calc(var(--target-min) + var(--space-3));
+    padding: var(--space-1);
+    font-size: var(--fs-caption);
+    text-align: center;
+  }
+  .gf-auth__footer a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--target-min);
+    color: inherit;
+  }
+  .gf-shell__icon {
+    display: inline-flex;
+    width: 20px;
+    height: 20px;
+  }
+  .gf-shell__main {
+    min-width: 0;
+    padding: var(--space-5) var(--space-5) calc(var(--target-min) + var(--space-3) + var(--space-6));
+  }
+  /* The banner slot (#66): cancels main's padding (space-5, space-6 from 900px) so the forest band runs
+     edge to edge beside the navigation, and lines the band's content up with the page below. */
+  .gf-shell__banner {
+    margin: calc(-1 * var(--space-5)) calc(-1 * var(--space-5)) var(--space-6);
+  }
+  .gf-shell__banner > .gf-banner--band {
+    padding-inline: var(--space-5);
+  }
+  .gf-shell__main:focus {
+    outline: none;
+  }
+  @media (min-width: 900px) {
+    .gf-shell {
+      grid-template-columns: var(--layout-side) minmax(0, 1fr);
+    }
+    .gf-shell__header {
+      grid-column: 1 / -1;
+    }
+    .gf-shell__nav {
+      position: sticky;
+      top: 0;
+      align-self: start;
+      padding: var(--space-4) var(--space-3);
+      border-top: 0;
+      background: none;
+    }
+    .gf-shell__nav .gf-nav {
+      flex-direction: column;
+    }
+    .gf-shell__nav .gf-nav-link {
+      flex-direction: row;
+      justify-content: flex-start;
+      gap: var(--space-2);
+      min-height: var(--target-min);
+      padding: 0 var(--space-3);
+      font-size: var(--fs-small);
+      text-align: start;
+    }
+    .gf-shell__main {
+      padding: var(--space-5) var(--space-6);
+    }
+    .gf-shell__banner {
+      margin-inline: calc(-1 * var(--space-6));
+    }
+    .gf-shell__banner > .gf-banner--band {
+      padding-inline: var(--space-6);
+    }
+  }
+
+  .gf-page-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+  .gf-page-head__text {
+    min-width: 0;
+  }
+  .gf-page-head__title {
+    margin: 0;
+  }
+  .gf-page-head .gf-lead {
+    margin: var(--space-1) 0 0;
+  }
+
+  .gf-list-detail {
+    display: grid;
+    gap: var(--space-5);
+  }
+  .gf-list-detail[data-view='detail'] > .gf-list-detail__list,
+  .gf-list-detail[data-view='list'] > .gf-list-detail__detail {
+    display: none;
+  }
+  .gf-list-detail__back {
+    margin-bottom: var(--space-3);
+  }
+  @media (min-width: 900px) {
+    .gf-list-detail {
+      grid-template-columns: minmax(var(--layout-side), 1fr) minmax(0, 2fr);
+      align-items: start;
+    }
+    .gf-list-detail[data-view] > .gf-list-detail__list,
+    .gf-list-detail[data-view] > .gf-list-detail__detail {
+      display: block;
+    }
+    .gf-list-detail__back {
+      display: none;
+    }
+  }
+
+  /* FocusLayout (GemsForge/ui#17): one main object, then a slim rail. The rail follows the main object in
+     the DOM, so it reads second; from 900px it sits beside it (main twice as wide), and below on a phone. */
+  .gf-focus {
+    display: grid;
+    gap: var(--space-5);
+  }
+  .gf-focus__main,
+  .gf-focus__rail {
+    min-width: 0;
+  }
+  @media (min-width: 900px) {
+    .gf-focus {
+      grid-template-columns: minmax(0, 2fr) minmax(var(--layout-side), 1fr);
+      align-items: start;
+    }
+  }
+
+  .gf-settings {
+    display: grid;
+    gap: var(--space-5);
+  }
+  .gf-settings__content {
+    min-width: 0;
+    max-width: var(--layout-measure);
+  }
+  @media (min-width: 900px) {
+    .gf-settings {
+      grid-template-columns: var(--layout-side) minmax(0, 1fr);
+      align-items: start;
+    }
+    .gf-settings__nav .gf-nav {
+      flex-direction: column;
+    }
+  }
+
+  .gf-auth {
+    min-height: 100dvh;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    background: var(--bg);
+  }
+  .gf-auth__header {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: calc(var(--target-min) + 2 * var(--space-3));
+    padding: var(--space-3) var(--space-5);
+    color: var(--heading);
+    font-weight: var(--fw-strong);
+  }
+  .gf-auth__main {
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    padding: var(--space-4) var(--space-4) var(--space-6);
+  }
+  .gf-auth__main:focus {
+    outline: none;
+  }
+  .gf-auth__panel {
+    width: min(100%, var(--layout-narrow));
+  }
+  .gf-auth__title {
+    margin: 0 0 var(--space-2);
+    font-size: var(--fs-h3);
+  }
+  .gf-auth__footer {
+    padding: var(--space-4) var(--space-5);
+    color: var(--muted);
+    font-size: var(--fs-caption);
+    text-align: center;
+  }
+
+  .gf-steps-wrap {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .gf-steps-wrap > .gf-kicker {
+    margin: 0;
+  }
+  .gf-steps {
+    display: flex;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .gf-steps__item {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-top: var(--space-2);
+    border-top: 4px solid var(--line-strong);
+    color: var(--muted);
+    font-size: var(--fs-caption);
+  }
+  .gf-steps__item[data-done] {
+    border-top-color: var(--accent);
+  }
+  .gf-steps__item[aria-current='step'] {
+    border-top-color: var(--accent);
+    color: var(--heading);
+    font-weight: var(--fw-title);
+  }
+  /* On a phone only the current step's name shows; the others stay readable by screen readers */
+  @media (max-width: 599px) {
+    .gf-steps__item:not([aria-current='step']) .gf-steps__label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+  }
+
+  /* Segmented control: a group of toggle buttons; mark the chosen one with aria-pressed="true" */
+  .gf-segmented {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--control-line);
+    border-radius: var(--r-ctl);
+    background: var(--surface);
+  }
+  .gf-segmented button {
+    min-height: calc(var(--target-min) - 8px);
+    min-width: var(--target-min);
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: calc(var(--r-ctl) - 3px);
+    background: transparent;
+    color: var(--heading);
+    font: inherit;
+    font-size: var(--fs-small);
+    font-weight: var(--fw-title);
+    cursor: pointer;
+  }
+  .gf-segmented button:hover {
+    background: var(--surface-2);
+  }
+  .gf-segmented button[aria-pressed='true'] {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  /* Button tones and states used by @gemsforge/ui Button (variant x tone) */
+  .gf-btn--outline {
+    background: var(--surface);
+    color: var(--accent-text);
+    border-color: var(--accent-text);
+  }
+  .gf-btn--outline:hover,
+  .gf-btn--outline-danger:hover {
+    background: var(--surface-2);
+  }
+  .gf-btn--danger {
+    background: var(--danger);
+    color: var(--surface);
+  }
+  .gf-btn--danger:hover {
+    background: color-mix(in srgb, var(--danger) 88%, var(--ink));
+  }
+  .gf-btn--outline-danger {
+    background: var(--surface);
+    color: var(--danger);
+    border-color: var(--danger);
+  }
+  .gf-btn--ghost.gf-btn--ghost-danger {
+    color: var(--danger);
+  }
+  .gf-btn--block {
+    width: 100%;
+  }
+  .gf-btn[aria-pressed='true'] {
+    box-shadow: inset 0 0 0 2px currentColor;
+  }
+  /* Loading: aria-busy in plain HTML, data-pending on a React Aria Button (which also sets aria-disabled) */
+  .gf-btn[aria-busy='true'],
+  .gf-btn[data-pending] {
+    cursor: progress;
+    transform: none;
+  }
+  .gf-btn__icon {
+    display: inline-flex;
+    flex: none;
+  }
+  .gf-spinner {
+    width: 1em;
+    height: 1em;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: var(--r-pill);
+    animation: gf-spin calc(var(--dur-base) * 4) linear infinite;
+  }
+  @keyframes gf-spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .gf-spinner {
+      animation: none;
+      border-right-color: currentColor;
+      opacity: 0.6;
+    }
+  }
+
+  /* Field extras: required marker and widths that hint at the expected length */
+  .gf-required {
+    margin-inline-start: var(--space-1);
+    color: var(--danger);
+  }
+  .gf-input--xs {
+    max-width: 8ch;
+  }
+  .gf-input--short {
+    max-width: 16ch;
+  }
+  .gf-input--medium {
+    max-width: 32ch;
+  }
+  .gf-input[readonly] {
+    background: var(--surface-2);
+  }
+
+  /* Card extras: quiet card for secondary options; header hint */
+  .gf-card--quiet {
+    background: var(--surface-2);
+    box-shadow: none;
+  }
+  .gf-card > .gf-hint,
+  .gf-card > .gf-lead {
+    margin: 0 0 var(--space-4);
+  }
+
+  /* Dialog: a native <dialog> opened with showModal(), or the React Aria Modal (div.gf-dialog) inside
+     div.gf-dialog-overlay, which @gemsforge/ui Dialog renders */
+  .gf-dialog {
+    width: min(100% - 2 * var(--space-5), 560px);
+    max-height: calc(100% - 2 * var(--space-5));
+    overflow: auto;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--r-panel);
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: var(--sh-3);
+  }
+  .gf-dialog--sm {
+    width: min(100% - 2 * var(--space-5), 400px);
+  }
+  .gf-dialog--lg {
+    width: min(100% - 2 * var(--space-5), 800px);
+  }
+  /* The danger cap is an inset shadow, not a thicker top border: a 4px border meeting 1px sides bulges into
+     a crescent at the rounded corners. The inset shadow stays inside the dialog's own curve. */
+  .gf-dialog--danger {
+    box-shadow: inset 0 4px 0 var(--danger), var(--sh-3);
+  }
+  /* Dark modes need a heavier scrim: --dark is close to the dark page colour, so 55% barely dims it.
+     light-dark() follows the color-scheme every theme mode sets; the first line is the fallback. */
+  .gf-dialog::backdrop,
+  .gf-dialog-overlay {
+    background: color-mix(in srgb, var(--dark) 55%, transparent);
+    background: light-dark(color-mix(in srgb, var(--dark) 55%, transparent), color-mix(in srgb, var(--dark) 80%, transparent));
+  }
+  /* Covers the viewport and centres the dialog, above page content (no token exists for stacking, so the
+     z-index is local). */
+  .gf-dialog-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  /* The dialog element itself takes focus when nothing inside asks for it; it is not a control, so no ring. */
+  .gf-dialog__inner:focus {
+    outline: none;
+  }
+  .gf-dialog__inner {
+    display: grid;
+    gap: var(--space-4);
+    padding: var(--space-6);
+  }
+  .gf-dialog__header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+  .gf-dialog__title {
+    margin: 0;
+    font-size: var(--fs-h3);
+  }
+  .gf-dialog__description {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--fs-small);
+  }
+  .gf-dialog__close {
+    flex: none;
+    width: var(--target-min);
+    min-height: var(--target-min);
+    margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-ctl);
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: var(--fs-lead);
+    cursor: pointer;
+  }
+  .gf-dialog__close:hover {
+    background: var(--surface-2);
+    color: var(--heading);
+  }
+  .gf-dialog__body {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .gf-dialog__body > :last-child {
+    margin-bottom: 0;
+  }
+  .gf-dialog__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-3);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .gf-dialog[open],
+    .gf-dialog[data-entering] {
+      animation: gf-dialog-in var(--dur-base) var(--ease-standard);
+    }
+    .gf-dialog[data-exiting] {
+      animation: gf-dialog-in var(--dur-base) var(--ease-standard) reverse;
+    }
+    .gf-dialog-overlay[data-entering] {
+      animation: gf-fade-in var(--dur-base) var(--ease-standard);
+    }
+    .gf-dialog-overlay[data-exiting] {
+      animation: gf-fade-in var(--dur-base) var(--ease-standard) reverse;
+    }
+    @keyframes gf-dialog-in {
+      from {
+        opacity: 0;
+        transform: translateY(var(--space-2));
+      }
+    }
+    @keyframes gf-fade-in {
+      from {
+        opacity: 0;
+      }
+    }
+  }
+
+  /* Tag: a short label (gf-badge colours); a removable tag is a button with a 44px hit area */
+  .gf-tag {
+    position: relative;
+    border: 0;
+    font-family: inherit;
+  }
+  /* The visible tag is at least 24px tall (WCAG 2.5.8), so tags side by side pass on their own boxes;
+     ::after then grows the pressable area, centred, to at least 44px each way. It reaches up to 10px
+     past each edge of the tag, so removable tags sit in .gf-tag-list (20px gaps) to keep neighbouring
+     hit areas from overlapping. */
+  .gf-tag--removable {
+    min-width: 24px;
+    min-height: 24px;
+    cursor: pointer;
+  }
+  .gf-tag--removable::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, var(--target-min));
+    min-height: var(--target-min);
+    transform: translate(-50%, -50%);
+  }
+  .gf-tag--removable:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
+  .gf-tag--removable:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  /* Icon: decorative unless labelled; size comes from the component */
+  .gf-icon {
+    display: inline-flex;
+    flex: none;
+    color: inherit;
+  }
+  .gf-icon > svg {
+    width: 100%;
+    height: 100%;
+  }
+
+  /* GemsForge signature, G1 restrained spa: gems only in the prism mark and thin accents */
+  .gf-prism-mark {
+    clip-path: polygon(50% 0, 100% 42%, 72% 100%, 28% 100%, 0 42%);
+    background:
+      linear-gradient(145deg, color-mix(in srgb, var(--surface) 55%, transparent) 0 22%, transparent 23%),
+      conic-gradient(
+        from 215deg at 50% 42%,
+        var(--prism-orchid),
+        var(--prism-tide),
+        var(--prism-leaf),
+        var(--prism-sun),
+        var(--prism-rose),
+        var(--prism-orchid)
+      );
+  }
+  .gf-accent-rule {
+    display: block;
+    width: 48px;
+    height: 3px;
+    border-radius: var(--r-pill);
+    background: linear-gradient(90deg, var(--prism-orchid), var(--prism-tide), var(--prism-leaf), var(--prism-sun), var(--prism-rose));
+  }
+  /* Wireframe shows the signature in grey, so switching themes needs no component change */
+  [data-theme='wireframe'] :is(.gf-prism-mark, .gf-accent-rule),
+  [data-theme='wireframe'] .gf-card--accent::before {
+    filter: grayscale(1);
+  }
+  .gf-card--glow {
+    border-width: 1.5px;
+    box-shadow: 0 12px 38px color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  .gf-card--accent {
+    position: relative;
+    overflow: hidden;
+  }
+  .gf-card--accent::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 3px;
+    background: linear-gradient(90deg, var(--prism-orchid), var(--prism-tide), var(--prism-leaf), var(--prism-sun), var(--prism-rose));
+  }
+
+  /* Banner header: compact page introduction */
+  .gf-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-4) var(--space-6);
+    padding: var(--space-5) var(--space-6);
+    border-radius: var(--r-panel);
+  }
+  .gf-banner__text {
+    display: grid;
+    flex: 1 1 280px;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .gf-banner__titlebar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .gf-banner__title {
+    margin: 0;
+    font-size: var(--fs-page);
+    line-height: var(--lh-title);
+    letter-spacing: normal;
+  }
+  .gf-banner__lead {
+    margin: 0;
+    max-width: var(--layout-measure);
+    color: var(--muted);
+    font-size: var(--fs-small);
+  }
+  .gf-banner__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+  .gf-banner__art {
+    flex: none;
+    max-width: 160px;
+  }
+  @media (max-width: 599px) {
+    .gf-banner__art {
+      display: none;
+    }
+  }
+  /* The forest band (signature S3, #66): BannerHeader featured. Full width, square, no glow; the content
+     keeps the page's width. The bottom edge keeps the band visible where --dark is close to the page (dark
+     mode, until #64). */
+  .gf-banner--band {
+    border-width: 0 0 1px;
+    border-color: var(--line-strong);
+    border-radius: 0;
+    box-shadow: none;
+    padding-block: var(--space-8);
+    padding-inline: max(var(--space-5), calc((100% - var(--layout-wrap)) / 2));
+  }
+  /* B4, "refined in place" (owner pick): a kicker with the gem above a large Georgia title, more air, and the
+     band's outline action as a solid light button. */
+  .gf-banner__kicker {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+    font: 600 var(--fs-meta) / 1 var(--font-mono);
+    letter-spacing: var(--tracking-kicker);
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .gf-banner--band .gf-banner__text {
+    gap: var(--space-3);
+  }
+  .gf-banner--band .gf-banner__title {
+    font-family: var(--font-serif);
+    font-size: var(--fs-h2);
+    font-weight: var(--fw-strong);
+    line-height: var(--lh-tight);
+    letter-spacing: -0.01em;
+  }
+  /* Filled and outlined primary and neutral buttons would be forest or green-black on the green-black band,
+     so inside the band they all show as the light button. Ghost (inherits the band's light text), secondary
+     (already light) and danger keep their own look. */
+  .gf-banner--band .gf-btn:not(.gf-btn--ghost, .gf-btn--secondary, .gf-btn--danger, .gf-btn--outline-danger) {
+    background: var(--on-dark);
+    border-color: var(--on-dark);
+    color: var(--dark);
+  }
+  .gf-banner--band .gf-btn:not(.gf-btn--ghost, .gf-btn--secondary, .gf-btn--danger, .gf-btn--outline-danger):hover {
+    background: var(--on-dark-muted);
+    border-color: var(--on-dark-muted);
+  }
+
+  /* Tag group (@gemsforge/ui TagGroup, on React Aria): a label over a .gf-tag-list grid. Each tag is a
+     focusable row (one tab stop for the group, arrow keys between tags) with React Aria state attributes. */
+  .gf-tag-group {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-2);
+  }
+  .gf-tag-group > .gf-hint {
+    margin: 0;
+  }
+  .gf-tag-group .gf-tag {
+    min-width: 24px;
+    min-height: 24px;
+    gap: var(--space-1);
+    cursor: default;
+  }
+  .gf-tag-group .gf-tag[data-hovered]:not([data-disabled]) {
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
+  .gf-tag-group .gf-tag[data-disabled] {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  /* The remove button: a bare ×. Its ::after is placed on the tag (the nearest positioned box), centred and
+     at least 44px each way, exactly like .gf-tag--removable::after: a press anywhere on the tag, or up to
+     10px past it, removes it. The 20px gaps of .gf-tag-list keep neighbours' hit areas apart. */
+  .gf-tag__remove {
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .gf-tag__remove::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, var(--target-min));
+    min-height: var(--target-min);
+    transform: translate(-50%, -50%);
+  }
+  .gf-tag__remove:disabled {
+    cursor: not-allowed;
+  }
+  /* Selectable tags: the tag itself is the 44px target (::before, centred like the remove area); a remove
+     button inside then gets its own 44px area centred on the ×, painted above the tag's. */
+  .gf-tag-group .gf-tag--selectable {
+    cursor: pointer;
+  }
+  .gf-tag--selectable::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, var(--target-min));
+    min-height: var(--target-min);
+    transform: translate(-50%, -50%);
+  }
+  .gf-tag--selectable .gf-tag__remove {
+    position: relative;
+  }
+  .gf-tag--selectable .gf-tag__remove::after {
+    width: var(--target-min);
+  }
+  .gf-tag[data-selected] {
+    background: var(--accent);
+    color: var(--on-accent);
+    box-shadow: inset 0 0 0 1.5px var(--heading);
+  }
+}
+
+/* ---------- Layout utilities ---------- */
+@layer gf.utilities {
+  .gf-wrap {
+    max-width: var(--layout-wrap);
+    margin-inline: auto;
+    padding-inline: var(--space-5);
+  }
+  .gf-stack {
+    display: grid;
+    gap: var(--space-4);
+  }
+  .gf-cluster {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  /* A wrapping row of tags. The 20px row and column gaps keep the 44px hit areas of removable tags
+     (24px tall, at least 24px wide) from overlapping a neighbour's. */
+  .gf-tag-list {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-5);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .gf-grid {
+    display: grid;
+    gap: var(--space-5);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  }
+  .gf-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}

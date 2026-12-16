@@ -1,3 +1,6 @@
+/** The Brand kit links to the live BRAND Google Doc. BRAND.md is a superseded
+ * history copy, and the retired Drive write requires no Worker secret.
+ */
 declare namespace Cloudflare {
   interface Env {
     DB?: D1Database;

@@ -1,0 +1,33 @@
+/*
+ * The GemsForge UI library styles for the Studio (#429, #434).
+ *
+ * Everything here sits in cascade layers, so this repository's own unlayered CSS (site.css, studio.css)
+ * always wins: loading this file changes nothing on its own. Library components (`gf-` classes, from
+ * `@gemsforge/ui`) pick the styles up when a screen starts using them.
+ *
+ *   gf.tokens                    design/tokens.css, generated from @gemsforge/tokens.
+ *   gf.components, gf.utilities  design/gemsforge-components.css, the library's component classes
+ *                                without its gf.base element reset (which moved existing screens).
+ *
+ *   gf.tokens (dark)             design/gemsforge-studio-dark.css, the library's dark values under this
+ *                                site's own dark switch (#434). The library goes dark on data-mode="dark";
+ *                                this site marks an explicit choice with <html data-theme="light|dark">.
+ *                                System dark with no explicit choice is covered by tokens.css itself.
+ *
+ * The three files are generated: never edit them by hand; run `node scripts/sync-gemsforge-ui.mjs`.
+ */
+@layer gf.tokens, gf.base, gf.components, gf.utilities;
+@import "./tokens.css" layer(gf.tokens);
+@import "./gemsforge-studio-dark.css" layer(gf.tokens);
+@import "./gemsforge-components.css";
+
+/*
+ * The one rule kept from the library's gf.base layer: the focus ring, limited to library parts.
+ * Without it a `gf-input` or `gf-btn` would show no ring, because the rest of gf.base is left out.
+ */
+@layer gf.base {
+  :where([class^="gf-"], [class*=" gf-"]):focus-visible {
+    outline: var(--focus-width) solid var(--focus);
+    outline-offset: 2px;
+  }
+}

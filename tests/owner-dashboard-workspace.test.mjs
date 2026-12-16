@@ -5,7 +5,7 @@ import { refreshGroup } from '../lib/owner-dashboard-refresh.ts';
 import { Budget, DEFAULT_STALE_DAYS, DOC_CATALOG_LINK, DOC_CATALOG_SOURCE, auditDay, validateConfig } from '../lib/owner-dashboard-sources.ts';
 import { configFromTabs } from '../lib/owner-dashboard-google.ts';
 import { todayItems } from '../lib/owner-dashboard.ts';
-import { CLIENT_MARKER, clientCommitment, DOC_TESTS, docAuditLine, docHealthFrom, docHealthTodayItem, docHealthView, loadDocHealth, clientDateRows, clientDatesTodayItem, clientMatch, clientNames, composeClientDates, sourceAges, staleText, staleTodayItem, decisionLine, gapStory, loadReleaseGap, releaseGapRows, githubExpiry, isAccessError, isReleaseTitle, limitsTodayItem, limitsView, loadLimits, loadOwnerWaits, ownerWaitGroups, ownerWaitsTodayItem, refusedSources, tokenLines } from '../lib/owner-dashboard-workspace.ts';
+import { CLIENT_MARKER, clientCommitment, DOC_TESTS, docAuditLine, docHealthFrom, docHealthTodayItem, docHealthView, loadDocHealth, clientDateRows, clientDatesTodayItem, clientMatch, clientNames, composeClientDates, sourceAges, staleText, staleTodayItem, decisionLine, gapStory, loadReleaseGap, releaseGapRows, githubExpiry, isAccessError, isReleaseTitle, limitsTodayItem, limitsView, loadLimits, loadOwnerWaits, ownerWaitGroups, ownerWaitsTodayItem, refusedSources, siteRequestLines, tokenLines } from '../lib/owner-dashboard-workspace.ts';
 
 /**
  * Workspace health (#357 to #362). All names, tokens and accounts are
@@ -147,6 +147,27 @@ test('the Limits panel reuses the #336 cron data and gives one Today item, linke
   // It joins the Today line after new leads.
   const today = todayItems(snap({}), NOW, null, [item]);
   assert.ok(today.some((row) => row.url === '#dash-limits-heading'));
+});
+
+test('connected site request lines reuse 24-hour analytics and never turn missing data into zero (#396)', () => {
+  const sites = [
+    { hostname: 'www.example-lantern.test', worker: 'lantern-site', requests: 5120 },
+    { hostname: 'app.example-harbor.test', worker: 'harbor-site', requests: 1 },
+    { hostname: 'zero.example.test', worker: 'quiet-site', requests: 0 },
+    { hostname: 'unreadable.example.test', worker: 'unreadable-site', monitoring: 'Cloudflare read failed: HTTP 403' },
+    { hostname: 'external.example.test', worker: '', monitoring: 'Uptime check only' },
+  ];
+  const snapshot = snap({ cloudflare: ok({ sites }) });
+  const lines = siteRequestLines(snapshot);
+  assert.deepEqual(lines.map(({ hostname, text, measured }) => [hostname, text, measured]), [
+    ['www.example-lantern.test', '5,120 requests in 24 h', true],
+    ['app.example-harbor.test', '1 request in 24 h', true],
+    ['zero.example.test', '0 requests in 24 h', true],
+    ['unreadable.example.test', 'Worker request usage unavailable', false],
+    ['external.example.test', 'Uptime only · request usage unavailable', false],
+  ]);
+  assert.deepEqual(limitsView(snapshot, NOW).sites, lines);
+  assert.deepEqual(siteRequestLines(snap({})), []);
 });
 
 /* ---------- Waiting on you (#358) ---------- */
@@ -364,12 +385,17 @@ test('the workspace tick writes the limits section and leaves the other sections
   const { fetcher } = fake({
     '/user/tokens/verify': () => Response.json({ success: true, result: { status: 'active' } }),
     '/rate_limit': () => Response.json({ resources: { core: { limit: 5000, remaining: 5000, reset: 0 } } }),
+    '/repos/GemsForge/platform/contents/AGENTS.md': () => Response.json({ encoding: 'base64', content: Buffer.from('GemsForge engine v0.18.0').toString('base64') }),
+    '/user/repos?': () => Response.json([]),
+    '/user': () => Response.json({ login: 'GemsForge' }),
+    '/orgs/GemsForge-LLC/repos': () => Response.json([]),
     'search/issues': () => Response.json({ items: [] }),
     'api.notion.com/v1/data_sources/': () => Response.json({ results: [catalogRow({ n: 1, title: 'Field notes', result: 'Pass' })], has_more: false }),
     'api.github.com/graphql': () => Response.json({ data: { repository: { staging: { name: 'staging' }, main: { name: 'main', compare: { aheadBy: 0, commits: { nodes: [] } } }, master: null } } }),
   });
   const result = await refreshGroup('workspace', { BUCKET: bucket, CLOUDFLARE_TOKEN: 'c-test', GITHUB_TOKEN: 'g-test', NOTION_TOKEN: 'n-test' }, { fetcher, now: NOW });
-  assert.equal(result.requests, 2 + 4 + 1 + 3, 'two token checks, four searches for the one owner (#358), one Doc Catalog read (#362), one release-gap read per repository (#357)');
+  assert.equal(result.requests, 2 + 4 + 1 + 3 + 4, 'existing workspace reads plus platform reference, identity and two repository listings (#323)');
+  assert.equal(bucket.json(SNAPSHOT_KEY).sections.sharedRules.value.reference, '0.18.0');
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.docHealth.value.counts, { pass: 1, fail: 0, notAudited: 0, total: 1 }, 'Doc health read on the workspace tick (#362)');
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.ownerWaits.value.items, []);
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.clientDates.value, { configured: false, items: [] }, 'client dates composed with no requests (#361)');

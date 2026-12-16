@@ -114,10 +114,11 @@ body:hover [${EDITABLE_ATTRIBUTE}]{outline-color:rgba(127,127,127,.45)}
  * restore flow as the homepage header editor; links, images, and layout stay
  * in code. Actions portal into the studio top bar, so mount only one editor
  * that does so at a time.
+ * Set initialCreate when opening from the component inventory to expand and focus the new-page form.
  */
-export function PageTextEditor() {
+export function PageTextEditor({ initialRoute, initialCreate = false }: { initialRoute?: string; initialCreate?: boolean }) {
   const [pages, setPages] = useState<PageSummary[] | null>(null);
-  const [route, setRoute] = useState("/about/");
+  const [route, setRoute] = useState(initialRoute ?? "/about/");
   const [layouts, setLayouts] = useState<LayoutSummary[]>([]);
   const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState("");
@@ -141,10 +142,10 @@ export function PageTextEditor() {
       if (!data) return setLoadError(error ?? "Could not load the site pages.");
       setPages(data.pages);
       setLayouts(data.layouts ?? []);
-      if (!data.pages.some((page) => page.route === "/about/") && data.pages[0]) setRoute(data.pages[0].route);
+      if (!data.pages.some((page) => page.route === (initialRoute ?? "/about/")) && data.pages[0]) setRoute(data.pages[0].route);
     });
     return () => { active = false; };
-  }, []);
+  }, [initialRoute]);
 
   if (!pages) return loadError ? <p className="home-status" role="status">{loadError}</p> : <Loading label="Loading site pages…" />;
 
@@ -156,7 +157,7 @@ export function PageTextEditor() {
           {pages.map((page) => <option key={page.route} value={page.route}>{page.name} ({page.route}){page.layout ? " · created in Studio" : ""}</option>)}
         </select>
       </div>
-      {layouts.length ? <NewPageForm layouts={layouts} onCreated={(created) => { setNotice(`Created ${created.name} at ${created.route}. It goes online when you publish it.`); void loadPages(created.route); }} /> : null}
+      {layouts.length ? <NewPageForm layouts={layouts} initiallyOpen={initialCreate} onCreated={(created) => { setNotice(`Created ${created.name} at ${created.route}. It goes online when you publish it.`); void loadPages(created.route); }} /> : null}
       <p className="home-status" role="status" aria-live="polite">{notice}</p>
       {/* Keyed by route so switching pages starts from that page's saved state. */}
       <PageTextWorkspace key={route} route={route} onDeleted={(name) => { setNotice(`Deleted ${name}.`); void loadPages(); }} />
@@ -247,13 +248,17 @@ function ImageSlotEditor({ image, value, library, error, onChange }: {
  *
  * @param onCreated Called with the new page once it exists, so the editor can open it.
  */
-function NewPageForm({ layouts, onCreated }: { layouts: LayoutSummary[]; onCreated: (page: { route: string; name: string }) => void }) {
+function NewPageForm({ layouts, initiallyOpen, onCreated }: { layouts: LayoutSummary[]; initiallyOpen: boolean; onCreated: (page: { route: string; name: string }) => void }) {
   const [layout, setLayout] = useState(layouts[0].id);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [errors, setErrors] = useState<PageFieldError[]>([]);
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (initiallyOpen) nameRef.current?.focus();
+  }, [initiallyOpen]);
   const [choice, setChoice] = useState("");
   const picked = layouts.find((item) => item.id === layout);
   const prefix = picked?.prefix ?? "/";
@@ -304,7 +309,7 @@ function NewPageForm({ layouts, onCreated }: { layouts: LayoutSummary[]; onCreat
         ) : null}
         <div className="home-field">
           <label htmlFor="page-new-name">Name</label>
-          <input id="page-new-name" type="text" value={name} maxLength={PAGE_NAME_MAX} aria-invalid={errorFor("name") ? true : undefined} aria-describedby={errorFor("name") ? "page-new-name-error" : "page-new-name-hint"} onChange={(event) => setName(event.target.value)} />
+          <input ref={nameRef} id="page-new-name" type="text" value={name} maxLength={PAGE_NAME_MAX} aria-invalid={errorFor("name") ? true : undefined} aria-describedby={errorFor("name") ? "page-new-name-error" : "page-new-name-hint"} onChange={(event) => setName(event.target.value)} />
           <p className="home-hint" id="page-new-name-hint">Shown in the page list here, not on the page.</p>
           {errorFor("name") ? <p className="home-error" id="page-new-name-error">{errorFor("name")}</p> : null}
         </div>
@@ -663,6 +668,9 @@ function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (na
     <div className="ws-actions">
       <p className="ws-draft-state">{draftState}</p>
       <button type="button" className="ws-bar-button" onClick={() => historyRef.current?.showModal()}>History</button>
+      {published && !created ? <button type="button" className="ws-bar-button" disabled={busy} onClick={() => {
+        if (window.confirm("Unpublish these changes? Visitors will see the built-in page. Draft and history are kept.")) void editor.unpublish();
+      }}>Unpublish changes</button> : null}
       <button type="submit" form={FORM_ID} className="ws-bar-button" disabled={busy}>{status === "saving" ? "Saving…" : "Save draft"}</button>
       <button type="button" className="ws-bar-button ws-bar-primary" disabled={busy || !publishable} onClick={() => void editor.publish()}>
         {status === "publishing" ? "Publishing…" : dirty ? "Save and publish" : "Publish draft"}

@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { PROMOTION_API, type ContentDiffEntry, type Environment, type ImportRecord, type PackageSource } from "@/lib/content-package";
 import { SITE_CONTENT_API, requestJson, type HomepageDraft, type HomepageFieldError } from "@/lib/homepage-content";
+import { Button } from "@gemsforge/ui";
+import { StudioFileField } from "@/components/studio-form";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 
 /** Result of comparing a chosen package with this environment's live homepage. */
@@ -133,11 +135,8 @@ export function ContentPromotion() {
         <section className="promo-card ws-pane" aria-labelledby="promo-import-heading">
           <h2 id="promo-import-heading">Import into {site}</h2>
           <p className="home-hint" id="promo-import-hint">Choose a package exported from another environment. You will see every change before anything is saved. Importing creates a draft; nothing goes live until you publish it.</p>
-          <label className="home-field" htmlFor="promo-file">
-            <span>Content package (.json)</span>
-            <input id="promo-file" type="file" accept="application/json,.json" disabled={busy}
-              onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) void compare(file); event.currentTarget.value = ""; }} />
-          </label>
+          <StudioFileField id="promo-file" label="Content package (.json)" accept="application/json,.json" disabled={busy}
+            onFile={(file) => { if (file) void compare(file); }} />
 
           {comparison ? (
             <div className="promo-review" aria-live="polite">
@@ -172,7 +171,7 @@ export function ContentPromotion() {
               {draft && canImport ? <p className="home-hint">Importing replaces the current homepage draft saved {new Date(draft.savedAt).toLocaleString()}.</p> : null}
               {canImport ? <p className="home-hint">When the changes look right, choose Import as draft in the top bar.</p> : null}
               <div className="home-actions">
-                <button type="button" className="studio-button studio-button-secondary" disabled={busy} onClick={() => setComparison(null)}>Cancel</button>
+                <Button variant="outline" disabled={busy} onPress={() => setComparison(null)}>Cancel</Button>
               </div>
             </div>
           ) : null}

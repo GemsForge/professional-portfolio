@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { FieldGroup } from "@gemsforge/ui";
+import { BrandApplicationSettings } from "@/components/brand-application-settings";
+import { StudioRadio } from "@/components/studio-form";
 import { OwnerProfileSection } from "@/components/owner-profile-form";
 import { ConfigurationsSection } from "@/components/settings-configurations";
 import { WorkspaceOutline, type WorkspaceSection } from "@/components/workspace-outline";
@@ -41,6 +44,7 @@ export function StudioSettings() {
   const [saved, setSaved] = useState<SiteThemeId>(DEFAULT_SITE_THEME);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
+  const [brandStudio, setBrandStudio] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
   // Every pick repaints this Studio page at once; the worker sends the saved theme on later pages.
@@ -79,7 +83,7 @@ export function StudioSettings() {
               {/* Label and color buttons share one row; one line below describes the pick. */}
               <div className="theme-picker">
                 <h3 id="theme-heading">Studio theme</h3>
-                <fieldset className="theme-choices" aria-labelledby="theme-heading" aria-describedby="theme-choice-description" disabled={busy}>
+                <fieldset className="theme-choices" aria-labelledby="theme-heading" aria-describedby="theme-choice-description" disabled={busy || brandStudio}>
                   {SITE_THEMES.map((option) => (
                     <label key={option.id} className="theme-choice">
                       <input className="sr-only" type="radio" name="studio-theme" value={option.id} checked={theme === option.id}
@@ -92,6 +96,7 @@ export function StudioSettings() {
               </div>
               <p className="home-hint" id="theme-choice-description">{siteTheme(theme).description} Colors GemsForge Studio only; visitors keep the site&apos;s built-in look.</p>
               <p className="home-status" role="status" aria-live="polite">{message}</p>
+              <BrandApplicationSettings onStudioChange={setBrandStudio} />
               <AppearancePreference />
             </section>
           ) : null}
@@ -113,7 +118,7 @@ export function StudioSettings() {
  * @param doc Document to repaint; defaults to this Studio page.
  */
 function applyLiveTheme(id: SiteThemeId, doc: Document | null | undefined = document) {
-  if (!doc?.head) return;
+  if (!doc?.head || doc.documentElement.hasAttribute("data-brand-studio")) return;
   const css = renderSiteThemeCss(id);
   let style = doc.getElementById("site-theme");
   if (!css) { style?.remove(); delete doc.documentElement.dataset.siteTheme; return; }
@@ -165,15 +170,13 @@ function AppearancePreference() {
   const appearance = useSyncExternalStore(subscribeAppearance, readAppearance, () => "system" as Appearance);
   return (
     <>
-      <fieldset className="settings-radios">
-        <legend>Appearance on this device</legend>
+      <FieldGroup legend="Appearance on this device" className="settings-radios">
         {(["system", "light", "dark"] as const).map((value) => (
-          <label key={value}>
-            <input type="radio" name="appearance" value={value} checked={appearance === value} onChange={() => applyAppearance(value)} />
+          <StudioRadio key={value} name="appearance" value={value} checked={appearance === value} onChange={() => applyAppearance(value)}>
             {value === "system" ? "Match this device" : value === "light" ? "Light" : "Dark"}
-          </label>
+          </StudioRadio>
         ))}
-      </fieldset>
+      </FieldGroup>
       <p className="home-hint">Saved in this browser only, and shared with the theme button in the top bar. Visitors are not affected.</p>
     </>
   );

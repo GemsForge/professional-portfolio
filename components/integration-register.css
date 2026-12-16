@@ -1,0 +1,10 @@
+/* The register wraps fields within the dashboard card at phone widths (#408). */
+.integration-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px;margin:12px 0}
+/* Fields are GemsForge UI parts (#436): the library styles the label and control; this grid only places them. */
+.integration-fields .gf-field{min-width:0}
+.integration-fields :focus-visible,.dash-register summary:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.dash-register{display:grid;gap:10px;min-width:0}
+.dash-register fieldset{min-width:0;border:1px solid var(--line);border-radius:var(--radius-ctl);padding:12px}
+.dash-register summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:700}
+.integration-fields .gf-input{min-width:0}
+.dash-register .gf-btn{justify-self:start}

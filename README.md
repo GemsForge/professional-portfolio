@@ -28,6 +28,10 @@ Manage Project Assets: https://www.gemsforge.com/admin/assets/
 - `public/assets/gallery.js`: public project galleries.
 - `tests/media.test.mjs`: authorization and draft/publish lifecycle tests.
 
+The dashboard's **Limits and access** panel also includes the owner-maintained
+[API integration register](docs/integration-register.md). Public defaults and
+manually verified account allowances are displayed separately.
+
 ## Editing case study content
 
 Each case study's text lives in `content/case-studies/<slug>.ts` as an ordered
@@ -65,7 +69,7 @@ The list starts empty, so the page shows nothing until products are added. Publi
 
 The studio does not write Gmail templates, Canva, or mail signatures.
 
-**Scope: one brand, a reference only.** There is a single Brand kit: the current GemsForge brand. Do not add multiple or per-client brand kits. Saving the kit does not restyle the studio, the public site, or **Templates**: the studio and site use their own CSS, and the client email still reads the fixed palette in `lib/brand-guide.ts`. Applying the kit to the app (studio theme, site colors and fonts, email colors) is planned work that needs new studio settings to choose what the kit drives; until then the kit only feeds its own downloads.
+**Scope: one brand.** Studio Settings can apply the saved kit to the Studio theme, public site colors, public site fonts, and Templates email colors independently. All switches start off. Settings maps colors by name for light and dark modes and checks contrast before applying them. See [Brand kit application](docs/brand-kit-application.md) for the workflow and fallbacks. There is one GemsForge brand and no per-client kit.
 
 Run `npm test` for the full suite (every `tests/*.test.mjs` file). Run `npm run test:admin` after brand changes; it covers validation, contrast pairs, both downloads, the API, and the retired Drive route (#369).
 
@@ -166,6 +170,8 @@ worker preview started by `npm run start` read the same override: set `PORT` (or
 For example, `PORT=5199 npm run dev` serves the app at
 `http://127.0.0.1:5199`. Hosted deployments retain their platform-assigned port.
 
+The Studio's shared components come from the GemsForge UI library, vendored in `vendor/gemsforge/` (#429); see "GemsForge UI library" in [docs/ui-development-workflow.md](docs/ui-development-workflow.md).
+
 Node.js 22.13+ is required. `npm run build` prepares static content then builds the Cloudflare Worker into `dist/`, and `npx wrangler deploy` publishes it to the owner's Cloudflare account. `npm run test:media` checks core storage and authorization behavior.
 
 For the production deployment sequence, source-of-truth rules, rollback, and
@@ -174,3 +180,5 @@ isolated staging site and its automatic deploys are covered in [the staging runb
 promoting staging to production in [the release flow](docs/release-flow.md).
 
 No application credentials belong in source. Hosted owner sign-in is provided by Cloudflare Access; `lib/cloudflare-access.ts` derives the identity headers from the verified Access token. Only the owner workspace requires sign-in. Browser-level visual/accessibility and hosted owner-login walkthroughs remain to be verified.
+
+For the Studio component inventory and publishing workflow, see [Editable portfolio components](docs/editable-components.md).

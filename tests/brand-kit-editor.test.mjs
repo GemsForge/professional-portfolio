@@ -286,7 +286,7 @@ test('owner-added font types need a name and at least one platform, and print in
   assert.ok(validateBrandKit(tooMany).errors.some((error) => error.field === 'type.custom'));
 
   const editor = await readFile(new URL('../components/brand-kit.tsx', import.meta.url), 'utf8');
-  assert.match(editor, />Add a font type<\/button>/);
+  assert.match(editor, />Add a font type<\/Button>/);
   assert.match(editor, /BRAND_FONT_PLATFORMS\.map\(\(platform\) =>/);
-  assert.match(editor, /<legend>Used on<\/legend>/);
+  assert.match(editor, /<FieldGroup legend="Used on"/);
 });

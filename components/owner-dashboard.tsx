@@ -40,11 +40,13 @@ import {
   type Tone,
   statusTone,
 } from "@/lib/owner-dashboard";
+import { isRulesInventory, rulesState, type RulesRepo } from "@/lib/shared-rules";
 import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
 import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
 import { WAIT_KINDS, clientDateRows, clientDatesTodayItem, docHealthTodayItem, docHealthView, limitsTodayItem, limitsView, ownerWaitGroups, ownerWaitsTodayItem, releaseGapRows, sourceAges, staleText, staleTodayItem } from "@/lib/owner-dashboard-workspace";
 import { requestJson } from "@/lib/homepage-content";
 import { ReleaseButton } from "@/components/owner-dashboard-release";
+import { IntegrationRegisterPanel } from "@/components/integration-register";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { useDashboardFullScreen } from "@/hooks/use-dashboard-full-screen";
@@ -54,8 +56,8 @@ import { PROJECT_DASHBOARDS, completeProjectMetric, ownerReleaseActions, project
 const RECENT_PAGE = 5;
 /** How often an open, visible tab reloads the saved view (#269). The cron writes every 5 minutes. */
 const RELOAD_MS = 60_000;
-/** Source groups "Refresh now" runs, in the cron's order. */
-const REFRESH_GROUPS = ["notion", "github", "cloudflare", "progress", "workspace"] as const;
+/** Plain names for the source group a "Refresh now" click ran (#439). */
+const GROUP_LABELS: Record<string, string> = { notion: "Notion", github: "GitHub", cloudflare: "Cloudflare and Google", progress: "goals and hours", workspace: "workspace health" };
 /** Weekday labels for the activity grid rows (Sunday first, as the saved weeks are). */
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -169,12 +171,18 @@ function ProjectLanes({ projects, active }: { projects: Section; active: Record<
         const openPulls = num(project.openPulls);
         const pullsUrl = safeUrl(`${str(project.githubUrl)}/pulls`);
         const repository = str(project.repository);
+        const repositories = list(project.repositories);
         const delivery = str(project.deliveryStatus);
         return (
           <li key={str(project.id) || index} className="dash-lane">
             <div className="dash-lane-name">
               <h3><ProjectLogoMark name={str(project.name)} />{safeUrl(project.url) ? <a href={safeUrl(project.url)!} target="_blank" rel="noopener noreferrer">{str(project.name)}</a> : str(project.name)}</h3>
-              <small>{repository ? repository + (delivery ? ` · ${delivery}` : "") : "No repository mapped"}</small>
+              {repositories.length > 1 ? <>
+                <ul aria-label="Mapped repositories">{repositories.map(repo => <li key={str(repo.repository)}>
+                  {safeUrl(repo.githubUrl) ? <a href={safeUrl(repo.githubUrl)!} target="_blank" rel="noopener noreferrer">{str(repo.repository)}<span className="visually-hidden"> (opens in a new tab)</span></a> : str(repo.repository)}
+                </li>)}</ul>
+                {delivery ? <small>{delivery}</small> : null}
+              </> : <small>{repository ? repository + (delivery ? ` · ${delivery}` : "") : "No repository mapped"}</small>}
             </div>
             <ol className="dash-lane-flow">
               {stageList.length ? stageList.map(([name, count], step) => {
@@ -182,7 +190,10 @@ function ProjectLanes({ projects, active }: { projects: Section; active: Record<
                 const tone = last ? "ok" : (num(count) ?? 0) > 0 && step === stageList.length - 2 ? "progress" : "plain";
                 return <li key={name} className={`dash-lane-step dash-lane-${tone}`}><b>{name}</b><span>{num(count)} {num(count) === 1 ? "item" : "items"}</span></li>;
               }) : <li className="dash-lane-step dash-lane-progress"><b>Status</b><span>{str(project.status) || "In progress"}</span></li>}
-              {openPulls !== null && pullsUrl ? (
+              {openPulls !== null && repositories.length > 1 ? (
+                <li className={`dash-lane-step ${openPulls ? "dash-lane-warn" : "dash-lane-plain"}`}><b>Pull requests</b>
+                  <span>{openPulls}{project.cappedOpenPulls ? "+" : ""} open{project.partialOpenPulls ? " · partial" : ""}</span></li>
+              ) : openPulls !== null && pullsUrl ? (
                 <li className={`dash-lane-step ${openPulls ? "dash-lane-warn" : "dash-lane-plain"}`}><b>Pull requests</b>
                   <a href={pullsUrl} target="_blank" rel="noopener noreferrer">{openPulls >= 100 ? "100+" : openPulls} open<span className="visually-hidden"> pull requests for {str(project.name)} (opens in a new tab)</span></a></li>
               ) : null}
@@ -507,6 +518,7 @@ function subscribeDashboardUrl(notify: () => void) {
 const readDashboardProject = () => new URLSearchParams(window.location.search).get("project");
 const initialDashboardProject = () => null;
 
+/** Owner workspace view; Limits reuses saved per-site Worker analytics and marks missing counts unavailable (#396). */
 export function OwnerDashboard() {
   const activeProject = useSyncExternalStore(subscribeDashboardUrl, readDashboardProject, initialDashboardProject);
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
@@ -557,19 +569,25 @@ export function OwnerDashboard() {
     return () => { active = false; window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
   }, [show]);
 
-  /** Runs each source group now (owner-only API), then reloads; reports sections that failed. */
+  /**
+   * Runs one source group now (owner-only API), then reloads; reports sections that failed.
+   * One group per click (#439): the server picks the one refreshed longest ago (`next`) and
+   * refuses a second click within two minutes, because five heavy runs back to back pushed
+   * the Worker past the Workers Free CPU limit (Error 1102). The cron refreshes the rest.
+   */
   const refreshNow = async () => {
     setRefreshing(true);
     setRefreshNote(null);
-    const problems: string[] = [];
-    for (const group of REFRESH_GROUPS) {
-      const { data, error } = await requestJson<{ errors?: Record<string, string>; skipped?: string }>(`${OWNER_DASHBOARD_API}/refresh`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ group }) });
-      if (!data) problems.push(`${group}: ${error ?? "no answer"}`);
-      else if (data.skipped) problems.push(`${group}: ${data.skipped}`);
-      else problems.push(...Object.entries(data.errors ?? {}).map(([name, reason]) => `${name}: ${reason}`));
-    }
-    show(await fetchView());
-    setRefreshNote({ text: problems.length ? `Refresh finished with ${problems.length} ${problems.length === 1 ? "problem" : "problems"}.` : "Refresh finished. Every source answered.", problems });
+    const { data, error } = await requestJson<{ group?: string; errors?: Record<string, string>; skipped?: string }>(`${OWNER_DASHBOARD_API}/refresh`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ group: "next" }) });
+    const label = GROUP_LABELS[data?.group ?? ""] ?? "One source";
+    const problems = !data ? [] : data.skipped ? [data.skipped] : Object.entries(data.errors ?? {}).map(([name, reason]) => `${name}: ${reason}`);
+    if (data) show(await fetchView());
+    setRefreshNote({
+      text: !data ? (error ?? "The refresh did not answer.")
+        : problems.length ? `Refreshed ${label} with ${problems.length} ${problems.length === 1 ? "problem" : "problems"}.`
+        : `Refreshed ${label}. The other sources refresh on their own every 25 minutes.`,
+      problems,
+    });
     setRefreshing(false);
   };
 
@@ -591,6 +609,12 @@ export function OwnerDashboard() {
   const limits = limitsView(snapshot, now);
   // Waiting on you (#358): merges, reviews and decisions GitHub says wait on the owner.
   const waits = section(snapshot, "ownerWaits");
+  const rules = section(snapshot, "sharedRules");
+  const inventory = isRulesInventory(rules.value) ? rules.value : null;
+  const ruleRows: RulesRepo[] = Array.isArray(inventory?.repos) ? inventory.repos : [];
+  const drift = ruleRows.filter(row => [row.staging, row.live].some(v => ["behind", "not installed"].includes(rulesState(v, inventory?.reference ?? null))));
+  const listingComplete = Boolean(inventory && Object.values(inventory.owners).every(owner => owner.complete && !owner.error));
+  const checkedCount = ruleRows.filter(row => row.checkedAt).length;
   const waitGroups = ownerWaitGroups(snapshot);
   const waitCount = waitGroups.reduce((sum, group) => sum + group.items.length, 0);
   // Release gap (#357): what is on staging but not live, per repository; an open release PR from Waiting on you is linked beside it.
@@ -659,7 +683,7 @@ export function OwnerDashboard() {
   const statusText = !snapshot ? "No snapshot saved yet · the dashboard fills in after the first refresh" : reloadError ? `${status.text} · couldn’t reload just now, showing the view loaded earlier` : status.text;
   const statusLine = (
     <div className="ws-actions">
-      <p className={status.failures || status.overdue || reloadError ? "ws-draft-state dash-status dash-status-warn" : "ws-draft-state dash-status"} role="status" title={refreshing ? undefined : statusText}>{refreshing ? "Refreshing every source…" : statusText}</p>
+      <p className={status.failures || status.overdue || reloadError ? "ws-draft-state dash-status dash-status-warn" : "ws-draft-state dash-status"} role="status" title={refreshing ? undefined : statusText}>{refreshing ? "Refreshing the oldest source…" : statusText}</p>
       <button type="button" className="ws-bar-button" disabled={refreshing} onClick={() => void refreshNow()}>{refreshing ? "Refreshing…" : "Refresh now"}</button>
       {/* Full screen (#385): the side menu and portfolio links step aside; Esc or the same button restores them. */}
       <button type="button" className="ws-bar-button dash-full-toggle" onClick={toggleFullScreen}>
@@ -805,9 +829,9 @@ export function OwnerDashboard() {
 
       <KitSection icon="gauge" title="Workspace health" sub="Limits, access and anything that stops the panels below from filling in.">
         <div className="dash-sec-grid dash-sec-grid-2">
-          {/* Limits and access (#359): crons per account (the #336 data), GitHub's rate limit, token expiry and refused sources. */}
-          <Panel id="dash-limits" title="Limits and access" summary={snapshot?.sections.limits || limits.crons.length || limits.refused.length ? limits.summary : "Not set up"} summaryTone={limits.tone || undefined}
-            summaryHint="Cron Triggers used per Cloudflare account, GitHub’s hourly API limit, token expiry where the provider reports it, and every source the last refresh was refused by."
+          {/* Limits and access (#359, #396): account crons, per-site Worker requests, GitHub's limit, expiry and refused sources. */}
+          <Panel id="dash-limits" title="Limits and access" summary={snapshot?.sections.limits || limits.crons.length || limits.sites.length || limits.refused.length ? limits.summary : "Not set up"} summaryTone={limits.tone || undefined}
+            summaryHint="Cron Triggers used per Cloudflare account, 24-hour Worker requests per connected site, GitHub’s hourly API limit, token expiry where reported, and sources refused by the last refresh. Cloudflare request quotas are not reported here."
             part={snapshot?.sections.limits ? section(snapshot, "limits") : { value: limits.crons.length ? {} : null, updatedAt: section(snapshot, "cloudflare").updatedAt, error: null }} name="Limits and access">
             <h3 className="dash-subhead">Refused access</h3>
             {limits.refused.length ? (
@@ -831,8 +855,14 @@ export function OwnerDashboard() {
                 </li>
               ))}
               {limits.rate ? <li><span className="dash-meta"><strong>GitHub API</strong><span className={limits.rate.tone ? "dash-chip dash-chip-warn" : "dash-chip"}>{limits.rate.text}</span></span></li> : null}
-              {!limits.crons.length && !limits.rate ? <li className="dash-empty">Limits appear after the next Cloudflare and workspace refresh.</li> : null}
+              {limits.sites.map((line) => (
+                <li key={line.hostname}>
+                  <span className="dash-meta"><strong>Site requests · {line.hostname}</strong><span className={line.measured ? "dash-chip" : "dash-chip dash-chip-quiet"}>{line.text}</span></span>
+                </li>
+              ))}
+              {!limits.crons.length && !limits.rate && !limits.sites.length ? <li className="dash-empty">Limits appear after the next Cloudflare and workspace refresh.</li> : null}
             </ul>
+            {limits.sites.length ? <p className="dash-muted">Cloudflare Worker requests from Site health{cloud.updatedAt ? ` · updated ${dateText(cloud.updatedAt)}` : ""}{cloud.error ? " · last good data; refresh failed" : ""}. Cloudflare request quotas are not reported here.</p> : null}
             <h3 className="dash-subhead">Token expiry</h3>
             {limits.tokens.length ? (
               <ul className="dash-list dash-limits">
@@ -844,6 +874,29 @@ export function OwnerDashboard() {
                 ))}
               </ul>
             ) : <p className="dash-muted">Token checks appear after the next workspace refresh.</p>}
+            {/* The manual register is independent of the scheduled snapshot. */}
+            <IntegrationRegisterPanel />
+          </Panel>
+          {/* Shared rules (#323): keep the inventory collapsed so the dashboard stays compact. */}
+          <Panel id="dash-shared-rules" title="Shared agent rules" summary={!inventory ? "Not set up" : `${drift.length} need attention${!listingComplete || checkedCount < ruleRows.length ? " · scanning" : ""}`}
+            summaryTone={drift.length || rules.error || inventory?.referenceError ? "warn" : undefined}
+            summaryHint="Compares staging and production AGENTS.md versions with GemsForge/platform staging."
+            part={rules} name="Shared agent rules">
+            <p className="dash-muted">Platform staging · {inventory?.reference ? `v${inventory.reference}` : "unavailable"}{inventory?.referenceError ? ` · ${inventory.referenceError}` : ""}</p>
+            {inventory && <>
+              <p className="dash-muted">{checkedCount} of {ruleRows.length} listed repositories checked. {!listingComplete ? "Repository listing is incomplete." : ""}</p>
+              {Object.entries(inventory.owners).filter(([, owner]) => owner.error).map(([owner, value]) => <p key={owner} className="dash-muted">{owner} · {value.error}</p>)}
+              <details><summary>Repository versions · {ruleRows.length}</summary>
+                <ul className="dash-list">{ruleRows.map(row => <li key={row.name}>
+                  <strong>{row.name}</strong>
+                  {([["Staging", row.staging], [row.production || "Production", row.live]] as const).map(([label, branch]) => <span key={label}>
+                    {label} · {branch.version ? `v${branch.version} · ` : ""}{rulesState(branch, inventory.reference)}
+                  </span>)}
+                  {row.installPr && <a href={row.installPr} target="_blank" rel="noopener noreferrer">Install PR<span className="visually-hidden"> for {row.name} (opens in a new tab)</span></a>}
+                  <span className="dash-muted">{row.checkedAt ? `Checked ${dateText(row.checkedAt)}` : "Not checked yet"}</span>
+                </li>)}</ul>
+              </details>
+            </>}
           </Panel>
           {/* Waiting on you (#358): release PRs to approve, reviews requested and stories whose Plan needs a decision. */}
           <Panel id="dash-waits" title="Waiting on you" summary={summaryFor(waits, waitCount ? `${waitCount} waiting` : "None waiting")} summaryTone={waits.error || waitCount ? "warn" : undefined}

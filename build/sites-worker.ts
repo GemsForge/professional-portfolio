@@ -17,6 +17,8 @@ import { PUBLIC_SITE_THEME_API, publicSiteThemeRequest, savedStudioTheme, studio
 import { OWNER_PROFILE_API } from "../lib/owner-profile";
 import { ownerProfileRequest } from "../lib/owner-profile-server";
 import { BRAND_KIT_API } from "../lib/brand-kit-content";
+import { BRAND_APPLICATION_API, PUBLIC_BRAND_FONT } from "../lib/brand-application";
+import { brandApplicationRequest, publicBrandFontRequest, readBrandApplication, brandApplicationCss } from "../lib/brand-application-server";
 import { brandKitRequest } from "../lib/brand-kit-server";
 import { isStudioPath, resolveStudioRoute } from "../lib/studio-routes";
 import { OWNER_DASHBOARD_API } from "../lib/owner-dashboard";
@@ -71,12 +73,18 @@ function privateOwnerPage(response: Response) {
  */
 async function studioThemedPage(response: Response, env: Cloudflare.Env): Promise<Response> {
   if (!(response.headers.get('Content-Type') ?? '').includes('text/html')) return response;
-  const theme = await savedStudioTheme(env);
-  const css = renderSiteThemeCss(theme);
-  if (!css) return response;
+  const state = await readBrandApplication(env);
+  const theme = state.unavailable || state.settings.enabled.studio ? "forest" : await savedStudioTheme(env);
+  const css = state.settings.enabled.studio ? await brandApplicationCss(env, true) : renderSiteThemeCss(theme);
+  if (!css && !state.settings.enabled.studio) return response;
   return new HTMLRewriter()
-    .on('html', { element(element) { element.setAttribute('data-site-theme', theme); } })
-    .on('head', { element(element) { element.append(`<style id="site-theme">${css}</style>`, { html: true }); } })
+    .on('html', { element(element) {
+      element.setAttribute('data-site-theme', theme);
+      if (state.settings.enabled.studio) element.setAttribute('data-brand-studio', 'true');
+    } })
+    .on('head', { element(element) {
+      if (css) element.append(`<style id="${state.settings.enabled.studio ? "brand-studio-theme" : "site-theme"}">${css}</style>`, { html: true });
+    } })
     .transform(response);
 }
 
@@ -100,6 +108,8 @@ function ownerWorkspaceRequest(request: Request, url: URL, env: Cloudflare.Env, 
 const site = {
   fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith(PUBLIC_BRAND_FONT)) return publicBrandFontRequest(request, env).catch(() => new Response("Not found.", { status: 404 }));
+    if (url.pathname === BRAND_APPLICATION_API) return brandApplicationRequest(request, env).catch(() => Response.json({ error: "Brand kit settings are unavailable." }, { status: 500, headers: { "Cache-Control": "private, no-store" } }));
     // Public Wiki reads share a read-only endpoint; uploads and mutations stay on the owner API.
     if(url.pathname === '/api/public/knowledge' || url.pathname.startsWith('/api/public/knowledge/')) {
       return publicKnowledgeRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}}));
@@ -248,7 +258,7 @@ const site = {
  */
 export default {
   async fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
-    if (import.meta.env.DEV) return site.fetch(request, env, ctx);
+    if (import.meta.env.DEV) return publicBrandPage(request, await site.fetch(request, env, ctx), env);
     const deploy = env as unknown as DeployVars;
     const url = new URL(request.url);
     // Lets smoke checks confirm which commit and environment a host serves (#162).
@@ -260,7 +270,8 @@ export default {
     }
     const redirect = accessAuthRedirect(url);
     const response = redirect ?? await site.fetch(await withAccessIdentity(request, env), env, ctx);
-    return deploy.DEPLOY_TARGET === 'staging' ? noIndex(response) : response;
+    const branded = await publicBrandPage(request, response, env);
+    return deploy.DEPLOY_TARGET === 'staging' ? noIndex(branded) : branded;
   },
   /**
    * Crons (`cronsFor` in scripts/deploy-target.mjs):
@@ -309,4 +320,15 @@ function noIndex(response: Response) {
   const copy = new Response(response.body, response);
   copy.headers.set('X-Robots-Tag', 'noindex, nofollow');
   return copy;
+}
+
+/** Adds validated public colors and fonts before the head is sent. Unchanged pages pass through. */
+async function publicBrandPage(request: Request, response: Response, env: Cloudflare.Env): Promise<Response> {
+  const path = new URL(request.url).pathname;
+  if (path.startsWith("/admin") || path.startsWith("/api/") || !response.headers.get("Content-Type")?.includes("text/html")) return response;
+  const css = await brandApplicationCss(env, false);
+  if (!css) return response;
+  return new HTMLRewriter().on("head", { element(element) {
+    element.append('<style id="brand-application">' + css + '</style>', { html: true });
+  } }).transform(response);
 }

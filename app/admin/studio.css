@@ -7,6 +7,8 @@
  * (lib/image-manager.html) so the two owner surfaces read as one workspace.
  * Overrides the site's large marketing h1/h2/h3 and section padding inside the studio only.
  */
+/* The GemsForge UI library styles, layered so every rule below still wins (#429). */
+@import "../../design/gemsforge-ui.css";
 
 /* Main content */
 /* Page titles are workspace labels, not marketing headlines: keep them small so work content starts high. */
@@ -102,6 +104,13 @@
 .home-field label,.home-group legend{font-weight:700}
 .home-field input:focus-visible,.home-editor button:focus-visible,.home-image-option:focus-within{outline:3px solid var(--focus);outline-offset:2px}
 .home-hint{margin:0;color:var(--muted);font-size:14px}
+/* GemsForge UI form parts in the Studio (#434). The library spaces fields with a bottom margin; Studio forms are grids with their own gap, so the margin is dropped. The links group keeps the bordered box the old fieldset had. */
+.studio-main :is(.gf-field,.gf-fieldset,.gf-error-summary){margin:0}
+.studio-main .gf-form-actions{margin-top:0}
+/* The site's unlayered link colour outranks the library's layered button colour, so a solid link button restates it (#444). */
+.studio-main a.gf-btn:not(.gf-btn--outline,.gf-btn--secondary,.gf-btn--ghost,.gf-btn--outline-danger,.gf-btn--dark,.gf-btn--danger){color:var(--on-accent)}
+.studio-field-group{display:grid;gap:12px;padding:14px;border:1px solid var(--line);border-radius:var(--radius-card)}
+.studio-field-group > .gf-btn{justify-self:start}
 .home-error{margin:0;color:var(--danger);font-size:14px;font-weight:600}
 .home-group{display:grid;gap:12px;margin:0;padding:14px;border:1px solid var(--line);border-radius:var(--radius-card)}
 .home-group > .studio-button{justify-self:start}
@@ -313,9 +322,6 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .email-reply-to .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* Booking link (#168): the show/hide toggle in the editor form. */
-.booking-toggle{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}
-.booking-toggle input{width:20px;height:20px}
-.booking-toggle input:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 /* Messenger (#251), laid out like the Capital Tax Pros Messages inbox: a toolbar of status views and search, then one column of conversation cards that open in place to a chat thread and a composer. Colors use the studio theme tokens, so light and dark follow the site's theme switch. Status colors always sit beside status text, so color is never the only cue. Since #281 they come from the site theme tokens (gold ink, info, success, muted, danger), so every Studio theme and mode recolors them; tests/site-theme.test.mjs checks each pair meets 4.5:1. */
 .messenger{--st-new:var(--gold-ink);--st-new-bg:color-mix(in srgb,var(--gold-ink) 10%,var(--surface));--st-triaged:var(--info);--st-triaged-bg:color-mix(in srgb,var(--info) 10%,var(--surface));--st-replied:var(--success);--st-replied-bg:color-mix(in srgb,var(--success) 10%,var(--surface));--st-closed:var(--muted);--st-closed-bg:var(--surface-2);--st-spam:var(--danger);--st-spam-bg:color-mix(in srgb,var(--danger) 10%,var(--surface));display:grid;gap:14px}
 .messenger .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -395,13 +401,13 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .msgr-pane textarea{display:block;width:100%;min-height:140px;margin:0;padding:12px 14px;border:0;background:var(--surface);color:var(--ink);font:inherit;font-size:15px;line-height:1.55;resize:vertical}
 .msgr-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px 8px 14px;border-top:1px solid var(--line);background:var(--surface-2)}
 .msgr-actions .home-hint{display:inline-flex;align-items:center;gap:6px;margin:0;font-size:13px}
-.msgr-actions .studio-button{align-self:center}
+.msgr-actions .gf-btn{align-self:center}
 @media (max-width:600px){
   .msgr-head{grid-template-columns:auto minmax(0,1fr) auto}
   .msgr-head time{display:none}
   .msgr-find{flex-basis:100%;max-width:none}
   .msgr-bubble{max-width:100%}
-  .msgr-actions .studio-button{width:100%}
+  .msgr-actions .gf-btn{width:100%}
 }
 
 /* Owner dashboard (#209). Status colors are only ever paired with text (chips
@@ -638,8 +644,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .settings-facts dd{margin:0;overflow-wrap:anywhere}
 .settings-radios{display:grid;gap:4px;margin:0;padding:0;border:0}
 .settings-radios legend{margin-bottom:6px;font-weight:700}
-.settings-radios label{display:flex;align-items:center;gap:10px;min-height:44px}
-.settings-radios input{width:20px;height:20px;margin:0;accent-color:var(--accent-text)}
 .settings-tag{margin-left:6px;padding:2px 8px;border:1px solid var(--line-strong);border-radius:999px;color:var(--muted);font-size:12px;font-weight:600;vertical-align:middle}
 .settings-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 0;padding:0;list-style:none}
 .settings-chips li{padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:var(--surface-2);font-size:13px}
@@ -700,9 +704,10 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 /* Editable Brand kit (#240): sections stack their fields; color and contact rows wrap; the aside holds the downloads. */
 .brand-pane,.brand-pane > section{display:grid;gap:16px;min-width:0}
 .brand-pane > section[hidden]{display:none}
-.brand-kit .home-field input[type=file]{max-width:100%;font:inherit;font-size:14px}
-.brand-kit .home-field :is(input,textarea):focus-visible{outline:3px solid var(--focus);outline-offset:2px}
-.brand-kit .home-remove{justify-self:start}
+/* Brand kit fields and buttons are GemsForge UI parts (#444); these rules only place them. */
+.brand-kit input[type=file]{max-width:100%}
+.brand-hex-inputs input[type=color]:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.brand-kit .gf-btn{justify-self:start}
 .brand-row-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
 .brand-image-field{display:grid;grid-template-columns:minmax(120px,200px) minmax(0,1fr);gap:16px;align-items:start;padding:14px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface)}
 .brand-image-preview{display:grid;place-items:center;min-height:120px;padding:12px;border:1px dashed var(--line-strong);border-radius:8px;background:#ffffff}
@@ -726,7 +731,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .brand-font legend{padding:0 4px;font-weight:700}
 .brand-specimen{margin:0;font-size:28px;line-height:1.2;overflow-wrap:anywhere}
 .ws-aside.brand-source{align-content:start}
-.ws-aside.brand-source .studio-button{align-self:stretch;width:100%}
+.ws-aside.brand-source .gf-btn{align-self:stretch;width:100%}
 .ws-aside.brand-source h2 + .home-hint{margin-top:-4px}
 .ws-aside.brand-source #brand-source-heading{margin-top:12px}
 /* Brand kit rows respond to the form's own width, not the window's: the studio rail, outline and aside all
@@ -870,8 +875,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 /* Added font types (#240): the platforms a type is used on, as a wrapping row of checkboxes. */
 .brand-font-platforms{display:flex;flex-wrap:wrap;gap:4px 14px;min-width:0;margin:0;padding:0;border:0}
 .brand-font-platforms legend{padding:0;margin-bottom:4px;font-size:14px;font-weight:600}
-.brand-font-platform{display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:14px}
-.brand-font-platforms .home-error{flex-basis:100%;margin:0}
+.brand-font-platforms .gf-error{flex-basis:100%;margin:0}
 /* Quick replies (#251): one-click acknowledgments above the reply form; acknowledgments read lighter in the thread. */
 .msgr-quick{display:flex;flex-wrap:wrap;gap:6px}
 .msgr-chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 12px;border:1px solid var(--line-strong);border-radius:999px;background:var(--surface);color:var(--ink);font:inherit;font-size:.85rem;cursor:pointer}
@@ -880,8 +884,8 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .msgr-chip:disabled{opacity:.6;cursor:default}
 .msgr-ack{opacity:.85;border-style:dashed}
 /* Automatic acknowledgment switch under the Messenger toolbar (#251). */
-.msgr-auto{display:flex;align-items:flex-start;gap:8px;font-size:.9rem;color:var(--muted);cursor:pointer}
-.msgr-auto input{margin-top:3px;accent-color:var(--accent-text)}
+.msgr-auto{font-size:.9rem;color:var(--muted)}
+.msgr-auto input{flex:none}
 
 /* Site content tool switch and page picker (#257). */
 .site-content-tools{margin:0 0 16px}
@@ -1232,7 +1236,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 
 /* Release to production (#399): the Release gap panel's button and its dialog. */
 .dash-release-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 10px}
-.dash-release-bar .studio-button{min-height:40px;padding:8px 16px;font-size:14px}
 .dash-release{width:min(640px,calc(100vw - 32px))}
 .dash-release h2:focus{outline:none}
 .dash-release h2:focus-visible{outline:2px solid var(--accent-text);outline-offset:4px}
@@ -1241,15 +1244,18 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-release-pick{margin:0;padding:0;border:0;min-width:0}
 .dash-release-pick legend{margin:0 0 6px;padding:0;font-family:Georgia,"Times New Roman",serif;font-weight:700;font-size:15px}
 .dash-release .dash-list{display:grid;gap:0;margin:0;padding:0;list-style:none}
-.dash-release-row{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 10px;padding:10px 0;border-top:1px solid var(--line)}
-.dash-release-row input{width:20px;height:20px;margin:0;accent-color:var(--accent-text)}
-.dash-release-row label{font-size:15px;cursor:pointer}
-.dash-release-detail{grid-column:2;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:13px;color:var(--muted)}
+/* The pick rows' checkbox is a GemsForge UI check (#446); the detail line indents to sit under its label. */
+.dash-release-row{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:4px 10px;padding:10px 0;border-top:1px solid var(--line)}
+.dash-release-row .gf-check{font-size:15px}
+.dash-release-detail{padding-left:32px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:13px;color:var(--muted)}
 .dash-release-detail a,.dash-release-row a,.dash-release a{color:var(--accent-text)}
 .dash-release-results .dash-release-row{grid-template-columns:minmax(0,1fr) auto auto}
 .dash-release .dash-release-confirm>li{display:block;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
 .dash-release .dash-release-confirm .dash-files{margin-top:4px;color:var(--muted)}
 .dash-release .dash-release-confirm .dash-files li{display:list-item;padding:0;border:0}
 .dash-release-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
-.dash-release-actions .studio-button{align-self:auto}
-.dash-release .studio-button:disabled{opacity:.5;cursor:not-allowed}
+.dash-release-actions .gf-btn{align-self:auto}
+
+/* Project lanes list each mapped repository and keep long names within the card (#233). */
+.dash-lane-name ul{display:grid;gap:4px;margin:6px 0;padding-left:18px;font-size:13px;overflow-wrap:anywhere}
+.dash-lane-name{min-width:0;overflow-wrap:anywhere}

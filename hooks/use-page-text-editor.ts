@@ -291,15 +291,17 @@ export function usePageTextEditor(route: string) {
   /** Takes a page created in Studio offline; its draft and history stay. */
   const unpublish = useCallback(async () => {
     setStatus("removing");
-    const result = await requestJson<{ unpublished: boolean }>(pageApi(route, "unpublish"), { method: "POST", headers: JSON_HEADERS });
+    const result = await requestJson<{ unpublished: boolean }>(pageApi(route, "unpublish"), {
+      method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ versionId: published?.versionId }),
+    });
     if (!result.data) {
       setStatus("ready");
       setMessage(result.error ?? "Could not unpublish this page.");
       return;
     }
     await load();
-    setMessage("Unpublished. Visitors can no longer open this page. Your draft and history are kept.");
-  }, [load, route]);
+    setMessage(created ? "Unpublished. Visitors can no longer open this page. Your draft and history are kept." : "Unpublished. Visitors see the built-in page. Your draft and history are kept.");
+  }, [load, route, published, created]);
 
   /** Deletes a page created in Studio with its draft and history; resolves true once it is gone. */
   const remove = useCallback(async (): Promise<boolean> => {

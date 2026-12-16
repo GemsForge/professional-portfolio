@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Button } from "@gemsforge/ui";
 import { EmptyState } from "@/components/ui-states";
 
 /** Props for {@link BrandRulesField}. */
@@ -27,6 +28,10 @@ export interface BrandRulesFieldProps {
  * button. Edit opens a textarea; **Done** returns to the list. Focus moves to
  * the textarea on Edit and back to Edit on Done. A field with errors always
  * shows the textarea, so the error summary can focus it.
+ *
+ * Edit and Done are GemsForge UI `Button`s and the label, hint and textarea take the library's
+ * `gf-label`, `gf-hint` and `gf-input` styles (#444). The label row is laid out here, not by the library's
+ * `Field`, because the label shares its line with Edit and Done and becomes a plain title when read-only.
  */
 export function BrandRulesField({ id, label, description, hint, rules, onChange, invalid, inputProps, errors }: BrandRulesFieldProps) {
   const [editing, setEditing] = useState(false);
@@ -48,21 +53,21 @@ export function BrandRulesField({ id, label, description, hint, rules, onChange,
   const switchTo = (next: boolean) => { moved.current = true; setEditing(next); };
 
   return (
-    <div className="home-field brand-rules">
+    <div className="gf-field brand-rules">
       <div className="brand-rules-head">
         {open
-          ? <label htmlFor={id}>{label}</label>
+          ? <label className="gf-label" htmlFor={id}>{label}</label>
           : <span className="brand-rules-title" id={`${id}-title`}>{label}</span>}
         {open
-          ? (invalid ? null : <button type="button" className="home-remove" onClick={() => switchTo(false)}>Done<span className="visually-hidden"> editing {label.toLowerCase()}</span></button>)
-          : <button ref={editRef} type="button" className="home-remove" onClick={() => switchTo(true)}>Edit<span className="visually-hidden"> {label.toLowerCase()}</span></button>}
+          ? (invalid ? null : <Button variant="outline" tone="neutral" onPress={() => switchTo(false)}>Done<span className="visually-hidden"> editing {label.toLowerCase()}</span></Button>)
+          : <Button ref={editRef} variant="outline" tone="neutral" onPress={() => switchTo(true)}>Edit<span className="visually-hidden"> {label.toLowerCase()}</span></Button>}
       </div>
       <p className="home-hint brand-rules-description" id={descriptionId}>{description}</p>
       {open ? <>
-        <textarea ref={textareaRef} id={id} rows={Math.max(4, rules.length + 1)} value={rules.join("\n")} {...inputProps}
+        <textarea ref={textareaRef} id={id} className="gf-input" rows={Math.max(4, rules.length + 1)} value={rules.join("\n")} {...inputProps}
           aria-describedby={[descriptionId, `${id}-hint`, inputProps["aria-describedby"]].filter(Boolean).join(" ")}
           onChange={(event) => onChange(event.currentTarget.value.split("\n"))} />
-        <p className="home-hint" id={`${id}-hint`}>{hint}</p>
+        <p className="gf-hint" id={`${id}-hint`}>{hint}</p>
       </> : shown.length
         ? <ul className="brand-rules-list" aria-labelledby={`${id}-title`}>{shown.map((rule, index) => <li key={index}>{rule}</li>)}</ul>
         : <EmptyState className="brand-rules-empty" message="No rules yet." hint="Choose Edit to add them." />}

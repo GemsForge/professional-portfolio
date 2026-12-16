@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { StudioCheck, StudioTextField } from "@/components/studio-form";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { BOOKING_API, BOOKING_LABEL_MAX, DEFAULT_BOOKING_CONTENT, bookingPublishBlocker, validateBookingContent, type BookingContent, type BookingFieldError } from "@/lib/booking-content";
 import type { BookingDraft, BookingVersion } from "@/lib/booking-server";
@@ -151,25 +152,14 @@ export function BookingEditor() {
           <div className="ws-inspector-body">
             <h2 id="booking-form-heading">Book a call button</h2>
             <p className="home-hint">Pre-filled with the Book a call link from your email signature. Open it to confirm it is the right booking page before you publish.</p>
-            <label className="booking-toggle">
-              <input type="checkbox" checked={content.enabled} onChange={(event) => setContent({ ...content, enabled: event.currentTarget.checked })} />
-              Show the button on the Contact page
-            </label>
-            <div className="home-field">
-              <label htmlFor="booking-url">Booking page link</label>
-              <input id="booking-url" type="text" inputMode="url" value={content.url} readOnly={!!profile} aria-invalid={!!fieldError("url")} aria-describedby={fieldError("url") ? "booking-url-error" : undefined}
-                onChange={(event) => setContent({ ...content, url: event.currentTarget.value })} />
-              {fieldError("url") ? <p className="home-error" id="booking-url-error">{fieldError("url")}</p> : null}
-        {profile ? <p className="home-hint">From your owner profile. <a className="studio-card-link" href="/admin/settings">Change it in Settings</a>, then save and publish here.</p> : null}
-              {/* Owner-only check of the destination; external link, so a plain anchor is correct here. */}
-              <a className="studio-card-link" href={content.url} target="_blank" rel="noopener noreferrer">Open this booking page to check it</a>
-            </div>
-            <div className="home-field">
-              <label htmlFor="booking-label">Button text</label>
-              <input id="booking-label" type="text" maxLength={BOOKING_LABEL_MAX} value={content.label} aria-invalid={!!fieldError("label")} aria-describedby={fieldError("label") ? "booking-label-error" : undefined}
-                onChange={(event) => setContent({ ...content, label: event.currentTarget.value })} />
-              {fieldError("label") ? <p className="home-error" id="booking-label-error">{fieldError("label")}</p> : null}
-            </div>
+            <StudioCheck checked={content.enabled} onChange={(enabled) => setContent({ ...content, enabled })}>Show the button on the Contact page</StudioCheck>
+            <StudioTextField id="booking-url" label="Booking page link" inputMode="url" value={content.url} readOnly={!!profile} error={fieldError("url")}
+              onChange={(url) => setContent({ ...content, url })} />
+            {profile ? <p className="home-hint">From your owner profile. <a className="studio-card-link" href="/admin/settings">Change it in Settings</a>, then save and publish here.</p> : null}
+            {/* Owner-only check of the destination; external link, so a plain anchor is correct here. */}
+            <a className="studio-card-link" href={content.url} target="_blank" rel="noopener noreferrer">Open this booking page to check it</a>
+            <StudioTextField id="booking-label" label="Button text" maxLength={BOOKING_LABEL_MAX} value={content.label} error={fieldError("label")}
+              onChange={(label) => setContent({ ...content, label })} />
           </div>
           <p className="home-hint ws-inspector-footer">Save first: Publish makes the saved draft live after you check it in the preview.</p>
         </form>
