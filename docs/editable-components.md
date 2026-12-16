@@ -2,7 +2,8 @@
 
 Open Studio → Site content → Components. The inventory groups the supported
 project pages, profile header and About page, and supporting pages. Each entry
-opens the existing editor and its real page preview. The page picker also offers
+opens the existing editor and its real page preview. Choose **Create a project or
+page** to open **New page** and focus its Name field. The page picker also offers
 creation from the case-study, career and text layouts.
 
 | Component group | Editor | Publication |
