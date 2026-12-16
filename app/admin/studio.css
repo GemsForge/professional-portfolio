@@ -401,13 +401,13 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .msgr-pane textarea{display:block;width:100%;min-height:140px;margin:0;padding:12px 14px;border:0;background:var(--surface);color:var(--ink);font:inherit;font-size:15px;line-height:1.55;resize:vertical}
 .msgr-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px 8px 14px;border-top:1px solid var(--line);background:var(--surface-2)}
 .msgr-actions .home-hint{display:inline-flex;align-items:center;gap:6px;margin:0;font-size:13px}
-.msgr-actions .studio-button{align-self:center}
+.msgr-actions .gf-btn{align-self:center}
 @media (max-width:600px){
   .msgr-head{grid-template-columns:auto minmax(0,1fr) auto}
   .msgr-head time{display:none}
   .msgr-find{flex-basis:100%;max-width:none}
   .msgr-bubble{max-width:100%}
-  .msgr-actions .studio-button{width:100%}
+  .msgr-actions .gf-btn{width:100%}
 }
 
 /* Owner dashboard (#209). Status colors are only ever paired with text (chips
@@ -644,8 +644,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .settings-facts dd{margin:0;overflow-wrap:anywhere}
 .settings-radios{display:grid;gap:4px;margin:0;padding:0;border:0}
 .settings-radios legend{margin-bottom:6px;font-weight:700}
-.settings-radios label{display:flex;align-items:center;gap:10px;min-height:44px}
-.settings-radios input{width:20px;height:20px;margin:0;accent-color:var(--accent-text)}
 .settings-tag{margin-left:6px;padding:2px 8px;border:1px solid var(--line-strong);border-radius:999px;color:var(--muted);font-size:12px;font-weight:600;vertical-align:middle}
 .settings-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 0;padding:0;list-style:none}
 .settings-chips li{padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:var(--surface-2);font-size:13px}
@@ -886,8 +884,8 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .msgr-chip:disabled{opacity:.6;cursor:default}
 .msgr-ack{opacity:.85;border-style:dashed}
 /* Automatic acknowledgment switch under the Messenger toolbar (#251). */
-.msgr-auto{display:flex;align-items:flex-start;gap:8px;font-size:.9rem;color:var(--muted);cursor:pointer}
-.msgr-auto input{margin-top:3px;accent-color:var(--accent-text)}
+.msgr-auto{font-size:.9rem;color:var(--muted)}
+.msgr-auto input{flex:none}
 
 /* Site content tool switch and page picker (#257). */
 .site-content-tools{margin:0 0 16px}
@@ -1238,7 +1236,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 
 /* Release to production (#399): the Release gap panel's button and its dialog. */
 .dash-release-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 10px}
-.dash-release-bar .studio-button{min-height:40px;padding:8px 16px;font-size:14px}
 .dash-release{width:min(640px,calc(100vw - 32px))}
 .dash-release h2:focus{outline:none}
 .dash-release h2:focus-visible{outline:2px solid var(--accent-text);outline-offset:4px}
@@ -1247,18 +1244,17 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-release-pick{margin:0;padding:0;border:0;min-width:0}
 .dash-release-pick legend{margin:0 0 6px;padding:0;font-family:Georgia,"Times New Roman",serif;font-weight:700;font-size:15px}
 .dash-release .dash-list{display:grid;gap:0;margin:0;padding:0;list-style:none}
-.dash-release-row{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 10px;padding:10px 0;border-top:1px solid var(--line)}
-.dash-release-row input{width:20px;height:20px;margin:0;accent-color:var(--accent-text)}
-.dash-release-row label{font-size:15px;cursor:pointer}
-.dash-release-detail{grid-column:2;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:13px;color:var(--muted)}
+/* The pick rows' checkbox is a GemsForge UI check (#446); the detail line indents to sit under its label. */
+.dash-release-row{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:4px 10px;padding:10px 0;border-top:1px solid var(--line)}
+.dash-release-row .gf-check{font-size:15px}
+.dash-release-detail{padding-left:32px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:13px;color:var(--muted)}
 .dash-release-detail a,.dash-release-row a,.dash-release a{color:var(--accent-text)}
 .dash-release-results .dash-release-row{grid-template-columns:minmax(0,1fr) auto auto}
 .dash-release .dash-release-confirm>li{display:block;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
 .dash-release .dash-release-confirm .dash-files{margin-top:4px;color:var(--muted)}
 .dash-release .dash-release-confirm .dash-files li{display:list-item;padding:0;border:0}
 .dash-release-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
-.dash-release-actions .studio-button{align-self:auto}
-.dash-release .studio-button:disabled{opacity:.5;cursor:not-allowed}
+.dash-release-actions .gf-btn{align-self:auto}
 
 /* Project lanes list each mapped repository and keep long names within the card (#233). */
 .dash-lane-name ul{display:grid;gap:4px;margin:6px 0;padding-left:18px;font-size:13px;overflow-wrap:anywhere}

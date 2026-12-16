@@ -120,6 +120,10 @@ export interface StudioCheckProps {
   /** Called with the new state when the owner ticks or clears the box. */
   onChange: (checked: boolean) => void;
   disabled?: boolean;
+  /** Id of the checkbox, when something else must point at it. */
+  id?: string;
+  /** Id of text elsewhere that describes this checkbox. */
+  "aria-describedby"?: string;
   /** The visible label; the whole row is the click target. */
   children: ReactNode;
 }
@@ -128,10 +132,35 @@ export interface StudioCheckProps {
  * A labelled checkbox in the library's `gf-check` style (#434). The library has the style but no React
  * part for a single checkbox yet, so this wraps a native one.
  */
-export function StudioCheck({ checked, onChange, disabled, children }: StudioCheckProps) {
+export function StudioCheck({ checked, onChange, disabled, id, "aria-describedby": describedBy, children }: StudioCheckProps) {
   return (
     <label className="gf-check">
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />
+      <input type="checkbox" id={id} aria-describedby={describedBy} checked={checked} disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />
+      {children}
+    </label>
+  );
+}
+
+/** Props for {@link StudioRadio}. */
+export interface StudioRadioProps {
+  /** Group name shared by the radios that exclude each other. */
+  name: string;
+  value: string;
+  checked: boolean;
+  /** Called when the owner picks this option. */
+  onChange: () => void;
+  /** The visible label; the whole row is the click target. */
+  children: ReactNode;
+}
+
+/**
+ * One labelled radio in the library's `gf-check` style (#446). Put a set of them inside a library
+ * `FieldGroup`, whose legend names the choice. The library has no radio part yet.
+ */
+export function StudioRadio({ name, value, checked, onChange, children }: StudioRadioProps) {
+  return (
+    <label className="gf-check">
+      <input type="radio" name={name} value={value} checked={checked} onChange={onChange} />
       {children}
     </label>
   );
