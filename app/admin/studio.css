@@ -39,7 +39,7 @@
 .studio-card .studio-stats:empty{min-height:0}
 .studio-card-link{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--accent-text);font-size:15px;font-weight:700;text-decoration:underline;text-underline-offset:4px}
 
-/* Verb-led buttons on the home: solid for waiting work, outlined on tool cards. */
+/* Local button for the rich editors only (homepage, page text, email template); everything else uses the library Button (#448). */
 .studio-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;align-self:flex-start;min-height:44px;padding:10px 18px;border:1.5px solid var(--accent-text);border-radius:var(--radius-pill);background:var(--accent-text);color:var(--bg);font-size:15px;font-weight:700;line-height:1.2;text-align:center;text-decoration:none}
 .studio-button:hover{background:color-mix(in srgb,var(--accent-text) 85%,var(--ink));border-color:color-mix(in srgb,var(--accent-text) 85%,var(--ink))}
 .studio-button-secondary{background:transparent;color:var(--accent-text)}
@@ -73,10 +73,11 @@
   .studio-cards{grid-template-columns:1fr}
   .studio-attention{padding:16px}
   .studio-attention-item{grid-template-columns:auto minmax(0,1fr)}
-  .studio-attention-item .studio-button{grid-column:1 / -1;width:100%}
+  .studio-attention-item .gf-btn{grid-column:1 / -1;width:100%}
 }
 
-.studio-button .studio-icon,.studio-card-link .studio-icon{width:18px;height:18px}
+.studio-button .studio-icon,.gf-btn .studio-icon,.studio-card-link .studio-icon{width:18px;height:18px}
+.studio-card > .gf-btn{align-self:flex-start;text-decoration:none}
 
 /*
  * Site content editor (components/homepage-editor.tsx, #158).
@@ -173,7 +174,7 @@
 /* Top bar actions: light controls on the forest bar; Publish is the one solid button. */
 .ws-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
 .ws-draft-state{margin:0 4px 0 0;color:var(--studio-on-muted);font-size:14px}
-.ws-bar-button{min-height:40px;padding:0 14px;border:1px solid rgba(201,216,197,.55);border-radius:var(--radius-pill);background:transparent;color:var(--studio-on);font:inherit;font-size:14px;cursor:pointer}
+.ws-bar-button{min-height:44px;padding:0 14px;border:1px solid rgba(201,216,197,.55);border-radius:var(--radius-pill);background:transparent;color:var(--studio-on);font:inherit;font-size:14px;cursor:pointer}
 .ws-bar-button:hover{background:rgba(255,255,255,.08)}
 .ws-bar-primary{border-color:var(--studio-on);background:var(--studio-on);color:var(--studio-forest);font-weight:700}
 .ws-bar-primary:hover{background:#ffffff}
@@ -229,12 +230,12 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .studio-home-aside{grid-area:inspector;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px);min-width:0}
 .studio-home-aside .studio-attention{margin:0}
 .studio-home-aside .studio-attention-item{grid-template-columns:auto minmax(0,1fr)}
-.studio-home-aside .studio-attention-item .studio-button{grid-column:1 / -1;width:100%}
+.studio-home-aside .studio-attention-item .gf-btn{grid-column:1 / -1;width:100%}
 @media (max-width:1279px){
   .studio-home-grid{grid-template-areas:"inspector" "preview"}
   .studio-home-aside{position:static}
   .studio-home-aside .studio-attention-item{grid-template-columns:auto minmax(0,1fr) auto}
-  .studio-home-aside .studio-attention-item .studio-button{grid-column:auto;width:auto}
+  .studio-home-aside .studio-attention-item .gf-btn{grid-column:auto;width:auto}
 }
 /* Content promotion (#164): export, reviewed import as a draft, and import history. */
 .promo{display:grid;gap:24px}

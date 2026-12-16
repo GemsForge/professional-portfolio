@@ -120,9 +120,9 @@ export function ContentPromotion() {
   const actions = (
     <div className="ws-actions">
       <p className="ws-draft-state">{comparison ? `Reviewing ${comparison.fileName}` : "No package under review"}</p>
-      <a className="ws-bar-button" href={`${PROMOTION_API}/export`} download>Export homepage</a>
-      <button type="button" className="ws-bar-button ws-bar-primary" disabled={!canImport || busy}
-        aria-describedby={canImport ? undefined : "promo-import-hint"} onClick={() => void importDraft()}>{busy ? "Working…" : "Import as draft"}</button>
+      <Button className="ws-bar-button" href={`${PROMOTION_API}/export`} download>Export homepage</Button>
+      <Button className="ws-bar-button ws-bar-primary" disabled={!canImport || busy}
+        aria-describedby={canImport ? undefined : "promo-import-hint"} onPress={() => void importDraft()}>{busy ? "Working…" : "Import as draft"}</Button>
     </div>
   );
 

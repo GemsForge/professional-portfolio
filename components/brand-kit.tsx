@@ -277,8 +277,8 @@ export function BrandKit() {
   const actions = (
     <div className="ws-actions">
       <p className="ws-draft-state">{draftState}</p>
-      <button type="button" className="ws-bar-button" onClick={() => historyRef.current?.showModal()}>History</button>
-      <button type="submit" form={FORM_ID} className="ws-bar-button ws-bar-primary" disabled={busy || !content}>Save</button>
+      <Button className="ws-bar-button" onPress={() => historyRef.current?.showModal()}>History</Button>
+      <Button type="submit" form={FORM_ID} className="ws-bar-button ws-bar-primary" disabled={busy || !content}>Save</Button>
     </div>
   );
 
@@ -662,16 +662,16 @@ export function BrandKit() {
       <dialog ref={historyRef} className="home-history ws-history" aria-labelledby="brand-history-heading">
         <div className="ws-history-head">
           <h2 id="brand-history-heading">Saved versions</h2>
-          <button type="button" className="home-remove" onClick={() => historyRef.current?.close()}>Close</button>
+          <Button variant="outline" tone="neutral" onPress={() => historyRef.current?.close()}>Close</Button>
         </div>
         {versions.length ? (
           <ol>
             {versions.map((version) => (
               <li key={version.versionId}>
                 <span>{new Date(version.savedAt).toLocaleString()}{version.restoredFrom ? " (restored)" : ""}</span>
-                <button type="button" className="studio-button studio-button-secondary" disabled={busy || version.savedAt === saved?.savedAt} onClick={() => void restore(version.versionId)}>
+                <Button variant="outline" disabled={busy || version.savedAt === saved?.savedAt} onPress={() => void restore(version.versionId)}>
                   {version.savedAt === saved?.savedAt ? "Current" : "Restore"}
-                </button>
+                </Button>
               </li>
             ))}
           </ol>

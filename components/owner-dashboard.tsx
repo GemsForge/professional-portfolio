@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Button } from "@gemsforge/ui";
 import { Loading } from "@/components/ui-states";
 import { createPortal } from "react-dom";
 import {
@@ -684,11 +685,11 @@ export function OwnerDashboard() {
   const statusLine = (
     <div className="ws-actions">
       <p className={status.failures || status.overdue || reloadError ? "ws-draft-state dash-status dash-status-warn" : "ws-draft-state dash-status"} role="status" title={refreshing ? undefined : statusText}>{refreshing ? "Refreshing the oldest source…" : statusText}</p>
-      <button type="button" className="ws-bar-button" disabled={refreshing} onClick={() => void refreshNow()}>{refreshing ? "Refreshing…" : "Refresh now"}</button>
+      <Button className="ws-bar-button" disabled={refreshing} onPress={() => void refreshNow()}>{refreshing ? "Refreshing…" : "Refresh now"}</Button>
       {/* Full screen (#385): the side menu and portfolio links step aside; Esc or the same button restores them. */}
-      <button type="button" className="ws-bar-button dash-full-toggle" onClick={toggleFullScreen}>
+      <Button className="ws-bar-button dash-full-toggle" onPress={toggleFullScreen}>
         <span aria-hidden="true">{fullScreen ? "⤡ " : "⤢ "}</span>{fullScreen ? "Exit full screen" : "Full screen"}
-      </button>
+      </Button>
     </div>
   );
 
