@@ -159,3 +159,20 @@ test("Studio colours read tokens; three named groups keep raw hex (#452)", () =>
   assert.match(studio, /\.brand-image-preview\.is-dark\{background:var\(--brand-green-black\)\}/);
   assert.doesNotMatch(studio, /\.ws-outline-issue\{color:#/);
 });
+
+test("the Studio home's cards, labels and intro use GemsForge UI parts through a client entry (#454)", async () => {
+  const [entry, workspace, nav] = await Promise.all(["components/studio-ui.tsx", "components/studio-workspace.tsx", "lib/studio-nav.ts"].map((file) => readFile(file, "utf8")));
+  // The server-rendered home can't import @gemsforge/ui directly (no "use client" marker), so it goes through this entry.
+  assert.match(entry, /^"use client";/);
+  assert.match(entry, /export \{ BannerHeader, Card, Tag \} from "@gemsforge\/ui";/);
+  assert.match(workspace, /from "@\/components\/studio-ui"/);
+  assert.doesNotMatch(workspace, /from "@gemsforge\/ui"/);
+  assert.match(workspace, /<Card as="li" variant=\{planned \? "quiet" : "raised"\}/);
+  assert.match(workspace, /<Tag tone="ok" className="studio-chip">/);
+  assert.match(workspace, /<Tag tone="warn" className="studio-chip">/);
+  assert.match(workspace, /<BannerHeader as="div" className="studio-intro" title="GemsForge Studio" titleLevel=\{1\}/, "a div: the site-wide rule makes every <header> sticky");
+  assert.doesNotMatch(workspace, /<h1>GemsForge Studio/, "the intro title is the one h1 on the page");
+  // Owner decision, 16 Dec 2026 (#432): Studio keeps its own menu, so the menu's labels stay Studio markup.
+  assert.match(nav, /studio-chip studio-chip-planned/);
+  assert.doesNotMatch(workspace, /AppShell/);
+});
