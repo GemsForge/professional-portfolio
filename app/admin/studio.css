@@ -39,7 +39,7 @@
 .studio-card .studio-stats:empty{min-height:0}
 .studio-card-link{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--accent-text);font-size:15px;font-weight:700;text-decoration:underline;text-underline-offset:4px}
 
-/* Verb-led buttons on the home: solid for waiting work, outlined on tool cards. */
+/* Local button for the rich editors only (homepage, page text, email template); everything else uses the library Button (#448). */
 .studio-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;align-self:flex-start;min-height:44px;padding:10px 18px;border:1.5px solid var(--accent-text);border-radius:var(--radius-pill);background:var(--accent-text);color:var(--bg);font-size:15px;font-weight:700;line-height:1.2;text-align:center;text-decoration:none}
 .studio-button:hover{background:color-mix(in srgb,var(--accent-text) 85%,var(--ink));border-color:color-mix(in srgb,var(--accent-text) 85%,var(--ink))}
 .studio-button-secondary{background:transparent;color:var(--accent-text)}
@@ -73,10 +73,11 @@
   .studio-cards{grid-template-columns:1fr}
   .studio-attention{padding:16px}
   .studio-attention-item{grid-template-columns:auto minmax(0,1fr)}
-  .studio-attention-item .studio-button{grid-column:1 / -1;width:100%}
+  .studio-attention-item .gf-btn{grid-column:1 / -1;width:100%}
 }
 
-.studio-button .studio-icon,.studio-card-link .studio-icon{width:18px;height:18px}
+.studio-button .studio-icon,.gf-btn .studio-icon,.studio-card-link .studio-icon{width:18px;height:18px}
+.studio-card > .gf-btn{align-self:flex-start;text-decoration:none}
 
 /*
  * Site content editor (components/homepage-editor.tsx, #158).
@@ -173,10 +174,10 @@
 /* Top bar actions: light controls on the forest bar; Publish is the one solid button. */
 .ws-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
 .ws-draft-state{margin:0 4px 0 0;color:var(--studio-on-muted);font-size:14px}
-.ws-bar-button{min-height:40px;padding:0 14px;border:1px solid rgba(201,216,197,.55);border-radius:var(--radius-pill);background:transparent;color:var(--studio-on);font:inherit;font-size:14px;cursor:pointer}
+.ws-bar-button{min-height:44px;padding:0 14px;border:1px solid rgba(201,216,197,.55);border-radius:var(--radius-pill);background:transparent;color:var(--studio-on);font:inherit;font-size:14px;cursor:pointer}
 .ws-bar-button:hover{background:rgba(255,255,255,.08)}
 .ws-bar-primary{border-color:var(--studio-on);background:var(--studio-on);color:var(--studio-forest);font-weight:700}
-.ws-bar-primary:hover{background:#ffffff}
+.ws-bar-primary:hover{background:white}
 .ws-bar-button:disabled{opacity:.6;cursor:not-allowed}
 .ws-history{width:min(560px,calc(100vw - 32px));max-height:min(80vh,720px);padding:20px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface);color:var(--ink)}
 /* .home-history sets display:grid, which would override the closed dialog's hidden state. */
@@ -229,12 +230,12 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .studio-home-aside{grid-area:inspector;position:sticky;top:calc(var(--studio-topbar-h,56px) + 16px);min-width:0}
 .studio-home-aside .studio-attention{margin:0}
 .studio-home-aside .studio-attention-item{grid-template-columns:auto minmax(0,1fr)}
-.studio-home-aside .studio-attention-item .studio-button{grid-column:1 / -1;width:100%}
+.studio-home-aside .studio-attention-item .gf-btn{grid-column:1 / -1;width:100%}
 @media (max-width:1279px){
   .studio-home-grid{grid-template-areas:"inspector" "preview"}
   .studio-home-aside{position:static}
   .studio-home-aside .studio-attention-item{grid-template-columns:auto minmax(0,1fr) auto}
-  .studio-home-aside .studio-attention-item .studio-button{grid-column:auto;width:auto}
+  .studio-home-aside .studio-attention-item .gf-btn{grid-column:auto;width:auto}
 }
 /* Content promotion (#164): export, reviewed import as a draft, and import history. */
 .promo{display:grid;gap:24px}
@@ -273,7 +274,7 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .brand-source dd,.brand-facts dd{margin:0;overflow-wrap:anywhere}
 .brand-source{padding:16px;border:1px solid var(--line);border-radius:var(--radius-card)}
 .brand-audience{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;margin-top:12px}
-.brand-audience-card{display:grid;gap:8px;align-content:start;padding:16px;border:1px solid var(--line);border-left:6px solid #365e3c;border-radius:var(--radius-card)}
+.brand-audience-card{display:grid;gap:8px;align-content:start;padding:16px;border:1px solid var(--line);border-left:6px solid var(--brand-forest);border-radius:var(--radius-card)}
 .brand-audience-review{border-left-style:double}
 .brand-audience-final{border-left-color:var(--muted)}
 .brand-audience-card p{margin:0}
@@ -423,7 +424,7 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .dash-banner{display:grid;gap:8px;padding:12px 18px;border-radius:var(--radius-card);background:var(--band);color:var(--on-band)}
 .dash-banner a{color:var(--on-band)}
 .dash-status{margin:0;font-size:13px;color:var(--on-band-muted)}
-.dash-status-warn::before{content:"● ";color:#f2b44c}
+.dash-status-warn::before{content:"● ";color:var(--prism-sun)}
 .dash-today{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .dash-today-label{font-family:var(--serif);font-size:18px;font-weight:700;margin-right:4px}
 .dash-today ul{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
@@ -607,9 +608,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 /* Below 1280px the side panel sits under the main lists, so its two panels go side by side. */
 @media (max-width:1279px){.dash-aside{position:static;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}}
 @media (max-width:820px){.dash-grid,.dash-aside{grid-template-columns:1fr}.dash-tall,.dash-grid>[aria-labelledby="dash-projects-heading"],.dash-grid>[aria-labelledby="dash-devtime-heading"],.dash-grid>[aria-labelledby="dash-recent-heading"]{grid-column:auto;grid-row:auto}.dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.dash-kpi,.dash-kpi:nth-child(n+4){grid-column:auto}.dash-kpi:nth-child(5){grid-column:1/-1}}
-/* Dark theme: the error red used on light surfaces is too dark on the dark surface, so outline issue counts use a lighter red. */
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .ws-outline-issue{color:#ff8a80}}
-:root[data-theme="dark"] .ws-outline-issue{color:#ff8a80}
 /* Studio Settings (#238): theme choices as color buttons, plus read-only link lists. */
 .settings-card{display:grid;gap:12px;min-width:0;padding:18px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface)}
 .settings-card h2{margin:0;font-size:20px}
@@ -710,9 +708,11 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .brand-kit .gf-btn{justify-self:start}
 .brand-row-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
 .brand-image-field{display:grid;grid-template-columns:minmax(120px,200px) minmax(0,1fr);gap:16px;align-items:start;padding:14px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface)}
-.brand-image-preview{display:grid;place-items:center;min-height:120px;padding:12px;border:1px dashed var(--line-strong);border-radius:8px;background:#ffffff}
-.brand-image-preview.is-dark{background:#1f2a22}
-.brand-image-preview.is-dark .home-hint{color:#e8e5da}
+.brand-image-preview{display:grid;place-items:center;min-height:120px;padding:12px;border:1px dashed var(--line-strong);border-radius:8px;background:white}
+.brand-image-preview.is-dark{background:var(--brand-green-black)}
+.brand-image-preview.is-dark .home-hint{color:var(--studio-on)}
+/* The light tile stays white in dark mode, so its hint keeps a fixed dark grey (#452). */
+.brand-image-preview:not(.is-dark) .home-hint{color:color-mix(in srgb,var(--brand-green-black) 70%,white)}
 .brand-image-preview img{display:block;max-width:100%;max-height:160px;object-fit:contain}
 .brand-image-controls{display:grid;gap:12px;min-width:0}
 .brand-banner{display:grid;gap:10px}
@@ -771,8 +771,8 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .home-circle-swatch img{width:100%;height:100%;padding:3px;border-radius:50%;object-fit:contain}
 .home-circle-icon{width:20px;height:20px;background:var(--ink);-webkit-mask:var(--icon) center/contain no-repeat;mask:var(--icon) center/contain no-repeat}
 .home-circle-swatch[data-ring="sage"]{border-color:#8eaf8b}.home-circle-swatch[data-ring="sand"]{border-color:#b9b6a6}.home-circle-swatch[data-ring="gold"]{border-color:#c9a24a}.home-circle-swatch[data-ring="ink"]{border-color:var(--ink)}
-.home-circle-swatch[data-fill="muted"]{background:var(--surface-3)}.home-circle-swatch[data-fill="mint"]{background:#b5d7b6}.home-circle-swatch[data-fill="forest"]{background:#2f4e39}.home-circle-swatch[data-fill="paper"]{background:var(--bg)}
-.home-circle-swatch[data-fill="mint"] .home-circle-icon{background:#1e2823}.home-circle-swatch[data-fill="forest"] .home-circle-icon{background:#f4f2e8}
+.home-circle-swatch[data-fill="muted"]{background:var(--surface-3)}.home-circle-swatch[data-fill="mint"]{background:#b5d7b6}.home-circle-swatch[data-fill="forest"]{background:var(--studio-forest-2)}.home-circle-swatch[data-fill="paper"]{background:var(--bg)}
+.home-circle-swatch[data-fill="mint"] .home-circle-icon{background:var(--studio-forest)}.home-circle-swatch[data-fill="forest"] .home-circle-icon{background:var(--studio-on)}
 .home-circle-actions{display:flex;flex-wrap:wrap;gap:8px}
 /* Compact studio scale (#240). The owner found the studio bulky, so every studio page uses this denser scale.
    It is one layer, declared last, that overrides the sizes above instead of editing each tool's rules.
@@ -897,7 +897,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .page-text-canvas-head h2{margin:0 0 4px;font-size:20px}
 .page-text-selected{min-height:76px;box-sizing:border-box;padding:10px 14px;border-left:4px solid var(--accent-text);border-radius:0 var(--radius-card) var(--radius-card) 0;background:var(--surface)}
 .page-text-selected p{margin:0}
-.page-text-frame iframe{height:min(78vh,900px);background:#fff}
+.page-text-frame iframe{height:min(78vh,900px);background:white}
 .page-text-side{position:sticky;top:16px;display:grid;gap:12px;max-height:calc(100vh - 32px);overflow:auto;padding:16px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface)}
 .page-text-side h2{margin:0;font-size:18px}
 /* Editable lists (#258): item actions in the bar above the page and in the Lists panel. */

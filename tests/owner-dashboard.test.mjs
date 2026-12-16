@@ -300,7 +300,7 @@ test('#269 sync: the page reloads on a timer and on focus, offers Refresh now, a
   assert.match(component, /window\.setInterval\(\(\) => \{ if \(document\.visibilityState === "visible"\) load\(\); \}, RELOAD_MS\)/);
   assert.match(component, /addEventListener\("visibilitychange", onVisible\)/);
   assert.match(component, /removeEventListener\("visibilitychange", onVisible\)/, 'the listener is removed on unmount');
-  assert.match(component, />\{refreshing \? "Refreshing…" : "Refresh now"\}<\/button>/);
+  assert.match(component, />\{refreshing \? "Refreshing…" : "Refresh now"\}<\/Button>/);
   assert.match(component, /if \(loaded\.current\) setReloadError/, 'a failed reload keeps the data on screen');
   const worker = await readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8');
   assert.match(worker, /Owner dashboard: refresh incomplete/);

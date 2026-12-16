@@ -1,6 +1,7 @@
 "use client";
 
 import { useStudioNextActions } from "@/hooks/use-studio-stats";
+import { Button } from "@gemsforge/ui";
 import { StudioIcon } from "@/components/studio-icon";
 
 /**
@@ -44,7 +45,7 @@ export function StudioNextActions() {
                     <h3>{item.title}</h3>
                     <p>{item.detail}</p>
                   </div>
-                  <a className="studio-button" href={item.href}><StudioIcon name="publish" /><span>{item.actionLabel}</span></a>
+                  <Button href={item.href} startIcon={<StudioIcon name="publish" />}>{item.actionLabel}</Button>
                 </li>
               ))}
             </ul>

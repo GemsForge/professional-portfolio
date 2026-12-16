@@ -4,6 +4,7 @@
 /* eslint-disable @next/next/no-html-link-for-pages */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "@gemsforge/ui";
 import { createPortal } from "react-dom";
 import { StudioCheck, StudioTextField } from "@/components/studio-form";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
@@ -129,10 +130,10 @@ export function BookingEditor() {
   const actions = (
     <div className="ws-actions">
       <p className="ws-draft-state">{draftState}</p>
-      <button type="button" className="ws-bar-button" onClick={() => historyRef.current?.showModal()}>History</button>
-      <button type="submit" form={FORM_ID} className="ws-bar-button" disabled={busy}>Save draft</button>
-      <button type="button" className="ws-bar-button ws-bar-primary" disabled={busy || !!publishBlocked}
-        aria-describedby={publishBlocked ? "booking-publish-hint" : undefined} onClick={() => void publishDraft()}>Publish</button>
+      <Button className="ws-bar-button" onPress={() => historyRef.current?.showModal()}>History</Button>
+      <Button type="submit" form={FORM_ID} className="ws-bar-button" disabled={busy}>Save draft</Button>
+      <Button className="ws-bar-button ws-bar-primary" disabled={busy || !!publishBlocked}
+        aria-describedby={publishBlocked ? "booking-publish-hint" : undefined} onPress={() => void publishDraft()}>Publish</Button>
     </div>
   );
 
@@ -173,16 +174,16 @@ export function BookingEditor() {
       <dialog ref={historyRef} className="home-history ws-history" aria-labelledby="booking-history-heading">
         <div className="ws-history-head">
           <h2 id="booking-history-heading">Published versions</h2>
-          <button type="button" className="home-remove" onClick={() => historyRef.current?.close()}>Close</button>
+          <Button variant="outline" tone="neutral" onPress={() => historyRef.current?.close()}>Close</Button>
         </div>
         {versions.length ? (
           <ol>
             {versions.map((version) => (
               <li key={version.versionId}>
                 <span>{new Date(version.publishedAt).toLocaleString()}: {version.content.enabled ? `shown as “${version.content.label}”` : "hidden"}</span>
-                <button type="button" className="studio-button studio-button-secondary" disabled={busy || version.versionId === published?.versionId} onClick={() => void restore(version.versionId)}>
+                <Button variant="outline" disabled={busy || version.versionId === published?.versionId} onPress={() => void restore(version.versionId)}>
                   {version.versionId === published?.versionId ? "Live" : "Restore"}
-                </button>
+                </Button>
               </li>
             ))}
           </ol>

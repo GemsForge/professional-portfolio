@@ -1,6 +1,7 @@
 "use client";
 
 import "./component-inventory.css";
+import { Button } from "@gemsforge/ui";
 
 import { useEffect, useState } from "react";
 import { PAGE_CONTENT_API } from "@/lib/page-content";
@@ -28,13 +29,13 @@ export function ComponentInventory({ onProfile, onPage, onCreate }: {
   return <section className="component-inventory" aria-labelledby="component-inventory-heading">
     <h2 id="component-inventory-heading">Editable components</h2>
     <p>Open a component group to edit its fields, lists and sections in the page preview. Save drafts before publishing.</p>
-    <button type="button" className="studio-button" onClick={onCreate}>Create a project or page</button>
+    <Button onPress={onCreate}>Create a project or page</Button>
     {pages ? <>
       {(["Projects", "Profile", "Supporting sections"] as const).map((category) => <div key={category}>
         <h3>{category}</h3>
-        {category === "Profile" ? <button type="button" className="home-remove" onClick={onProfile}>Edit homepage profile header</button> : null}
+        {category === "Profile" ? <Button variant="outline" tone="neutral" onPress={onProfile}>Edit homepage profile header</Button> : null}
         <ul>{pages.filter((page) => group(page) === category).map((page) => <li key={page.route}>
-          <button type="button" className="home-remove" onClick={() => onPage(page.route)}>Edit {page.name}</button>
+          <Button variant="outline" tone="neutral" onPress={() => onPage(page.route)}>Edit {page.name}</Button>
           <span> {page.route} · {page.fieldCount} fields · {page.listCount} lists{page.layout ? " · created in Studio" : ""}</span>
         </li>)}</ul>
       </div>)}
