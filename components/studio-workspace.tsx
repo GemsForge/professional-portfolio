@@ -12,18 +12,19 @@ import { STUDIO_HOME_ID, renderStudioNavInner, studioNavCurrentLabel } from "@/l
 import { StudioToolStats } from "@/components/studio-tool-stats";
 import { StudioNextActions } from "@/components/studio-next-actions";
 import { StudioIcon } from "@/components/studio-icon";
+import { BannerHeader, Card, Tag } from "@/components/studio-ui";
 import "@/components/studio-nav.css";
 import "@/components/studio-shell.css";
 
 
 /** Small status label that tells the owner a destination is not live yet. */
 function PlannedChip() {
-  return <span className="studio-chip studio-chip-planned"><StudioIcon name="planned" className="studio-chip-icon" />Planned</span>;
+  return <Tag tone="warn" className="studio-chip"><StudioIcon name="planned" className="studio-chip-icon" />Planned</Tag>;
 }
 
 /** Status label for a tool that works today. */
 function AvailableChip() {
-  return <span className="studio-chip studio-chip-live"><StudioIcon name="available" className="studio-chip-icon" />Available</span>;
+  return <Tag tone="ok" className="studio-chip"><StudioIcon name="available" className="studio-chip-icon" />Available</Tag>;
 }
 
 /**
@@ -123,7 +124,7 @@ function StudioToolCard({ tool }: { tool: StudioTool }) {
   const planned = tool.status === "planned";
   const headingId = `studio-tool-${tool.id}`;
   return (
-    <li className={planned ? "studio-card is-planned" : "studio-card"}>
+    <Card as="li" variant={planned ? "quiet" : "raised"} className={planned ? "studio-card is-planned" : "studio-card"}>
       <div className="studio-card-head">
         <span className="studio-card-icon"><StudioIcon name={tool.icon} /></span>
         {planned ? <PlannedChip /> : <AvailableChip />}
@@ -136,7 +137,7 @@ function StudioToolCard({ tool }: { tool: StudioTool }) {
         <span>{planned ? `See the ${tool.label} plan` : (tool.actionLabel ?? `Open ${tool.label}`)}</span>
         {planned ? <StudioIcon name="arrow" /> : null}
       </a>
-    </li>
+    </Card>
   );
 }
 
@@ -151,12 +152,8 @@ function StudioToolCard({ tool }: { tool: StudioTool }) {
 export function StudioHome() {
   return (
     <StudioShell activeId="home">
-      <div className="studio-intro">
-        <h1>GemsForge Studio</h1>
-        <p className="lead">
-          Start with anything waiting on you, then pick a tool. Planned tools are not live yet.
-        </p>
-      </div>
+      <BannerHeader as="div" className="studio-intro" title="GemsForge Studio" titleLevel={1}
+        lead="Start with anything waiting on you, then pick a tool. Planned tools are not live yet." />
       <div className="ws-grid ws-grid-aside studio-home-grid">
         <div className="ws-pane">
           <div className="studio-section" aria-labelledby="studio-available-heading">
