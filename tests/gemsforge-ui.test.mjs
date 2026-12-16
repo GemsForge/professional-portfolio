@@ -80,3 +80,18 @@ test("the Settings forms render through GemsForge UI form parts (#434)", async (
     assert.doesNotMatch(source, /@gemsforge\/ui\/forms/);
   }
 });
+
+test("the allowance register and Brand kit settings render through GemsForge UI form parts (#436)", async () => {
+  const [helper, register, brand, css] = await Promise.all(["components/studio-form.tsx", "components/integration-register.tsx",
+    "components/brand-application-settings.tsx", "components/integration-register.css"].map((file) => readFile(file, "utf8")));
+  assert.match(helper, /export function StudioSelect\(/);
+  assert.match(helper, /<select \{\.\.\.select\} \{\.\.\.control\} className="gf-input"/);
+  assert.match(register, /import \{ Button, ErrorSummary, FieldGroup, FormActions \} from "@gemsforge\/ui";/);
+  assert.match(brand, /import \{ Button, FieldGroup, FormActions \} from "@gemsforge\/ui";/);
+  for (const source of [register, brand]) {
+    assert.doesNotMatch(source, /<(input|select|button|fieldset)\b/, "no hand-built control is left");
+    assert.doesNotMatch(source, /@gemsforge\/ui\/forms/);
+  }
+  // The register's own input rules would outrank the library's layered styles.
+  assert.doesNotMatch(css, /\.integration-fields input/);
+});
