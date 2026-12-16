@@ -1,0 +1,4 @@
+/* Keep component actions and their route details readable on narrow screens. */
+.component-inventory h3 { margin: 1.25rem 0 .5rem; }
+.component-inventory ul { display: grid; gap: .75rem; padding-left: 1.25rem; }
+.component-inventory li span { display: block; margin-top: .25rem; overflow-wrap: anywhere; }

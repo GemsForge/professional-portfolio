@@ -589,9 +589,10 @@ test('a created page goes online when published, offline when unpublished, and a
   assert.equal((await create(env, { layout: 'career', slug: 'acme', name: 'Acme again' })).status, 201);
 });
 
-test('code-defined pages cannot be unpublished, deleted, or shadowed', async () => {
+test('code-defined pages cannot be deleted or shadowed', async () => {
   const env = { BUCKET: new Bucket() };
-  for (const action of ['unpublish', 'delete']) assert.equal((await call(env, pageApi('/about/', action), { method: 'POST' })).status, 400);
+  assert.equal((await call(env, pageApi('/about/', 'delete'), { method: 'POST' })).status, 400);
+  assert.equal((await call(env, pageApi('/about/', 'unpublish'), { method: 'POST' })).status, 409);
   // Even a hand-edited list cannot put a created page on a built address or use a missing layout.
   await env.BUCKET.put('site-content/stored-pages.json', JSON.stringify({ pages: [
     { route: '/work/enterprise-applications/', layout: 'career', name: 'Shadow', createdAt: '' },
@@ -1127,4 +1128,25 @@ test('the Work index cards, created ones included, can be reordered and hidden w
   // Unpublishing the created page drops its card; the saved order still applies to the rest.
   await call(env, pageApi('/work/acme/', 'unpublish'), { method: 'POST' });
   assert.deepEqual(cardHrefs(await publishedPageText(env, '/work/', (now += PUBLISHED_PAGE_CACHE_MS + 60_000))), [builtIds[1], builtIds[2], builtIds[3]]);
+});
+
+test('built-in component overrides can be unpublished and republished with owner audit', async () => {
+  const env = { BUCKET: new Bucket() };
+  const route = '/about/';
+  const saved = await (await save(env, { [eyebrow.key]: 'Synthetic profile' }, route)).json();
+  assert.equal(saved.draft.updatedBy, owner['oai-authenticated-user-id']);
+  const live = await (await call(env, pageApi(route, 'publish'), { method: 'POST', body: { savedAt: saved.draft.savedAt } })).json();
+  assert.equal(live.published.updatedBy, owner['oai-authenticated-user-id']);
+  assert.ok((await publishedPageText(env, route)).includes('Synthetic profile'));
+  assert.equal((await call(env, pageApi(route, 'unpublish'), { method: 'POST', headers: other, body: { versionId: live.published.versionId } })).status, 403);
+  assert.equal((await call(env, pageApi(route, 'unpublish'), { method: 'POST', body: { versionId: 'stale' } })).status, 409);
+  assert.equal((await call(env, pageApi(route, 'unpublish'), { method: 'POST', body: { versionId: live.published.versionId } })).status, 200);
+  assert.equal(await publishedPageText(env, route), null);
+  const state = await (await call(env, pageApi(route))).json();
+  assert.equal(state.published, null);
+  assert.equal(state.draft.updatedBy, owner['oai-authenticated-user-id']);
+  assert.equal(state.versions.length, 1);
+  const again = await (await call(env, pageApi(route, 'publish'), { method: 'POST', body: { savedAt: saved.draft.savedAt } })).json();
+  assert.ok(again.published);
+  assert.ok((await publishedPageText(env, route)).includes('Synthetic profile'));
 });

@@ -1,3 +1,4 @@
+import type { ContentAudit } from "./content-audit.ts";
 /**
  * Editable homepage content (#158): the schema, validation, and rendering of
  * the homepage fields the owner may change from the studio Site content tool.
@@ -158,13 +159,13 @@ export type HomepageValidation =
 export const SITE_CONTENT_API = "/api/site-content/homepage";
 
 /** A saved draft. */
-export interface HomepageDraft {
+export interface HomepageDraft extends ContentAudit {
   content: HomepageContent;
   savedAt: string;
 }
 
 /** A published (or restored) homepage version. */
-export interface HomepageVersion {
+export interface HomepageVersion extends ContentAudit {
   versionId: string;
   publishedAt: string;
   content: HomepageContent;

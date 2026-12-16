@@ -1,3 +1,4 @@
+import { contentOwner } from "./content-audit.ts";
 /**
  * Owner-only page text API and public rendering for the site pages (#257).
  *
@@ -79,6 +80,7 @@ export interface StoredPage {
   /** Name shown in Studio's page picker. */
   name: string;
   createdAt: string;
+  createdBy?: string;
   /**
    * Set while a version is published: when, and (for a layout with an index
    * card) the card's text. Kept here so the index pages and the sitemap need
@@ -179,7 +181,7 @@ async function readJson<T>(bucket: R2Bucket, key: string): Promise<T | null> {
  * them and flags them on save instead of losing them silently.
  */
 function cleanStored<T extends { values: PageValues }>(page: EditablePage, record: T | null): T | null {
-  if (!record) return null;
+  if (!record || ("unpublished" in record && record.unpublished)) return null;
   const fieldKeys = new Set(page.fields.map((field) => field.key));
   const listKeys = new Set(page.lists.map((list) => list.key));
   const stored: Record<string, unknown> = record.values && typeof record.values === "object" ? record.values : {};
@@ -226,10 +228,10 @@ const publishedCache = new WeakMap<R2Bucket, Map<string, { at: number; values: P
 let publishGeneration = 0;
 
 /** Writes a new version of a page's text and makes it the published one. */
-async function publish(bucket: R2Bucket, route: string, values: PageValues, restoredFrom?: string): Promise<PageVersion> {
+async function publish(bucket: R2Bucket, route: string, values: PageValues, updatedBy: string, restoredFrom?: string): Promise<PageVersion> {
   const now = new Date();
   const versionId = `${now.toISOString().replace(/[:.]/g, "-")}-${crypto.randomUUID().slice(0, 8)}`;
-  const version: PageVersion = { versionId, publishedAt: now.toISOString(), values, ...(restoredFrom ? { restoredFrom } : {}) };
+  const version: PageVersion = { versionId, publishedAt: now.toISOString(), values, updatedBy, ...(restoredFrom ? { restoredFrom } : {}) };
   const body = JSON.stringify(version);
   const { versions, published } = keys(route);
   await bucket.put(`${versions}${versionId}.json`, body);
@@ -528,7 +530,7 @@ async function cachedPublishedValues(bucket: R2Bucket, pageKey: string, page: Ed
   if (!cached || now - cached.at >= PUBLISHED_PAGE_CACHE_MS) {
     const generation = publishGeneration;
     const published = await readJson<PageVersion>(bucket, keys(pageKey).published);
-    const usable = published ? usablePageValues(published.values, page) : null;
+    const usable = published && !published.unpublished ? usablePageValues(published.values, page) : null;
     // Keep every valid edit; a value that no longer passes is skipped and logged, not allowed to hide the rest.
     if (usable?.dropped.length) console.warn(`Page text for ${pageKey} skipped invalid stored values`, usable.dropped);
     cached = { at: now, values: usable && Object.keys(usable.values).length ? usable.values : null };
@@ -603,6 +605,7 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
     const body = await request.json().catch(() => null) as { layout?: unknown; slug?: unknown; name?: unknown; choice?: unknown } | null;
     const checked = checkNewPage(body, await storedPages(bucket, { fresh: true }));
     if ("errors" in checked) return json({ error: checked.errors[0].message, errors: checked.errors }, checked.status);
+    checked.stored.createdBy = contentOwner(request);
     // Checked again inside the write, against the list as it is at that moment.
     let taken = false;
     const saved = await writeStoredPages(bucket, (pages) => {
@@ -636,9 +639,10 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
 
   if (request.method === "GET" && action === "preview") {
     const source = url.searchParams.get("source") === "published" ? "published" : "draft";
+    const version = source === "published" ? await readJson<PageVersion>(bucket, publishedKey) : null;
     const stored = source === "draft"
       ? (await readJson<PageDraft>(bucket, draftKey))?.values
-      : (await readJson<PageVersion>(bucket, publishedKey))?.values;
+      : version?.unpublished ? undefined : version?.values;
     // Previews match what visitors would get: valid edits shown, any invalid stored value skipped.
     let html = renderPage(resolved, stored ? usablePageValues(stored, page).values : {}, url.searchParams.get("mode") === "edit");
     // The homepage preview also carries the published header (#158), as visitors would see it.
@@ -662,7 +666,7 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
     const current = await bucket.get(draftKey);
     const currentSavedAt = current ? (await current.json<PageDraft>()).savedAt : null;
     if ((body?.baseSavedAt ?? null) !== currentSavedAt) return json({ error: DRAFT_CHANGED }, 409);
-    const draft: PageDraft = { values: result.values, savedAt: nextSavedAt(currentSavedAt) };
+    const draft: PageDraft = { values: result.values, savedAt: nextSavedAt(currentSavedAt), updatedBy: contentOwner(request) };
     const saved = await bucket.put(draftKey, JSON.stringify(draft), { onlyIf: draftUnchanged(current) });
     if (!saved) return json({ error: DRAFT_CHANGED }, 409);
     return json({ saved: true, draft });
@@ -682,12 +686,12 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
     const live = await readJson<PageVersion>(bucket, publishedKey);
     // Publishing what is already live would only add an identical version to the history. A created
     // page with nothing live is always published, since publishing is what puts it online.
-    if ((live || !resolved.stored) && samePageValues(result.values, live?.values ?? {})) {
+    if (!live?.unpublished && (live || !resolved.stored) && samePageValues(result.values, live?.values ?? {})) {
       // A created page that is live but missing from the Work index (an earlier update failed) is listed now.
       if (resolved.stored && !resolved.stored.published) await recordPublished(bucket, resolved, result.values, live?.publishedAt);
       return json({ published: live, unchanged: true });
     }
-    const published = await publish(bucket, route, result.values);
+    const published = await publish(bucket, route, result.values, contentOwner(request));
     // Online first, then listed: a created page is never linked from the Work index before it can be opened.
     if (resolved.stored && !await recordPublished(bucket, resolved, result.values, published.publishedAt)) return json({ published, warning: NOT_LISTED });
     return json({ published });
@@ -708,13 +712,25 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
     // An earlier version may use an image that has since left the media library.
     const imageErrors = await imageProblems(bucket, page, result.values);
     if (imageErrors.length) return invalid(imageErrors);
-    const published = await publish(bucket, route, result.values, versionId);
+    const published = await publish(bucket, route, result.values, contentOwner(request), versionId);
     if (resolved.stored) await recordPublished(bucket, resolved, result.values, published.publishedAt);
     // The draft follows the restore so the editor shows what is now live, unless another tab saved meanwhile.
-    const draft: PageDraft = { values: result.values, savedAt: nextSavedAt(currentSavedAt, Date.parse(published.publishedAt)) };
+    const draft: PageDraft = { values: result.values, savedAt: nextSavedAt(currentSavedAt, Date.parse(published.publishedAt)), updatedBy: contentOwner(request) };
     const saved = await bucket.put(draftKey, JSON.stringify(draft), { onlyIf: draftUnchanged(current) });
     if (!saved) return json({ published, draft: null, draftChanged: true, warning: RESTORED_DRAFT_KEPT });
     return json({ published, draft });
+  }
+
+  if (request.method === "POST" && action === "unpublish" && !resolved.stored) {
+    const body = await request.json().catch(() => null) as { versionId?: unknown } | null;
+    const current = await bucket.get(publishedKey);
+    const live = current ? await current.json<PageVersion>() : null;
+    if (!current || !live || live.unpublished || body?.versionId !== live.versionId) return json({ error: "The published page changed. Reload and try again." }, 409);
+    const saved = await bucket.put(publishedKey, JSON.stringify({ ...live, unpublished: true, updatedAt: new Date().toISOString(), updatedBy: contentOwner(request) }), { onlyIf: draftUnchanged(current) });
+    if (!saved) return json({ error: "The published page changed. Reload and try again." }, 409);
+    publishGeneration += 1;
+    publishedCache.get(bucket)?.delete(route);
+    return json({ unpublished: true });
   }
 
   if (request.method === "POST" && (action === "unpublish" || action === "delete")) {
