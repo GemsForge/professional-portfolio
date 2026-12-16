@@ -46,20 +46,24 @@ types; `.tsx` files hold React components.
 
 ## GemsForge UI library
 
-The Studio can use the shared GemsForge components and tokens (GemsForge/ui). Nothing uses them yet; #430, #431 and #432 move Studio screens over.
+The Studio can use the shared GemsForge components and tokens (GemsForge/ui). The Settings forms (Owner profile and Booking link) use them since #434; #430, #431 and #432 move the rest of the Studio over.
 
 - **Where it comes from:** two packed packages in `vendor/gemsforge/` (`@gemsforge/tokens`, `@gemsforge/ui`), installed as `file:` dependencies. `npm ci` needs no registry sign-in or token.
-- **Generated files (never edit by hand):** `design/tokens.css` (the tokens) and `design/gemsforge-components.css` (the component classes, without the library's element reset).
-- **How it loads:** `app/admin/studio.css` imports `design/gemsforge-ui.css`, which puts both files in cascade layers. This repository's own CSS always wins, so existing screens don't move. Public pages don't load it.
+- **Decided:** the packages are copied into this repository (`vendor/gemsforge/`), not installed from GitHub Packages. Owner decision, 15 Dec 2026, on the decision card "Choose how the portfolio gets the UI library packages" in the project thread "Make the AI Workspace dashboard update live" (recorded on #429).
+- **Generated files (never edit by hand):** `design/tokens.css` (the tokens), `design/gemsforge-studio-dark.css` (the library's dark values under this site's dark switch) and `design/gemsforge-components.css` (the component classes, without the library's element reset).
+- **How it loads:** `app/admin/studio.css` imports `design/gemsforge-ui.css`, which puts the generated files in cascade layers. This repository's own CSS always wins, so existing screens don't move. Public pages don't load it.
 - **Use a component:** `import { Button } from "@gemsforge/ui";` in a Studio component.
 - **Forms template:** `@gemsforge/ui/forms` needs Zod 4; this repository is on Zod 3, so don't import it until Zod is upgraded. The plain form parts (`TextField`, `Field`, `FieldGroup`) don't need it.
-- **Light and dark:** this site marks an explicit choice with `data-theme="light|dark"`; the library reads `data-mode`. Until #432 connects them, library tokens follow only the system setting.
+- **Light and dark:** this site marks an explicit choice with `data-theme="light|dark"`; the library reads `data-mode`. The generated `design/gemsforge-studio-dark.css` gives library parts their dark values under `data-theme="dark"` (#434); the system setting is covered by the tokens file. Names both sides define (`--ink`, `--surface`, `--line`, …) keep this site's values.
+- **Studio form fields:** use `StudioTextField` and `StudioCheck` from `components/studio-form.tsx`, with the library's `FieldGroup`, `FormActions`, `ErrorSummary` and `Button`. `StudioTextField` wraps the library's `Field` around a `gf-input`, so the input keeps the id an `ErrorSummary` link focuses.
+
+**Example:** `<StudioTextField id="profile-name" label="Name" value={name} error={errors.name} onChange={setName} />` renders the label, the input and, when `error` is set, the message with `id="profile-name-error"` tied to the input.
 
 **Update the library** (after a GemsForge/ui release):
 
 ```bash
 git -C ../ui checkout master && git -C ../ui pull && npm --prefix ../ui ci
-node scripts/sync-gemsforge-ui.mjs --from ../ui   # packs, installs, regenerates the two files
+node scripts/sync-gemsforge-ui.mjs --from ../ui   # packs, installs, regenerates the generated files
 npm test                                          # tests/gemsforge-ui.test.mjs checks the result
 ```
 

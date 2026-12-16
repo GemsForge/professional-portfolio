@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { tokensInSync, withoutBaseLayer } from "../scripts/sync-gemsforge-ui.mjs";
+import { studioDarkBridge, tokensInSync, withoutBaseLayer } from "../scripts/sync-gemsforge-ui.mjs";
 
 const pkg = JSON.parse(await readFile("package.json", "utf8"));
 const bridge = await readFile("design/gemsforge-ui.css", "utf8");
@@ -34,7 +34,10 @@ test("the component stylesheet drops only the library's element reset", async ()
 test("the library styles load in layers, so the Studio's own CSS keeps winning", () => {
   assert.match(bridge, /@layer gf\.tokens, gf\.base, gf\.components, gf\.utilities;/);
   assert.match(bridge, /@import "\.\/tokens\.css" layer\(gf\.tokens\);/);
+  assert.match(bridge, /@import "\.\/gemsforge-studio-dark\.css" layer\(gf\.tokens\);/);
   assert.match(bridge, /@import "\.\/gemsforge-components\.css";/);
+  // Every @import must come before the first rule, or browsers ignore it.
+  assert.ok(bridge.lastIndexOf("@import") < bridge.search(/@layer gf\.base \{/));
   assert.match(studio, /@import "\.\.\/\.\.\/design\/gemsforge-ui\.css";/);
   // An @import after any other rule is ignored by browsers.
   assert.ok(studio.indexOf("@import") < studio.search(/[.#:\w][^{}@]*\{/), "the import must come before the first rule");
@@ -45,4 +48,35 @@ test("a library component renders on the server", async () => {
   const html = renderToStaticMarkup(createElement(Button, null, "Save"));
   assert.match(html, /^<button[^>]*class="[^"]*gf-btn/);
   assert.match(html, />Save</);
+});
+
+test("the library's dark values follow the Studio's own dark switch (#434)", async () => {
+  const dark = await readFile("design/gemsforge-studio-dark.css", "utf8");
+  assert.match(dark, /^\/\* Generated from @gemsforge\/tokens/);
+  assert.match(dark, /:root\[data-theme="dark"\] \{\n  --bg: /);
+  assert.match(dark, /--control-line: #[0-9a-f]{6};/);
+  assert.doesNotMatch(dark, /color-scheme/, "the site sets color-scheme itself");
+  assert.equal(studioDarkBridge('[data-theme="gemsforge"][data-mode="dark"] {\n  color-scheme: dark;\n  --a: #111;\n}'),
+    '/* Generated from @gemsforge/tokens: the GemsForge dark values for Studio\'s data-theme="dark". Do not edit: run node scripts/sync-gemsforge-ui.mjs. */\n:root[data-theme="dark"] {\n  --a: #111;\n}\n');
+  assert.throws(() => studioDarkBridge(":root{}"), /update studioDarkBridge/);
+  assert.match(bridge, /:where\(\[class\^="gf-"\], \[class\*=" gf-"\]\):focus-visible/, "library parts keep a focus ring without gf.base");
+});
+
+test("the Settings forms render through GemsForge UI form parts (#434)", async () => {
+  const [helper, profile, settings, editor] = await Promise.all(["studio-form", "owner-profile-form", "settings-configurations", "booking-editor"]
+    .map((name) => readFile(`components/${name}.tsx`, "utf8")));
+  assert.match(helper, /import \{ Field \} from "@gemsforge\/ui";/);
+  assert.match(helper, /<Field id=\{id\} label=\{label\} hint=\{hint\} error=\{error \|\| undefined\}>/);
+  assert.match(helper, /className="gf-input"/);
+  assert.match(helper, /<label className="gf-check">/);
+  assert.match(profile, /import \{ Button, ErrorSummary, FieldGroup \} from "@gemsforge\/ui";/);
+  assert.match(profile, /<ErrorSummary ref=\{summaryRef\} errors=\{fieldErrors\} formError=\{groupError\}/);
+  assert.match(profile, /focusSummary\.current = true; setErrors\(local\.errors\)/, "a failed save moves focus to the summary");
+  assert.match(settings, /import \{ Button, FormActions \} from "@gemsforge\/ui";/);
+  for (const source of [profile, settings, editor]) {
+    assert.match(source, /<StudioTextField id=/);
+    assert.doesNotMatch(source, /className="home-field"|className="booking-toggle"|className="home-error"/, "no hand-built field markup is left");
+    // The repository is on Zod 3; the library's Zod form kit needs Zod 4.
+    assert.doesNotMatch(source, /@gemsforge\/ui\/forms/);
+  }
 });

@@ -1,8 +1,8 @@
 "use client";
 
-// Native anchors on purpose: owner routes use full browser navigation, like the rest of the studio.
-/* eslint-disable @next/next/no-html-link-for-pages */
 import { useCallback, useEffect, useState } from "react";
+import { Button, FormActions } from "@gemsforge/ui";
+import { StudioCheck, StudioTextField } from "@/components/studio-form";
 import { BOOKING_API, BOOKING_LABEL_MAX, DEFAULT_BOOKING_CONTENT, bookingPublishBlocker, validateBookingContent, type BookingContent, type BookingFieldError } from "@/lib/booking-content";
 import type { BookingDraft, BookingVersion } from "@/lib/booking-server";
 import { BRAND_SOURCE } from "@/lib/brand-guide";
@@ -107,33 +107,22 @@ function BookingSetting() {
     <form className="settings-subcard" aria-labelledby="booking-setting-heading" noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <div className="settings-card-head">
         <h3 id="booking-setting-heading">Booking link</h3>
-        <a className="studio-button studio-button-secondary settings-card-action" href="/admin/booking" aria-label="Open the Booking link tool for history and restore">History</a>
+        <Button variant="outline" href="/admin/booking" label="Open the Booking link tool for history and restore">History</Button>
       </div>
       <p className="home-hint">Live now: {live.enabled ? `shown as “${live.label}”` : "hidden"} on the Contact page.</p>
-      <label className="booking-toggle">
-        <input type="checkbox" checked={content.enabled} onChange={(event) => setContent({ ...content, enabled: event.currentTarget.checked })} />
-        Show the button on the Contact page
-      </label>
-      <div className="home-field">
-        <label htmlFor="settings-booking-url">Booking page link</label>
-        <input id="settings-booking-url" type="text" inputMode="url" value={content.url} readOnly={!!profile} aria-invalid={!!fieldError("url")} aria-describedby={fieldError("url") ? "settings-booking-url-error" : undefined}
-          onChange={(event) => setContent({ ...content, url: event.currentTarget.value })} />
-        {fieldError("url") ? <p className="home-error" id="settings-booking-url-error">{fieldError("url")}</p> : null}
-        {profile ? <p className="home-hint">From your owner profile; change it in the Owner profile section.</p> : null}
-      </div>
-      <div className="home-field">
-        <label htmlFor="settings-booking-label">Button text</label>
-        <input id="settings-booking-label" type="text" maxLength={BOOKING_LABEL_MAX} value={content.label} aria-invalid={!!fieldError("label")} aria-describedby={fieldError("label") ? "settings-booking-label-error" : undefined}
-          onChange={(event) => setContent({ ...content, label: event.currentTarget.value })} />
-        {fieldError("label") ? <p className="home-error" id="settings-booking-label-error">{fieldError("label")}</p> : null}
-      </div>
-      <div className="settings-actions">
-        <button type="submit" className="studio-button studio-button-secondary" disabled={busy}>Save draft</button>
+      <StudioCheck checked={content.enabled} onChange={(enabled) => setContent({ ...content, enabled })}>Show the button on the Contact page</StudioCheck>
+      <StudioTextField id="settings-booking-url" label="Booking page link" inputMode="url" value={content.url} readOnly={!!profile} error={fieldError("url")}
+        hint={profile ? "From your owner profile; change it in the Owner profile section." : undefined}
+        onChange={(url) => setContent({ ...content, url })} />
+      <StudioTextField id="settings-booking-label" label="Button text" maxLength={BOOKING_LABEL_MAX} value={content.label} error={fieldError("label")}
+        onChange={(label) => setContent({ ...content, label })} />
+      <FormActions align="start">
+        <Button type="submit" variant="outline" disabled={busy}>Save draft</Button>
         {/* Owner-only preview of the saved draft on the real Contact page; opens beside Studio. */}
-        {draft ? <a className="studio-button studio-button-secondary" href={`${BOOKING_API}/preview?source=draft`} target="_blank" rel="noopener">Preview</a> : null}
-        <button type="button" className="studio-button" disabled={busy || !!publishBlocked}
-          aria-describedby={publishBlocked ? "settings-booking-publish-hint" : undefined} onClick={() => void publish()}>Publish</button>
-      </div>
+        {draft ? <Button variant="outline" href={`${BOOKING_API}/preview?source=draft`} target="_blank" rel="noopener">Preview</Button> : null}
+        <Button disabled={busy || !!publishBlocked}
+          aria-describedby={publishBlocked ? "settings-booking-publish-hint" : undefined} onPress={() => void publish()}>Publish</Button>
+      </FormActions>
       {publishBlocked ? <p className="home-hint" id="settings-booking-publish-hint">{publishBlocked}</p> : null}
       <p className="home-status" role="status" aria-live="polite">{message}</p>
     </form>
