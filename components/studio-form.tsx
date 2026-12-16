@@ -1,6 +1,6 @@
 "use client";
 
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
+import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 import { Field } from "@gemsforge/ui";
 
 /** Props for {@link StudioTextField}. */
@@ -16,6 +16,8 @@ export interface StudioTextFieldProps extends Omit<InputHTMLAttributes<HTMLInput
   error?: ReactNode;
   /** Help text between the label and the input. */
   hint?: ReactNode;
+  /** Extra class on the field wrapper, for a layout rule such as a grid column. */
+  className?: string;
 }
 
 /**
@@ -26,10 +28,61 @@ export interface StudioTextFieldProps extends Omit<InputHTMLAttributes<HTMLInput
  * It uses `Field` with a plain input, not the library's `TextField`, because `TextField` puts a caller's
  * `id` on its wrapper and gives the input a generated one, so an `ErrorSummary` link could not focus it.
  */
-export function StudioTextField({ id, label, value, onChange, error, hint, type = "text", ...input }: StudioTextFieldProps) {
+export function StudioTextField({ id, label, value, onChange, error, hint, className, type = "text", ...input }: StudioTextFieldProps) {
+  return (
+    <Field id={id} label={label} hint={hint} error={error || undefined} className={className}>
+      {(control) => <input {...input} {...control} className="gf-input" type={type} value={value} onChange={(event) => onChange(event.currentTarget.value)} />}
+    </Field>
+  );
+}
+
+/** Props for {@link StudioTextArea}. */
+export interface StudioTextAreaProps extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "id" | "value" | "onChange" | "className"> {
+  /** Id of the textarea. The error summary links to it. Left out, the library makes one. */
+  id?: string;
+  /** Visible label. */
+  label: string;
+  value: string;
+  /** Called with the new text on every edit. */
+  onChange: (value: string) => void;
+  error?: ReactNode;
+  hint?: ReactNode;
+}
+
+/** A Studio multi-line text box drawn with the GemsForge UI library (#444): the library's `Field` around a `<textarea>` in the `gf-input` style. */
+export function StudioTextArea({ id, label, value, onChange, error, hint, ...textarea }: StudioTextAreaProps) {
   return (
     <Field id={id} label={label} hint={hint} error={error || undefined}>
-      {(control) => <input {...input} {...control} className="gf-input" type={type} value={value} onChange={(event) => onChange(event.currentTarget.value)} />}
+      {(control) => <textarea {...textarea} {...control} className="gf-input" value={value} onChange={(event) => onChange(event.currentTarget.value)} />}
+    </Field>
+  );
+}
+
+/** Props for {@link StudioFileField}. */
+export interface StudioFileFieldProps {
+  /** Id of the file input. The error summary links to it. Left out, the library makes one. */
+  id?: string;
+  /** Visible label. */
+  label: string;
+  /** File types the picker offers, as for the native `accept` attribute. */
+  accept?: string;
+  disabled?: boolean;
+  /** Called with the chosen file, or `undefined` when the picker was cancelled. */
+  onFile: (file: File | undefined) => void;
+  error?: ReactNode;
+  hint?: ReactNode;
+}
+
+/**
+ * A Studio file picker drawn with the GemsForge UI library (#444): the library's `Field` around a native
+ * file input in the `gf-input` style. It clears itself after each choice, so picking the same file again
+ * (after a failed upload, say) still calls `onFile`.
+ */
+export function StudioFileField({ id, label, accept, disabled, onFile, error, hint }: StudioFileFieldProps) {
+  return (
+    <Field id={id} label={label} hint={hint} error={error || undefined}>
+      {(control) => <input {...control} className="gf-input" type="file" accept={accept} disabled={disabled}
+        onChange={(event) => { onFile(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />}
     </Field>
   );
 }

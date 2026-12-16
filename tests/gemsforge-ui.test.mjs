@@ -95,3 +95,19 @@ test("the allowance register and Brand kit settings render through GemsForge UI 
   // The register's own input rules would outrank the library's layered styles.
   assert.doesNotMatch(css, /\.integration-fields input/);
 });
+
+test("the Brand kit editor's fields and buttons render through GemsForge UI parts (#444)", async () => {
+  const [helper, kit, rules] = await Promise.all(["components/studio-form.tsx", "components/brand-kit.tsx",
+    "components/brand-rules-field.tsx"].map((file) => readFile(file, "utf8")));
+  assert.match(helper, /export function StudioTextArea\(/);
+  assert.match(helper, /export function StudioFileField\(/);
+  assert.match(kit, /import \{ Button, Field, FieldGroup \} from "@gemsforge\/ui";/);
+  assert.match(rules, /import \{ Button \} from "@gemsforge\/ui";/);
+  // Named exceptions: the top bar's History and Save (#432), the History dialog's Close and Restore (#432),
+  // and the native colour picker beside each hex field.
+  assert.equal((kit.match(/<button\b/g) ?? []).length, 4, "only the top bar and History dialog keep hand-built buttons");
+  assert.deepEqual(kit.match(/<input\b[^>]*type="[a-z]+"/g)?.map((tag) => tag.match(/type="([a-z]+)"/)[1]), ["color", "text"], "the colour picker and its hex box");
+  assert.doesNotMatch(kit, /<(select|textarea|fieldset)\b|className="home-field/);
+  assert.doesNotMatch(rules, /<button\b|className="home-(field|remove|hint)"/);
+  for (const source of [kit, rules]) assert.doesNotMatch(source, /@gemsforge\/ui\/forms/);
+});
