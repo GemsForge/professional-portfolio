@@ -149,3 +149,13 @@ test("the Studio top bar, History dialogs and home actions use the GemsForge UI 
   assert.doesNotMatch(workspace, /studio-button/);
   assert.match(css, /\.ws-bar-button\{min-height:44px/);
 });
+
+test("Studio colours read tokens; three named groups keep raw hex (#452)", () => {
+  const raw = studio.split("\n").filter((line) => !/^\s*(\/\*|\*)/.test(line) && /#[0-9a-fA-F]{6}\b|#fff\b/.test(line));
+  // Named exceptions: the dashboard kit palette (.dash --k-*, moves with #430), the homepage ring and fill samples that mirror the
+  // public site, and the brand previews (.bp-*), which tests/brand-kit.test.mjs pins to the approved brand colour pairs by hex.
+  for (const line of raw) assert.match(line, /^\.dash\{--k-|^\s+--k-|^\.home-circle-swatch\[data-(ring|fill)=|^\.bp-/, `unexpected raw colour: ${line.slice(0, 80)}`);
+  assert.match(studio, /\.brand-audience-card\{[^}]*border-left:6px solid var\(--brand-forest\)/);
+  assert.match(studio, /\.brand-image-preview\.is-dark\{background:var\(--brand-green-black\)\}/);
+  assert.doesNotMatch(studio, /\.ws-outline-issue\{color:#/);
+});
