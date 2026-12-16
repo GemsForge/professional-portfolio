@@ -104,6 +104,11 @@
 .home-field label,.home-group legend{font-weight:700}
 .home-field input:focus-visible,.home-editor button:focus-visible,.home-image-option:focus-within{outline:3px solid var(--focus);outline-offset:2px}
 .home-hint{margin:0;color:var(--muted);font-size:14px}
+/* GemsForge UI form parts in the Studio (#434). The library spaces fields with a bottom margin; Studio forms are grids with their own gap, so the margin is dropped. The links group keeps the bordered box the old fieldset had. */
+.studio-main :is(.gf-field,.gf-fieldset,.gf-error-summary){margin:0}
+.studio-main .gf-form-actions{margin-top:0}
+.studio-field-group{display:grid;gap:12px;padding:14px;border:1px solid var(--line);border-radius:var(--radius-card)}
+.studio-field-group > .gf-btn{justify-self:start}
 .home-error{margin:0;color:var(--danger);font-size:14px;font-weight:600}
 .home-group{display:grid;gap:12px;margin:0;padding:14px;border:1px solid var(--line);border-radius:var(--radius-card)}
 .home-group > .studio-button{justify-self:start}
@@ -315,9 +320,6 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .email-reply-to .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* Booking link (#168): the show/hide toggle in the editor form. */
-.booking-toggle{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}
-.booking-toggle input{width:20px;height:20px}
-.booking-toggle input:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 /* Messenger (#251), laid out like the Capital Tax Pros Messages inbox: a toolbar of status views and search, then one column of conversation cards that open in place to a chat thread and a composer. Colors use the studio theme tokens, so light and dark follow the site's theme switch. Status colors always sit beside status text, so color is never the only cue. Since #281 they come from the site theme tokens (gold ink, info, success, muted, danger), so every Studio theme and mode recolors them; tests/site-theme.test.mjs checks each pair meets 4.5:1. */
 .messenger{--st-new:var(--gold-ink);--st-new-bg:color-mix(in srgb,var(--gold-ink) 10%,var(--surface));--st-triaged:var(--info);--st-triaged-bg:color-mix(in srgb,var(--info) 10%,var(--surface));--st-replied:var(--success);--st-replied-bg:color-mix(in srgb,var(--success) 10%,var(--surface));--st-closed:var(--muted);--st-closed-bg:var(--surface-2);--st-spam:var(--danger);--st-spam-bg:color-mix(in srgb,var(--danger) 10%,var(--surface));display:grid;gap:14px}
 .messenger .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}

@@ -1,0 +1,33 @@
+/* Generated from @gemsforge/tokens: the GemsForge dark values for Studio's data-theme="dark". Do not edit: run node scripts/sync-gemsforge-ui.mjs. */
+:root[data-theme="dark"] {
+  --bg: #111713;
+  --surface: #18201b;
+  --surface-2: #1e2822;
+  --line: #2a352e;
+  --line-strong: #3a473f;
+  --control-line: #7a8a80;
+  --ink: #e6ece7;
+  --heading: #f3f6f3;
+  --muted: #a7b4ab;
+  --accent: #8fc49a;
+  --accent-hover: #a8d4b1;
+  --accent-text: #9fcfa9;
+  --on-accent: #0f1a12;
+  --tint: #1f3325;
+  --tint-line: #2f4a36;
+  --dark: #0a0f0c;
+  --dark-hover: #16201a;
+  --on-dark: #f3f6f3;
+  --on-dark-muted: #b9c5bd;
+  --focus: #a8d4b1;
+  --focus-on-dark: #a8d4b1;
+  --danger: #f0a597;
+  --danger-bg: #3a1a14;
+  --ok: #9fd19f;
+  --ok-bg: #16301a;
+  --warn: #f0c46a;
+  --warn-bg: #33270e;
+  --info: #9cc7ee;
+  --info-bg: #132a3d;
+  --text: var(--ink);
+}

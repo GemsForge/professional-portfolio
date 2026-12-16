@@ -1,8 +1,8 @@
 // Brings the GemsForge UI library (GemsForge/ui: `@gemsforge/tokens` and `@gemsforge/ui`) into this
 // repository without a package registry (#429).
 //
-//   node scripts/sync-gemsforge-ui.mjs                 write the two generated files from the installed package
-//   node scripts/sync-gemsforge-ui.mjs --check         fail if either generated file is out of date
+//   node scripts/sync-gemsforge-ui.mjs                 write the generated files from the installed package
+//   node scripts/sync-gemsforge-ui.mjs --check         fail if a generated file is out of date
 //   node scripts/sync-gemsforge-ui.mjs --from ../ui    pack both packages from a GemsForge/ui checkout
 //
 // `--from` takes a checkout of GemsForge/ui on its released branch (`master`) with `npm ci` done. It
@@ -15,6 +15,8 @@
 //   design/gemsforge-components.css   the package's components.css without its `gf.base` layer. That layer
 //                                     resets every element (box-sizing, body, headings, links), which moved
 //                                     existing Studio screens; the component classes don't need it here.
+//   design/gemsforge-studio-dark.css  the library's dark values under Studio's own dark switch (#434). The
+//                                     library goes dark on `data-mode="dark"`; Studio sets `data-theme="dark"`.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, readdirSync, rmSync, mkdirSync } from "node:fs";
 import path from "node:path";
@@ -24,6 +26,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const VENDOR = "vendor/gemsforge";
 const TOKENS_OUT = "design/tokens.css";
 const COMPONENTS_OUT = "design/gemsforge-components.css";
+const STUDIO_DARK_OUT = "design/gemsforge-studio-dark.css";
 const PACKAGES = ["@gemsforge/tokens", "@gemsforge/ui"];
 
 /** The generated tokens file inside the installed `@gemsforge/tokens` package. */
@@ -53,10 +56,27 @@ export function withoutBaseLayer(css) {
   return header + css.slice(0, start) + css.slice(end).replace(/^\n+/, "\n");
 }
 
+/**
+ * Re-targets the library's GemsForge dark values at Studio's dark switch, `:root[data-theme="dark"]`.
+ * System dark with no explicit choice is already covered by the tokens file's own media query.
+ * @param {string} tokens - The package's generated `tokens.css`.
+ * @returns {string} One rule holding the dark custom properties, under a "generated" header.
+ * @throws {Error} When the GemsForge dark block can't be found (the package's layout changed).
+ */
+export function studioDarkBridge(tokens) {
+  const block = tokens.match(/\[data-theme="gemsforge"\]\[data-mode="dark"\]\s*\{([^}]*)\}/);
+  if (!block) throw new Error("tokens.css has no [data-theme=\"gemsforge\"][data-mode=\"dark\"] block; update studioDarkBridge.");
+  const lines = block[1].split("\n").map((line) => line.trim()).filter((line) => line.startsWith("--"));
+  const header = "/* Generated from @gemsforge/tokens: the GemsForge dark values for Studio's data-theme=\"dark\". Do not edit: run node scripts/sync-gemsforge-ui.mjs. */\n";
+  return `${header}:root[data-theme="dark"] {\n${lines.map((line) => `  ${line}`).join("\n")}\n}\n`;
+}
+
 /** The generated files as `[output path, expected content]` pairs. */
 function generated(base = root) {
+  const tokens = readFileSync(installedTokensPath(base), "utf8");
   return [
-    [TOKENS_OUT, readFileSync(installedTokensPath(base), "utf8")],
+    [TOKENS_OUT, tokens],
+    [STUDIO_DARK_OUT, studioDarkBridge(tokens)],
     [COMPONENTS_OUT, withoutBaseLayer(readFileSync(installedComponentsPath(base), "utf8"))],
   ];
 }
@@ -64,7 +84,7 @@ function generated(base = root) {
 /**
  * Compares the generated files with what the installed package produces.
  * @param {string} [base] - Repository root.
- * @returns {boolean} True when both files are up to date.
+ * @returns {boolean} True when every generated file is up to date.
  */
 export function tokensInSync(base = root) {
   try {
@@ -74,7 +94,7 @@ export function tokensInSync(base = root) {
   }
 }
 
-/** Writes `design/tokens.css` and `design/gemsforge-components.css` from the installed package. */
+/** Writes the generated design files from the installed package. */
 export function writeTokens(base = root) {
   mkdirSync(path.join(base, "design"), { recursive: true });
   for (const [file, content] of generated(base)) writeFileSync(path.join(base, file), content);
@@ -102,13 +122,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (args.includes("--from") && !from) throw new Error("--from needs the path of a GemsForge/ui checkout.");
   if (args.includes("--check")) {
     if (!tokensInSync()) {
-      console.error(`${TOKENS_OUT} or ${COMPONENTS_OUT} is out of date. Run: node scripts/sync-gemsforge-ui.mjs`);
+      console.error(`${TOKENS_OUT}, ${STUDIO_DARK_OUT} or ${COMPONENTS_OUT} is out of date. Run: node scripts/sync-gemsforge-ui.mjs`);
       process.exit(1);
     }
-    console.log(`${TOKENS_OUT} and ${COMPONENTS_OUT} match @gemsforge/tokens.`);
+    console.log(`${TOKENS_OUT}, ${STUDIO_DARK_OUT} and ${COMPONENTS_OUT} match @gemsforge/tokens.`);
   } else {
     if (from) packFrom(from);
     writeTokens();
-    console.log(`Wrote ${TOKENS_OUT} and ${COMPONENTS_OUT} from @gemsforge/tokens.`);
+    console.log(`Wrote ${TOKENS_OUT}, ${STUDIO_DARK_OUT} and ${COMPONENTS_OUT} from @gemsforge/tokens.`);
   }
 }
