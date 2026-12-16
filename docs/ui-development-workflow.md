@@ -6,7 +6,7 @@ Gem Life UI architecture notes.
 ## Boundaries
 
 - `app/` owns route-level pages, document metadata, and application entry points.
-- `components/` owns shared visual primitives, application patterns and cross-page composition. There is no vendored component kit; the shadcn layer was removed in #286 (see `docs/decisions/0001-remove-shadcn.md`).
+- `components/` owns shared visual primitives, application patterns and cross-page composition. There is no third-party component kit; the shadcn layer was removed in #286 (see `docs/decisions/0001-remove-shadcn.md`). The GemsForge UI library (`@gemsforge/ui`, `@gemsforge/tokens`) is installed for the Studio (#429): see "GemsForge UI library" below.
 - `hooks/` owns reusable client-side state and browser interaction logic.
 - `lib/` owns data access, server integration, validation, and non-visual helpers.
 - `public/` owns files served directly to the browser.
@@ -43,6 +43,29 @@ React routes in `app/` and the storage APIs in `lib/`.
 Files ending in `.mjs` are build-time Node scripts and tests, not server code.
 `.mts` files are TypeScript without JSX that Node runs directly by stripping
 types; `.tsx` files hold React components.
+
+## GemsForge UI library
+
+The Studio can use the shared GemsForge components and tokens (GemsForge/ui). Nothing uses them yet; #430, #431 and #432 move Studio screens over.
+
+- **Where it comes from:** two packed packages in `vendor/gemsforge/` (`@gemsforge/tokens`, `@gemsforge/ui`), installed as `file:` dependencies. `npm ci` needs no registry sign-in or token.
+- **Generated files (never edit by hand):** `design/tokens.css` (the tokens) and `design/gemsforge-components.css` (the component classes, without the library's element reset).
+- **How it loads:** `app/admin/studio.css` imports `design/gemsforge-ui.css`, which puts both files in cascade layers. This repository's own CSS always wins, so existing screens don't move. Public pages don't load it.
+- **Use a component:** `import { Button } from "@gemsforge/ui";` in a Studio component.
+- **Forms template:** `@gemsforge/ui/forms` needs Zod 4; this repository is on Zod 3, so don't import it until Zod is upgraded. The plain form parts (`TextField`, `Field`, `FieldGroup`) don't need it.
+- **Light and dark:** this site marks an explicit choice with `data-theme="light|dark"`; the library reads `data-mode`. Until #432 connects them, library tokens follow only the system setting.
+
+**Update the library** (after a GemsForge/ui release):
+
+```bash
+git -C ../ui checkout master && git -C ../ui pull && npm --prefix ../ui ci
+node scripts/sync-gemsforge-ui.mjs --from ../ui   # packs, installs, regenerates the two files
+npm test                                          # tests/gemsforge-ui.test.mjs checks the result
+```
+
+**Example:** after GemsForge/ui releases `@gemsforge/ui` 0.3.0, the command replaces `vendor/gemsforge/gemsforge-ui-0.2.0.tgz` with `gemsforge-ui-0.3.0.tgz`, updates `package.json` and `package-lock.json`, and rewrites the generated files. Commit all of them in one story PR.
+
+`node scripts/sync-gemsforge-ui.mjs --check` fails when a generated file no longer matches the installed package.
 
 ## Implementation sequence
 
