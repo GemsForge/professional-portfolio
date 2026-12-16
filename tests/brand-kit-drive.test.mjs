@@ -70,4 +70,6 @@ test('the editor links the Doc instead of offering a Drive write, and the docs s
   assert.match(doc, /superseded history copy/);
   assert.doesNotMatch(doc, /npx wrangler secret put|Update BRAND\.md in Drive/);
   assert.doesNotMatch(readme, /The studio is the source of truth/);
+  assert.ok(readme.includes(BRAND_GUIDE_DOC.url), 'README links to the live BRAND Doc');
+  assert.match(readme, /superseded history copy/);
 });
