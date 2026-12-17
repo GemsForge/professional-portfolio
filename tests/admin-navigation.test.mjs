@@ -248,10 +248,8 @@ test('studio pages label planned tools and every owner surface links back to the
   ]);
   assert.match(workspace, /aria-label="Studio workspace"/);
   assert.match(workspace, /renderStudioNavInner\(activeId\)/);
-  assert.match(workspace, /<PlannedChip \/>/);
   assert.doesNotMatch(workspace, /PlannedStudioToolPage/, 'the unused planned-tool placeholder page was removed (#160)');
   assert.doesNotMatch(workspace, /<form\b|fetch\(/, 'planned pages must not edit or publish anything');
-  assert.match(workspace, /PLANNED_STUDIO_TOOLS\.length \?/, 'the home hides the Planned section when nothing is planned');
   assert.match(manager, /<!--STUDIO_NAV-->/);
   assert.match(manager, /<!--STUDIO_NAV_STYLES-->/);
   assert.doesNotMatch(manager, /data-workspace-step="walkthrough-uploader"|class="ws-side"/);
@@ -288,10 +286,10 @@ test('every studio page shares the GemsForge Studio top bar with the portfolio l
   assert.match(worker, /renderStudioTopbar\("project-assets"\)/);
 });
 
-test('the studio home keeps waiting work in a side panel beside the tool cards (#235)', async () => {
+test('the studio home keeps waiting work on the Today page; tools live in the side menu (#235, #459)', async () => {
   const workspace = await readFile(new URL('../components/studio-workspace.tsx', import.meta.url), 'utf8');
-  assert.match(workspace, /className="ws-grid ws-grid-aside studio-home-grid"/);
-  assert.match(workspace, /<div className="studio-home-aside">\s*<StudioNextActions \/>/);
+  assert.match(workspace, /<StudioToday \/>\s*<div className="studio-today-part">\s*<StudioNextActions \/>/);
+  assert.doesNotMatch(workspace, /StudioToolCard/, 'the tool cards were replaced by the Today page (#459)');
 });
 
 test('studio pages drop the public site section spacing without overriding panel padding (#235)', async () => {
