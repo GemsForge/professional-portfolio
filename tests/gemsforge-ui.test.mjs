@@ -144,8 +144,7 @@ test("the Studio top bar, History dialogs and home actions use the GemsForge UI 
   // History dialogs, the waiting-work action and the component inventory have no hand-built button.
   for (const source of [booking, next, inventory]) assert.doesNotMatch(source, /<button\b|className="(studio-button|home-remove)/);
   assert.doesNotMatch(kit, /className="(studio-button|home-remove)/);
-  // The server-rendered tool card keeps its native link and takes the library's classes.
-  assert.match(workspace, /"gf-btn gf-btn--outline"/);
+  // The tool cards left the home in #459; the shell keeps no hand-built button classes.
   assert.doesNotMatch(workspace, /studio-button/);
   assert.match(css, /\.ws-bar-button\{min-height:44px/);
 });
@@ -160,18 +159,11 @@ test("Studio colours read tokens; three named groups keep raw hex (#452)", () =>
   assert.doesNotMatch(studio, /\.ws-outline-issue\{color:#/);
 });
 
-test("the Studio home's cards, labels and intro use GemsForge UI parts through a client entry (#454)", async () => {
-  const [entry, workspace, nav] = await Promise.all(["components/studio-ui.tsx", "components/studio-workspace.tsx", "lib/studio-nav.ts"].map((file) => readFile(file, "utf8")));
-  // The server-rendered home can't import @gemsforge/ui directly (no "use client" marker), so it goes through this entry.
-  assert.match(entry, /^"use client";/);
-  assert.match(entry, /export \{ BannerHeader, Card, Tag \} from "@gemsforge\/ui";/);
-  assert.match(workspace, /from "@\/components\/studio-ui"/);
+test("the Studio menu keeps its own labels; the home's library parts load in a client component (#454, #459)", async () => {
+  const [workspace, nav] = await Promise.all(["components/studio-workspace.tsx", "lib/studio-nav.ts"].map((file) => readFile(file, "utf8")));
+  // The server-rendered shell can't import @gemsforge/ui directly (no "use client" marker); the Today page is a client component.
   assert.doesNotMatch(workspace, /from "@gemsforge\/ui"/);
-  assert.match(workspace, /<Card as="li" variant=\{planned \? "quiet" : "raised"\}/);
-  assert.match(workspace, /<Tag tone="ok" className="studio-chip">/);
-  assert.match(workspace, /<Tag tone="warn" className="studio-chip">/);
-  assert.match(workspace, /<BannerHeader as="div" className="studio-intro" title="GemsForge Studio" titleLevel=\{1\}/, "a div: the site-wide rule makes every <header> sticky");
-  assert.doesNotMatch(workspace, /<h1>GemsForge Studio/, "the intro title is the one h1 on the page");
+  assert.match(workspace, /import \{ StudioToday \} from "@\/components\/studio-today";/);
   // Owner decision, 16 Dec 2026 (#432): Studio keeps its own menu, so the menu's labels stay Studio markup.
   assert.match(nav, /studio-chip studio-chip-planned/);
   assert.doesNotMatch(workspace, /AppShell/);

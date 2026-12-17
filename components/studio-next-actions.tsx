@@ -1,7 +1,7 @@
 "use client";
 
 import { useStudioNextActions } from "@/hooks/use-studio-stats";
-import { Button } from "@gemsforge/ui";
+import { Button, SectionHeading } from "@gemsforge/ui";
 import { StudioIcon } from "@/components/studio-icon";
 
 /**
@@ -9,12 +9,14 @@ import { StudioIcon } from "@/components/studio-icon";
  * that is waiting on the owner (unpublished assets and wiki references), each
  * with one verb-led button to where it can be done. While loading, and when the
  * owner APIs cannot be read, it says so plainly rather than showing "all clear".
+ * The heading is the library's SectionHeading (#430); each item keeps its count, text and Button.
  */
 export function StudioNextActions() {
   const next = useStudioNextActions();
   return (
     <section className="studio-attention card-edge-left" aria-labelledby="studio-attention-heading">
-      <h2 id="studio-attention-heading"><StudioIcon name="attention" className="studio-icon studio-heading-icon" />Needs your attention</h2>
+      {/* The library's SectionHeading (#430) names the panel; the section is labelled by its id. */}
+      <SectionHeading id="studio-attention-heading" title="Needs your attention" icon="alert" />
       <div aria-live="polite">
         {next.status === "loading" ? (
           <p className="studio-attention-note">Checking for drafts waiting to publish…</p>

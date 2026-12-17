@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Button } from "@gemsforge/ui";
+import { Button, SectionHeading, StatTile, StatusCard, StatusKey as KitStatusKey, StatusPill, TimeBadge, type DashStatus } from "@gemsforge/ui";
 import { Loading } from "@/components/ui-states";
 import { createPortal } from "react-dom";
 import {
@@ -119,33 +119,45 @@ function TodayLink({ url, children }: { url: string; children: ReactNode }) {
   return url.startsWith("#") ? <a href={url}>{children}</a> : <a href={url} target="_blank" rel="noopener noreferrer">{children}</a>;
 }
 
-/** A kit stroke icon by name (#375); decorative, so hidden from screen readers. */
-function KitIcon({ name }: { name: string }) {
-  return <svg className="dash-kit-icon" viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: PANEL_ICON[name] ?? PANEL_ICON.chart }} />;
+/**
+ * This page's four tones on the library's three statuses (#430): `quiet` ("Not connected") is no data
+ * rather than a status, so it has no library twin and keeps the page's own faint chip.
+ */
+const KIT_STATUS: Record<Tone, DashStatus | null> = { ok: "ok", warn: "watch", bad: "broken", quiet: null };
+
+/** A status chip (#430): the library's StatusPill (icon, word, line) for ok, warn and bad; the page's faint chip for quiet. */
+function ToneChip({ tone, children }: { tone: Tone; children: string }) {
+  const status = KIT_STATUS[tone];
+  return status ? <StatusPill status={status} label={children} /> : <span className="dash-chip dash-chip-quiet">{children}</span>;
 }
 
+/** Library icon (dashboard kit set) per section icon name used on this page (#430). */
+const KIT_ICON: Record<string, string> = { user: "user", projects: "map", chart: "chart", gauge: "gear", calendar: "cal", recent: "bolt", sites: "shield", leads: "users" };
+
 /**
- * A page section in the Project status page's style (#375): an icon badge and a Georgia
- * heading outside the cards, a one-line explanation, then the section's content.
+ * A page section in the Project status page's style (#375): the library's SectionHeading (#430: icon badge,
+ * Georgia heading outside the cards and a one-line explanation), then the section's content.
  */
 function KitSection({ icon, title, sub, children }: { icon: string; title: string; sub: string; children: ReactNode }) {
   const id = `dash-sec-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
   return (
     <section className="dash-sec" aria-labelledby={id}>
-      <div className="dash-sec-head"><span className="dash-sec-badge"><KitIcon name={icon} /></span><h2 id={id}>{title}</h2></div>
-      <p className="dash-sec-sub">{sub}</p>
+      <SectionHeading id={id} title={title} sub={sub} icon={KIT_ICON[icon] ?? "flag"} />
       {children}
     </section>
   );
 }
 
+/** KPI card tone on the library's StatTile tones (#430); healthy and stale numbers keep the neutral accent colour. */
+const KPI_STATUS: Record<"healthy" | "attention" | "broken" | "stale", "neutral" | DashStatus> = { healthy: "neutral", attention: "watch", broken: "broken", stale: "neutral" };
+
 /** The status key's word for each tone (#375), used on the numbered cards. */
 const TONE_WORD: Record<Tone, string> = { ok: "Fine", warn: "Needs you", bad: "Broken", quiet: "Not connected" };
 
-/** Icon per source card (#375), reusing the section icons. */
+/** Library icon per source card (#375, #430: names from the dashboard kit set). */
 const SOURCE_ICON: Record<string, string> = {
-  tasks: "calendar", projects: "projects", calendar: "calendar", mail: "recaps", cloudflare: "sites", hosted: "hosted",
-  activity: "recent", goals: "goals", devtime: "devtime", recaps: "recaps", drive: "drive", notionPages: "notion-pages", documents: "folders",
+  tasks: "cal", projects: "map", calendar: "cal", mail: "send", cloudflare: "shield", hosted: "plug",
+  activity: "bolt", goals: "flag", devtime: "clock", recaps: "send", drive: "file", notionPages: "book", documents: "folder",
 };
 
 /** A project's logo in front of its name (#377). Decorative: the name is always written next to it. */
@@ -215,21 +227,22 @@ const STATUS_KEY: { tone: Tone; name: string; meaning: string; words: string }[]
 ];
 
 /**
- * Status key (#370): the GemsForge dashboard kit's legend. Each status pairs a
- * colour with an icon, a line style (solid, dashed, dotted, faint) and a word,
- * so no status relies on colour alone. "Shows as" lists the chip words on the
- * page that carry that status, so every word maps back to the key.
+ * Status key (#370): the library's StatusKey (#430) for the three statuses, each pairing a colour with an
+ * icon, a line style and a word, so no status relies on colour alone. "Shows as" lists the chip words on the
+ * page that carry that status. "Not connected" is no data rather than a status, so the library key has no
+ * box for it; it follows as one line with its own faint ring.
  */
 function StatusKey() {
+  const labels = Object.fromEntries(STATUS_KEY.flatMap((row) => {
+    const status = KIT_STATUS[row.tone];
+    return status ? [[status, { label: row.name, meaning: <>{row.meaning} <span className="dash-key-words">Shows as: {row.words}</span></> }]] : [];
+  }));
+  const quiet = STATUS_KEY.find((row) => row.tone === "quiet")!;
   return (
-    <ul className="dash-key" aria-label="What the colours mean">
-      {STATUS_KEY.map((row) => (
-        <li key={row.tone} className={`dash-key-item dash-tone-${row.tone}`}>
-          <ToneIcon tone={row.tone} />
-          <span><b>{row.name}</b> {row.meaning} <span className="dash-key-words">Shows as: {row.words}</span></span>
-        </li>
-      ))}
-    </ul>
+    <>
+      <KitStatusKey labels={labels} label="What the colours mean" className="dash-key" />
+      <p className="dash-key-quiet"><ToneIcon tone="quiet" /><span><b>{quiet.name}</b> {quiet.meaning} <span className="dash-key-words">Shows as: {quiet.words}</span></span></p>
+    </>
   );
 }
 
@@ -309,8 +322,8 @@ function Panel({ id, title, summary, summaryTone, summaryHint, part, name, sourc
           ) : <span id={`${id}-title`}>{title}</span>}
         </h2>
         {/* The hint explains a count; a chip saying "Not set up" or "Unavailable" needs none. */}
-        {summaryHint && !part.error && part.value !== null ? <Hint text={summaryHint} className={tone ? `dash-chip dash-chip-${tone}` : "dash-chip"}>{summary}</Hint>
-          : <span className={tone ? `dash-chip dash-chip-${tone}` : "dash-chip"}>{summary}</span>}
+        {summaryHint && !part.error && part.value !== null ? <Hint text={summaryHint}>{tone ? <ToneChip tone={tone}>{summary}</ToneChip> : <span className="dash-chip">{summary}</span>}</Hint>
+          : tone ? <ToneChip tone={tone}>{summary}</ToneChip> : <span className="dash-chip">{summary}</span>}
       </div>
       {note.stale ? <p className="dash-note dash-note-stale" title={note.title}>{note.text}</p> : null}
       {stale && !note.stale ? <p className="dash-note dash-note-stale dash-stale-warning"><span aria-hidden="true">⚠ </span>{stale}</p> : null}
@@ -367,7 +380,7 @@ function DeviceSyncPanel({ part, timeLog, now }: { part: Section; timeLog: Secti
       <div className="dash-panel-head">
         <PanelIcon id="dash-devices" />
         <h2 id="dash-devices-heading">Device ↔ cloud sync</h2>
-        <span className={!report || stale ? "dash-chip dash-chip-quiet" : issues ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-ok"}>{summary}</span>
+        <ToneChip tone={!report || stale ? "quiet" : issues ? "warn" : "ok"}>{summary}</ToneChip>
       </div>
       {/* Time Log behind (#300): read from the Sheet by the Worker, so it shows without the Mac reporter. */}
       <div className="dash-timelog">
@@ -730,21 +743,19 @@ export function OwnerDashboard() {
           <div>
             <h1>Work at a glance</h1>
             <p className="dash-band-answer"><b>Short answer:</b> {snapshot ? shortAnswer(today) : "Waiting for the first refresh."}</p>
-            <span className="dash-band-stamp"><KitIcon name="calendar" />{snapshot ? status.text : "No snapshot saved yet"}</span>
+            <TimeBadge icon="cal" className="dash-band-stamp">{snapshot ? status.text : "No snapshot saved yet"}</TimeBadge>
           </div>
         </div>
         <ul className="dash-kpis" aria-label="Key numbers">
           {cards.map((kpi) => (
             <li key={kpi.id} className={`dash-kpi dash-kpi-${kpi.tone}`}>
-              {/* Compact card: label and status chip share the top row so five cards fit one short row. */}
-              <span className="dash-kpi-head">
-                {/* The whole card opens its source (#339): the label link stretches over the card; the task list stays clickable above it. */}
-                {kpi.sourceUrl ? <a className="dash-kpi-label dash-kpi-link" href={kpi.sourceUrl} target="_blank" rel="noopener noreferrer">{kpi.label}<span className="dash-title-arrow" aria-hidden="true">↗</span><span className="visually-hidden">: open in {kpi.sourceName} (opens in a new tab)</span></a>
-                  : <span className="dash-kpi-label">{kpi.label}</span>}
-                <span className={`dash-chip dash-chip-${kpi.chip.tone}`}>{kpi.chip.text}</span>
-              </span>
-              <strong className="dash-kpi-value">{kpi.hint && kpi.value !== null ? <Hint text={kpi.hint}>{kpi.value ?? "—"}</Hint> : kpi.value ?? "—"}</strong>
-              <span className="dash-kpi-detail">{kpi.detail}</span>
+              {/* The library's StatTile (#430) holds the number, the label and the detail; its tone colours the number. */}
+              <StatTile variant="plain" tone={KPI_STATUS[kpi.tone]}
+                value={kpi.hint && kpi.value !== null ? <Hint text={kpi.hint}>{kpi.value}</Hint> : kpi.value ?? "—"}
+                // The whole card opens its source (#339): the label link stretches over the card; the task list stays clickable above it.
+                label={kpi.sourceUrl ? <a className="dash-kpi-link" href={kpi.sourceUrl} target="_blank" rel="noopener noreferrer">{kpi.label}<span className="dash-title-arrow" aria-hidden="true">↗</span><span className="visually-hidden">: open in {kpi.sourceName} (opens in a new tab)</span></a> : kpi.label}
+                note={kpi.detail} />
+              <ToneChip tone={kpi.chip.tone}>{kpi.chip.text}</ToneChip>
               {/* The banner already says when everything refreshed; a stale card says why and how old its data is. */}
               {kpi.staleNote ? <span className="dash-kpi-stale-note" title={kpi.freshness}>{kpi.staleNote}</span> : null}
               {/* Tasks due (#300): the card opens the tasks it counted. */}
@@ -778,18 +789,18 @@ export function OwnerDashboard() {
         sub="Most urgent first. Broken items come before the ones that only need your step.">
         {/* Only Broken and Needs-you items are numbered, so the count in the heading
             matches the cards (#375 review). Other Today items sit unnumbered below. */}
+        {/* Each item is a library StatusCard (#430): its border, pill and icon carry Broken or Needs you; the list keeps the numbers. */}
         <ol className="dash-steps">
-          {!snapshot ? <li className="dash-step dash-step-quiet"><span className="dash-step-num">1</span><h3>Waiting for the first refresh</h3></li>
+          {!snapshot ? <li><StatusCard title="Waiting for the first refresh" icon="clock" /></li>
             : waiting.length ? waiting.map((item, index) => {
               const label = item.time ? item.text.slice(item.time.length + 3) : item.text;
               return (
-                <li key={item.text} className={`dash-step dash-step-${item.tone}`}>
-                  <div className="dash-step-top"><span className="dash-step-num" aria-hidden="true">{index + 1}</span><h3>{item.url ? <TodayLink url={item.url}>{label}</TodayLink> : label}</h3></div>
-                  <span className={`dash-chip dash-chip-${item.tone}`}>{TONE_WORD[item.tone]}</span>
-                  {item.time ? <span className="dash-time">{item.time}</span> : null}
+                <li key={item.text}>
+                  <StatusCard icon={item.tone === "bad" ? "alert" : "eye"} tone={KIT_STATUS[item.tone] ?? "neutral"} pill={TONE_WORD[item.tone]} time={item.time || undefined}
+                    title={<><span className="dash-step-num" aria-hidden="true">{index + 1}</span>{item.url ? <TodayLink url={item.url}>{label}</TodayLink> : label}</>} />
                 </li>
               );
-            }) : <li className="dash-step dash-step-ok"><div className="dash-step-top"><span className="dash-step-num" aria-hidden="true">✓</span><h3>Nothing needs you right now</h3></div></li>}
+            }) : <li><StatusCard title="Nothing needs you right now" icon="check" tone="ok" /></li>}
         </ol>
         {snapshot && today.length > waiting.length ? (
           <>
@@ -799,7 +810,7 @@ export function OwnerDashboard() {
                 const label = item.time ? item.text.slice(item.time.length + 3) : item.text;
                 return (
                   <li key={item.text} className={`dash-other dash-other-${item.tone}`}>
-                    <span className={`dash-chip dash-chip-${item.tone}`}>{TONE_WORD[item.tone]}</span>
+                    <ToneChip tone={item.tone}>{TONE_WORD[item.tone]}</ToneChip>
                     <span>{item.url ? <TodayLink url={item.url}>{label}</TodayLink> : label}</span>
                     {item.time ? <span className="dash-time">{item.time}</span> : null}
                   </li>
@@ -816,15 +827,19 @@ export function OwnerDashboard() {
       </KitSection>
 
       <KitSection icon="chart" title="Where each source stands" sub="One card per connected tool. The border and the pill use the labels above.">
+        {/* One library StatusCard per source (#430). "Not connected" has no library status, so its card stays neutral and says the word in its text. */}
         <ul className="dash-sources">
-          {sources.map((source) => (
-            <li key={source.id} className={`dash-source dash-source-${source.tone}`}>
-              <h3><KitIcon name={SOURCE_ICON[source.id] ?? "chart"} />{source.label}</h3>
-              <span className={`dash-chip dash-chip-${source.tone}`}>{source.word}</span>
-              <p>{source.note}</p>
-              <p className="dash-source-meta">{source.tool}{source.updatedAt ? <span className="dash-time">{dateText(source.updatedAt)}</span> : null}</p>
-            </li>
-          ))}
+          {sources.map((source) => {
+            const status = KIT_STATUS[source.tone];
+            return (
+              <li key={source.id} className={`dash-source-${source.tone}`}>
+                <StatusCard title={source.label} icon={SOURCE_ICON[source.id] ?? "chart"} tone={status ?? "neutral"} pill={status ? source.word : false}
+                  note={source.tool} time={source.updatedAt ? dateText(source.updatedAt) : undefined}>
+                  {status ? source.note : <><span className="dash-chip dash-chip-quiet">{source.word}</span> {source.note}</>}
+                </StatusCard>
+              </li>
+            );
+          })}
         </ul>
       </KitSection>
 
@@ -1428,12 +1443,16 @@ function ProjectDashboard({ project, snapshot, now }: { project: ProjectDashboar
     </header>
     {stale ? <p className="dash-note dash-note-stale" role="status">GitHub project data is unavailable or out of date. Last known details are not current totals.</p> : null}
     {wrap("results", "Results at a glance", <>
-      <dl className="dash-project-metrics">{[
-        ["Waiting on you", format(waiting)],
-        ["Open PRs", format(completeProjectMetric(project, saved, "openPulls"))],
-        ["Merged in the last 7 days", format(mergeKnown ? merges.length : null)],
-        ["Open stories", format(completeProjectMetric(project, saved, "openIssues"))],
-      ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      {/* Key numbers as library StatTiles (#430); "Waiting on you" turns watch when a release decision waits. A missing
+          count shows a dash with "Unavailable" as its note, so the word never breaks across the large number line. */}
+      <ul className="dash-project-metrics" aria-label="Results at a glance">{([
+        ["Waiting on you", waiting, waiting ? "watch" : "neutral"],
+        ["Open PRs", completeProjectMetric(project, saved, "openPulls"), "neutral"],
+        ["Merged in the last 7 days", mergeKnown ? merges.length : null, "neutral"],
+        ["Open stories", completeProjectMetric(project, saved, "openIssues"), "neutral"],
+      ] as const).map(([label, value, tone]) => <li key={label}>
+        <StatTile variant="plain" value={value === null ? "—" : format(value)} label={label} tone={tone} note={value === null ? "Unavailable" : undefined} />
+      </li>)}</ul>
       {mergeKnown ? <>
         <div className="dash-project-chart" aria-hidden="true">{mergeRows.map((row) => <div key={row.repo}><span>{row.repo}</span>{row.values.map((value, i) => <meter key={days[i]} min={0} max={peak} value={value} />)}</div>)}</div>
         <details><summary>Merged per day: table view</summary><div className="dash-project-table">
