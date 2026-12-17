@@ -473,3 +473,13 @@ test('the short answer counts broken and waiting items (#375)', () => {
   assert.equal(shortAnswer([]), 'Nothing needs you right now. Everything below is for reference.');
   assert.equal(shortAnswer([{ tone: 'bad' }, { tone: 'warn' }, { tone: 'warn' }, { tone: 'ok' }]), "1 thing is broken and 2 things need your step. They're listed first, most urgent at the top.");
 });
+
+test('the dashboard uses the GemsForge UI dashboard parts (#430)', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  const next = await readFile(new URL('../components/studio-next-actions.tsx', import.meta.url), 'utf8');
+  for (const part of ['SectionHeading', 'StatTile', 'StatusCard', 'StatusPill', 'TimeBadge']) assert.match(component, new RegExp(`<${part}\\b`), `${part} renders on the dashboard`);
+  assert.match(component, /<KitStatusKey labels=\{labels\}/, 'the status key is the library StatusKey with the page words');
+  assert.match(component, /const KIT_STATUS: Record<Tone, DashStatus \| null> = \{ ok: "ok", warn: "watch", bad: "broken", quiet: null \}/);
+  assert.doesNotMatch(component, /className="dash-sec-head"|className=\{`dash-step dash-step-|dash-kpi-value|dash-key-item/, 'local copies are gone');
+  assert.match(next, /<SectionHeading id="studio-attention-heading"/);
+});

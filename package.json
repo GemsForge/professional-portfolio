@@ -25,8 +25,8 @@
     "test:deploy": "node --test tests/deploy-target.test.mjs tests/release-check.test.mjs tests/site-config.test.mjs tests/d1-migrations.test.mjs tests/seed-local-messenger.test.mjs"
   },
   "dependencies": {
-    "@gemsforge/tokens": "file:vendor/gemsforge/gemsforge-tokens-0.3.0.tgz",
-    "@gemsforge/ui": "file:vendor/gemsforge/gemsforge-ui-0.2.0.tgz",
+    "@gemsforge/tokens": "file:vendor/gemsforge/gemsforge-tokens-0.4.0.tgz",
+    "@gemsforge/ui": "file:vendor/gemsforge/gemsforge-ui-0.3.0.tgz",
     "drizzle-orm": "0.45.2",
     "next": "16.3.4",
     "postal-mime": "4.2.1",
