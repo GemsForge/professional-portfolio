@@ -1443,13 +1443,16 @@ function ProjectDashboard({ project, snapshot, now }: { project: ProjectDashboar
     </header>
     {stale ? <p className="dash-note dash-note-stale" role="status">GitHub project data is unavailable or out of date. Last known details are not current totals.</p> : null}
     {wrap("results", "Results at a glance", <>
-      {/* Key numbers as library StatTiles (#430); "Waiting on you" turns watch when a release decision waits. */}
+      {/* Key numbers as library StatTiles (#430); "Waiting on you" turns watch when a release decision waits. A missing
+          count shows a dash with "Unavailable" as its note, so the word never breaks across the large number line. */}
       <ul className="dash-project-metrics" aria-label="Results at a glance">{([
-        ["Waiting on you", format(waiting), "user", waiting ? "watch" : "neutral"],
-        ["Open PRs", format(completeProjectMetric(project, saved, "openPulls")), "code", "neutral"],
-        ["Merged in the last 7 days", format(mergeKnown ? merges.length : null), "check", "neutral"],
-        ["Open stories", format(completeProjectMetric(project, saved, "openIssues")), "file", "neutral"],
-      ] as const).map(([label, value, icon, tone]) => <li key={label}><StatTile value={value} label={label} icon={icon} tone={tone} /></li>)}</ul>
+        ["Waiting on you", waiting, waiting ? "watch" : "neutral"],
+        ["Open PRs", completeProjectMetric(project, saved, "openPulls"), "neutral"],
+        ["Merged in the last 7 days", mergeKnown ? merges.length : null, "neutral"],
+        ["Open stories", completeProjectMetric(project, saved, "openIssues"), "neutral"],
+      ] as const).map(([label, value, tone]) => <li key={label}>
+        <StatTile variant="plain" value={value === null ? "—" : format(value)} label={label} tone={tone} note={value === null ? "Unavailable" : undefined} />
+      </li>)}</ul>
       {mergeKnown ? <>
         <div className="dash-project-chart" aria-hidden="true">{mergeRows.map((row) => <div key={row.repo}><span>{row.repo}</span>{row.values.map((value, i) => <meter key={days[i]} min={0} max={peak} value={value} />)}</div>)}</div>
         <details><summary>Merged per day: table view</summary><div className="dash-project-table">
