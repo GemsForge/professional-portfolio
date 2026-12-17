@@ -1208,3 +1208,12 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash .dash-sources>li{display:flex}
 .dash .dash-sources .gf-status-card{flex:1}
 .dash-project-metrics{padding:0;list-style:none}
+
+/* Studio Today page (#459): the forest band, then Your day and Projects, then Needs your attention.
+   Layout only; colours come from the library parts (BannerHeader, StatTile, DayTimeline, StageBoard). */
+.studio-today{display:grid;gap:clamp(24px,3vw,40px);max-width:1280px}
+.studio-today-part{display:grid;gap:14px;min-width:0}
+.studio-today-tiles{list-style:none;margin:16px 0 0;padding:0}
+.studio-today-tiles > li{min-width:0}
+.studio-today-note{margin:0;color:var(--muted)}
+.studio-today-more{margin:0}

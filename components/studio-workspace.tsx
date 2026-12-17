@@ -1,31 +1,14 @@
 // Native anchors on purpose: owner routes use full browser navigation, like SiteHeader and SiteFooter.
 import type { ReactNode } from "react";
 import { ThemeToggle } from "@/components/theme-toggle";
-import {
-  AVAILABLE_STUDIO_TOOLS,
-  PLANNED_STUDIO_TOOLS,
-  type StudioTool,
-} from "@/lib/studio-tools";
 import { STUDIO_ACTIONS_SLOT_ID, STUDIO_HOME_PATH } from "@/lib/studio-routes";
 import { DEV_WIKI_LINK, SITE_NAV_LINKS } from "@/lib/site-nav";
 import { STUDIO_HOME_ID, renderStudioNavInner, studioNavCurrentLabel } from "@/lib/studio-nav";
-import { StudioToolStats } from "@/components/studio-tool-stats";
 import { StudioNextActions } from "@/components/studio-next-actions";
-import { StudioIcon } from "@/components/studio-icon";
-import { BannerHeader, Card, Tag } from "@/components/studio-ui";
+import { StudioToday } from "@/components/studio-today";
 import "@/components/studio-nav.css";
 import "@/components/studio-shell.css";
 
-
-/** Small status label that tells the owner a destination is not live yet. */
-function PlannedChip() {
-  return <Tag tone="warn" className="studio-chip"><StudioIcon name="planned" className="studio-chip-icon" />Planned</Tag>;
-}
-
-/** Status label for a tool that works today. */
-function AvailableChip() {
-  return <Tag tone="ok" className="studio-chip"><StudioIcon name="available" className="studio-chip-icon" />Available</Tag>;
-}
 
 /**
  * Owner workspace navigation shared by every studio page.
@@ -112,68 +95,17 @@ export function StudioShell({ activeId, children }: {
   );
 }
 
-const STAT_TOOLS = ["project-assets", "wiki-uploader", "dev-wiki"] as const;
-/** True for the available tools that have a live status line (see lib/studio-stats.ts). */
-const isStatTool = (id: string): id is (typeof STAT_TOOLS)[number] => (STAT_TOOLS as readonly string[]).includes(id);
-
 /**
- * Card for one tool on the studio home; planned cards link to their plan, not a live tool.
- * Link text names the tool so each link is distinct when read out of context.
- */
-function StudioToolCard({ tool }: { tool: StudioTool }) {
-  const planned = tool.status === "planned";
-  const headingId = `studio-tool-${tool.id}`;
-  return (
-    <Card as="li" variant={planned ? "quiet" : "raised"} className={planned ? "studio-card is-planned" : "studio-card"}>
-      <div className="studio-card-head">
-        <span className="studio-card-icon"><StudioIcon name={tool.icon} /></span>
-        {planned ? <PlannedChip /> : <AvailableChip />}
-      </div>
-      <h3 id={headingId}>{tool.label}</h3>
-      <p>{tool.description}</p>
-      {!planned && isStatTool(tool.id) ? <StudioToolStats toolId={tool.id} /> : null}
-      <a className={planned ? "studio-card-link" : "gf-btn gf-btn--outline"} href={tool.href}>
-        {planned ? null : <StudioIcon name={tool.icon} />}
-        <span>{planned ? `See the ${tool.label} plan` : (tool.actionLabel ?? `Open ${tool.label}`)}</span>
-        {planned ? <StudioIcon name="arrow" /> : null}
-      </a>
-    </Card>
-  );
-}
-
-/**
- * Studio workspace home at `/admin`: one entry point to every owner tool.
- *
- * Panel layout (#235): the tool cards fill the main column, and "Needs your
- * attention" sits in a side panel that stays in view while scrolling, so
- * waiting work is never pushed below the fold by the card grid. Below 1280px
- * the side panel moves above the cards, keeping waiting work first.
+ * Studio home at `/admin` (#459): the Today page the owner picked on 16 Dec 2026, with the header counts,
+ * the day strip and the project stage board, then "Needs your attention" for waiting uploads. The tools
+ * that used to fill this page as cards stay one click away in the side menu.
  */
 export function StudioHome() {
   return (
     <StudioShell activeId="home">
-      <BannerHeader as="div" className="studio-intro" title="GemsForge Studio" titleLevel={1}
-        lead="Start with anything waiting on you, then pick a tool. Planned tools are not live yet." />
-      <div className="ws-grid ws-grid-aside studio-home-grid">
-        <div className="ws-pane">
-          <div className="studio-section" aria-labelledby="studio-available-heading">
-            <h2 id="studio-available-heading">Your tools</h2>
-            <ul className="studio-cards">
-              {AVAILABLE_STUDIO_TOOLS.map((tool) => <StudioToolCard key={tool.id} tool={tool} />)}
-            </ul>
-          </div>
-          {/* Shown only while some tool is still planned. */}
-          {PLANNED_STUDIO_TOOLS.length ? (
-            <div className="studio-section" aria-labelledby="studio-planned-heading">
-              <h2 id="studio-planned-heading">Planned</h2>
-              <p className="studio-section-note">These destinations hold the plan only. Nothing here changes the public site.</p>
-              <ul className="studio-cards">
-                {PLANNED_STUDIO_TOOLS.map((tool) => <StudioToolCard key={tool.id} tool={tool} />)}
-              </ul>
-            </div>
-          ) : null}
-        </div>
-        <div className="studio-home-aside">
+      <div className="studio-today">
+        <StudioToday />
+        <div className="studio-today-part">
           <StudioNextActions />
         </div>
       </div>
