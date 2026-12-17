@@ -457,7 +457,8 @@ test('#343 Hosted: an unreadable Cloudflare account is named by its site or labe
 
 test('#343 Hosted: a missing account turns the summary chip amber', async () => {
   const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
-  assert.match(component, /summaryTone=\{hosted\.error \|\| list\(field\(hosted\.value, "accountErrors"\)\)\.length \|\| /);
+  // #468: the account errors are read through the typed Hosted getter.
+  assert.match(component, /summaryTone=\{hosted\.error \|\| hostedData\.accountErrors\.length \|\| /);
 });
 
 test('source cards use the status key words (#375)', () => {

@@ -1195,3 +1195,24 @@ test("#233 marks capped pull request counts as a lower bound", () => {
   }).projects[0];
   assert.equal(view.cappedOpenPulls, true);
 });
+
+/* ---------- Data sources (#468): the refresh output is unchanged ---------- */
+
+test('#468 every refresh group writes the same snapshot, state and requests as before the data sources', async () => {
+  const env = envWith({ [CONFIG_KEY]: config }, google);
+  const { fetcher, calls } = googleUpstream();
+  const results = [];
+  for (const [index, group] of ['cloudflare', 'notion', 'github', 'progress', 'workspace'].entries()) {
+    results.push(await refreshGroup(group, env, { fetcher, now: new Date(NOW.getTime() + index * 300_000) }));
+  }
+  const output = JSON.stringify({
+    results,
+    requests: calls.map((call) => `${call.init.method ?? 'GET'} ${call.url}`),
+    snapshot: env.BUCKET.json(SNAPSHOT_KEY),
+    state: env.BUCKET.json(STATE_KEY),
+  }, null, 2) + '\n';
+  const golden = new URL('./fixtures/dashboard-sources-golden.json', import.meta.url);
+  // The fixture was written by this test on staging before #468 (WRITE_GOLDEN=1); it must never be regenerated to make a refactor pass.
+  if (process.env.WRITE_GOLDEN) { const { writeFile, mkdir } = await import('node:fs/promises'); await mkdir(new URL('./fixtures/', import.meta.url), { recursive: true }); await writeFile(golden, output); }
+  assert.equal(output, await readFile(golden, 'utf8'));
+});
