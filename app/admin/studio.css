@@ -47,8 +47,6 @@
 
 /* Needs your attention (components/studio-next-actions.tsx): only work waiting on the owner. */
 .studio-attention{--card-edge:var(--studio-gold);margin:0 0 32px;padding:18px 20px;border:1px solid var(--line);border-radius:0 var(--radius-card) var(--radius-card) 0;background:var(--surface)}
-.studio-attention h2{display:flex;align-items:center;gap:10px;margin-bottom:10px}
-.studio-heading-icon{color:var(--studio-planned-ink)}
 .studio-attention-status{display:flex;align-items:flex-start;gap:10px}
 .studio-attention-status .studio-icon{margin-top:2px}
 .studio-attention-clear .studio-icon{color:var(--accent-text)}
@@ -442,28 +440,13 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .dash-today-item.dash-tone-warn{border-color:var(--on-band);border-style:dashed}
 .dash-today-item.dash-tone-bad{border-color:var(--on-band);border-style:dotted;border-width:3px}
 .dash-tone-quiet{font-weight:500;color:var(--on-band-muted)}
-.dash-key{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0;padding:0;list-style:none}
-.dash-key-item{display:flex;align-items:flex-start;gap:8px;padding:8px 12px;border:2px solid var(--line);border-radius:var(--radius-card);background:var(--surface);font-size:13px;line-height:1.35;color:var(--muted)}
-.dash-key-item b{color:var(--ink)}
-.dash-key-item .dash-tone-icon{background:var(--dash-ok-bg)}
-.dash-key-item.dash-tone-ok{border-color:var(--dash-ok)}
-.dash-key-item.dash-tone-warn{border-color:var(--dash-warn);border-style:dashed}
-.dash-key-item.dash-tone-warn .dash-tone-icon{background:var(--dash-warn-bg)}
-.dash-key-item.dash-tone-bad{border-color:var(--dash-bad);border-style:dotted;border-width:3px}
-.dash-key-item.dash-tone-bad .dash-tone-icon{background:var(--dash-bad-bg)}
-.dash-key-item.dash-tone-quiet{border-color:var(--line-strong);color:var(--muted)}
-@media (max-width:900px){.dash-key{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:480px){.dash-key{grid-template-columns:minmax(0,1fr)}}
 /* Readability (#370, owner feedback 13 Dec 2026): cards sit on plain white in light mode and on a raised
    surface in dark mode, with stronger secondary text, like the GemsForge dashboard kit pages. Scoped to the
    dashboard so the site themes are unchanged. */
 .dash{--dash-card:light-dark(white,var(--surface-2));--dash-text-2:color-mix(in srgb,var(--ink) 72%,var(--muted))}
-.dash :is(.dash-panel,.dash-kpi,.dash-key-item){background:var(--dash-card);border-color:var(--line-strong)}
-.dash :is(.dash-muted,.dash-note,.dash-meta,.dash-kpi-detail,.dash-kpi-label,.dash-key-item,.dash-hours-label,.dash-empty){color:var(--dash-text-2)}
-.dash .dash-kpi-label{font-size:13.5px}
+.dash :is(.dash-panel,.dash-kpi){background:var(--dash-card);border-color:var(--line-strong)}
+.dash :is(.dash-muted,.dash-note,.dash-meta,.dash-hours-label,.dash-empty){color:var(--dash-text-2)}
 .dash .dash-banner{box-shadow:inset 0 0 0 1px var(--line-strong)}
-.dash .dash-key-item.dash-tone-ok{border-color:var(--dash-ok)}
-.dash .dash-key-item.dash-tone-warn{border-color:var(--dash-warn)}.dash .dash-key-item.dash-tone-bad{border-color:var(--dash-bad)}
 /* Every chip and tag names its status with an icon as well as colour (#370 review). Icons are hidden from screen readers. */
 /* #370: only status chips carry an icon; plain count and label chips stay neutral. */
 .dash-chip-ok::before{content:"✓ " / ""}
@@ -480,15 +463,8 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .dash-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:0;padding:0;list-style:none}
 .dash-kpi{display:flex;flex-direction:column;gap:4px;min-width:0;padding:10px 14px;border:1px solid var(--line);border-top:3px solid var(--accent-text);border-radius:var(--radius-card);background:var(--surface)}
 .dash-kpi-attention{border-top:3px dashed var(--dash-warn)}
-.dash-kpi-attention .dash-kpi-value{color:var(--dash-warn)}
 .dash-kpi-broken{border-top:3px dotted var(--dash-bad)}
-.dash-kpi-broken .dash-kpi-value{color:var(--dash-bad)}
 .dash-kpi-stale{border-top:3px dotted var(--line-strong)}
-.dash-kpi-stale .dash-kpi-value{color:var(--muted)}
-.dash-kpi-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px}
-.dash-kpi-label{font-size:13px;font-weight:700;color:var(--muted)}
-.dash-kpi-value{font-family:var(--serif);font-size:34px;font-weight:700;line-height:1.05;color:var(--accent-text)}
-.dash-kpi-detail{font-size:13px;line-height:1.35;color:var(--muted)}
 /* Stale reason and age on the card itself, in the warning colors (always paired with text). */
 .dash-kpi-stale-note{align-self:flex-start;padding:2px 8px;border-radius:6px;background:var(--dash-warn-bg);color:var(--dash-warn);font-size:12.5px;font-weight:600;line-height:1.35}
 .dash-chip{display:inline-block;padding:1px 8px;border-radius:999px;background:var(--surface-3);color:var(--accent-text);font-size:13px;font-weight:700;white-space:nowrap}
@@ -497,7 +473,6 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .dash-chip-bad{background:var(--dash-bad-bg);color:var(--dash-bad);box-shadow:inset 0 0 0 1px var(--dash-bad)}
 .dash-chip-bad::before{content:"✕ " / ""}
 .dash-chip-quiet{background:var(--dash-quiet-bg);color:var(--muted)}
-.dash-source{display:inline-flex;align-items:center;align-self:flex-start;justify-self:start;min-height:24px;font-size:14px;font-weight:600;color:var(--accent-text)}
 /* Cards in a row stretch to the tallest one so the grid has no gaps (#300); content stays at the top. */
 .dash-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch;grid-auto-flow:row dense}
 /* Recent progress (#300): one column, two rows tall, so it sits beside Projects in motion and Hours per project. */
@@ -807,7 +782,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .studio-main .promo-card h2{font-size:17px}
 .studio-main .dash-panel{padding:12px 14px}
 .studio-main .dash-panel h2{font-size:17px}
-.studio-main .dash-kpi-value{font-size:24px}
 .studio-main .wiki-shelves .library-shelves{gap:16px}
 .studio-main :is(.wiki-module-nav a,.reader-pages [role="tab"]){padding:6px 10px}
 @media (pointer:fine){
@@ -939,7 +913,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 /* #370 kit time badges: "Updated …" notes and data age read as times, not prose. */
 .dash .dash-updated{width:fit-content;max-width:100%;white-space:normal;font-size:12px;font-weight:600}
 .dash .dash-kpi-stale-note::before{content:"◷ " / ""}
-.dash-key-words{display:block;margin-top:2px;font-size:12px;color:var(--dash-text-2)}
+.dash-key-words{display:block;margin-top:2px;font-size:12px}
 .dash-tag{display:inline-block;padding:0 7px;border-radius:999px;font-size:11px;font-weight:700;line-height:18px;white-space:nowrap;border:1px solid transparent}
 .dash-tag-event{background:var(--surface-3);color:var(--accent-text)}
 .dash-tag-task{background:transparent;border-color:var(--dash-warn);color:var(--dash-warn)}
@@ -984,7 +958,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 /* Time Log behind row (#300), above the Mac report. */
 .dash-timelog{display:grid;gap:2px;padding-bottom:6px;border-bottom:1px solid var(--line)}
 /* Value tooltips (#300): a help cursor shows the value has an explanation on hover. */
-.dash-kpi-value [title],.dash-chip[title],.dash-tag[title]{cursor:help}
+.dash-kpi .gf-stat__value [title],.dash-chip[title],.dash-tag[title]{cursor:help}
 
 /* Top bar: on desktops the refresh status stays on one line beside its button (full text in its title), so the bar never wraps. */
 @media (min-width:701px){
@@ -999,8 +973,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
   .dash-intro .lead{font-size:14px}
 }
 /* Summary cards: the number and its detail share a row, so each card is a line shorter. */
-.dash .dash-kpi{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;row-gap:2px;align-items:baseline;align-content:start}
-.dash .dash-kpi>:not(.dash-kpi-value):not(.dash-kpi-detail){grid-column:1/-1}
 /* Dashboard density (#339). The owner found the cards and text too large at 100% zoom on a 1280×800 screen,
    so this last layer shrinks the dashboard only: 13px body text, 15px panel titles, 22px key numbers, and
    tighter padding and gaps. 13px is the floor for reading text; 12px is used only for chips, labels and tags.
@@ -1016,11 +988,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .studio-main .dash-today-item{min-height:26px;padding:2px 10px;font-size:13px}
 .studio-main .dash-kpis{gap:10px}
 .studio-main .dash-kpi{padding:6px 10px;gap:2px}
-.studio-main .dash-kpi-label{font-size:12px}
-.studio-main .dash-kpi-value{font-size:22px}
-.studio-main .dash-kpi-detail{font-size:12px;line-height:1.3}
 .studio-main .dash-chip{padding:0 7px;font-size:12px;line-height:18px}
-.studio-main .dash-source{font-size:13px}
 .studio-main .ws-grid.dash-layout{gap:12px}
 /* The narrower side column applies only where the aside sits beside the main column (1280px and up, see .ws-grid-aside); below that the dashboard stays one column. */
 @media (min-width:1280px){.studio-main .ws-grid.dash-layout{grid-template-columns:minmax(0,1fr) minmax(260px,320px)}}
@@ -1064,7 +1032,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash .dash-kpi:hover{border-color:var(--line-strong)}
 .dash .dash-kpi:has(.dash-kpi-link:focus-visible){outline:3px solid var(--focus);outline-offset:2px}
 .dash .dash-kpi-link:focus-visible{outline:none}
-.dash-kpi-items,.dash-kpi-value>span[title]{position:relative;z-index:1}
+.dash-kpi-items,.dash-kpi .gf-stat__value>span[title]{position:relative;z-index:1}
 
 /* #364: use the Studio tokens for a single scrollable project navigation row. */
 .dash-project-nav{display:flex;min-width:0;gap:8px;overflow-x:auto;padding:4px;scroll-padding:4px}
@@ -1077,8 +1045,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-project-heading p{margin:4px 0}
 .dash-project-logo{display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:var(--radius-card);background:white;color:black;font-family:Georgia,serif}
 .dash-project-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px;margin:0}
-.dash-project-metrics div{border:1px solid var(--line);border-radius:var(--radius-card);padding:8px}
-.dash-project-metrics dd{margin:4px 0 0;font-size:1.15em}
 .dash-project-chart{display:grid;gap:6px}
 .dash-project-chart>div{display:grid;grid-template-columns:minmax(0,10rem) repeat(7,minmax(0,1fr));gap:4px;align-items:center}
 .dash-project-chart span{overflow-wrap:anywhere}
@@ -1100,7 +1066,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 /* #373 AI Workspace style (owner, 13 Dec 2026: "Give it the style you've given my AI workspace dashboard").
    Forest hero band, icon-square section headings in Georgia, 20px white cards with 2px status borders.
    The Next up calendar and the Recent progress activity board keep their inner look. */
-.studio-main .dash :is(.dash-panel,.dash-kpi,.dash-key-item){border-radius:var(--radius-card)}
+.studio-main .dash :is(.dash-panel,.dash-kpi){border-radius:var(--radius-card)}
 .studio-main .dash .dash-panel{gap:10px;padding:14px 16px;border-width:2px;border-style:var(--bar-style);border-left-width:6px}
 .studio-main .dash .dash-kpi{border-width:2px;border-style:var(--bar-style);border-left-width:6px;padding:10px 14px}
 .dash .dash-panel-head{justify-content:flex-start;flex-wrap:wrap;gap:10px}
@@ -1122,7 +1088,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
   --k-band:#1f2a22;--k-band-2:#243027;--k-band-3:#2a372d;--k-band-ink:#ffffff;--k-band-mute:#c3cfc6;
   --k-band-ok:#7fd49a;--k-band-ok-bg:#1d3a27;--k-band-watch:#f2c062;--k-band-watch-bg:#3d3115;--k-band-broken:#ff9a85;--k-band-broken-bg:#43251f;
   --dash-ok:var(--k-ok);--dash-ok-bg:var(--k-ok-bg);--dash-warn:var(--k-watch);--dash-warn-bg:var(--k-watch-bg);--dash-bad:var(--k-broken);--dash-bad-bg:var(--k-broken-bg);--dash-card:var(--k-card)}
-.dash-kit-icon{width:1.15em;height:1.15em;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .dash .dash-chip-ok{background:var(--k-ok-bg);color:var(--k-ok);box-shadow:none}
 .dash .dash-chip-warn{background:var(--k-watch-bg);color:var(--k-watch);box-shadow:none}
 .dash .dash-chip-bad{background:var(--k-broken-bg);color:var(--k-broken);box-shadow:none}
@@ -1140,36 +1105,17 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash .dash-band-keytitle{margin:4px 0 -6px;font:700 18px Georgia,"Times New Roman",serif;color:var(--k-band-ink)}
 .dash .dash-band a{color:var(--k-band-ink)}
 .studio-main .dash .dash-band .dash-kpi{border:0;background:var(--k-band-3);color:var(--k-band-mute);box-shadow:none}
-.dash .dash-band :is(.dash-kpi-label,.dash-kpi-detail,.dash-muted){color:var(--k-band-mute)}
-.dash .dash-band .dash-kpi-value{font-family:Georgia,"Times New Roman",serif;color:var(--k-band-ink)}
-.dash .dash-band .dash-kpi-healthy .dash-kpi-value{color:var(--k-band-ok)}
-.dash .dash-band .dash-kpi-attention .dash-kpi-value{color:var(--k-band-watch)}
-.dash .dash-band .dash-kpi-broken .dash-kpi-value{color:var(--k-band-broken)}
-.dash .dash-band .dash-kpi-stale .dash-kpi-value{color:var(--k-band-mute)}
 .dash .dash-band .dash-chip-ok{background:var(--k-band-ok-bg);color:var(--k-band-ok)}
 .dash .dash-band .dash-chip-warn{background:var(--k-band-watch-bg);color:var(--k-band-watch)}
 .dash .dash-band .dash-chip-bad{background:var(--k-band-broken-bg);color:var(--k-band-broken)}
 .dash .dash-band .dash-chip-quiet{color:var(--k-band-mute);box-shadow:inset 0 0 0 1.5px var(--k-band-mute)}
 .dash .dash-band .dash-kpi-stale-note{background:var(--k-band-watch-bg);color:var(--k-band-watch)}
 .dash .dash-band .dash-kpi-items summary{color:var(--k-band-ok)}
-.studio-main .dash .dash-band .dash-key-item{background:var(--k-band-2);color:var(--k-band-mute);border:2px solid var(--k-band-ok)}
-.dash .dash-band .dash-key-item b{color:var(--k-band-ok)}
-.dash .dash-band .dash-key-item.dash-tone-warn{border-color:var(--k-band-watch);border-style:dashed}
-.dash .dash-band .dash-key-item.dash-tone-warn b{color:var(--k-band-watch)}
-.dash .dash-band .dash-key-item.dash-tone-bad{border-color:var(--k-band-broken);border-style:dotted}
-.dash .dash-band .dash-key-item.dash-tone-bad b{color:var(--k-band-broken)}
-.dash .dash-band .dash-key-item.dash-tone-quiet{border-color:var(--k-band-mute);border-style:dotted}
-.dash .dash-band .dash-key-item.dash-tone-quiet b{color:var(--k-band-ink)}
-.dash .dash-band .dash-key-words{color:var(--k-band-mute)}
 .dash .dash-band .dash-tone-icon{background:var(--k-band-3);color:var(--k-band-ink)}
 
 /* Sections: icon badge and Georgia heading outside the cards. */
 .dash-sec{padding:30px 0 6px;border-top:1px solid var(--k-line)}
 .dash-band+.dash-sec{border-top:0}
-.dash-sec-head{display:flex;gap:12px;align-items:center}
-.dash-sec-badge{display:grid;place-items:center;flex:none;width:46px;height:46px;border-radius:14px;background:var(--k-forest);color:var(--k-band-ink);font-size:22px}
-.dash .dash-sec-head h2{margin:0;font:700 clamp(24px,3vw,32px)/1.1 Georgia,"Times New Roman",serif}
-.dash-sec-sub{margin:8px 0 18px;max-width:70ch;color:var(--k-mute)}
 .dash-sec-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));align-items:start}
 .dash-sec-grid-3{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
 .dash-sec-grid>.dash-wide{grid-column:1/-1}
@@ -1177,15 +1123,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 
 /* Waiting on you: numbered step cards. */
 .dash-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px;margin:0;padding:0;list-style:none}
-.dash-step{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:16px;border:2px solid var(--k-line);border-radius:var(--radius-card);background:var(--k-card)}
-.dash-step-top{display:flex;gap:10px;align-items:flex-start}
 .dash-step-num{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:var(--k-forest);color:var(--k-band-ink);font:700 16px Georgia,"Times New Roman",serif}
-.dash .dash-step h3{margin:5px 0 0;font:700 17px/1.25 Georgia,"Times New Roman",serif}
-.dash-step h3 a{color:inherit;text-underline-offset:3px}
-.dash-step-ok{border-color:var(--k-ok)}.dash-step-ok .dash-step-num{background:var(--k-ok);color:var(--k-card)}
-.dash-step-warn{border-color:var(--k-watch);border-style:dashed}.dash-step-warn .dash-step-num{background:var(--k-watch);color:var(--k-card)}
-.dash-step-bad{border-color:var(--k-broken);border-style:dotted}.dash-step-bad .dash-step-num{background:var(--k-broken);color:var(--k-card)}
-.dash-step-quiet{border-color:var(--k-line-strong);border-style:dotted}.dash-step-quiet .dash-step-num{background:var(--k-mute);color:var(--k-card)}
 
 /* Project lanes: stages in order, done tinted green, open pull requests tinted amber. */
 .dash-lanes{display:grid;gap:14px;margin:0 0 14px;padding:0;list-style:none}
@@ -1206,18 +1144,9 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 
 /* Where each source stands. */
 .dash-sources{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px;margin:0;padding:0;list-style:none}
-.dash-source{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:16px;border:2px solid var(--k-ok);border-radius:var(--radius-card);background:var(--k-card)}
-.dash .dash-source h3{display:flex;gap:8px;align-items:center;margin:0;font:700 16.5px/1.25 var(--font)}
-.dash-source p{margin:0;font-size:14.5px}
-.dash .dash-source-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;color:var(--k-mute);font-size:13px}
-.dash-source-warn{border-color:var(--k-watch);border-style:dashed}
-.dash-source-bad{border-color:var(--k-broken);border-style:dotted}
-.dash-source-bad h3 .dash-kit-icon{color:var(--k-broken)}
-.dash-source-quiet{border-color:var(--k-line-strong);border-style:dotted}
 
 @media (max-width:760px){.dash-lane{grid-template-columns:minmax(0,1fr)}.dash-lane-flow{gap:10px}.dash-lane-step+.dash-lane-step::before{content:none}}
 .dash .dash-panel-icon{background:var(--k-forest);color:var(--k-band-ink)}
-.dash-sources>.dash-source{width:100%;justify-self:stretch;box-sizing:border-box}
 /* The site-wide header rule makes every <header> sticky; the band scrolls with the page. */
 .dash .dash-band{position:static;z-index:auto}
 /* #375 review: unnumbered Today items under the waiting cards. */
@@ -1259,3 +1188,23 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 /* Project lanes list each mapped repository and keep long names within the card (#233). */
 .dash-lane-name ul{display:grid;gap:4px;margin:6px 0;padding-left:18px;font-size:13px;overflow-wrap:anywhere}
 .dash-lane-name{min-width:0;overflow-wrap:anywhere}
+
+/* Library dashboard parts on the dashboard (#430). In the band, each key number is a library StatTile; its
+   card replaces the old dark tile, so the wrapper only stacks the tile, its status pill and its task list. */
+.studio-main .dash .dash-band .dash-kpi{padding:0;border:0;background:none;gap:6px}
+.dash .dash-kpi .gf-stat{flex:1}
+.dash .dash-kpi .gf-stat__label .dash-kpi-link{display:inline;color:inherit}
+.dash .dash-kpi .dash-title-arrow{margin-left:4px}
+.dash .dash-band .dash-kpi .gf-status-pill{align-self:flex-start}
+/* The "Not connected" line under the library status key: no data, not a status (see KIT_STATUS). */
+.dash .dash-key-quiet{display:flex;gap:8px;align-items:flex-start;margin:10px 0 0;font-size:13px;color:var(--k-band-mute)}
+.dash .dash-key-quiet b{color:var(--k-band-ink)}
+.dash .dash-key-quiet .dash-tone-icon{background:transparent;color:var(--k-band-ink);box-shadow:inset 0 0 0 1.5px currentColor}
+/* Waiting-on-you cards: the list's number sits before the title inside each library StatusCard. */
+.dash .dash-steps>li{display:flex}
+.dash .dash-steps .gf-status-card{flex:1}
+.dash .dash-steps .dash-step-num{display:inline-grid;width:28px;height:28px;margin-right:8px;font-size:14px;vertical-align:middle}
+.dash .dash-steps .gf-status-card__title a{color:inherit;text-underline-offset:3px}
+.dash .dash-sources>li{display:flex}
+.dash .dash-sources .gf-status-card{flex:1}
+.dash-project-metrics{padding:0;list-style:none}

@@ -1249,3 +1249,1004 @@
     white-space: nowrap;
   }
 }
+
+/* ---------- Dashboard components (GemsForge/ui#98) ----------
+ * ProcessMap (.gf-pmap) and RenewalCountdown (.gf-renewal), adopted from the owner's "AI Workspace Jobs
+ * and Roles" dashboard in the dashboard kit look (GemsForge/platform#105). The status trio maps to the
+ * ok, warn and danger tokens; each status also has its own icon, word and line style (solid, dashed,
+ * dotted), so it is never shown by colour alone.
+ */
+@layer gf.components {
+  .gf-st-ok {
+    --gf-st: var(--ok);
+    --gf-st-bg: var(--ok-bg);
+    --gf-st-line: solid;
+  }
+  .gf-st-watch {
+    --gf-st: var(--warn);
+    --gf-st-bg: var(--warn-bg);
+    --gf-st-line: dashed;
+  }
+  .gf-st-broken {
+    --gf-st: var(--danger);
+    --gf-st-bg: var(--danger-bg);
+    --gf-st-line: dotted;
+  }
+  .gf-dash-icon {
+    width: 1.15em;
+    height: 1.15em;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vertical-align: -0.2em;
+  }
+
+  /* Status pill and time badge: icon + word */
+  .gf-status-pill,
+  .gf-time-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    border-radius: var(--r-pill);
+    padding: 2px var(--space-2) 2px 7px;
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-title);
+    line-height: 1.5;
+  }
+  .gf-status-pill {
+    background: var(--gf-st-bg, var(--surface-2));
+    color: var(--gf-st, var(--muted));
+  }
+  .gf-time-badge {
+    background: var(--surface-2);
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+
+  /* Status key: every status's word, meaning and line style, shown before the data */
+  .gf-status-key {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: var(--space-3);
+    margin: 0 0 var(--space-5);
+    padding: 0;
+    list-style: none;
+  }
+  .gf-status-key__item {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-3) var(--space-4);
+    border: 2px var(--gf-st-line) var(--gf-st);
+    border-radius: var(--r-card);
+    background: var(--surface);
+  }
+  .gf-status-key__name {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--gf-st);
+    font-weight: var(--fw-title);
+  }
+  .gf-status-key__meaning {
+    color: var(--ink);
+    font-size: var(--fs-small);
+  }
+  .gf-status-key__line {
+    display: block;
+    width: 70px;
+    margin-top: var(--space-2);
+    border-top: 3px var(--gf-st-line) var(--gf-st);
+  }
+
+  /* ProcessMap: sized by its own width (container queries), so it works in a full page or a narrow panel */
+  .gf-pmap {
+    container-type: inline-size;
+  }
+  .gf-pmap__howto {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0 0 var(--space-4);
+    font-weight: var(--fw-title);
+  }
+  .gf-pmap__layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+    gap: var(--space-5);
+    align-items: start;
+  }
+  .gf-pmap__map {
+    --gf-pmap-cols: 3;
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(var(--gf-pmap-cols), minmax(0, 1fr));
+    gap: var(--space-4) 52px;
+  }
+  .gf-pmap__wires {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+  .gf-pmap__wire {
+    fill: none;
+    stroke: var(--gf-st);
+    stroke-width: 2;
+    opacity: 0.6;
+    transition: opacity var(--dur-fast) var(--ease-standard);
+  }
+  .gf-st-watch.gf-pmap__wire {
+    stroke-dasharray: 7 6;
+  }
+  .gf-st-broken.gf-pmap__wire {
+    stroke-dasharray: 2 5;
+  }
+  .gf-pmap__map--lit .gf-pmap__wire {
+    opacity: 0.12;
+  }
+  .gf-pmap__map--lit .gf-pmap__wire.is-on {
+    opacity: 1;
+    stroke-width: 3.5;
+  }
+  .gf-pmap__col {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  .gf-pmap__colh {
+    align-self: flex-start;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 6px var(--space-4);
+    border-radius: var(--r-pill);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-family: inherit;
+    font-size: var(--fs-small);
+    font-weight: var(--fw-title);
+  }
+  .gf-pmap__nodes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .gf-pmap__node {
+    display: grid;
+    grid-template-columns: 38px minmax(0, 1fr);
+    gap: 2px var(--space-3);
+    width: 100%;
+    min-height: 64px;
+    padding: var(--space-3);
+    border: 2px var(--gf-st-line) var(--gf-st);
+    border-radius: var(--r-card);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition:
+      border-color var(--dur-fast) var(--ease-standard),
+      background-color var(--dur-fast) var(--ease-standard);
+  }
+  .gf-pmap__node > * {
+    justify-self: start;
+  }
+  .gf-pmap__node:hover {
+    background: var(--surface-2);
+  }
+  .gf-pmap__av {
+    grid-row: span 3;
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 19px;
+  }
+  .gf-pmap__title {
+    font-weight: var(--fw-title);
+    line-height: 1.25;
+  }
+  .gf-pmap__sub {
+    color: var(--muted);
+    font-size: var(--fs-small);
+    line-height: 1.3;
+  }
+  .gf-pmap__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    margin-top: var(--space-1);
+  }
+  /* Lit: the chosen box's whole path. Dimmed boxes keep readable text (contrast); only their border,
+     avatar and pill quieten. */
+  .gf-pmap__map--lit .gf-pmap__node.is-off {
+    border-color: var(--line);
+    background: var(--bg);
+  }
+  .gf-pmap__map--lit .gf-pmap__node.is-off .gf-pmap__av {
+    background: var(--surface-2);
+    color: var(--muted);
+  }
+  .gf-pmap__map--lit .gf-pmap__node.is-off .gf-status-pill {
+    background: var(--surface-2);
+    color: var(--muted);
+  }
+  .gf-pmap__map--lit .gf-pmap__node.is-on {
+    box-shadow: 0 0 0 3px var(--tint-line);
+  }
+  .gf-pmap__node.is-current {
+    background: var(--tint);
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+
+  /* Detail panel */
+  .gf-pmap__panel {
+    position: sticky;
+    top: var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-5);
+    border-radius: var(--r-card);
+    background: var(--surface);
+    box-shadow: var(--sh-1), inset 0 0 0 1px var(--line);
+  }
+  .gf-pmap__ptitle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin: 0;
+    font-size: var(--fs-card-title);
+  }
+  .gf-pmap__ptitle .gf-pmap__av {
+    grid-row: auto;
+    flex: none;
+  }
+  .gf-pmap__hint {
+    margin: 0;
+    color: var(--muted);
+  }
+  .gf-pmap__facts {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+  }
+  .gf-pmap__fact {
+    position: relative;
+    min-height: 30px;
+    padding-inline-start: calc(30px + var(--space-2));
+  }
+  .gf-pmap__ficon {
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block-start: 0;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+    background: var(--tint);
+    color: var(--accent-text);
+  }
+  .gf-pmap__fact dt {
+    color: var(--muted);
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-title);
+  }
+  .gf-pmap__fact dd {
+    margin: 0;
+  }
+  .gf-pmap__chipsh {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-title);
+  }
+  .gf-pmap__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .gf-pmap__chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--target-min);
+    padding: 4px var(--space-3);
+    border: 0;
+    border-radius: var(--r-pill);
+    background: var(--surface-2);
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1px var(--line);
+    font: inherit;
+    font-size: var(--fs-small);
+    font-weight: var(--fw-title);
+    cursor: pointer;
+  }
+  .gf-pmap__chip:hover {
+    background: var(--tint);
+  }
+  .gf-pmap__link {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+  }
+  .gf-pmap__panel > .gf-btn {
+    align-self: flex-start;
+  }
+
+  /* RenewalCountdown */
+  .gf-renewal {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-5);
+    border: 2px dashed var(--line-strong);
+    border-radius: var(--r-card);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .gf-renewal.gf-st-ok,
+  .gf-renewal.gf-st-watch,
+  .gf-renewal.gf-st-broken {
+    border: 2px var(--gf-st-line) var(--gf-st);
+  }
+  .gf-renewal__name {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+    font-family: inherit;
+    font-size: var(--fs-card-title);
+  }
+  .gf-renewal > .gf-status-pill {
+    align-self: flex-start;
+  }
+  .gf-renewal__pill--unknown,
+  .gf-renewal__pill--past {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+  .gf-renewal__big {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    margin: 0;
+  }
+  .gf-renewal__big b {
+    color: var(--gf-st, var(--muted));
+    font-family: var(--font-heading, var(--font-serif));
+    font-size: 54px;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .gf-renewal__big span {
+    color: var(--muted);
+    font-weight: var(--fw-title);
+  }
+  .gf-renewal__bar {
+    height: 10px;
+    overflow: hidden;
+    border-radius: var(--r-pill);
+    background: var(--bg);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .gf-renewal__bar i {
+    display: block;
+    height: 100%;
+    border-radius: var(--r-pill);
+    background: var(--gf-st, var(--muted));
+  }
+  .gf-renewal__tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .gf-renewal__tags li {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 3px 10px;
+    border-radius: var(--r-pill);
+    background: var(--bg);
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-title);
+  }
+  .gf-renewal__tags .gf-renewal__est {
+    background: var(--warn-bg);
+    color: var(--warn);
+  }
+  .gf-renewal__tags .gf-renewal__cancel {
+    background: var(--danger-bg);
+    color: var(--danger);
+  }
+  .gf-renewal__note {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--fs-small);
+  }
+  .gf-renewal__form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .gf-renewal__label {
+    font-size: var(--fs-small);
+    font-weight: var(--fw-title);
+  }
+  .gf-renewal__form .gf-input {
+    width: auto;
+  }
+  .gf-renewal__error {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--danger);
+    font-size: var(--fs-small);
+    font-weight: var(--fw-title);
+  }
+
+  /* Narrow maps (phones, side panels): the panel moves under the map, then the columns stack and the
+     lines hide (the panel's Connected to list carries them). */
+  @container (max-width: 1060px) {
+    .gf-pmap__layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .gf-pmap__panel {
+      position: static;
+    }
+  }
+  @container (max-width: 760px) {
+    .gf-pmap__map {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .gf-pmap__wires {
+      display: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .gf-pmap__wire,
+    .gf-pmap__node {
+      transition: none;
+    }
+  }
+}
+
+/* ---------- Dashboard kit parts (GemsForge/ui#120) ----------
+ * The rest of the dashboard kit (GemsForge/platform#105, catalog #156) as component styles: StatTile,
+ * TimeBadge countdown, WhoTag, SectionHeading, SectionNav, StatusCard, StepList, BarList and DayTimeline.
+ * They reuse the .gf-st-* status trio above. Tiles, cards and keys keep their own surface, so they read
+ * the same on the page and on a dark band (.gf-inverse).
+ */
+@layer gf.components {
+  /* StatTile: one number and what it counts */
+  .gf-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+    gap: var(--space-3);
+  }
+  .gf-stat {
+    border-radius: var(--r-card);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .gf-stat--tile {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--space-1) var(--space-3);
+    align-items: center;
+    padding: var(--space-3) var(--space-4);
+  }
+  .gf-stat__icon {
+    grid-row: span 2;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    background: var(--gf-st-bg, var(--tint));
+    color: var(--gf-st, var(--accent-text));
+    font-size: 22px;
+  }
+  .gf-stat__value {
+    color: var(--gf-st, var(--accent-text));
+    font-family: var(--font-heading, var(--font-serif));
+    font-size: var(--fs-h2);
+    font-weight: var(--fw-strong);
+    line-height: 1;
+  }
+  .gf-stat__label {
+    color: var(--muted);
+    font-size: var(--fs-small);
+    line-height: 1.3;
+  }
+  .gf-stat--plain {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-4);
+  }
+  .gf-stat--plain .gf-stat__value {
+    font-size: var(--fs-h1);
+  }
+  .gf-stat--plain .gf-stat__label {
+    color: var(--ink);
+  }
+  .gf-stat__note {
+    color: var(--muted);
+    font-size: var(--fs-caption);
+  }
+
+  /* TimeBadge countdown: "Morning check in 1h 31m", outlined in the item's status */
+  .gf-countdown {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 6px var(--space-3) 6px var(--space-2);
+    border: 2px var(--gf-st-line, solid) var(--gf-st, var(--line-strong));
+    border-radius: var(--r-pill);
+    background: var(--surface);
+    color: var(--ink);
+    font-size: var(--fs-small);
+    white-space: pre-wrap;
+  }
+  .gf-countdown__icon {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--gf-st-bg, var(--surface-2));
+    color: var(--gf-st, var(--ink));
+  }
+  .gf-countdown b {
+    font-family: var(--font-heading, var(--font-serif));
+    font-size: var(--fs-card-title);
+  }
+
+  /* WhoTag: who takes the next step */
+  .gf-who {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: var(--space-1);
+    padding: 3px var(--space-3);
+    border-radius: var(--r-pill);
+    background: var(--gf-st-bg);
+    color: var(--gf-st);
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-title);
+  }
+
+  /* SectionHeading: icon badge, title, one line under it */
+  .gf-section-heading__row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .gf-section-heading__badge {
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    flex: none;
+    border-radius: 14px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 22px;
+  }
+  .gf-section-heading--broken .gf-section-heading__badge {
+    background: var(--danger);
+    color: var(--surface);
+  }
+  .gf-section-heading__title {
+    margin: 0;
+  }
+  .gf-section-heading__sub {
+    max-width: 70ch;
+    margin: var(--space-2) 0 0;
+    color: var(--muted);
+  }
+
+  /* SectionNav: plain anchors, sticky on wide screens, sideways scroll on phones */
+  .gf-section-nav {
+    /* Its row of links scrolls inside it, so the links never widen the page or a grid cell around it. */
+    contain: inline-size;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg);
+  }
+  .gf-section-nav__list {
+    display: flex;
+    gap: var(--space-1);
+    max-width: var(--layout-wrap);
+    margin: 0 auto;
+    padding: 6px var(--space-5);
+    overflow-x: auto;
+    list-style: none;
+  }
+  .gf-section-nav__list > li {
+    flex: none;
+  }
+  .gf-section-nav__link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--target-min);
+    padding: 0 var(--space-3);
+    border-radius: var(--r-ctl);
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .gf-section-nav__link:hover {
+    background: var(--surface-2);
+  }
+  @media (max-width: 900px) {
+    .gf-section-nav {
+      position: static;
+    }
+  }
+
+  /* StatusCard: the border carries the status */
+  .gf-status-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-4);
+    border: 2px var(--gf-st-line, solid) var(--gf-st, var(--line));
+    border-radius: var(--r-card);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .gf-status-card__title {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    margin: 0;
+    font-family: inherit;
+    font-size: var(--fs-card-title);
+    line-height: 1.25;
+  }
+  .gf-status-card.gf-st-broken > .gf-status-card__title .gf-dash-icon {
+    color: var(--danger);
+  }
+  .gf-status-card > .gf-status-pill {
+    align-self: flex-start;
+  }
+  .gf-status-card__text {
+    font-size: var(--fs-small);
+  }
+  .gf-status-card__facts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin: 0;
+  }
+  .gf-status-card__fact {
+    display: flex;
+    flex-direction: column-reverse;
+    padding: var(--space-2);
+    border-radius: 12px;
+    background: var(--surface-2);
+    text-align: center;
+  }
+  /* Only a fact with its own status is coloured; the card's status stays on the border and pill. */
+  .gf-status-card__fact:is(.gf-st-ok, .gf-st-watch, .gf-st-broken) dd {
+    color: var(--gf-st);
+  }
+  .gf-status-card__fact dd {
+    margin: 0;
+    color: var(--ink);
+    font-family: var(--font-heading, var(--font-serif));
+    font-size: var(--fs-card-title);
+    font-weight: var(--fw-strong);
+    line-height: 1.1;
+  }
+  .gf-status-card__fact dt {
+    color: var(--muted);
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-title);
+  }
+  .gf-status-card__note {
+    color: var(--muted);
+    font-size: var(--fs-caption);
+  }
+
+  /* StepList: numbered steps; the reader's own step is amber */
+  .gf-steps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .gf-steps__step {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-4);
+    border: 2px solid var(--line);
+    border-radius: var(--r-card);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .gf-steps__step--you {
+    border: 2px dashed var(--warn);
+  }
+  .gf-steps__top {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .gf-steps__num {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-family: var(--font-heading, var(--font-serif));
+    font-weight: var(--fw-strong);
+  }
+  .gf-steps__step--you .gf-steps__num {
+    background: var(--warn);
+    color: var(--surface);
+  }
+  .gf-steps__title {
+    margin: 0 0 var(--space-1);
+    font-family: inherit;
+    font-size: var(--fs-card-title);
+  }
+  .gf-steps__tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+  .gf-steps__tag {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 2px var(--space-2);
+    border-radius: var(--r-ctl);
+    background: var(--surface-2);
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-title);
+  }
+  .gf-steps__tag--actor {
+    border-radius: var(--r-pill);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  /* BarList: bars on one scale, value at the end */
+  .gf-bars {
+    container-type: inline-size;
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: var(--space-4);
+    border-radius: var(--r-card);
+    background: var(--surface);
+    color: var(--ink);
+    list-style: none;
+  }
+  .gf-bars__row {
+    display: grid;
+    grid-template-columns: minmax(0, 170px) minmax(0, 1fr) minmax(34px, auto);
+    gap: var(--space-3);
+    align-items: center;
+    font-size: var(--fs-small);
+    font-weight: var(--fw-title);
+  }
+  .gf-bars__track {
+    height: 16px;
+    overflow: hidden;
+    border-radius: var(--r-pill);
+    background: var(--surface-2);
+  }
+  .gf-bars__track i {
+    display: block;
+    height: 100%;
+    border-radius: var(--r-pill);
+    background: var(--gf-st, var(--accent));
+  }
+  .gf-bars__value {
+    font-family: var(--font-heading, var(--font-serif));
+    font-size: var(--fs-card-title);
+    text-align: right;
+  }
+  @container (max-width: 460px) {
+    .gf-bars__row {
+      grid-template-columns: minmax(0, 110px) minmax(0, 1fr) minmax(30px, auto);
+    }
+  }
+
+  /* DayTimeline: lanes on a 24 h axis with a "now" marker. Sized by its own width. */
+  .gf-day {
+    container-type: inline-size;
+    /* Room above the axis for the "now" label. */
+    padding: calc(var(--space-5) + 22px) var(--space-4) var(--space-5);
+    border-radius: var(--r-card);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .gf-day__inner {
+    position: relative;
+    --gf-day-name: 220px;
+  }
+  .gf-day__axis {
+    position: relative;
+    height: 26px;
+    margin: 0 var(--space-2) 0 calc(var(--gf-day-name) + var(--space-4) + var(--space-2));
+    border-bottom: 2px solid var(--line);
+  }
+  .gf-day__axis span {
+    position: absolute;
+    bottom: 4px;
+    transform: translateX(-50%);
+    color: var(--muted);
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-title);
+  }
+  .gf-day__lanes {
+    display: grid;
+    gap: var(--space-3);
+    margin: var(--space-3) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .gf-day__lane {
+    display: grid;
+    grid-template-columns: var(--gf-day-name) minmax(0, 1fr);
+    gap: var(--space-4);
+    align-items: center;
+  }
+  .gf-day__name {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .gf-day__name b {
+    display: block;
+    font-size: var(--fs-small);
+  }
+  .gf-day__name small {
+    color: var(--gf-st);
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-title);
+  }
+  .gf-day__icon {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    flex: none;
+    border-radius: 12px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 19px;
+  }
+  /* Wide: the times are on the track, so the badges are kept for assistive technology only. */
+  .gf-day__times {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .gf-day__track {
+    position: relative;
+    height: 40px;
+    margin: 0 var(--space-2);
+    border-radius: var(--r-pill);
+    background: var(--surface-2);
+  }
+  .gf-day__dot {
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    padding: 3px var(--space-2);
+    border: 2px var(--gf-st-line) var(--gf-st);
+    border-radius: var(--r-pill);
+    background: var(--gf-st-bg);
+    color: var(--gf-st);
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-title);
+    white-space: nowrap;
+  }
+  .gf-day__nowlayer {
+    position: absolute;
+    inset: 0 var(--space-2) 0 calc(var(--gf-day-name) + var(--space-4) + var(--space-2));
+    pointer-events: none;
+  }
+  .gf-day__now {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    margin-left: -1.5px;
+    border-radius: 2px;
+    background: var(--ink);
+  }
+  .gf-day__now b {
+    position: absolute;
+    top: -22px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 2px var(--space-2);
+    border-radius: var(--r-pill);
+    background: var(--ink);
+    color: var(--surface);
+    font-size: var(--fs-caption);
+    white-space: nowrap;
+  }
+  /* Narrow (phones, side panels): names above tracks, times listed as badges, markers shrink to dots. */
+  @container (max-width: 760px) {
+    .gf-day__inner {
+      --gf-day-name: 0px;
+    }
+    .gf-day__axis {
+      margin-left: var(--space-2);
+    }
+    .gf-day__nowlayer {
+      left: var(--space-2);
+    }
+    .gf-day__lane {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-2);
+    }
+    /* The now line runs behind the names and time badges, and shows on the tracks only. */
+    .gf-day__name {
+      position: relative;
+      z-index: 1;
+      background: var(--surface);
+    }
+    .gf-day__times {
+      position: static;
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-1);
+      width: auto;
+      height: auto;
+      margin-top: var(--space-1);
+      overflow: visible;
+      clip: auto;
+      white-space: normal;
+    }
+    .gf-day__dot {
+      width: 14px;
+      height: 14px;
+      padding: 0;
+      font-size: 0;
+    }
+  }
+}
