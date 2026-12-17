@@ -1,0 +1,47 @@
+/**
+ * Dashboard data sources (#468): one module per outside service, each with
+ * `get…` functions and, only where Studio already writes, a `set…` function.
+ *
+ * | Source     | Module          | Getters                                                                 | Setter            |
+ * | ---------- | --------------- | ----------------------------------------------------------------------- | ----------------- |
+ * | GitHub     | `github.ts`     | project boards, milestones, commit hours, last commit day, owner waits, release gap, shared rules, project delivery | `setRelease`      |
+ * | Notion     | `notion.ts`     | projects, tasks, goals, recent pages, doc health                        | `setGoalProgress` |
+ * | Cloudflare | `cloudflare.ts` | sites, hosted projects, cron usage                                      | none              |
+ * | Google     | `google.ts`     | token, configuration Sheet, calendar, documents, recent Drive, mail, recaps, Time Log | none |
+ * | Access     | `access.ts`     | token expiry and rate limits                                            | none              |
+ * | Devices    | `devices.ts`    | device sync report                                                      | ingest route      |
+ *
+ * The Worker refresh (`lib/owner-dashboard-refresh.ts`) and the Studio routes
+ * reach every service through these modules. The dashboard screen reads the
+ * saved snapshot through `snapshot.ts`. The request code itself still lives in
+ * the `lib/owner-dashboard-*.ts` loaders these modules wrap; a later story can
+ * move it in without changing any caller.
+ */
+import type { SectionName } from "../owner-dashboard.ts";
+
+export * as github from "./github.ts";
+export * as notion from "./notion.ts";
+export * as cloudflare from "./cloudflare.ts";
+export * as google from "./google.ts";
+export * as access from "./access.ts";
+export * as devices from "./devices.ts";
+export * from "./context.ts";
+export * from "./snapshot.ts";
+
+/** One outside service the dashboard reads, the snapshot sections it fills and what Studio writes back to it. */
+export interface DataSource {
+  id: "github" | "notion" | "cloudflare" | "google" | "access" | "devices";
+  label: string;
+  sections: SectionName[];
+  writes: string[];
+}
+
+/** Every source, for a project page or a status line that needs to list them. */
+export const DATA_SOURCES: readonly DataSource[] = [
+  { id: "github", label: "GitHub", sections: ["projects", "goals", "devtime", "ownerWaits", "releaseGap", "sharedRules", "projectDelivery", "activity"], writes: ["Start a release"] },
+  { id: "notion", label: "Notion", sections: ["projects", "tasks", "goals", "notionPages", "docHealth"], writes: ["Goal progress and next step"] },
+  { id: "cloudflare", label: "Cloudflare", sections: ["cloudflare", "hosted"], writes: [] },
+  { id: "google", label: "Google", sections: ["calendar", "documents", "drive", "mail", "recaps", "devtime", "timeLog"], writes: [] },
+  { id: "access", label: "Access", sections: ["limits"], writes: [] },
+  { id: "devices", label: "Devices", sections: [], writes: [] },
+];

@@ -30,7 +30,6 @@ import {
   refreshStatus,
   siteHealthSummary,
   safeUrl,
-  section,
   sectionNote,
   str,
   toDate,
@@ -46,6 +45,7 @@ import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
 import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
 import { WAIT_KINDS, clientDateRows, clientDatesTodayItem, docHealthTodayItem, docHealthView, limitsTodayItem, limitsView, ownerWaitGroups, ownerWaitsTodayItem, releaseGapRows, sourceAges, staleText, staleTodayItem } from "@/lib/owner-dashboard-workspace";
 import { requestJson } from "@/lib/homepage-content";
+import { forProject, readActivity, readCalendar, readDocuments, readGoals, readHosted, readHours, readOwnerWaits, readProjectDelivery, readProjects, readRecaps, readRecentDrive, readRecentPages, readSection, readSites, readTasks } from "@/lib/dashboard-sources/snapshot";
 import { ReleaseButton } from "@/components/owner-dashboard-release";
 import { IntegrationRegisterPanel } from "@/components/integration-register";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
@@ -622,8 +622,9 @@ export function OwnerDashboard() {
   // Workspace health (#359): its Today items join the line after new leads.
   const limits = limitsView(snapshot, now);
   // Waiting on you (#358): merges, reviews and decisions GitHub says wait on the owner.
-  const waits = section(snapshot, "ownerWaits");
-  const rules = section(snapshot, "sharedRules");
+  const waitsData = readOwnerWaits(snapshot);
+  const waits = waitsData.part;
+  const rules = readSection(snapshot, "sharedRules");
   const inventory = isRulesInventory(rules.value) ? rules.value : null;
   const ruleRows: RulesRepo[] = Array.isArray(inventory?.repos) ? inventory.repos : [];
   const drift = ruleRows.filter(row => [row.staging, row.live].some(v => ["behind", "not installed"].includes(rulesState(v, inventory?.reference ?? null))));
@@ -632,16 +633,16 @@ export function OwnerDashboard() {
   const waitGroups = ownerWaitGroups(snapshot);
   const waitCount = waitGroups.reduce((sum, group) => sum + group.items.length, 0);
   // Release gap (#357): what is on staging but not live, per repository; an open release PR from Waiting on you is linked beside it.
-  const gapPart = section(snapshot, "releaseGap");
+  const gapPart = readSection(snapshot, "releaseGap");
   const gap = releaseGapRows(snapshot);
   const releasePulls = waitGroups.find((group) => group.kind === "release")?.items ?? [];
   // Stale data (#360): each watched source's age; a stale one warns on its panel and in the Today line.
   const ages = sourceAges(snapshot, now);
   // Client dates (#361): handoffs and deadlines naming a client, in date order.
-  const clientPart = section(snapshot, "clientDates");
+  const clientPart = readSection(snapshot, "clientDates");
   const clients = clientDateRows(snapshot, now);
   // Doc health (#362): the Doc Catalog's audit results and the next audit day.
-  const docsPart = section(snapshot, "docHealth");
+  const docsPart = readSection(snapshot, "docHealth");
   const docs = docHealthView(snapshot, now);
   const staleFor = (name: string) => { const hit = ages.sources.find((source) => source.stale && source.section === name); return hit ? staleText(hit) : undefined; };
   const today = todayItems(snapshot, now, leads, [ownerWaitsTodayItem(snapshot), clientDatesTodayItem(clients), docHealthTodayItem(docs), limitsTodayItem(limits), staleTodayItem(ages)].filter((item): item is NonNullable<typeof item> => Boolean(item)));
@@ -651,44 +652,48 @@ export function OwnerDashboard() {
   // #375: the numbered "waiting on you" title counts Broken and Needs you items; every source gets a card.
   const waiting = today.filter((item) => item.tone === "bad" || item.tone === "warn");
   const sources = sourceStatuses(snapshot, now);
-  const projects = section(snapshot, "projects");
-  const tasks = section(snapshot, "tasks");
-  const calendar = section(snapshot, "calendar");
-  const cloud = section(snapshot, "cloudflare");
-  const documents = section(snapshot, "documents");
-  const activity = section(snapshot, "activity");
+  // Every section is read through its typed getter (#468).
+  const projectsData = readProjects(snapshot), tasksData = readTasks(snapshot), calendarData = readCalendar(snapshot), cloudData = readSites(snapshot);
+  const documentsData = readDocuments(snapshot), activityData = readActivity(snapshot);
+  const projects = projectsData.part;
+  const tasks = tasksData.part;
+  const calendar = calendarData.part;
+  const cloud = cloudData.part;
+  const documents = documentsData.part;
+  const activity = activityData.part;
   // Status panels (#300).
-  const goals = section(snapshot, "goals");
-  const devtime = section(snapshot, "devtime");
-  const hosted = section(snapshot, "hosted");
-  const drive = section(snapshot, "drive");
-  const notionPages = section(snapshot, "notionPages");
-  const recaps = section(snapshot, "recaps");
-  const goalRows = list(field(goals.value, "goals"));
-  const stalled = num(field(goals.value, "stalledCount")) ?? 0;
-  const devRows = list(field(devtime.value, "rows"));
+  const goalsData = readGoals(snapshot), devtimeData = readHours(snapshot), hostedData = readHosted(snapshot);
+  const driveData = readRecentDrive(snapshot), notionPagesData = readRecentPages(snapshot), recapsData = readRecaps(snapshot);
+  const goals = goalsData.part;
+  const devtime = devtimeData.part;
+  const hosted = hostedData.part;
+  const drive = driveData.part;
+  const notionPages = notionPagesData.part;
+  const recaps = recapsData.part;
+  const goalRows = goalsData.goals;
+  const stalled = goalsData.stalledCount ?? 0;
+  const devRows = devtimeData.rows;
   // Weekly totals for the 8-week chart (#298); absent in snapshots written before it.
-  const devWeeks = list(field(devtime.value, "weeks")).map((row) => ({ week: str(row.week), hours: num(row.hours) ?? 0 })).filter((row) => /^\d{4}-\d{2}-\d{2}$/.test(row.week));
+  const devWeeks = devtimeData.weeks;
   const devPeak = Math.max(0, ...devWeeks.map((row) => row.hours));
-  const hostedRows = list(field(hosted.value, "projects"));
-  const recapRows = list(field(recaps.value, "recaps"));
+  const hostedRows = hostedData.projects;
+  const recapRows = recapsData.recaps;
 
   const recent = recentActivity(snapshot, now);
   const filters = projectFilters(recent);
   const current = filters.some((filter) => filter.value === pick) ? pick : "";
   const filtered = current ? recent.filter((row) => row.project === current) : recent;
   const shown = showAll ? filtered : filtered.slice(0, RECENT_PAGE);
-  const recentCount = num(field(activity.value, "recentCount")) ?? recent.length;
+  const recentCount = activityData.recentCount ?? recent.length;
   // Sources the activity refresh could not read; their items are missing, so counts may be low.
-  const partialSources = field(activity.value, "partialSources");
-  const partial = Array.isArray(partialSources) && partialSources.length > 0;
+  const partial = activityData.partialSources.length > 0;
 
-  const sites = list(field(cloud.value, "sites"));
-  const down = num(field(cloud.value, "downCount")) ?? 0;
-  const workerErrors = num(field(cloud.value, "errorCount"));
+  const sites = cloudData.sites;
+  const down = cloudData.downCount ?? 0;
+  const workerErrors = cloudData.errorCount;
   const crons = cronLines(cloud);
-  const folders = list(field(documents.value, "folders"));
-  const active = list(field(projects.value, "projects"));
+  const folders = documentsData.folders;
+  const active = projectsData.projects;
   const shownWeek = calendarWeek(snapshot, now, weekOffset);
   const week = shownWeek.days;
   const weekCount = week.reduce((sum, day) => sum + day.events.length, 0);
@@ -848,7 +853,7 @@ export function OwnerDashboard() {
           {/* Limits and access (#359, #396): account crons, per-site Worker requests, GitHub's limit, expiry and refused sources. */}
           <Panel id="dash-limits" title="Limits and access" summary={snapshot?.sections.limits || limits.crons.length || limits.sites.length || limits.refused.length ? limits.summary : "Not set up"} summaryTone={limits.tone || undefined}
             summaryHint="Cron Triggers used per Cloudflare account, 24-hour Worker requests per connected site, GitHub’s hourly API limit, token expiry where reported, and sources refused by the last refresh. Cloudflare request quotas are not reported here."
-            part={snapshot?.sections.limits ? section(snapshot, "limits") : { value: limits.crons.length ? {} : null, updatedAt: section(snapshot, "cloudflare").updatedAt, error: null }} name="Limits and access">
+            part={snapshot?.sections.limits ? readSection(snapshot, "limits") : { value: limits.crons.length ? {} : null, updatedAt: cloud.updatedAt, error: null }} name="Limits and access">
             <h3 className="dash-subhead">Refused access</h3>
             {limits.refused.length ? (
               <ul className="dash-list dash-limits-refused">
@@ -917,7 +922,7 @@ export function OwnerDashboard() {
           {/* Waiting on you (#358): release PRs to approve, reviews requested and stories whose Plan needs a decision. */}
           <Panel id="dash-waits" title="Waiting on you" summary={summaryFor(waits, waitCount ? `${waitCount} waiting` : "None waiting")} summaryTone={waits.error || waitCount ? "warn" : undefined}
             summaryHint="Open release PRs, pull requests that request your review, and open stories with a Decision needed line, across the GitHub owners of your mapped repositories."
-            part={waits} name="GitHub" source={{ href: safeUrl(field(waits.value, "sourceUrl")), label: "Open your review requests on GitHub" }}>
+            part={waits} name="GitHub" source={{ href: safeUrl(waitsData.sourceUrl), label: "Open your review requests on GitHub" }}>
             {waitGroups.length ? waitGroups.map((group) => (
               <div key={group.kind} className="dash-wait-group">
                 <h3 className="dash-subhead">{group.label} · {group.items.length}</h3>
@@ -1048,13 +1053,13 @@ export function OwnerDashboard() {
         <div className="dash-sec-grid dash-sec-grid-2">
           {/* Next up (#300): a Monday-to-Sunday calendar week with Previous and Next, a date tile per day, then its events (start and end times) and the tasks due. */}
           <Panel id="dash-calendar" title="Next up" summaryHint="Calendar events and Notion tasks due in the week shown." summary={summaryFor(calendar, `${weekCount} this week`)} summaryTone={calendar.error || tasks.error ? "warn" : undefined}
-            part={calendar} name="Calendar" stale={staleFor("calendar")} source={{ href: safeUrl(field(calendar.value, "sourceUrl")), label: "Open calendar" }}>
+            part={calendar} name="Calendar" stale={staleFor("calendar")} source={{ href: safeUrl(calendarData.sourceUrl), label: "Open calendar" }}>
             <div className="dash-week-nav">
               <button type="button" className="dash-week-button" disabled={weekOffset <= -CALENDAR_WEEKS_AROUND} onClick={() => setWeekOffset(weekOffset - 1)} aria-label="Prev week"><span aria-hidden="true">‹ </span>Prev</button>
               <p className="dash-week-label" aria-live="polite">{weekOffset === 0 ? "This week" : weekOffset < 0 ? "Last week" : "Next week"} · {shownWeek.label}</p>
               <button type="button" className="dash-week-button" disabled={weekOffset >= CALENDAR_WEEKS_AROUND} onClick={() => setWeekOffset(weekOffset + 1)} aria-label="Next week">Next<span aria-hidden="true"> ›</span></button>
             </div>
-            {Array.isArray(field(calendar.value, "week")) || weekCount ? <CappedList max={2} label="Next up, scrollable"><ol className="dash-cal">{week.map((day) => {
+            {calendarData.hasWeek || weekCount ? <CappedList max={2} label="Next up, scrollable"><ol className="dash-cal">{week.map((day) => {
               /* Date tile parts come from the day key (YYYY-MM-DD) read at noon UTC, so they never shift a day. */
               const date = new Date(`${day.day}T12:00:00Z`);
               const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(date);
@@ -1083,9 +1088,9 @@ export function OwnerDashboard() {
             })}</ol></CappedList> : <p className="dash-empty">{calendar.error ? "No calendar data." : "Upcoming events appear after the next calendar refresh."}</p>}
           </Panel>
           {/* Goals (#300): every In progress goal from "GemsForge Goals", with milestone or checklist progress. */}
-          <Panel id="dash-goals" title="Goals" summaryHint="Goals on the Notion goals board whose Status is In progress; stalled means no edit for 14 days." summary={summaryFor(goals, countText(num(field(goals.value, "activeCount")), "in progress") + (stalled ? ` · ${stalled} stalled` : ""))} summaryTone={goals.error || stalled ? "warn" : undefined}
-            part={goals} name="The Notion goals board" stale={staleFor("goals")} source={{ href: safeUrl(field(goals.value, "sourceUrl")), label: "Open the goals board" }}>
-            {str(field(goals.value, "writeNote")) ? <p className="dash-note dash-note-stale">{str(field(goals.value, "writeNote"))}</p> : null}
+          <Panel id="dash-goals" title="Goals" summaryHint="Goals on the Notion goals board whose Status is In progress; stalled means no edit for 14 days." summary={summaryFor(goals, countText(goalsData.activeCount, "in progress") + (stalled ? ` · ${stalled} stalled` : ""))} summaryTone={goals.error || stalled ? "warn" : undefined}
+            part={goals} name="The Notion goals board" stale={staleFor("goals")} source={{ href: safeUrl(goalsData.sourceUrl), label: "Open the goals board" }}>
+            {goalsData.writeNote ? <p className="dash-note dash-note-stale">{goalsData.writeNote}</p> : null}
             <CappedList max={2} label="Goals, scrollable">
             <ul className="dash-list">
               {goalRows.length ? goalRows.map((goal, index) => {
@@ -1111,7 +1116,7 @@ export function OwnerDashboard() {
             </CappedList>
             {goals.value ? (
               <p className="dash-muted">
-                Up next: {num(field(goals.value, "nextCount")) ?? 0} · Blocked: {num(field(goals.value, "blockedCount")) ?? 0}
+                Up next: {goalsData.nextCount ?? 0} · Blocked: {goalsData.blockedCount ?? 0}
               </p>
             ) : null}
           </Panel>
@@ -1167,11 +1172,11 @@ export function OwnerDashboard() {
           </Panel>
           {/* Hours per project (#300): this week and 30 days, from the Time Log Sheet or estimated from commits. It sits right above
               Recent progress and follows its project filter, so hours and the activity grid read together. */}
-          <Panel id="dash-devtime" title="Hours per project" summaryHint="Hours this week (from Monday) from the Time Log Blocks tab, or estimated from commits when no Time Log is set." summary={summaryFor(devtime, num(field(devtime.value, "weekTotal")) === null ? "Hours unavailable" : `${num(field(devtime.value, "weekTotal"))} h this week`)} summaryTone={devtime.error ? "warn" : undefined}
-            part={devtime} name="Hours per project" stale={staleFor("devtime")} source={{ href: safeUrl(field(devtime.value, "sourceUrl")), label: "Open where these hours come from" }}>
-            {str(field(devtime.value, "source")) ? <p className="dash-muted">From {str(field(devtime.value, "source"))} · 30 days: {num(field(devtime.value, "monthTotal")) ?? "—"} h</p> : null}
+          <Panel id="dash-devtime" title="Hours per project" summaryHint="Hours this week (from Monday) from the Time Log Blocks tab, or estimated from commits when no Time Log is set." summary={summaryFor(devtime, devtimeData.weekTotal === null ? "Hours unavailable" : `${devtimeData.weekTotal} h this week`)} summaryTone={devtime.error ? "warn" : undefined}
+            part={devtime} name="Hours per project" stale={staleFor("devtime")} source={{ href: safeUrl(devtimeData.sourceUrl), label: "Open where these hours come from" }}>
+            {devtimeData.source ? <p className="dash-muted">From {devtimeData.source} · 30 days: {devtimeData.monthTotal ?? "—"} h</p> : null}
             {/* Estimated hours (#343): say how to switch to the real Time Log, so an estimate never looks like the log. */}
-            {/commit/i.test(str(field(devtime.value, "source"))) ? <p className="dash-muted">These are estimates. To use your Time Log, add a TimeLogSheetId row to the Settings tab of the dashboard Sheet.</p> : null}
+            {/commit/i.test(devtimeData.source) ? <p className="dash-muted">These are estimates. To use your Time Log, add a TimeLogSheetId row to the Settings tab of the dashboard Sheet.</p> : null}
             {current ? <p className="dash-muted">Recent progress is filtered to {current}{devRows.some((row) => str(row.name).toLowerCase() === current.toLowerCase()) ? "; its row is highlighted." : "; it has no hours logged."}</p> : null}
             {/* 8-week chart (#298): weekly totals, oldest first. Bars are decoration; each week's hours are in its text (visually hidden but the first and last labels). */}
             {devWeeks.length ? (
@@ -1206,7 +1211,7 @@ export function OwnerDashboard() {
         <div className="dash-sec-grid">
           <Panel id="dash-sites" title="Site health" summaryTone={down ? "bad" : cloud.error || workerErrors ? "warn" : undefined}
             summary={summaryFor(cloud, down ? `${down} down` : workerErrors ? `${workerErrors} Worker error${workerErrors === 1 ? "" : "s"}` : siteHealthSummary(cloud))}
-            part={cloud} name="Cloudflare" source={{ href: safeUrl(field(cloud.value, "sourceUrl")), label: "Open Cloudflare" }}>
+            part={cloud} name="Cloudflare" source={{ href: safeUrl(cloudData.sourceUrl), label: "Open Cloudflare" }}>
             {/* Cron Triggers (#336): a labelled group with one chip per account, red at the plan's limit.
                 Which Workers hold the crons sits behind the disclosure so the card stays short. */}
             {crons.length ? (
@@ -1253,10 +1258,10 @@ export function OwnerDashboard() {
               })} /> : <ul className="dash-list"><li className="dash-empty">No production sites mapped.</li></ul>}
           </Panel>
           {/* Hosted projects (#300): every Worker and Pages project on the Cloudflare accounts. */}
-          <Panel id="dash-hosted" title="Hosted projects" wide summaryHint="Cloudflare Workers and Pages projects, plus mapped sites hosted elsewhere." summary={summaryFor(hosted, `${hostedRows.length} hosted`)} summaryTone={hosted.error || list(field(hosted.value, "accountErrors")).length || hostedRows.some((row) => row.up === false) ? "warn" : undefined}
-            part={hosted} name="Cloudflare" source={{ href: safeUrl(field(hosted.value, "sourceUrl")), label: "Open Cloudflare" }}>
+          <Panel id="dash-hosted" title="Hosted projects" wide summaryHint="Cloudflare Workers and Pages projects, plus mapped sites hosted elsewhere." summary={summaryFor(hosted, `${hostedRows.length} hosted`)} summaryTone={hosted.error || hostedData.accountErrors.length || hostedRows.some((row) => row.up === false) ? "warn" : undefined}
+            part={hosted} name="Cloudflare" source={{ href: safeUrl(hostedData.sourceUrl), label: "Open Cloudflare" }}>
             {/* One account the token cannot read (#343) is named here; the other accounts' projects still list below. */}
-            {list(field(hosted.value, "accountErrors")).map((row) => (
+            {hostedData.accountErrors.map((row) => (
               <p key={str(row.label)} className="dash-note dash-note-stale">{hostedAccountNote(str(row.label), str(row.error))}</p>
             ))}
             <div className="dash-table-wrap">
@@ -1286,7 +1291,7 @@ export function OwnerDashboard() {
 
       <KitSection icon="leads" title="Messages and files" sub="Leads, recaps and the files you touched most recently.">
         <div className="dash-sec-grid dash-sec-grid-3">
-          <DeviceSyncPanel part={devicesData ?? { value: null, updatedAt: null, error: "Not set up" }} timeLog={section(snapshot, "timeLog")} now={now} />
+          <DeviceSyncPanel part={devicesData ?? { value: null, updatedAt: null, error: "Not set up" }} timeLog={readSection(snapshot, "timeLog")} now={now} />
           {/* Leads (#269): open Messenger conversations, read live with every load. */}
           <Panel id="dash-leads" title="Leads" summaryHint="Open Messenger conversations, read live from the inquiries database." summary={summaryFor(leads, leadsSummary(leads))} summaryTone={leads.error ? "warn" : num(field(leads.value, "newCount")) ? "warn" : undefined}
             part={leads} name="Messenger" source={{ href: MESSENGER_URL, label: "open the Messenger", sameTab: true }}>
@@ -1306,7 +1311,7 @@ export function OwnerDashboard() {
           </Panel>
           {/* Recaps (#300): the latest sent "Recap" email per project or client. */}
           <Panel id="dash-recaps" title="Recaps" summaryHint="Projects with a sent email whose subject contains Recap; the latest per project." summary={summaryFor(recaps, `${recapRows.length} ${recapRows.length === 1 ? "project" : "projects"}`)} summaryTone={recaps.error ? "warn" : undefined}
-            part={recaps} name="Gmail" source={{ href: safeUrl(field(recaps.value, "sourceUrl")), label: "Open sent mail" }}>
+            part={recaps} name="Gmail" source={{ href: safeUrl(recapsData.sourceUrl), label: "Open sent mail" }}>
             <ul className="dash-list">
               {recapRows.length ? recapRows.map((row, index) => {
                 const days = num(row.daysSince);
@@ -1323,10 +1328,10 @@ export function OwnerDashboard() {
               }) : <li className="dash-empty">{recaps.error ? "No recap data." : "No recaps in the last 100 sent emails."}</li>}
             </ul>
           </Panel>
-          <Panel id="dash-drive" title="Recent Drive files" summaryHint="Files you edited most recently in the watched Drive folders." summary={summaryFor(drive, `${list(field(drive.value, "files")).length} recent`)} summaryTone={drive.error ? "warn" : undefined}
-            part={drive} name="Drive" source={{ href: safeUrl(field(drive.value, "sourceUrl")), label: "Open Drive" }}>
+          <Panel id="dash-drive" title="Recent Drive files" summaryHint="Files you edited most recently in the watched Drive folders." summary={summaryFor(drive, `${driveData.files.length} recent`)} summaryTone={drive.error ? "warn" : undefined}
+            part={drive} name="Drive" source={{ href: safeUrl(driveData.sourceUrl), label: "Open Drive" }}>
             <ul className="dash-files">
-              {list(field(drive.value, "files")).length ? list(field(drive.value, "files")).map((item, index) => (
+              {driveData.files.length ? driveData.files.map((item, index) => (
                 <li key={`${str(item.name)}-${index}`}>
                   {safeUrl(item.url) ? <a href={safeUrl(item.url)!} target="_blank" rel="noopener noreferrer">{str(item.name) || "Untitled"}</a> : <span>{str(item.name) || "Untitled"}</span>}
                   {toDate(item.editedAt) ? <span className="dash-muted"> · {dateText(item.editedAt)}</span> : null}
@@ -1334,10 +1339,10 @@ export function OwnerDashboard() {
               )) : <li className="dash-empty">{drive.error ? "No data." : "No files edited recently."}</li>}
             </ul>
           </Panel>
-          <Panel id="dash-notion-pages" title="Recent Notion pages" summaryHint="Notion pages you edited most recently." summary={summaryFor(notionPages, `${list(field(notionPages.value, "pages")).length} recent`)} summaryTone={notionPages.error ? "warn" : undefined}
-            part={notionPages} name="Notion" source={{ href: safeUrl(field(notionPages.value, "sourceUrl")), label: "Open Notion" }}>
+          <Panel id="dash-notion-pages" title="Recent Notion pages" summaryHint="Notion pages you edited most recently." summary={summaryFor(notionPages, `${notionPagesData.pages.length} recent`)} summaryTone={notionPages.error ? "warn" : undefined}
+            part={notionPages} name="Notion" source={{ href: safeUrl(notionPagesData.sourceUrl), label: "Open Notion" }}>
             <ul className="dash-files">
-              {list(field(notionPages.value, "pages")).length ? list(field(notionPages.value, "pages")).map((item, index) => (
+              {notionPagesData.pages.length ? notionPagesData.pages.map((item, index) => (
                 <li key={`${str(item.title)}-${index}`}>
                   {safeUrl(item.url) ? <a href={safeUrl(item.url)!} target="_blank" rel="noopener noreferrer">{str(item.title) || "Untitled"}</a> : <span>{str(item.title) || "Untitled"}</span>}
                   {toDate(item.editedAt) ? <span className="dash-muted"> · {dateText(item.editedAt)}</span> : null}
@@ -1346,7 +1351,7 @@ export function OwnerDashboard() {
             </ul>
           </Panel>
           <Panel id="dash-folders" title="Work folders" summaryHint="Enabled rows on the DriveFolders tab." summary={summaryFor(documents, `${folders.length} ${folders.length === 1 ? "folder" : "folders"}`)} summaryTone={documents.error ? "warn" : undefined}
-            part={documents} name="Drive" source={{ href: safeUrl(field(documents.value, "sourceUrl")), label: "Open Drive" }}>
+            part={documents} name="Drive" source={{ href: safeUrl(documentsData.sourceUrl), label: "Open Drive" }}>
             <ul className="dash-list dash-folders">
               {folders.length ? folders.map((folder, index) => {
                 // Newest files in the folder (#269), up to the three the refresh saves; unnamed entries are counted only.
@@ -1389,8 +1394,7 @@ type SavedProjectDelivery = ProjectDelivery & { merges?: { repo: string; at: str
 
 /** Only accepts the Worker-owned section; older snapshots keep Overview working and show unavailable metrics on the new tabs. */
 function projectDelivery(snapshot: DashboardSnapshot | null): SavedProjectDelivery | null {
-  const raw = section(snapshot, "projectDelivery").value;
-  return field(raw, "repos") && field(raw, "errors") ? raw as SavedProjectDelivery : null;
+  return readProjectDelivery<SavedProjectDelivery>(snapshot).value;
 }
 
 /** A single list renderer keeps project sections consistent and uses the existing linked item pattern. */
@@ -1403,7 +1407,7 @@ function ProjectItems({ rows, empty }: { rows: { title: string; url: string; not
 /** Every project uses this layout, with optional panels selected by the project configuration. */
 function ProjectDashboard({ project, snapshot, now }: { project: ProjectDashboardConfig; snapshot: DashboardSnapshot | null; now: Date }) {
   const saved = projectDelivery(snapshot);
-  const part = section(snapshot, "projectDelivery");
+  const part = readSection(snapshot, "projectDelivery");
   const repoRows = project.githubRepos.flatMap((repo) => saved?.repos[repo] ? [saved.repos[repo]] : []);
   const stale = project.githubRepos.some((repo) => Boolean(saved?.errors[repo])) || !saved;
   const pulled = repoRows.length === project.githubRepos.length && repoRows.every((repo) => repo.openPulls === repo.pulls.length);
@@ -1420,14 +1424,12 @@ function ProjectDashboard({ project, snapshot, now }: { project: ProjectDashboar
   const recent = merges.filter((row) => now.getTime() - Date.parse(row.at) <= 2 * 86_400_000);
   const mergeRows = project.githubRepos.map((repo) => ({ repo, values: days.map((day) => merges.filter((row) => row.repo === repo && dayKey(new Date(row.at)) === day).length) }));
   const peak = Math.max(1, ...mergeRows.flatMap((row) => row.values));
-  const goals = section(snapshot, "goals"), hours = section(snapshot, "devtime"), hosting = section(snapshot, "cloudflare"), recaps = section(snapshot, "recaps"), tasks = section(snapshot, "tasks");
-  const normalizePage = (value: string) => value.replace(/-/g, "").toLowerCase();
-  const go = project.notionGoalPage ? list(field(goals.value, "goals")).find((row) => normalizePage(str(row.id)) === normalizePage(project.notionGoalPage!)) : null;
-  const time = project.timeLogLabel && str(field(hours.value, "source")).toLowerCase().includes("time log") ? list(field(hours.value, "rows")).find((row) => str(row.name) === project.timeLogLabel) : null;
+  // The project's rows of each shared section, picked by the same filters the main dashboard counts (#468).
+  const scoped = forProject(snapshot, { goalPage: project.notionGoalPage, timeLogLabel: project.timeLogLabel, cloudflare: project.cloudflareProjects, recapLabel: project.recapLabel, taskDatabase: project.notionTaskDatabase });
+  const { goals, hours, sites: hosting, recaps, tasks } = scoped.parts;
+  const { goal: go, time, sites, recap } = scoped;
   const showsHosting = Boolean(project.cloudflareProjects?.length);
-  const sites = list(field(hosting.value, "sites")).filter((row) => project.cloudflareProjects?.some((value) => value === row.worker || value === row.hostname));
-  const recap = project.recapLabel ? list(field(recaps.value, "recaps")).find((row) => row.project === project.recapLabel) : null;
-  const scopedTasks = list(field(tasks.value, "dueTasks")).filter((row) => project.notionTaskDatabase && str(row.source) === project.notionTaskDatabase);
+  const scopedTasks = scoped.tasks;
   const due = splitDue(scopedTasks.map((row) => ({ id: str(row.id), title: str(row.title), status: str(row.status), due: str(row.due), url: str(row.url), source: str(row.source) })), now);
   const waiting = pulled && !stale ? releases.length : null;
   const format = (value: number | null) => value === null ? "Unavailable" : value.toLocaleString("en-US");

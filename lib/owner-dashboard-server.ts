@@ -34,7 +34,8 @@ import { openConversations } from "./messenger-server.ts";
 import { isOwner } from "./media-server.ts";
 import { integrationRegisterRequest } from "./integration-register-server.ts";
 import { SNAPSHOT_KEY } from "./owner-dashboard-keys.ts";
-import { DEVICE_SYNC_API, deviceIngestRequest, loadDevices, type DeviceEnv } from "./owner-dashboard-devices.ts";
+import { DEVICE_SYNC_API, deviceIngestRequest, type DeviceEnv } from "./owner-dashboard-devices.ts";
+import { getDevices } from "./dashboard-sources/devices.ts";
 import { REFRESH_GROUPS, groupForTime, refreshGroup, type RefreshEnv } from "./owner-dashboard-refresh.ts";
 import { releaseRequest, trackedRepos, type ReleaseEnv } from "./owner-dashboard-release.ts";
 
@@ -134,7 +135,7 @@ export async function ownerDashboardRequest(request: Request, env: OwnerDashboar
   if (!env.BUCKET) return json({ error: "Dashboard storage is unavailable." }, 503);
   const object = await env.BUCKET.get(SNAPSHOT_KEY);
   const leads = await loadLeads(env, now);
-  const devices = await loadDevices(env.BUCKET);
+  const devices = await getDevices(env.BUCKET);
   if (!object) return json({ snapshot: null, leads, devices });
   const raw = await object.json<unknown>().catch(() => undefined);
   const check = validateSnapshot(raw);

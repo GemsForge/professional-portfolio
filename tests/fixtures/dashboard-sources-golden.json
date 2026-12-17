@@ -1,0 +1,1263 @@
+{
+  "results": [
+    {
+      "group": "cloudflare",
+      "requests": 18,
+      "errors": {}
+    },
+    {
+      "group": "notion",
+      "requests": 6,
+      "errors": {}
+    },
+    {
+      "group": "github",
+      "requests": 7,
+      "errors": {}
+    },
+    {
+      "group": "progress",
+      "requests": 5,
+      "errors": {}
+    },
+    {
+      "group": "workspace",
+      "requests": 11,
+      "errors": {
+        "ownerWaits": "unexpected request https://api.github.com/search/issues?q=is%3Apr+is%3Aopen+archived%3Afalse+draft%3Afalse+user%3Aexample-org+base%3Amain+release+in%3Atitle&per_page=30",
+        "docHealth": "unexpected request https://api.notion.com/v1/data_sources/434aeada-ba77-81ce-9b93-000bbe0f82ef/query"
+      }
+    }
+  ],
+  "requests": [
+    "POST https://oauth2.googleapis.com/token",
+    "GET https://sheets.googleapis.com/v4/spreadsheets/sheet-test-id?fields=sheets.properties.title",
+    "GET https://sheets.googleapis.com/v4/spreadsheets/sheet-test-id/values:batchGet?ranges='Projects'&ranges='NotionTasks'&ranges='Calendars'&ranges='DriveFolders'&ranges='Highlights'&ranges='Settings'&valueRenderOption=FORMATTED_VALUE&majorDimension=ROWS",
+    "GET https://www.example-lantern.test",
+    "GET https://app.example-legacy.test",
+    "GET https://api.cloudflare.com/client/v4/accounts/acct-a/workers/scripts/lantern-site/deployments",
+    "POST https://api.cloudflare.com/client/v4/graphql",
+    "GET https://api.cloudflare.com/client/v4/accounts/acct-a/workers/scripts",
+    "GET https://api.cloudflare.com/client/v4/accounts/acct-a/pages/projects",
+    "GET https://gmail.googleapis.com/gmail/v1/users/me/labels",
+    "GET https://gmail.googleapis.com/gmail/v1/users/me/labels/Label_7",
+    "GET https://www.googleapis.com/calendar/v3/calendars/work%40example.test/events?timeMin=2026-09-07T15%3A00%3A00.000Z&timeMax=2027-01-06T15%3A00%3A00.000Z&singleEvents=true&orderBy=startTime&maxResults=2500&fields=items%28id%2Csummary%2Cstart%2Cend%2ChtmlLink%2Cupdated%2Cstatus%2Cdescription%2Cattendees%28self%2CresponseStatus%29%29%2CnextPageToken",
+    "GET https://www.googleapis.com/drive/v3/files?q=%27folder-1%27+in+parents+and+trashed+%3D+false&orderBy=modifiedTime+desc&pageSize=3&fields=files%28name%2CwebViewLink%2CmodifiedTime%29&includeItemsFromAllDrives=true&supportsAllDrives=true",
+    "GET https://www.googleapis.com/drive/v3/files?q=%28%27folder-1%27+in+parents%29+and+trashed+%3D+false+and+mimeType+%21%3D+%27application%2Fvnd.google-apps.folder%27&orderBy=modifiedByMeTime+desc&pageSize=20&fields=files%28name%2CwebViewLink%2CmodifiedByMeTime%29&includeItemsFromAllDrives=true&supportsAllDrives=true&corpora=allDrives",
+    "GET https://www.googleapis.com/drive/v3/files?q=%28%27folder-1%27+in+parents%29+and+trashed+%3D+false+and+mimeType+%21%3D+%27application%2Fvnd.google-apps.folder%27&orderBy=modifiedByMeTime+desc&pageSize=20&fields=files%28name%2CwebViewLink%2CmodifiedByMeTime%29&includeItemsFromAllDrives=true&supportsAllDrives=true&corpora=allDrives",
+    "GET https://gmail.googleapis.com/gmail/v1/users/me/messages?labelIds=SENT&maxResults=100",
+    "POST https://www.googleapis.com/batch/gmail/v1",
+    "POST https://www.googleapis.com/batch/gmail/v1",
+    "GET https://api.cloudflare.com/client/v4/accounts/acct-a/workers/scripts/lantern-site/schedules",
+    "GET https://api.cloudflare.com/client/v4/accounts/acct-a/workers/scripts/lantern-api/schedules",
+    "POST https://api.notion.com/v1/data_sources/11111111-2222-3333-4444-555555555555/query",
+    "POST https://api.notion.com/v1/data_sources/66666666-7777-8888-9999-000000000000/query",
+    "POST https://api.notion.com/v1/data_sources/44e4b010-fc9d-4cd0-870f-469f0b92afde/query",
+    "GET https://api.notion.com/v1/blocks/g2/children?page_size=100",
+    "PATCH https://api.notion.com/v1/pages/g2",
+    "POST https://api.notion.com/v1/search",
+    "POST https://api.github.com/graphql",
+    "POST https://api.github.com/graphql",
+    "POST https://api.github.com/graphql",
+    "GET https://api.github.com/repos/example-org/lantern/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1",
+    "GET https://api.github.com/repos/example-org/lantern/pulls?state=open&per_page=100",
+    "GET https://api.github.com/repos/other-org/harbor/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1",
+    "GET https://api.github.com/repos/other-org/harbor/pulls?state=open&per_page=100",
+    "GET https://api.github.com/repos/example-org/lantern/issues?milestone=2&state=all&sort=created&direction=asc&per_page=100",
+    "GET https://api.github.com/repos/example-org/lantern/commits?since=2026-10-19T00%3A00%3A00.000Z&per_page=100&page=1",
+    "GET https://api.github.com/repos/other-org/harbor/commits?since=2026-10-19T00%3A00%3A00.000Z&per_page=100&page=1",
+    "POST https://api.github.com/graphql",
+    "POST https://api.github.com/graphql",
+    "GET https://api.github.com/repos/GemsForge/platform/contents/AGENTS.md?ref=staging",
+    "GET https://api.github.com/user",
+    "GET https://api.github.com/orgs/GemsForge-LLC/repos?type=all&per_page=100&page=1",
+    "GET https://api.cloudflare.com/client/v4/user/tokens/verify",
+    "GET https://api.github.com/rate_limit",
+    "GET https://api.github.com/search/issues?q=is%3Apr+is%3Aopen+archived%3Afalse+draft%3Afalse+user%3Aexample-org+base%3Amain+release+in%3Atitle&per_page=30",
+    "POST https://api.notion.com/v1/data_sources/434aeada-ba77-81ce-9b93-000bbe0f82ef/query",
+    "POST https://api.github.com/graphql",
+    "POST https://api.github.com/graphql",
+    "POST https://api.github.com/graphql",
+    "POST https://api.github.com/graphql"
+  ],
+  "snapshot": {
+    "refreshedAt": "2026-12-07T15:20:00.000Z",
+    "sections": {
+      "projects": {
+        "value": {
+          "activeCount": 2,
+          "projects": [
+            {
+              "id": "aaaaaaaa-0000-0000-0000-000000000001",
+              "name": "Lantern Booking App",
+              "status": "In progress",
+              "url": "https://www.notion.so/p1",
+              "editedAt": "2026-12-01T00:00:00Z",
+              "repository": "example-org/lantern",
+              "githubUrl": "https://github.com/example-org/lantern",
+              "repositories": [
+                {
+                  "repository": "example-org/lantern",
+                  "githubUrl": "https://github.com/example-org/lantern",
+                  "openPulls": 3,
+                  "deliveryStatus": ""
+                }
+              ],
+              "stages": {
+                "Todo": 1,
+                "Done": 2
+              },
+              "openPulls": 3,
+              "partialOpenPulls": false,
+              "cappedOpenPulls": false,
+              "deliveryStatus": ""
+            },
+            {
+              "id": "aaaaaaaa-0000-0000-0000-000000000002",
+              "name": "Harbor Newsletter",
+              "status": "In progress",
+              "url": "https://www.notion.so/p2",
+              "editedAt": "2026-12-01T00:00:00Z",
+              "repository": "other-org/harbor",
+              "githubUrl": "https://github.com/other-org/harbor",
+              "repositories": [
+                {
+                  "repository": "other-org/harbor",
+                  "githubUrl": "https://github.com/other-org/harbor",
+                  "openPulls": null,
+                  "deliveryStatus": "GitHub repo not readable by the dashboard token"
+                }
+              ],
+              "stages": {},
+              "openPulls": null,
+              "partialOpenPulls": true,
+              "cappedOpenPulls": false,
+              "deliveryStatus": "GitHub repo not readable by the dashboard token"
+            }
+          ],
+          "sourceUrl": "https://www.notion.so/example-projects",
+          "newestAt": "2026-12-01T00:00:00Z"
+        },
+        "updatedAt": "2026-12-07T15:05:00.000Z",
+        "error": null
+      },
+      "tasks": {
+        "value": {
+          "dueCount": 2,
+          "overdueCount": 1,
+          "weekCount": 1,
+          "sources": [
+            "Client work"
+          ],
+          "tasks": [
+            {
+              "id": "t1",
+              "title": "Send kickoff agenda",
+              "status": "Not started",
+              "due": "2026-12-04",
+              "url": "https://www.notion.so/t1",
+              "source": "Client work"
+            },
+            {
+              "id": "t2",
+              "title": "Review invoice draft",
+              "status": "In progress",
+              "due": "2026-12-09",
+              "url": "https://www.notion.so/t2",
+              "source": "Client work"
+            }
+          ],
+          "dueTasks": [
+            {
+              "id": "t1",
+              "title": "Send kickoff agenda",
+              "status": "Not started",
+              "due": "2026-12-04",
+              "url": "https://www.notion.so/t1",
+              "source": "Client work"
+            },
+            {
+              "id": "t2",
+              "title": "Review invoice draft",
+              "status": "In progress",
+              "due": "2026-12-09",
+              "url": "https://www.notion.so/t2",
+              "source": "Client work"
+            }
+          ],
+          "completed": [
+            {
+              "id": "t5",
+              "title": "Update pricing page",
+              "at": "2026-12-06T19:00:00Z",
+              "url": "https://www.notion.so/t5"
+            }
+          ],
+          "sourceUrl": "https://www.notion.so/example-tasks",
+          "newestAt": "2026-12-06T19:00:00Z"
+        },
+        "updatedAt": "2026-12-07T15:05:00.000Z",
+        "error": null
+      },
+      "calendar": {
+        "value": {
+          "events": [
+            {
+              "id": "e3",
+              "title": "Client call",
+              "at": "2026-12-08T14:00:00.000Z",
+              "category": "Studio",
+              "url": "https://calendar.google.com/calendar/u/0/r"
+            },
+            {
+              "id": "e5",
+              "title": "Workshop day",
+              "at": "2026-12-10T05:00:00.000Z",
+              "category": "Studio",
+              "url": "https://calendar.google.com/calendar/u/0/r"
+            }
+          ],
+          "recentMilestones": [
+            {
+              "id": "e1",
+              "title": "💼 Shipped Lantern v2",
+              "at": "2026-11-20T15:00:00.000Z",
+              "category": "Studio",
+              "url": "https://calendar.google.com/calendar/u/0/r"
+            }
+          ],
+          "week": [
+            {
+              "title": "Weekly planning",
+              "at": "2026-12-01T14:00:00.000Z",
+              "end": "2026-12-01T14:00:00.000Z",
+              "allDay": false,
+              "calendar": "Studio",
+              "url": "https://calendar.google.com/calendar/u/0/r"
+            },
+            {
+              "title": "Client call",
+              "at": "2026-12-08T14:00:00.000Z",
+              "end": "2026-12-08T14:00:00.000Z",
+              "allDay": false,
+              "calendar": "Studio",
+              "url": "https://calendar.google.com/calendar/u/0/r"
+            },
+            {
+              "title": "Workshop day",
+              "at": "2026-12-10T05:00:00.000Z",
+              "end": "2026-12-10T05:00:00.000Z",
+              "allDay": true,
+              "calendar": "Studio",
+              "url": "https://calendar.google.com/calendar/u/0/r"
+            }
+          ],
+          "clientEvents": [],
+          "sourceUrl": "https://calendar.google.com/calendar/u/0/r",
+          "newestAt": null
+        },
+        "updatedAt": "2026-12-07T15:00:00.000Z",
+        "error": null
+      },
+      "mail": {
+        "value": {
+          "followUpCount": 4,
+          "sourceUrl": "https://mail.google.com/mail/u/0/#label/Dashboard%2FFollow-up"
+        },
+        "updatedAt": "2026-12-07T15:00:00.000Z",
+        "error": null
+      },
+      "cloudflare": {
+        "value": {
+          "hostedCount": 2,
+          "errorCount": 4,
+          "downCount": 1,
+          "sites": [
+            {
+              "hostname": "www.example-lantern.test",
+              "worker": "lantern-site",
+              "url": "https://www.example-lantern.test",
+              "httpStatus": 200,
+              "up": true,
+              "checkedAt": "2026-12-07T15:00:00.000Z",
+              "errors": 4,
+              "monitoring": "Worker analytics",
+              "deployedAt": "2026-12-06T21:40:00Z",
+              "requests": 5120
+            },
+            {
+              "hostname": "app.example-legacy.test",
+              "worker": "",
+              "url": "https://app.example-legacy.test",
+              "httpStatus": 503,
+              "up": false,
+              "checkedAt": "2026-12-07T15:00:00.000Z",
+              "errors": null,
+              "monitoring": "Uptime check only"
+            }
+          ],
+          "sourceUrl": "https://dash.cloudflare.com/",
+          "crons": [
+            {
+              "label": "www.example-lantern.test",
+              "used": 3,
+              "limit": 5,
+              "pending": 0,
+              "workers": [
+                {
+                  "name": "lantern-site",
+                  "crons": [
+                    "*/5 * * * *",
+                    "0 8 * * *"
+                  ]
+                },
+                {
+                  "name": "lantern-api",
+                  "crons": [
+                    "0 * * * *"
+                  ]
+                }
+              ],
+              "note": null
+            }
+          ]
+        },
+        "updatedAt": "2026-12-07T15:00:00.000Z",
+        "error": null
+      },
+      "documents": {
+        "value": {
+          "folders": [
+            {
+              "label": "Dev Wiki",
+              "url": "https://drive.google.com/drive/folders/folder-1",
+              "files": [
+                {
+                  "name": "Roadmap",
+                  "url": "https://docs.google.com/document/d/doc1",
+                  "modifiedAt": "2026-12-06T18:00:00Z"
+                },
+                {
+                  "name": "Notes",
+                  "url": "https://docs.google.com/document/d/doc2",
+                  "modifiedAt": "2026-12-05T18:00:00Z"
+                }
+              ]
+            }
+          ],
+          "sourceUrl": "https://drive.google.com/drive/my-drive"
+        },
+        "updatedAt": "2026-12-07T15:00:00.000Z",
+        "error": null
+      },
+      "activity": {
+        "value": {
+          "days": [
+            {
+              "date": "2026-09-13",
+              "count": 0
+            },
+            {
+              "date": "2026-09-14",
+              "count": 0
+            },
+            {
+              "date": "2026-09-15",
+              "count": 0
+            },
+            {
+              "date": "2026-09-16",
+              "count": 0
+            },
+            {
+              "date": "2026-09-17",
+              "count": 0
+            },
+            {
+              "date": "2026-09-18",
+              "count": 0
+            },
+            {
+              "date": "2026-09-19",
+              "count": 0
+            },
+            {
+              "date": "2026-09-20",
+              "count": 0
+            },
+            {
+              "date": "2026-09-21",
+              "count": 0
+            },
+            {
+              "date": "2026-09-22",
+              "count": 0
+            },
+            {
+              "date": "2026-09-23",
+              "count": 0
+            },
+            {
+              "date": "2026-09-24",
+              "count": 0
+            },
+            {
+              "date": "2026-09-25",
+              "count": 0
+            },
+            {
+              "date": "2026-09-26",
+              "count": 0
+            },
+            {
+              "date": "2026-09-27",
+              "count": 0
+            },
+            {
+              "date": "2026-09-28",
+              "count": 0
+            },
+            {
+              "date": "2026-09-29",
+              "count": 0
+            },
+            {
+              "date": "2026-09-30",
+              "count": 0
+            },
+            {
+              "date": "2026-10-01",
+              "count": 0
+            },
+            {
+              "date": "2026-10-02",
+              "count": 0
+            },
+            {
+              "date": "2026-10-03",
+              "count": 0
+            },
+            {
+              "date": "2026-10-04",
+              "count": 0
+            },
+            {
+              "date": "2026-10-05",
+              "count": 0
+            },
+            {
+              "date": "2026-10-06",
+              "count": 0
+            },
+            {
+              "date": "2026-10-07",
+              "count": 0
+            },
+            {
+              "date": "2026-10-08",
+              "count": 0
+            },
+            {
+              "date": "2026-10-09",
+              "count": 0
+            },
+            {
+              "date": "2026-10-10",
+              "count": 0
+            },
+            {
+              "date": "2026-10-11",
+              "count": 0
+            },
+            {
+              "date": "2026-10-12",
+              "count": 0
+            },
+            {
+              "date": "2026-10-13",
+              "count": 0
+            },
+            {
+              "date": "2026-10-14",
+              "count": 0
+            },
+            {
+              "date": "2026-10-15",
+              "count": 0
+            },
+            {
+              "date": "2026-10-16",
+              "count": 0
+            },
+            {
+              "date": "2026-10-17",
+              "count": 0
+            },
+            {
+              "date": "2026-10-18",
+              "count": 0
+            },
+            {
+              "date": "2026-10-19",
+              "count": 0
+            },
+            {
+              "date": "2026-10-20",
+              "count": 0
+            },
+            {
+              "date": "2026-10-21",
+              "count": 0
+            },
+            {
+              "date": "2026-10-22",
+              "count": 0
+            },
+            {
+              "date": "2026-10-23",
+              "count": 0
+            },
+            {
+              "date": "2026-10-24",
+              "count": 0
+            },
+            {
+              "date": "2026-10-25",
+              "count": 0
+            },
+            {
+              "date": "2026-10-26",
+              "count": 0
+            },
+            {
+              "date": "2026-10-27",
+              "count": 0
+            },
+            {
+              "date": "2026-10-28",
+              "count": 0
+            },
+            {
+              "date": "2026-10-29",
+              "count": 0
+            },
+            {
+              "date": "2026-10-30",
+              "count": 0
+            },
+            {
+              "date": "2026-10-31",
+              "count": 0
+            },
+            {
+              "date": "2026-11-01",
+              "count": 0
+            },
+            {
+              "date": "2026-11-02",
+              "count": 0
+            },
+            {
+              "date": "2026-11-03",
+              "count": 0
+            },
+            {
+              "date": "2026-11-04",
+              "count": 0
+            },
+            {
+              "date": "2026-11-05",
+              "count": 0
+            },
+            {
+              "date": "2026-11-06",
+              "count": 0
+            },
+            {
+              "date": "2026-11-07",
+              "count": 0
+            },
+            {
+              "date": "2026-11-08",
+              "count": 0
+            },
+            {
+              "date": "2026-11-09",
+              "count": 0
+            },
+            {
+              "date": "2026-11-10",
+              "count": 0
+            },
+            {
+              "date": "2026-11-11",
+              "count": 0
+            },
+            {
+              "date": "2026-11-12",
+              "count": 0
+            },
+            {
+              "date": "2026-11-13",
+              "count": 0
+            },
+            {
+              "date": "2026-11-14",
+              "count": 0
+            },
+            {
+              "date": "2026-11-15",
+              "count": 0
+            },
+            {
+              "date": "2026-11-16",
+              "count": 0
+            },
+            {
+              "date": "2026-11-17",
+              "count": 0
+            },
+            {
+              "date": "2026-11-18",
+              "count": 0
+            },
+            {
+              "date": "2026-11-19",
+              "count": 0
+            },
+            {
+              "date": "2026-11-20",
+              "count": 1
+            },
+            {
+              "date": "2026-11-21",
+              "count": 0
+            },
+            {
+              "date": "2026-11-22",
+              "count": 0
+            },
+            {
+              "date": "2026-11-23",
+              "count": 0
+            },
+            {
+              "date": "2026-11-24",
+              "count": 0
+            },
+            {
+              "date": "2026-11-25",
+              "count": 0
+            },
+            {
+              "date": "2026-11-26",
+              "count": 0
+            },
+            {
+              "date": "2026-11-27",
+              "count": 0
+            },
+            {
+              "date": "2026-11-28",
+              "count": 0
+            },
+            {
+              "date": "2026-11-29",
+              "count": 0
+            },
+            {
+              "date": "2026-11-30",
+              "count": 0
+            },
+            {
+              "date": "2026-12-01",
+              "count": 1
+            },
+            {
+              "date": "2026-12-02",
+              "count": 0
+            },
+            {
+              "date": "2026-12-03",
+              "count": 0
+            },
+            {
+              "date": "2026-12-04",
+              "count": 0
+            },
+            {
+              "date": "2026-12-05",
+              "count": 1
+            },
+            {
+              "date": "2026-12-06",
+              "count": 2
+            },
+            {
+              "date": "2026-12-07",
+              "count": 0
+            },
+            {
+              "date": "2026-12-08",
+              "count": null
+            },
+            {
+              "date": "2026-12-09",
+              "count": null
+            },
+            {
+              "date": "2026-12-10",
+              "count": null
+            },
+            {
+              "date": "2026-12-11",
+              "count": null
+            },
+            {
+              "date": "2026-12-12",
+              "count": null
+            }
+          ],
+          "items": [
+            {
+              "at": "2026-12-06T21:40:00Z",
+              "title": "Deployed www.example-lantern.test",
+              "category": "Deployment",
+              "url": "https://www.example-lantern.test",
+              "project": "Lantern Booking App"
+            },
+            {
+              "at": "2026-12-06T19:00:00Z",
+              "title": "Completed Update pricing page",
+              "category": "Task",
+              "url": "https://www.notion.so/t5"
+            },
+            {
+              "at": "2026-12-05T15:02:11Z",
+              "title": "Add date picker",
+              "category": "Merged PR",
+              "url": "https://github.com/example-org/lantern/pull/42",
+              "project": "Lantern Booking App"
+            },
+            {
+              "at": "2026-12-01",
+              "title": "Signed second retainer",
+              "category": "Highlight",
+              "url": "https://www.notion.so/h1"
+            },
+            {
+              "at": "2026-11-20T15:00:00.000Z",
+              "title": "💼 Shipped Lantern v2",
+              "category": "Studio",
+              "url": "https://calendar.google.com/calendar/u/0/r"
+            }
+          ],
+          "recentCount": 4,
+          "detailsLimited": false,
+          "partialSources": [
+            "GitHub other-org/harbor"
+          ]
+        },
+        "updatedAt": "2026-12-07T15:20:00.000Z",
+        "error": null
+      },
+      "goals": {
+        "value": {
+          "goals": [
+            {
+              "id": "g1",
+              "name": "Launch the Studio",
+              "scope": "Studio",
+              "url": "https://www.notion.so/g1",
+              "progress": 0.5,
+              "progressSource": "1 of 2 issues closed",
+              "nextStep": "#8 Write the pricing page",
+              "nextUrl": "https://github.com/example-org/lantern/issues/8",
+              "idleDays": 2,
+              "stalled": false,
+              "stories": [
+                {
+                  "title": "Write the pricing page",
+                  "ref": "example-org/lantern#8",
+                  "url": "https://github.com/example-org/lantern/issues/8",
+                  "due": ""
+                }
+              ]
+            },
+            {
+              "id": "g2",
+              "name": "Register the trademark",
+              "scope": "Studio",
+              "url": "https://www.notion.so/g2",
+              "progress": 0.5,
+              "progressSource": "1 of 2 checklist items done",
+              "nextStep": "",
+              "nextUrl": "",
+              "idleDays": 36,
+              "stalled": true,
+              "stories": []
+            }
+          ],
+          "activeCount": 2,
+          "nextCount": 1,
+          "blockedCount": 1,
+          "stalledCount": 1,
+          "writeNote": null,
+          "sourceUrl": "https://www.notion.so/11aaeadaba7780629e36f04e9043352c",
+          "newestAt": "2026-12-05T12:00:00Z"
+        },
+        "updatedAt": "2026-12-07T15:15:00.000Z",
+        "error": null
+      },
+      "devtime": {
+        "value": {
+          "rows": [
+            {
+              "name": "harbor",
+              "week": 0.5,
+              "month": 0.5
+            },
+            {
+              "name": "lantern",
+              "week": 0.5,
+              "month": 0.5
+            }
+          ],
+          "weekTotal": 1,
+          "monthTotal": 1,
+          "source": "GitHub commits (60 min gap, 15 min lead-in)",
+          "sourceUrl": "https://github.com/",
+          "weeks": [
+            {
+              "week": "2026-10-19",
+              "hours": 0
+            },
+            {
+              "week": "2026-10-26",
+              "hours": 0
+            },
+            {
+              "week": "2026-11-02",
+              "hours": 0
+            },
+            {
+              "week": "2026-11-09",
+              "hours": 0
+            },
+            {
+              "week": "2026-11-16",
+              "hours": 0
+            },
+            {
+              "week": "2026-11-23",
+              "hours": 0
+            },
+            {
+              "week": "2026-11-30",
+              "hours": 0
+            },
+            {
+              "week": "2026-12-07",
+              "hours": 1
+            }
+          ]
+        },
+        "updatedAt": "2026-12-07T15:15:00.000Z",
+        "error": null
+      },
+      "hosted": {
+        "value": {
+          "projects": [
+            {
+              "name": "lantern-api",
+              "platform": "Worker",
+              "kind": "API",
+              "url": "",
+              "deployedAt": "2026-12-02T00:00:00Z",
+              "errors": null,
+              "up": null,
+              "host": "cloudflare"
+            },
+            {
+              "name": "app.example-legacy.test",
+              "platform": "Other host",
+              "kind": "UI",
+              "url": "https://app.example-legacy.test",
+              "deployedAt": null,
+              "errors": null,
+              "up": false,
+              "host": "other"
+            },
+            {
+              "name": "harbor-docs",
+              "platform": "Pages",
+              "kind": "UI",
+              "url": "https://docs.example-harbor.test",
+              "deployedAt": "2026-12-03T00:00:00Z",
+              "errors": null,
+              "up": null,
+              "host": "cloudflare"
+            },
+            {
+              "name": "lantern-site",
+              "platform": "Worker",
+              "kind": "UI",
+              "url": "https://www.example-lantern.test",
+              "deployedAt": "2026-12-06T21:40:00Z",
+              "errors": 4,
+              "up": true,
+              "host": "cloudflare"
+            }
+          ],
+          "sourceUrl": "https://dash.cloudflare.com/"
+        },
+        "updatedAt": "2026-12-07T15:00:00.000Z",
+        "error": null
+      },
+      "drive": {
+        "value": {
+          "files": [
+            {
+              "name": "Proposal draft",
+              "url": "https://docs.google.com/document/d/x",
+              "editedAt": "2026-12-06T12:00:00Z"
+            }
+          ],
+          "sourceUrl": "https://drive.google.com/drive/recent"
+        },
+        "updatedAt": "2026-12-07T15:00:00.000Z",
+        "error": null
+      },
+      "notionPages": {
+        "value": {
+          "pages": [
+            {
+              "title": "Kickoff notes",
+              "url": "https://www.notion.so/pg1",
+              "editedAt": "2026-12-07T14:00:00Z"
+            }
+          ],
+          "sourceUrl": "https://www.notion.so/"
+        },
+        "updatedAt": "2026-12-07T15:05:00.000Z",
+        "error": null
+      },
+      "recaps": {
+        "value": {
+          "recaps": [
+            {
+              "project": "Harbor",
+              "summary": "newsletter shipped",
+              "sentAt": "2025-12-05T14:00:00.000Z",
+              "daysSince": 367
+            }
+          ],
+          "scanned": 2,
+          "sourceUrl": "https://mail.google.com/mail/u/0/#sent"
+        },
+        "updatedAt": "2026-12-07T15:00:00.000Z",
+        "error": null
+      },
+      "timeLog": {
+        "value": null,
+        "updatedAt": "2026-12-07T15:00:00.000Z",
+        "error": null
+      },
+      "projectDelivery": {
+        "value": {
+          "repos": {},
+          "errors": {
+            "GemsForge/aura-logbook-api": "GitHub could not refresh this repository.",
+            "GemsForge/ui": "GitHub could not refresh this repository."
+          },
+          "merges": [
+            {
+              "at": "2026-12-05T15:02:11Z",
+              "title": "Add date picker",
+              "url": "https://github.com/example-org/lantern/pull/42",
+              "repo": "example-org/lantern"
+            }
+          ],
+          "partialMerges": []
+        },
+        "updatedAt": "2026-12-07T15:15:00.000Z",
+        "error": "Some GitHub project details could not refresh."
+      },
+      "limits": {
+        "value": {
+          "tokens": [
+            {
+              "service": "Cloudflare",
+              "setting": "CLOUDFLARE_TOKEN",
+              "status": "unknown",
+              "expiresOn": null,
+              "note": "Token check couldn’t run this time."
+            },
+            {
+              "service": "GitHub",
+              "setting": "GITHUB_TOKEN",
+              "status": "unknown",
+              "expiresOn": null,
+              "note": "Token check couldn’t run this time."
+            }
+          ],
+          "githubRate": null
+        },
+        "updatedAt": "2026-12-07T15:20:00.000Z",
+        "error": null
+      },
+      "ownerWaits": {
+        "value": null,
+        "updatedAt": null,
+        "error": "unexpected request https://api.github.com/search/issues?q=is%3Apr+is%3Aopen+archived%3Afalse+draft%3Afalse+user%3Aexample-org+base%3Amain+release+in%3Atitle&per_page=30"
+      },
+      "releaseGap": {
+        "value": {
+          "repos": [],
+          "skipped": [
+            {
+              "repo": "example-org/lantern",
+              "reason": "Not readable by the dashboard token",
+              "readAt": "2026-12-07T15:20:00.000Z"
+            },
+            {
+              "repo": "other-org/harbor",
+              "reason": "Not readable by the dashboard token",
+              "readAt": "2026-12-07T15:20:00.000Z"
+            },
+            {
+              "repo": "GemsForge/aura-logbook-api",
+              "reason": "Not readable by the dashboard token",
+              "readAt": "2026-12-07T15:20:00.000Z"
+            },
+            {
+              "repo": "GemsForge/ui",
+              "reason": "Not readable by the dashboard token",
+              "readAt": "2026-12-07T15:20:00.000Z"
+            }
+          ]
+        },
+        "updatedAt": "2026-12-07T15:20:00.000Z",
+        "error": null
+      },
+      "freshness": {
+        "value": {
+          "staleDays": 3,
+          "githubReadAt": "2026-12-07T15:10:00.000Z"
+        },
+        "updatedAt": "2026-12-07T15:20:00.000Z",
+        "error": null
+      },
+      "clientDates": {
+        "value": {
+          "configured": false,
+          "items": []
+        },
+        "updatedAt": "2026-12-07T15:20:00.000Z",
+        "error": null
+      },
+      "docHealth": {
+        "value": null,
+        "updatedAt": null,
+        "error": "unexpected request https://api.notion.com/v1/data_sources/434aeada-ba77-81ce-9b93-000bbe0f82ef/query"
+      },
+      "sharedRules": {
+        "value": {
+          "reference": null,
+          "referenceAt": null,
+          "referenceError": "Platform staging rules could not be read.",
+          "owners": {
+            "GemsForge": {
+              "page": 1,
+              "complete": false,
+              "refreshedAt": null,
+              "error": "Repository listing could not be read. Coverage may be incomplete.",
+              "names": []
+            },
+            "GemsForge-LLC": {
+              "page": 1,
+              "complete": false,
+              "refreshedAt": null,
+              "error": "Repository listing could not be read. Coverage may be incomplete.",
+              "names": []
+            }
+          },
+          "repos": []
+        },
+        "updatedAt": "2026-12-07T15:20:00.000Z",
+        "error": null
+      }
+    }
+  },
+  "state": {
+    "google": {
+      "configReadAt": "2026-12-07T15:00:00.000Z",
+      "error": null
+    },
+    "crons": {
+      "acct-a": {
+        "lantern-site": {
+          "crons": [
+            "*/5 * * * *",
+            "0 8 * * *"
+          ],
+          "modifiedOn": "2026-12-01T00:00:00Z",
+          "readAt": "2026-12-07T15:00:00.000Z"
+        },
+        "lantern-api": {
+          "crons": [
+            "0 * * * *"
+          ],
+          "modifiedOn": "2026-12-02T00:00:00Z",
+          "readAt": "2026-12-07T15:00:00.000Z"
+        }
+      }
+    },
+    "notion": {
+      "projects": [
+        {
+          "id": "aaaaaaaa-0000-0000-0000-000000000001",
+          "name": "Lantern Booking App",
+          "status": "In progress",
+          "url": "https://www.notion.so/p1",
+          "editedAt": "2026-12-01T00:00:00Z"
+        },
+        {
+          "id": "aaaaaaaa-0000-0000-0000-000000000002",
+          "name": "Harbor Newsletter",
+          "status": "In progress",
+          "url": "https://www.notion.so/p2",
+          "editedAt": "2026-12-01T00:00:00Z"
+        },
+        {
+          "id": "aaaaaaaa-0000-0000-0000-000000000003",
+          "name": "Old idea",
+          "status": "Paused",
+          "url": "https://www.notion.so/p3",
+          "editedAt": "2026-12-01T00:00:00Z"
+        }
+      ],
+      "completed": [
+        {
+          "id": "t5",
+          "title": "Update pricing page",
+          "at": "2026-12-06T19:00:00Z",
+          "url": "https://www.notion.so/t5"
+        }
+      ],
+      "goals": [
+        {
+          "id": "g1",
+          "name": "Launch the Studio",
+          "status": "In progress",
+          "scope": "Studio",
+          "url": "https://www.notion.so/g1",
+          "editedAt": "2026-12-05T12:00:00Z",
+          "milestone": "https://github.com/example-org/lantern/milestone/2",
+          "progress": null,
+          "nextStep": "",
+          "checklist": null
+        },
+        {
+          "id": "g2",
+          "name": "Register the trademark",
+          "status": "In progress",
+          "scope": "Studio",
+          "url": "https://www.notion.so/g2",
+          "editedAt": "2026-11-01T12:00:00Z",
+          "milestone": "",
+          "progress": 0.5,
+          "nextStep": "",
+          "checklist": {
+            "done": 1,
+            "total": 2
+          }
+        },
+        {
+          "id": "g3",
+          "name": "Write a book",
+          "status": "Next",
+          "scope": "Studio",
+          "url": "https://www.notion.so/g3",
+          "editedAt": "2026-12-05T12:00:00Z",
+          "milestone": "",
+          "progress": null,
+          "nextStep": "",
+          "checklist": null
+        },
+        {
+          "id": "g4",
+          "name": "Old plan",
+          "status": "Blocked",
+          "scope": "Studio",
+          "url": "https://www.notion.so/g4",
+          "editedAt": "2026-12-05T12:00:00Z",
+          "milestone": "",
+          "progress": null,
+          "nextStep": "",
+          "checklist": null
+        }
+      ],
+      "goalsNote": null
+    },
+    "github": {
+      "counts": {
+        "example-org/lantern": {
+          "Todo": 1,
+          "Done": 2
+        }
+      },
+      "unreadable": {
+        "other-org/harbor": "Repository other-org/harbor is not readable."
+      },
+      "merges": [
+        {
+          "at": "2026-12-05T15:02:11Z",
+          "title": "Add date picker",
+          "url": "https://github.com/example-org/lantern/pull/42",
+          "repo": "example-org/lantern"
+        }
+      ],
+      "partialRepos": [
+        "other-org/harbor"
+      ],
+      "open": {
+        "example-org/lantern": 3
+      },
+      "projectIds": {
+        "example-org/lantern": {
+          "id": "PVT_lantern",
+          "at": "2026-12-07T15:10:00.000Z"
+        }
+      },
+      "cursor": 0,
+      "staleRepos": [],
+      "error": null,
+      "readAt": "2026-12-07T15:10:00.000Z"
+    },
+    "milestones": {
+      "https://github.com/example-org/lantern/milestone/2": {
+        "closed": 1,
+        "total": 2,
+        "next": "#8 Write the pricing page",
+        "nextUrl": "https://github.com/example-org/lantern/issues/8",
+        "readAt": "2026-12-07T15:15:00.000Z",
+        "open": [
+          {
+            "title": "Write the pricing page",
+            "ref": "example-org/lantern#8",
+            "url": "https://github.com/example-org/lantern/issues/8",
+            "due": ""
+          }
+        ]
+      }
+    },
+    "projectDelivery": {
+      "repos": {},
+      "errors": {
+        "GemsForge/aura-logbook-api": "GitHub could not refresh this repository.",
+        "GemsForge/ui": "GitHub could not refresh this repository."
+      }
+    }
+  }
+}
