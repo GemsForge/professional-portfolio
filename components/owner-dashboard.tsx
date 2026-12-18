@@ -47,6 +47,8 @@ import { WAIT_KINDS, clientDateRows, clientDatesTodayItem, docHealthTodayItem, d
 import { requestJson } from "@/lib/homepage-content";
 import { forProject, readActivity, readCalendar, readDocuments, readGoals, readHosted, readHours, readOwnerWaits, readProjectDelivery, readProjects, readRecaps, readRecentDrive, readRecentPages, readSection, readSites, readTasks } from "@/lib/dashboard-sources/snapshot";
 import { ReleaseButton } from "@/components/owner-dashboard-release";
+import { AiFootersBody, useAiFooters } from "@/components/owner-dashboard-footers";
+import { footerView } from "@/lib/owner-dashboard-footers-view";
 import { IntegrationRegisterPanel } from "@/components/integration-register";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
@@ -102,6 +104,7 @@ const PANEL_ICON: Record<string, string> = {
   "release-gap": '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7M8.5 6h3a4 4 0 0 1 4 4"/>',
   docs: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 14 2 2 4-4"/>',
   waits: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 11-5.7"/><circle cx="18" cy="17" r="4"/><path d="M18 15v2l1.5 1"/>',
+  footers: '<path d="M4 20h16"/><path d="m14 4 6 6-8 8H6v-6z"/><path d="m11 7 6 6"/>',
   pulls: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4"/>',
 };
 
@@ -299,14 +302,16 @@ function Hint({ text, className, children }: { text: string; className?: string;
  * (`${id}-title`), so landmark lists don't repeat the link's description.
  * `wide` spans both grid columns; `tall` keeps one column and spans two rows (#300).
  */
-function Panel({ id, title, summary, summaryTone, summaryHint, part, name, source, wide, tall, stale, children }: {
+function Panel({ id, title, summary, summaryTone, summaryHint, part, name, source, wide, tall, stale, liveNote, children }: {
   id: string; title: string; summary: string; summaryTone?: "warn" | "bad"; summaryHint?: string; part: Section; name: string;
   source?: { href: string | null; label: string; sameTab?: boolean }; wide?: boolean; tall?: boolean;
   /** Stale data warning (#360), such as "Stale: last update Dec 9 (4 days ago)"; shown when the source is old but didn't fail. */
   stale?: string;
+  /** For a panel read live instead of from the snapshot (PORT-312): its own note, since "last saved data" doesn't apply. */
+  liveNote?: { text: string; stale: boolean; title?: string };
   children: ReactNode;
 }) {
-  const note = sectionNote(part, name);
+  const note = liveNote ?? sectionNote(part, name);
   // "Not set up" means no data yet, so it wears the key's Not connected tone (#370), not a warning.
   const tone = /^Not set up/.test(summary) ? "quiet" : summaryTone;
   return (
@@ -555,6 +560,8 @@ export function OwnerDashboard() {
   const actionsSlot = useStudioActionsSlot();
   // Full screen mode (#385): hides the Studio menu so the dashboard fills the screen.
   const [fullScreen, toggleFullScreen] = useDashboardFullScreen();
+  // AI footers tile (PORT-312): read live from the cleanup workflow, not from the snapshot.
+  const footers = useAiFooters();
 
   /** Shows a loaded view. The first failure shows the error page; later ones keep the data and add a note. */
   const show = useCallback(({ data, error }: Awaited<ReturnType<typeof fetchView>>) => {
@@ -1017,6 +1024,20 @@ export function OwnerDashboard() {
               </>
             ) : <p className="dash-empty">{docsPart.error ? "The Doc Catalog couldn’t be read. Limits and access names the fix." : "Appears after the next workspace refresh."}</p>}
           </Panel>
+          {/* AI footers (PORT-312): footers the nightly cleanup left, the last run and "Clean up now". */}
+          {(() => {
+            const view = footerView(footers.read, now ?? new Date(), footers.starting);
+            const ready = footers.read.phase === "ready";
+            return (
+              <Panel id="dash-footers" title="AI footers" summary={view.summary} summaryTone={view.tone}
+                summaryHint="AI attribution footers still on GitHub issues, PRs and comments after the latest cleanup run in GemsForge/.github."
+                part={{ value: ready ? {} : null, updatedAt: footers.read.phase === "ready" ? footers.read.status.last?.finishedAt ?? null : null, error: footers.read.phase === "error" ? footers.read.error : null }}
+                name="AI footer cleanup" liveNote={view.note} stale={view.stale}
+                source={{ href: "https://github.com/GemsForge/.github/actions/workflows/strip-ai-attribution.yml", label: "open the cleanup workflow on GitHub" }}>
+                <AiFootersBody state={footers} />
+              </Panel>
+            );
+          })()}
           {/* Release gap (#357): per repository, the commits and story PRs merged to staging that production doesn't have yet. */}
           <Panel id="dash-release-gap" title="Release gap" wide summary={summaryFor(gapPart, gap.waiting ? `${gap.waiting} ${gap.waiting === 1 ? "repo" : "repos"} waiting` : "All released")} summaryTone={gapPart.error || gap.waiting ? "warn" : undefined}
             summaryHint="Commits and story PRs on staging that the production branch (main or master) doesn't have yet, per mapped repository."

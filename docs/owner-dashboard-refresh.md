@@ -379,3 +379,12 @@ Setup (owner, one time):
 **Time Log behind (#300).** The same panel shows whether the business log, the "GemsForge Time Log" Sheet (the Settings tab's Time Log Sheet ID), is behind. The Worker checks it from the cloud, so it shows without the Mac reporter. On each Cloudflare tick it reads the Blocks, Manual log and Weekly tabs in one Sheets request. It takes the newest Date in Blocks and in Manual log, and the "Updated …" note on Weekly. On each GitHub tick it reads the newest commit of each mapped repository (one request each). The row is amber when the newest logged day is older than the newest commit day or more than 2 days old, and red after 7 days. It shows the last logged date, the last commit day and the Weekly note, and links the Sheet. This replaced the Excel workbook check.
 
 **Value tooltips (#300).** Each KPI value, each panel's count chip and each status tag (calendar kind and status, Time Log, repository and sync-client tags) explains how it is worked out on hover, with a help cursor. The same text follows the value as visually hidden text, so screen readers read it too. A value that isn't there ("—", "Not set up", "Unavailable") has no tooltip.
+
+## AI footers tile (PORT-312)
+
+- **What it shows:** the newest finished run of `strip-ai-attribution.yml` in GemsForge/.github (GemsForge/.github#23). The count comes from that run's `ai-footer-cleanup` artifact: on a dry run every footer found is still waiting; on a cleanup run, found minus changed. It also shows the run time and links to the run.
+- **How it reads:** live, on page load, through owner-only `GET /api/owner-dashboard/footers`. It isn't saved in the snapshot, so the tile never shows an older count than GitHub has. A failed read shows "Unavailable" and the reason, never a zero.
+- **Clean up now:** owner-only, same-origin `POST /api/owner-dashboard/footers` dispatches the workflow on `main` with `dry_run=false` and `days=2`, like the nightly run. While a run is in progress the button is disabled and the route answers 409.
+- **Secret (owner step):** add the Worker secret `PROJECTS_TOKEN` (the same classic token the workflow uses; owner decision, 12 Dec 2026, on #312) in staging and production. Without it the tile reads runs with the dashboard's `GITHUB_TOKEN`, says "Not set up" on the button and starts nothing.
+
+**Example:** the nightly run found 89 footers and changed 87, so the tile reads "2 waiting", "Last run Dec 17, 2:25 PM" and links to that run.
