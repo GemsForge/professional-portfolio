@@ -127,3 +127,16 @@ test('#468 forProject picks nothing for a project that maps nothing, and ignores
   const estimated = { ...shared, sections: { ...shared.sections, devtime: { value: { source: 'GitHub commits', rows: [{ name: 'Lantern', week: 3 }] }, updatedAt: null, error: null } } };
   assert.equal(forProject(estimated, { timeLogLabel: 'Lantern' }).time, null);
 });
+
+test('#482 with every Notion task source off, Tasks loads empty instead of failing, and Stale data leaves it out', async () => {
+  let calls = 0;
+  const ctx = sourceContext({ NOTION_TOKEN: 'n-test' }, { fetcher: async () => { calls += 1; return Response.json({}); }, now: NOW });
+  const tasks = await notion.getTasks(ctx, config);
+  assert.deepEqual([tasks.value.dueCount, tasks.value.overdueCount, tasks.value.sources], [0, 0, []]);
+  assert.equal(calls, 0, 'no Notion request without a source');
+  const { sourceAges } = await import('../lib/owner-dashboard-workspace.ts');
+  const section = (value) => ({ value, updatedAt: NOW.toISOString(), error: null });
+  const ages = (value) => sourceAges({ refreshedAt: NOW.toISOString(), sections: { tasks: section(value) } }, NOW).sources.map((row) => row.id);
+  assert.deepEqual(ages(tasks.value), [], 'no task sources: not listed');
+  assert.deepEqual(ages({ sources: ['Workshop Planning'], newestAt: '2024-11-28T16:14:00Z' }), ['tasks'], 'with a source it is still aged');
+});
