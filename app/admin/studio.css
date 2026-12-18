@@ -1217,3 +1217,54 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .studio-today-tiles > li{min-width:0}
 .studio-today-note{margin:0;color:var(--muted)}
 .studio-today-more{margin:0}
+
+/* Compact dashboard (#489, owner 18 Dec 2026: the dashboard "looks ridiculously large"). The last dashboard layer:
+   it maps the library's display sizes to the smaller GemsForge type tokens inside the dashboard only, so StatTile,
+   StatusCard, SectionHeading and StatusKey render at scanning size, and tightens padding and gaps with the space
+   tokens. Nothing is hidden; controls keep their 24px minimum. Scoped to .studio-main .dash, so other pages keep their sizes. */
+.studio-main .dash{--fs-h1:var(--fs-page);--fs-h2:var(--fs-card-title);--fs-card-title:var(--fs-small);--fs-small:var(--fs-caption);--fs-lead:var(--fs-small)}
+.studio-main .dash .dash-band{gap:var(--space-3);padding:var(--space-4) var(--space-4) var(--space-4)}
+.studio-main .dash .dash-band h1{font-size:var(--fs-page)}
+.studio-main .dash .dash-band-brand{gap:var(--space-3)}
+.studio-main .dash .dash-band-brand img{width:48px}
+.studio-main .dash .dash-band-answer{margin-top:var(--space-1)}
+.studio-main .dash .dash-band-stamp{margin-top:var(--space-2);padding:2px var(--space-2);font-size:var(--fs-meta)}
+.studio-main .dash .dash-kpis{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:var(--space-2)}
+.studio-main .dash .dash-kpi .gf-stat--plain{padding:var(--space-2) var(--space-3)}
+.studio-main .dash .dash-band-keytitle{margin:0;font-size:var(--fs-section)}
+.studio-main .dash .gf-status-key{grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:var(--space-2);margin:0}
+.studio-main .dash .gf-status-key__item{padding:var(--space-1) var(--space-2);gap:0}
+.studio-main .dash .gf-status-key__line{margin-top:var(--space-1)}
+.studio-main .dash .dash-key-quiet{margin-top:var(--space-1)}
+.studio-main .dash-sec{padding:var(--space-4) 0 var(--space-1)}
+.studio-main .dash .gf-section-heading__badge{width:32px;height:32px;border-radius:10px;font-size:var(--fs-section)}
+.studio-main .dash .gf-section-heading__title{font-size:var(--fs-card-title)}
+.studio-main .dash .gf-section-heading__sub{margin-top:var(--space-1);font-size:var(--fs-caption)}
+.studio-main .dash :is(.dash-sec-grid,.dash-steps,.dash-sources,.dash-lanes){gap:var(--space-2)}
+.studio-main .dash .dash-sec-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
+.studio-main .dash .dash-sec-grid-3{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.studio-main .dash .dash-steps{grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
+.studio-main .dash .dash-sources{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+.studio-main .dash .gf-status-card{gap:var(--space-1);padding:var(--space-2) var(--space-3)}
+.studio-main .dash .dash-step-num{width:24px;height:24px;font-size:var(--fs-meta)}
+.studio-main .dash .dash-panel{gap:var(--space-1);padding:var(--space-2) var(--space-3)}
+.studio-main .dash .dash-panel h2{font-size:var(--fs-section)}
+.studio-main .dash .dash-panel-icon{width:28px;height:28px;border-radius:8px}
+.studio-main .dash .dash-panel-icon svg{width:16px;height:16px}
+.studio-main .dash .dash-lane{gap:var(--space-2);padding:var(--space-2) var(--space-3)}
+.studio-main .dash .dash-lane-name h3{font-size:var(--fs-section)}
+.studio-main .dash .dash-lane-step{padding:var(--space-1) var(--space-2);font-size:var(--fs-caption)}
+.studio-main .dash .dash-steps-also{margin:var(--space-2) 0 var(--space-1)}
+.studio-main .dash .dash-other{padding:var(--space-1) var(--space-2)}
+/* #489: two-panel sections flow as balanced columns, so one tall panel (Limits and access) no longer leaves a gap beside it.
+   DOM order, and so keyboard order, is unchanged; a wide panel spans both columns. */
+.studio-main .dash .dash-sec-grid-2{display:block;columns:2 340px;column-gap:var(--space-2)}
+.studio-main .dash .dash-sec-grid-2>*{break-inside:avoid;margin-bottom:var(--space-2)}
+.studio-main .dash .dash-sec-grid-2>.dash-wide{column-span:all}
+.studio-main .dash .dash-sec-grid-3{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
+/* #489: on phones the source cards and key numbers sit two to a row. */
+@media (max-width:700px){
+  .studio-main .dash .dash-sources{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .studio-main .dash .dash-sources .gf-status-card{padding:var(--space-2)}
+  .studio-main .dash .dash-sec{padding-top:var(--space-3)}
+}
