@@ -472,7 +472,10 @@ export function sourceAges(snapshot: DashboardSnapshot | null, now: Date): { thr
     { id: "calendar", label: "Google Calendar", section: "calendar", at: newestOf("calendar") },
     { id: "github", label: "GitHub", section: "activity", at: str(field(freshness, "githubReadAt")) },
   ];
-  const sources = checks.flatMap((check) => {
+  // #482: Notion tasks with no enabled source has no data to age, so it is left out rather than listed as unmeasured.
+  const taskSourceNames = field(section(snapshot, "tasks").value, "sources");
+  const noTaskSources = Array.isArray(taskSourceNames) && taskSourceNames.length === 0;
+  const sources = checks.filter((check) => !(check.id === "tasks" && noTaskSources)).flatMap((check) => {
     const days = check.at ? daysSince(check.at, now) : null;
     if (days !== null) return [{ ...check, days, stale: days >= threshold, measured: true }];
     // Loaded but no newest-data time: say so rather than call it fresh.
