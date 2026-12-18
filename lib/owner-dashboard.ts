@@ -447,7 +447,8 @@ export function kpiCards(snapshot: DashboardSnapshot | null, now: Date = new Dat
   const known = (errors ?? 0) + (down ?? 0);
   const partial = errors === null || down === null;
   const siteProblems = errors === null && down === null ? null : partial && known === 0 ? null : known;
-  const siteDetail = !partial ? "Worker errors in 24 h plus sites down" : errors === null ? "Sites down · Worker errors unavailable" : "Worker errors in 24 h · sites down unavailable";
+  const unread = num(field(cloud.value, "errorSitesUnread")) ?? 0;
+  const siteDetail = !partial ? `Worker errors in 24 h plus sites down${unread ? ` · ${unread} ${unread === 1 ? "Worker" : "Workers"} not read` : ""}` : errors === null ? "Sites down · Worker errors unavailable" : "Worker errors in 24 h · sites down unavailable";
   const due = tasksDue(tasks, now, section(snapshot, "goals"));
   const stories = due.items.filter((item) => item.status === "Open" && /#\d+$/.test(item.source)).length;
   const notionDue = num(field(tasks.value, "dueCount"));
@@ -686,10 +687,10 @@ const SOURCE_CARDS: { id: SectionName; label: string; tool: string }[] = [
 
 /**
  * Status of every source (#375), in the status key's words: Broken for an overdue task or a
- * site that is down, Needs you for a source that failed its last refresh, Not connected for one
- * never set up, and Fine otherwise.
+ * site that is down, Needs you for a source that failed its last refresh or whose data is stale
+ * (pass `stale`, the `sourceAges` rows, #213), Not connected for one never set up, and Fine otherwise.
  */
-export function sourceStatuses(snapshot: DashboardSnapshot | null, now: Date): SourceStatus[] {
+export function sourceStatuses(snapshot: DashboardSnapshot | null, now: Date, stale: { section: SectionName; stale: boolean; at: string; days: number }[] = []): SourceStatus[] {
   return SOURCE_CARDS.map(({ id, label, tool }) => {
     const part = section(snapshot, id);
     const base = { id, label, tool, updatedAt: part.updatedAt };
@@ -702,6 +703,9 @@ export function sourceStatuses(snapshot: DashboardSnapshot | null, now: Date): S
     if (overdue > 0) return { ...base, tone: "bad" as Tone, word: "Broken", note: `${overdue} overdue ${overdue === 1 ? "task" : "tasks"}.` };
     const down = id === "cloudflare" ? num(field(part.value, "downCount")) ?? 0 : 0;
     if (down > 0) return { ...base, tone: "bad" as Tone, word: "Broken", note: `${down} ${down === 1 ? "site is" : "sites are"} down.` };
+    // #213: a source the Stale data panel calls stale is not "current", even when its read succeeded.
+    const old = stale.find((age) => age.section === id && age.stale);
+    if (old) return { ...base, tone: "warn" as Tone, word: "Needs you", note: `Loaded, but the newest data is ${old.days} ${old.days === 1 ? "day" : "days"} old (${dateText(old.at)}).` };
     return { ...base, tone: "ok" as Tone, word: "Fine", note: "Loaded and current." };
   });
 }

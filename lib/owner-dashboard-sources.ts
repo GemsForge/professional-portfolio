@@ -541,7 +541,9 @@ export async function loadCloudflare(fetcher: Fetcher, budget: Budget, env: Sour
   if (workerSites.length && failed.length === workerSites.length) throw new Error(`No Cloudflare account could be read: ${failed[0].monitoring}`);
   return {
     hostedCount: results.length,
-    errorCount: failed.length ? null : workerSites.reduce((total, site) => total + (site.errors ?? 0), 0),
+    // #213: the measured Workers' errors, so the KPI agrees with Next up; unread Workers are counted apart, not as zero.
+    errorCount: workerSites.length && failed.length === workerSites.length ? null : workerSites.reduce((total, site) => total + (site.errors ?? 0), 0),
+    errorSitesUnread: failed.length,
     downCount: results.filter((site) => !site.up).length,
     sites: results,
     sourceUrl: config.sourceLinks.cloudflare,
