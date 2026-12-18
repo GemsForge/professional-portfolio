@@ -29,6 +29,11 @@ test("a mismatch fails with both numbers", () => {
   assert.match(failures[0], /shows 3, source shows 4/);
 });
 
+test("expected counts that aren't an object fail instead of crashing", () => {
+  assert.match(checkSnapshot(snapshot(), null).failures[0], /must be a JSON object/);
+  assert.match(checkSnapshot(snapshot(), [3]).failures[0], /must be a JSON object/);
+});
+
 test("unknown check names are reported", () => {
   assert.match(checkSnapshot(snapshot(), { nope: 1 }).failures[0], /Unknown check "nope"/);
 });

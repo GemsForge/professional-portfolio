@@ -49,6 +49,7 @@ export function checkSnapshot(snapshot, expected = {}, options = {}) {
   const failures = [];
   const sections = field(snapshot, "sections");
   if (!sections || typeof sections !== "object") return { rows: [], failures: ["The snapshot has no sections."] };
+  if (!expected || typeof expected !== "object" || Array.isArray(expected)) return { rows: [], failures: ["The expected counts must be a JSON object."] };
   for (const name of Object.keys(expected)) if (!CHECKS[name]) failures.push(`Unknown check "${name}". Known: ${Object.keys(CHECKS).join(", ")}.`);
 
   const rows = Object.entries(CHECKS).map(([check, spec]) => {
