@@ -457,7 +457,8 @@ test('#343 Hosted: an unreadable Cloudflare account is named by its site or labe
 
 test('#343 Hosted: a missing account turns the summary chip amber', async () => {
   const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
-  assert.match(component, /summaryTone=\{hosted\.error \|\| list\(field\(hosted\.value, "accountErrors"\)\)\.length \|\| /);
+  // #468: the account errors are read through the typed Hosted getter.
+  assert.match(component, /summaryTone=\{hosted\.error \|\| hostedData\.accountErrors\.length \|\| /);
 });
 
 test('source cards use the status key words (#375)', () => {
@@ -482,4 +483,15 @@ test('the dashboard uses the GemsForge UI dashboard parts (#430)', async () => {
   assert.match(component, /const KIT_STATUS: Record<Tone, DashStatus \| null> = \{ ok: "ok", warn: "watch", bad: "broken", quiet: null \}/);
   assert.doesNotMatch(component, /className="dash-sec-head"|className=\{`dash-step dash-step-|dash-kpi-value|dash-key-item/, 'local copies are gone');
   assert.match(next, /<SectionHeading id="studio-attention-heading"/);
+});
+
+test('Site errors names unread Workers and a stale source is not "Fine" (#213)', () => {
+  const at = '2026-03-09T08:00:00Z';
+  const card = kpiCards({ sections: { cloudflare: { value: { errorCount: 8, downCount: 0, errorSitesUnread: 1 }, updatedAt: at, error: null } }, refreshedAt: at }, new Date('2026-03-09T12:00:00Z')).find((c) => c.id === 'site-errors');
+  assert.equal(card.value, 8, 'measured Worker errors show even when one Worker was not read');
+  assert.match(card.detail, /1 Worker not read/);
+  const stale = [{ section: 'tasks', stale: true, at: '2024-11-28T16:14:00Z', days: 749 }];
+  const tasks = sourceStatuses({ sections: { tasks: { value: { dueCount: 0, overdueCount: 0 }, updatedAt: at, error: null } }, refreshedAt: at }, new Date('2026-03-09T12:00:00Z'), stale).find((s) => s.id === 'tasks');
+  assert.deepEqual([tasks.tone, tasks.word], ['warn', 'Needs you']);
+  assert.match(tasks.note, /749 days old/);
 });

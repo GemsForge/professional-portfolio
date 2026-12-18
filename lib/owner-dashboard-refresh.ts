@@ -38,24 +38,23 @@
  * retries.
  */
 import { SECTION_NAMES, dayKey, validateSnapshot, type DashboardSnapshot, type Section, type SectionName } from "./owner-dashboard.ts";
-import { readProjectDelivery } from "./owner-dashboard-project-delivery.ts";
-import { loadSharedRules } from "./owner-dashboard-shared-rules.ts";
 import { isRulesInventory } from "./shared-rules.ts";
 import type { ProjectDelivery } from "./owner-dashboard-projects.ts";
 import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY, workerRefreshOn } from "./owner-dashboard-keys.ts";
 
 export { CONFIG_KEY, STATE_KEY, workerRefreshOn };
-import { GOOGLE_NOT_SET, googleAccessToken, googleConfigured, loadCalendar, loadDocuments, loadMail, loadSheetConfig, type GoogleEnv } from "./owner-dashboard-google.ts";
+import type { GoogleEnv } from "./owner-dashboard-google.ts";
 import {
-  Budget, BudgetExceeded, loadCloudflare, loadCronUsage, loadGitHub, loadNotionProjects, loadTasks, newest, validateConfig,
+  BudgetExceeded, newest, validateConfig,
   type CompletedTask, type CronCache, type WorkerScriptRef, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
 } from "./owner-dashboard-sources.ts";
-import { composeClientDates, loadDocHealth, loadLimits, loadOwnerWaits, loadReleaseGap } from "./owner-dashboard-workspace.ts";
+import { composeClientDates } from "./owner-dashboard-workspace.ts";
 import { PROJECT_DASHBOARDS } from "./owner-dashboard-projects.ts";
+import { composeGoals, parseMilestone, type GoalRow, type MilestoneProgress } from "./owner-dashboard-status.ts";
+// Every outside read and write goes through the data sources (#468).
 import {
-  composeGoals, loadCommitDevTime, loadGoalRows, loadHosted, loadMilestones, loadNotionPages, loadRecaps, loadRecentDrive, loadLastCommitDay, loadTimeLog, loadTimeLogStatus, parseMilestone, writeBackGoals,
-  type GoalRow, type MilestoneProgress,
-} from "./owner-dashboard-status.ts";
+  access as accessSource, cloudflare as cloudflareSource, github as githubSource, google as googleSource, notion as notionSource, sourceContext,
+} from "./dashboard-sources/index.ts";
 
 /** The one production cron. */
 export const REFRESH_CRON = "*/5 * * * *";
@@ -254,19 +253,20 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
   const bucket = env.BUCKET;
   const saved = validateConfig(await readJson<unknown>(bucket, CONFIG_KEY));
   const state = (await readJson<WorkerState>(bucket, STATE_KEY)) ?? {};
-  const budget = new Budget();
+  const ctx = sourceContext(env, { fetcher, now });
+  const budget = ctx.budget;
   let loaded = saved.ok ? saved.config : null;
   /** The run's Google access token, or why there is none (shown on the Google sections). */
   let google: { token: string } | { error: string } | null = null;
   // Without Google access there is no Sheet read, so an old Sheet error must not linger in Recent progress.
-  if (!googleConfigured(env)) delete state.google;
+  if (!googleSource.hasGoogle(ctx)) delete state.google;
   // Read the Sheet on the Cloudflare tick, or on any tick when nothing is saved yet (#212).
   else if (group === "cloudflare" || !loaded) {
     try {
       google = { error: "" };
-      const token = await googleAccessToken(fetcher, budget, env);
+      const token = await googleSource.getGoogleToken(ctx);
       google = { token };
-      loaded = await loadSheetConfig(fetcher, budget, env, token, loaded);
+      loaded = await googleSource.getSheetConfig(ctx, token, loaded);
       await bucket.put(CONFIG_KEY, JSON.stringify(loaded), { httpMetadata: { contentType: "application/json" } });
       state.google = { configReadAt: at, error: null };
     } catch (error) {
@@ -280,7 +280,7 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     result.requests = budget.used;
     if (state.google) await bucket.put(STATE_KEY, JSON.stringify(state), { httpMetadata: { contentType: "application/json" } });
     // On a fresh environment the usual cause is missing Google secrets; say so rather than only "not read".
-    return { ...result, skipped: googleConfigured(env) ? "No valid configuration has been read from the Sheet yet." : `No valid configuration has been read from the Sheet yet. ${GOOGLE_NOT_SET}` };
+    return { ...result, skipped: googleSource.hasGoogle(ctx) ? "No valid configuration has been read from the Sheet yet." : `No valid configuration has been read from the Sheet yet. ${googleSource.GOOGLE_NOT_SET}` };
   }
   const config = loaded;
   const updates: Partial<Record<SectionName, { value: unknown; error?: string } | { error: string }>> = {};
@@ -290,8 +290,8 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
   };
 
   if (group === "notion") {
-    const projects = await attempt(() => loadNotionProjects(fetcher, budget, env, config));
-    const tasks = await attempt(() => loadTasks(fetcher, budget, env, config, now));
+    const projects = await attempt(() => notionSource.getProjects(ctx, config));
+    const tasks = await attempt(() => notionSource.getTasks(ctx, config));
     state.notion = {
       projects: "value" in projects ? projects.value : state.notion?.projects ?? [],
       completed: "value" in tasks ? tasks.value.completed : state.notion?.completed ?? [],
@@ -301,17 +301,17 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     updates.tasks = "value" in tasks ? { value: tasks.value.value } : tasks;
     // Goals (#300): read every goal, join saved milestone progress, write Progress and Next step back when they changed.
     const goals = await attempt(async () => {
-      const rows = await loadGoalRows(fetcher, budget, env, config.status.goalsSource);
+      const rows = await notionSource.getGoals(ctx, config.status.goalsSource);
       const view = composeGoals(rows, state.milestones ?? {}, now, config.status.goalsBoard, null);
-      const note = await writeBackGoals(fetcher, budget, env, rows, view.goals);
+      const note = await notionSource.setGoalProgress(ctx, rows, view.goals);
       return { rows, note };
     });
     if ("value" in goals) { state.notion.goals = goals.value.rows; state.notion.goalsNote = goals.value.note; }
     updates.goals = "value" in goals ? { value: composeGoals(goals.value.rows, state.milestones ?? {}, now, config.status.goalsBoard, goals.value.note) } : goals;
-    updates.notionPages = await attempt(() => loadNotionPages(fetcher, budget, env));
+    updates.notionPages = await attempt(() => notionSource.getRecentPages(ctx));
   } else if (group === "github") {
     const prior = state.github;
-    const github = await attempt(() => loadGitHub(fetcher, budget, env, config, activityDates(now).dates[0], { projectIds: prior?.projectIds, cursor: prior?.cursor, now }));
+    const github = await attempt(() => githubSource.getProjectBoards(ctx, config, activityDates(now).dates[0], { projectIds: prior?.projectIds, cursor: prior?.cursor }));
     const empty = "value" in github && github.value.stopped && !github.value.countedRepos?.length && !github.value.readRepos?.length;
     // `readAt` (#360): when GitHub last answered, so the Stale data check can see a GitHub outage.
     // A tick where every repository was refused doesn't count as GitHub answering.
@@ -327,7 +327,7 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     let milestoneError: string | null = null;
     const urls = (state.notion?.goals ?? []).filter((goal) => goal.status === "In progress" && parseMilestone(goal.milestone)).map((goal) => goal.milestone);
     if (urls.length) {
-      const milestones = await attempt(() => loadMilestones(fetcher, budget, env, urls, now));
+      const milestones = await attempt(() => githubSource.getMilestones(ctx, urls));
       if ("value" in milestones) state.milestones = { ...(state.milestones ?? {}), ...milestones.value };
       else milestoneError = milestones.error;
     }
@@ -337,36 +337,36 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     // Time Log behind (#300): the newest commit day, compared with the business log on the Google tick.
     if (config.status.timeLogSheetId) {
       const repos = [...new Set(config.projects.map((row) => row.GitHubRepo).filter(Boolean))];
-      const newest = await attempt(() => loadLastCommitDay(fetcher, budget, env, repos));
+      const newest = await attempt(() => githubSource.getLastCommitDay(ctx, repos));
       if ("value" in newest && newest.value) state.lastCommitDay = newest.value;
     }
     // Dev time (#300) from commits, only when no Time Log Sheet is set (the Google tick reads that instead).
     if (!config.status.timeLogSheetId) {
-      updates.devtime = await attempt(() => loadCommitDevTime(fetcher, budget, env, [...new Set(config.projects.map((row) => row.GitHubRepo).filter(Boolean))], now));
+      updates.devtime = await attempt(() => githubSource.getCommitHours(ctx, [...new Set(config.projects.map((row) => row.GitHubRepo).filter(Boolean))]));
     }
     // Keep the established progress sources first; each new repo uses one budgeted read-only call.
-    state.projectDelivery = await readProjectDelivery(fetcher, budget, env, now, state.projectDelivery);
+    state.projectDelivery = await githubSource.getProjectDelivery(ctx, state.projectDelivery);
   } else if (group === "workspace") {
     // The inventory rotates through repositories across ticks and keeps its own dated snapshot.
     const previousRules = (await readJson<DashboardSnapshot>(bucket, SNAPSHOT_KEY))?.sections?.sharedRules?.value;
-    updates.sharedRules = await attempt(() => loadSharedRules(fetcher, budget, env, isRulesInventory(previousRules) ? previousRules : null, now));
+    updates.sharedRules = await attempt(() => githubSource.getSharedRules(ctx, isRulesInventory(previousRules) ? previousRules : null));
     // Limits and access (#359): two token checks. The owner of the first mapped repository picks the GitHub token.
     const githubOwner = config.projects.find((row) => row.GitHubRepo)?.GitHubRepo.split("/")[0] ?? "";
-    updates.limits = await attempt(() => loadLimits(fetcher, budget, env, githubOwner));
+    updates.limits = await attempt(() => accessSource.getLimits(ctx, githubOwner));
     // Waiting on you (#358): four GitHub searches per owner of a mapped repository.
     const owners = [...new Set(config.projects.map((row) => row.GitHubRepo.split("/")[0]).filter(Boolean))];
-    updates.ownerWaits = owners.length ? await attempt(() => loadOwnerWaits(fetcher, budget, env, owners)) : { error: "Not configured" };
+    updates.ownerWaits = owners.length ? await attempt(() => githubSource.getOwnerWaits(ctx, owners)) : { error: "Not configured" };
     // Release gap (#357): one GraphQL request per mapped repository (Projects tab and project tabs), last so it uses what is left.
     const gapRepos = [...new Set([...config.projects.map((row) => row.GitHubRepo), ...PROJECT_DASHBOARDS.flatMap((project) => project.githubRepos)].filter(Boolean))];
     // Stale data (#360): the threshold and when GitHub last answered, from saved state (no requests).
     updates.freshness = { value: { staleDays: config.status.staleDays, githubReadAt: state.github?.readAt ?? null } };
     // Doc health (#362): one or two Notion requests for the Doc Catalog, before the release gap takes what is left.
-    updates.docHealth = await attempt(() => loadDocHealth(fetcher, budget, env, config.status));
+    updates.docHealth = await attempt(() => notionSource.getDocHealth(ctx, config.status));
     // The previous result lets the gap read start with the repositories read longest ago (QA on #381).
     const priorGap = (await readJson<DashboardSnapshot>(bucket, SNAPSHOT_KEY))?.sections?.releaseGap?.value ?? null;
-    updates.releaseGap = gapRepos.length ? await attempt(() => loadReleaseGap(fetcher, budget, env, gapRepos, priorGap, now)) : { error: "Not configured" };
+    updates.releaseGap = gapRepos.length ? await attempt(() => githubSource.getReleaseGap(ctx, gapRepos, priorGap)) : { error: "Not configured" };
   } else {
-    updates.cloudflare = await attempt(() => loadCloudflare(fetcher, budget, env, config, now));
+    updates.cloudflare = await attempt(() => cloudflareSource.getSites(ctx, config));
     // Time Log switched off or never set (#304): clear its status so the Device sync line reads
     // "Not set up" instead of keeping the last Time Log reading, which would turn "behind" forever.
     if (!config.status.timeLogSheetId) updates.timeLog = { value: null };
@@ -374,7 +374,7 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     const checked = "value" in updates.cloudflare ? (updates.cloudflare.value as { sites: { hostname: string; worker: string; up: boolean; errors: number | null; deployedAt?: string | null }[] }).sites : [];
     // Accounts carry a label (their first mapped hostname) so a refused account can be named without its id (#343).
     const scripts = new Map<string, WorkerScriptRef[]>();
-    updates.hosted = await attempt(() => loadHosted(fetcher, budget, env, cronAccounts(config, env), checked, config.projects, scripts));
+    updates.hosted = await attempt(() => cloudflareSource.getHosted(ctx, cronAccounts(config, env), checked, config.projects, scripts));
     // Google sections ride on the Cloudflare tick (D20); a failed token exchange marks them all stale.
     if (google) {
       const access = google;
@@ -385,25 +385,25 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
           : "token" in access ? read(access.token) : Promise.reject(new Error(access.error))));
       // Mail first: it needs two requests and no Sheet rows, so calendar paging can't starve it
       // and a failed Sheet read does not stop it.
-      updates.mail = await withToken([null], (token) => loadMail(fetcher, budget, token));
-      updates.calendar = await withToken(config.calendars, (token) => loadCalendar(fetcher, budget, token, config, now));
-      updates.documents = await withToken(config.folders, (token) => loadDocuments(fetcher, budget, token, config));
+      updates.mail = await withToken([null], (token) => googleSource.getMail(ctx, token));
+      updates.calendar = await withToken(config.calendars, (token) => googleSource.getCalendar(ctx, token, config));
+      updates.documents = await withToken(config.folders, (token) => googleSource.getDocuments(ctx, token, config));
       // Status panels (#300): recent Drive files, sent recaps, and the Time Log Sheet when one is set.
-      updates.drive = await withToken(config.folders, (token) => loadRecentDrive(fetcher, budget, token, config.folders));
-      updates.recaps = await withToken([null], (token) => loadRecaps(fetcher, budget, token, now));
+      updates.drive = await withToken(config.folders, (token) => googleSource.getRecentDrive(ctx, token, config.folders));
+      updates.recaps = await withToken([null], (token) => googleSource.getRecaps(ctx, token));
       if (config.status.timeLogSheetId) {
-        updates.devtime = await withToken([null], (token) => loadTimeLog(fetcher, budget, token, config.status.timeLogSheetId, now));
+        updates.devtime = await withToken([null], (token) => googleSource.getTimeLog(ctx, token, config.status.timeLogSheetId));
         // Time Log behind (#300): newest logged days and the Weekly note, joined with the GitHub tick's newest commit day.
-        const log = await withToken([null], (token) => loadTimeLogStatus(fetcher, budget, token, config.status.timeLogSheetId));
+        const log = await withToken([null], (token) => googleSource.getTimeLogStatus(ctx, token, config.status.timeLogSheetId));
         updates.timeLog = "value" in log ? { value: { ...log.value, lastCommitDay: state.lastCommitDay ?? "" } } : log;
       }
-    } else if (!googleConfigured(env)) {
+    } else if (!googleSource.hasGoogle(ctx)) {
       // Nothing else writes these sections now, so flag them as stale instead of showing old values as fresh.
-      for (const name of ["calendar", "mail", "documents", "drive", "recaps"] as const) updates[name] = { error: GOOGLE_NOT_SET };
+      for (const name of ["calendar", "mail", "documents", "drive", "recaps"] as const) updates[name] = { error: googleSource.GOOGLE_NOT_SET };
     }
     // Cron usage (#336) goes last so it only spends what the other sections left of the budget.
     if ("value" in updates.cloudflare) {
-      const crons = await loadCronUsage(fetcher, budget, env, cronAccounts(config, env), scripts, state.crons ?? {}, { now, limit: config.status.cronLimit });
+      const crons = await cloudflareSource.getCronUsage(ctx, cronAccounts(config, env), scripts, state.crons ?? {}, config.status.cronLimit);
       state.crons = crons.cache;
       updates.cloudflare = { value: { ...(updates.cloudflare.value as object), crons: crons.usage } };
     }
