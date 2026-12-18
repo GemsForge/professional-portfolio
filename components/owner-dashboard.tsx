@@ -713,7 +713,8 @@ export function OwnerDashboard() {
       <Button className="ws-bar-button" disabled={refreshing} onPress={() => void refreshNow()}>{refreshing ? "Refreshing…" : "Refresh now"}</Button>
       {/* Full screen (#385): the side menu and portfolio links step aside; Esc or the same button restores them. */}
       <Button className="ws-bar-button dash-full-toggle" onPress={toggleFullScreen}>
-        <span aria-hidden="true">{fullScreen ? "⤡ " : "⤢ "}</span>{fullScreen ? "Exit full screen" : "Full screen"}
+        {/* The label sits in its own span so phones can hide it visually (#498) and keep it as the accessible name. */}
+        <span aria-hidden="true">{fullScreen ? "⤡ " : "⤢ "}</span><span className="dash-full-label">{fullScreen ? "Exit full screen" : "Full screen"}</span>
       </Button>
     </div>
   );
