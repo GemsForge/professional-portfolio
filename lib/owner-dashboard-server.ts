@@ -27,6 +27,8 @@
  * - `/api/owner-dashboard/release` and `/release/run` (#399): owner-only release
  *   preview, dispatch and run status (see `owner-dashboard-release.ts`). The
  *   repositories are the ones the saved Release gap section tracks.
+ * - `/api/owner-dashboard/footers` (PORT-312): owner-only AI footer cleanup
+ *   status and "Clean up now" (see `owner-dashboard-footers.ts`).
  */
 import { MESSENGER_URL, OWNER_DASHBOARD_API, validateSnapshot, type LeadsValue, type Section } from "./owner-dashboard.ts";
 import { STATUS_LABELS } from "./inquiry-content.ts";
@@ -38,6 +40,7 @@ import { DEVICE_SYNC_API, deviceIngestRequest, type DeviceEnv } from "./owner-da
 import { getDevices } from "./dashboard-sources/devices.ts";
 import { REFRESH_GROUPS, groupForTime, refreshGroup, type RefreshEnv } from "./owner-dashboard-refresh.ts";
 import { releaseRequest, trackedRepos, type ReleaseEnv } from "./owner-dashboard-release.ts";
+import { footersRequest, type FooterEnv } from "./owner-dashboard-footers.ts";
 
 export { SNAPSHOT_KEY };
 
@@ -45,7 +48,7 @@ const PRIVATE_HEADERS = { "Cache-Control": "private, no-store", "X-Robots-Tag": 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: PRIVATE_HEADERS });
 
 /** Dashboard API settings: the refresh ones plus the inquiries database for Leads (#269). */
-export interface OwnerDashboardEnv extends RefreshEnv, DeviceEnv, ReleaseEnv { INQUIRIES_DB?: D1Database }
+export interface OwnerDashboardEnv extends RefreshEnv, DeviceEnv, ReleaseEnv, FooterEnv { INQUIRIES_DB?: D1Database }
 
 /**
  * Live Leads section (#269). A missing database reads as "Not configured"
@@ -65,6 +68,9 @@ async function loadLeads(env: OwnerDashboardEnv, now: Date): Promise<Section> {
 
 /** Owner-only release routes (#399); every response is private and uncached. */
 export const OWNER_DASHBOARD_RELEASE_API = `${OWNER_DASHBOARD_API}/release`;
+
+/** Owner-only AI footer cleanup routes (PORT-312); every response is private and uncached. */
+export const OWNER_DASHBOARD_FOOTERS_API = `${OWNER_DASHBOARD_API}/footers`;
 
 /** Owner-only on-demand refresh of one source group (#211), for staging and for testing tokens. */
 export const OWNER_DASHBOARD_REFRESH_API = `${OWNER_DASHBOARD_API}/refresh`;
@@ -124,6 +130,7 @@ export async function ownerDashboardRequest(request: Request, env: OwnerDashboar
   // The register shares the dashboard owner gate and keeps its own R2 object.
   if (url.pathname === `${OWNER_DASHBOARD_API}/integrations`) return integrationRegisterRequest(request, env.BUCKET);
   if (url.pathname === OWNER_DASHBOARD_REFRESH_API) return refreshRequest(request, url, env, now);
+  if (url.pathname === OWNER_DASHBOARD_FOOTERS_API) return footersRequest(request, env, fetch, now);
   if (url.pathname === OWNER_DASHBOARD_RELEASE_API || url.pathname === `${OWNER_DASHBOARD_RELEASE_API}/run`) {
     const saved = env.BUCKET ? await env.BUCKET.get(SNAPSHOT_KEY) : null;
     const raw = saved ? await saved.json<unknown>().catch(() => null) : null;
