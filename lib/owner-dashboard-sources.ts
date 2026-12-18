@@ -269,7 +269,10 @@ const sameNotionId = (a: string, b: string) => a.replace(/-/g, "").toLowerCase()
  */
 export async function loadTasks(fetcher: Fetcher, budget: Budget, env: SourceEnv, config: DashboardConfig, now: Date) {
   const taskSources = config.taskSources.filter((source) => !sameNotionId(source.DataSourceId, config.status.goalsSource));
-  if (!taskSources.length) throw new Error("Configure the Notion My Tasks source databases.");
+  // #482: with every Notion task source turned off, Tasks due comes from GitHub goal stories only, so an empty list is valid, not an error.
+  if (!taskSources.length) {
+    return { value: { dueCount: 0, overdueCount: 0, weekCount: 0, sources: [] as string[], tasks: [], dueTasks: [], completed: [] as CompletedTask[], sourceUrl: config.sourceLinks.tasks }, completed: [] as CompletedTask[] };
+  }
   const userId = env.NOTION_USER_ID;
   if (!userId) throw new Error("Set NOTION_USER_ID for the My Tasks assignee.");
   const found: { id: string; title: string; status: string; due: string; url: string; source: string }[] = [];
