@@ -274,7 +274,7 @@ test('the Site errors card never reads a missing count as a healthy zero (#220 r
 test('the dashboard keeps its status in the top bar and reads as sections like the Project status page (#235, #375)', async () => {
   const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
   assert.match(component, /actionsSlot \? createPortal\(statusLine, actionsSlot\) : statusLine/);
-  const order = ['<header className="dash-band">', 'waiting on you` : "Nothing waiting on you"', 'title="Project lanes"', 'title="Where each source stands"', 'title="This week"', 'title="Recent progress"', 'title="Sites and hosting"', 'title="Messages and files"'];
+  const order = ['<header className="dash-band">', 'waiting on you` : "Nothing waiting on you"', 'title="Project lanes"', 'title="Where each source stands"', 'title="This week"', 'title="Progress and hours"', 'title="Sites and hosting"', 'title="Messages and files"'];
   const at = order.map((marker) => component.indexOf(marker));
   assert.ok(at.every((index) => index > 0), 'every section is present');
   assert.deepEqual([...at].sort((a, b) => a - b), at, 'sections follow the Project status page order');
@@ -494,4 +494,12 @@ test('Site errors names unread Workers and a stale source is not "Fine" (#213)',
   const tasks = sourceStatuses({ sections: { tasks: { value: { dueCount: 0, overdueCount: 0 }, updatedAt: at, error: null } }, refreshedAt: at }, new Date('2026-03-09T12:00:00Z'), stale).find((s) => s.id === 'tasks');
   assert.deepEqual([tasks.tone, tasks.word], ['warn', 'Needs you']);
   assert.match(tasks.note, /749 days old/);
+});
+
+test('no dashboard section shares its landmark name with a panel inside it (#477)', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  const sections = [...component.matchAll(/<KitSection [^>]*title="([^"]+)"/g)].map((m) => m[1]);
+  const panels = [...component.matchAll(/<Panel [^>]*title="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(sections.includes('Progress and hours'));
+  assert.deepEqual(sections.filter((title) => panels.includes(title)), []);
 });

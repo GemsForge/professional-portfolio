@@ -1123,7 +1123,8 @@ export function OwnerDashboard() {
         </div>
       </KitSection>
 
-      <KitSection icon="recent" title="Recent progress" sub="Merged work and finished tasks, with the 13-week activity board. Hours sit beside it.">
+      {/* #477: the section is named apart from its Recent progress panel, so screen readers get unique landmarks. */}
+      <KitSection icon="recent" title="Progress and hours" sub="Merged work and finished tasks, with the 13-week activity board. Hours sit beside it.">
         <div className="dash-sec-grid dash-sec-grid-2">
           {/* Recent progress takes one column beside Projects in motion and Hours per project, spanning both their rows; full width only on phones. */}
           <Panel id="dash-recent" title="Recent progress" summaryHint="Merged pull requests, completed tasks, milestones and highlights in the last 14 days." summary={summaryFor(activity, `${recentCount} recent ${recentCount === 1 ? "item" : "items"}`)} summaryTone={activity.error || partial ? "warn" : undefined}
