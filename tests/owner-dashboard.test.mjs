@@ -484,3 +484,14 @@ test('the dashboard uses the GemsForge UI dashboard parts (#430)', async () => {
   assert.doesNotMatch(component, /className="dash-sec-head"|className=\{`dash-step dash-step-|dash-kpi-value|dash-key-item/, 'local copies are gone');
   assert.match(next, /<SectionHeading id="studio-attention-heading"/);
 });
+
+test('Site errors names unread Workers and a stale source is not "Fine" (#213)', () => {
+  const at = '2026-03-09T08:00:00Z';
+  const card = kpiCards({ sections: { cloudflare: { value: { errorCount: 8, downCount: 0, errorSitesUnread: 1 }, updatedAt: at, error: null } }, refreshedAt: at }, new Date('2026-03-09T12:00:00Z')).find((c) => c.id === 'site-errors');
+  assert.equal(card.value, 8, 'measured Worker errors show even when one Worker was not read');
+  assert.match(card.detail, /1 Worker not read/);
+  const stale = [{ section: 'tasks', stale: true, at: '2024-11-28T16:14:00Z', days: 749 }];
+  const tasks = sourceStatuses({ sections: { tasks: { value: { dueCount: 0, overdueCount: 0 }, updatedAt: at, error: null } }, refreshedAt: at }, new Date('2026-03-09T12:00:00Z'), stale).find((s) => s.id === 'tasks');
+  assert.deepEqual([tasks.tone, tasks.word], ['warn', 'Needs you']);
+  assert.match(tasks.note, /749 days old/);
+});

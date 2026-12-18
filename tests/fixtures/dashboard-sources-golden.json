@@ -271,6 +271,7 @@
         "value": {
           "hostedCount": 2,
           "errorCount": 4,
+          "errorSitesUnread": 0,
           "downCount": 1,
           "sites": [
             {
