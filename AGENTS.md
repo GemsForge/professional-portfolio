@@ -148,6 +148,7 @@ Local facts for GemsForge/professional-portfolio. Where they differ from the sha
 - Commit subjects are checked in CI by `scripts/commit-policy.mjs` against `scripts/commit-policy.json`.
 - Implementation feedback rule: when the owner suggests or corrects code, workflow, documentation, test or policy behavior, treat it as an implementation request: make the smallest complete change, verify it, commit and push to the story branch. Don't answer with an explanation only when a repository change is expected.
 - Before handoff, fetch the PR's target branch (`staging`) and merge it into the story branch; never rebase or force-push. Rerun checks, push, and confirm the pushed commit is the head of an open PR. A commit pushed after merge, to another branch or to a closed PR is a blocker, not a handoff.
+- Notion knowledge rule: new or revised Notion pages about this repository (Portfolio and Projects, Product Wiki, DevWiki cross-links) follow the DevWiki visual authoring standard and its pre-publish check; see `docs/notion-authoring.md` (#169).
 - Code documentation rule: every code change carries an accurate documentation comment for the changed behavior or public contract (JSDoc/TSDoc for JavaScript and TypeScript APIs and reusable components; focused comments for implementation logic). No empty comments added just to satisfy the rule.
 
 ### Review gate (QA-PP)
