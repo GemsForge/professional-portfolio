@@ -651,7 +651,7 @@ export function OwnerDashboard() {
   const cards = kpiCards(snapshot, now);
   // #375: the numbered "waiting on you" title counts Broken and Needs you items; every source gets a card.
   const waiting = today.filter((item) => item.tone === "bad" || item.tone === "warn");
-  const sources = sourceStatuses(snapshot, now);
+  const sources = sourceStatuses(snapshot, now, ages.sources);
   // Every section is read through its typed getter (#468).
   const projectsData = readProjects(snapshot), tasksData = readTasks(snapshot), calendarData = readCalendar(snapshot), cloudData = readSites(snapshot);
   const documentsData = readDocuments(snapshot), activityData = readActivity(snapshot);
