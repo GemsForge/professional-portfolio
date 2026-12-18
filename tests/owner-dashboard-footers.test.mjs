@@ -116,7 +116,7 @@ test('POST dispatches a real cleanup on main', async () => {
   assert.deepEqual(await response.json(), { runUrl: 'https://github.com/GemsForge/.github/actions/runs/12', startedAt: NOW.toISOString() });
   const dispatch = calls.find((c) => c.url.includes('/dispatches'));
   assert.equal(dispatch.url, 'https://api.github.com/repos/GemsForge/.github/actions/workflows/strip-ai-attribution.yml/dispatches');
-  assert.deepEqual(dispatch.body, { ref: 'main', inputs: { dry_run: false, days: '2' }, return_run_details: true });
+  assert.deepEqual(dispatch.body, { ref: 'main', inputs: { dry_run: 'false', days: '2' }, return_run_details: true });
 });
 
 test('POST is refused cross-origin, without the secret, while running, and on a GitHub refusal', async () => {
@@ -151,4 +151,12 @@ test('the tile words: count, disabled while running, no zero on error, stale aft
   assert.match(footerView({ phase: 'ready', status }, new Date('2026-12-21T00:00:00Z')).stale, /Stale/);
   assert.equal(footerView({ phase: 'ready', status: { ...status, last: null } }, NOW).summary, 'No runs yet');
   assert.match(footerRunLine(status), /Found 89 · removed 87 · 2 left/);
+});
+
+test('an artifact that vanishes before download falls back to an older run, not a 502', async () => {
+  const { fetcher } = fakeGitHub({ runs: [run(12), run(11)], artifacts: { 11: report() } });
+  const flaky = async (url, init) => (url.endsWith('/artifacts/1200/zip') ? new Response('', { status: 410 }) : url.includes('/runs/12/artifacts') ? Response.json({ artifacts: [{ id: 1200, name: 'ai-footer-cleanup', expired: false }] }) : fetcher(url, init));
+  const response = await call(flaky);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).last.id, 11);
 });

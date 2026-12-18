@@ -143,8 +143,15 @@ export function footerRunFrom(run: unknown, report: unknown): FooterRun | null {
   };
 }
 
-/** Reads a run's cleanup report from its artifact; null when it has none (expired or never uploaded). */
+/**
+ * Reads a run's cleanup report from its artifact; null when it has none (expired,
+ * never uploaded, or gone between the list and the download), so the caller tries an older run.
+ */
 async function readReport(fetcher: Fetcher, token: string | undefined, runId: number): Promise<unknown | null> {
+  try { return await readReportOrThrow(fetcher, token, runId); } catch { return null; }
+}
+
+async function readReportOrThrow(fetcher: Fetcher, token: string | undefined, runId: number): Promise<unknown | null> {
   const list = await (await gh(fetcher, token, `repos/${FOOTER_WORKFLOW_REPO}/actions/runs/${runId}/artifacts?name=${FOOTER_ARTIFACT}`)).json().catch(() => null);
   const artifact = arr(obj(list).artifacts).find((item) => text(item.name) === FOOTER_ARTIFACT && !item.expired && typeof item.id === "number");
   if (!artifact) return null;
@@ -183,7 +190,7 @@ export async function footerStatus(fetcher: Fetcher, env: FooterEnv): Promise<Fo
 export async function dispatchCleanup(fetcher: Fetcher, env: FooterEnv): Promise<{ runUrl: string }> {
   const response = await gh(fetcher, env.PROJECTS_TOKEN, `repos/${FOOTER_WORKFLOW_REPO}/actions/workflows/${FOOTER_WORKFLOW_FILE}/dispatches`, {
     method: "POST",
-    body: { ref: FOOTER_WORKFLOW_REF, inputs: { dry_run: false, days: "2" }, return_run_details: true },
+    body: { ref: FOOTER_WORKFLOW_REF, inputs: { dry_run: "false", days: "2" }, return_run_details: true },
   });
   const data = obj(response.status === 204 ? null : await response.json().catch(() => null));
   return { runUrl: githubUrl(data.html_url, FOOTER_WORKFLOW_URL) };
