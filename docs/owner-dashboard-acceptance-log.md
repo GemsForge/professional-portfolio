@@ -26,14 +26,14 @@ node scripts/dashboard-source-check.mjs snapshot.json expected.json
 | Check | How | Date | Result | Evidence |
 |---|---|---|---|---|
 | **Source counts** | Section 1 exits 0 | 2026-12-18 | Pass (agent): live snapshot 21:45 UTC matched Notion projects 9, Notion goals 8, Gmail follow-ups 0, Cloudflare hosted 13 (12 Workers and Pages plus 1 external host); tasks 0 with no task sources set | PR #488 review |
-| **New 💼 milestone** | Add one in Notion, refresh, it appears | | | |
-| **Merged PR** | Merge a story PR, refresh, it appears | | | |
-| **Deployment** | Deploy, refresh, the site shows it | | | |
-| **Pinned highlight** | Pin one, refresh, it appears | | | |
-| **Labeled follow-up** | Label a thread, refresh, the count goes up by 1 | | | |
+| **New 💼 milestone** | Add one in Notion, refresh, it appears | 2026-12-18 | Pass (owner, reported in chat) | Owner |
+| **Merged PR** | Merge a story PR, refresh, it appears | 2026-12-18 | Pass (owner, reported in chat) | Owner |
+| **Deployment** | Deploy, refresh, the site shows it | 2026-12-18 | Pass (owner, reported in chat) | Owner |
+| **Pinned highlight** | Pin one, refresh, it appears | 2026-12-18 | Pass (owner, reported in chat) | Owner |
+| **Labeled follow-up** | Label a thread, refresh, the count goes up by 1 | 2026-12-18 | Pass (owner, reported in chat) | Owner |
 | **Forced failure** | Revoke one source token, refresh, save the snapshot, run `--expect-stale <section>`, restore the token | 2026-12-18 | Local only (agent): stubbed Gmail 401 shows the old count with its last good time; `--expect-stale mail` passes. Live failure not run | PR #488 review |
 | **Signed out** | Private window, open `/admin/dashboard`: refused | 2026-12-18 | Pass (agent): page redirects to Cloudflare Access sign-in; `/api/owner-dashboard` returns 401 | PR #488 review |
-| **Other account** | Sign in with a non-owner account: refused | | | |
+| **Other account** | Sign in with a non-owner account: refused | 2026-12-18 | Pass (owner, reported in chat) | Owner |
 | **Keyboard** | Tab through every panel and control; focus is visible | 2026-12-18 | Pass (agent, local synthetic data): 60 tab stops, all with a visible focus ring | PR #488 review |
 | **Phone** | 390 px wide: no sideways scroll, panels readable | 2026-12-18 | Pass (agent, local synthetic data): 0 px overflow, 0 serious axe findings, light and dark | PR #488 review |
 
