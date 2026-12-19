@@ -3,7 +3,8 @@
  *
  * Getters: project board stages and merged pull requests, goal milestones,
  * commit hours, the newest commit day, owner waits, the release gap, the
- * shared-rules inventory and per-project delivery. Setter: {@link setRelease}
+ * shared-rules inventory, per-project delivery and the Dev engine picks (#508: PRs opened, proof
+ * the rules are used, shared skills and components built). Setter: {@link setRelease}
  * starts the release workflow (the only GitHub write Studio makes).
  *
  * Each function is the one place its read happens; the refresh and the
@@ -18,6 +19,7 @@ import type { RulesInventory } from "../shared-rules.ts";
 import { readProjectDelivery } from "../owner-dashboard-project-delivery.ts";
 import type { ProjectDelivery } from "../owner-dashboard-projects.ts";
 import { dispatchRelease, type ReleaseEnv } from "../owner-dashboard-release.ts";
+import { loadPrsOpened, loadRulesProof, loadSharedSkills, loadUiComponents, type PrsOpenedValue, type RulesProofValue, type SharedSkillsValue, type UiComponentsValue } from "../owner-dashboard-engine.ts";
 
 /** Project board stage counts, open PRs and merged PRs since `sinceDay`; resumes from `cursor` when the last run hit the budget. */
 export const getProjectBoards = (ctx: SourceContext, config: DashboardConfig, sinceDay: string, resume: Pick<GitHubProgress, "projectIds" | "cursor"> | Record<string, never> = {}): Promise<GitHubProgress> =>
@@ -50,6 +52,22 @@ export const getSharedRules = (ctx: SourceContext, prior: RulesInventory | null)
 /** Delivery details per project page (stories, PRs, release state). */
 export const getProjectDelivery = (ctx: SourceContext, prior?: ProjectDelivery): Promise<ProjectDelivery> =>
   readProjectDelivery(ctx.fetcher, ctx.budget, ctx.env, ctx.now, prior);
+
+/** PRs opened in `repos` since `since` (YYYY-MM-DD), from GitHub search counts (#508). */
+export const getPrsOpened = (ctx: SourceContext, repos: readonly string[], since: string): Promise<PrsOpenedValue> =>
+  loadPrsOpened(ctx.fetcher, ctx.budget, ctx.env, repos, since);
+
+/** Merged story PRs of the last 7 days scanned for their Rules used line, per owner (#508). */
+export const getRulesProof = (ctx: SourceContext, owners: readonly string[]): Promise<RulesProofValue> =>
+  loadRulesProof(ctx.fetcher, ctx.budget, ctx.env, owners, ctx.now);
+
+/** The shared skills in GemsForge/platform on staging (#508). */
+export const getSharedSkills = (ctx: SourceContext): Promise<SharedSkillsValue> =>
+  loadSharedSkills(ctx.fetcher, ctx.budget, ctx.env);
+
+/** Components built in GemsForge/ui: contracts on each branch and the newest publish tag (#508). */
+export const getUiComponents = (ctx: SourceContext): Promise<UiComponentsValue> =>
+  loadUiComponents(ctx.fetcher, ctx.budget, ctx.env);
 
 /** Starts the release workflow for the picked commits. The owner's click in Studio is the approval. */
 export const setRelease = (ctx: Pick<SourceContext, "fetcher"> & { env: ReleaseEnv }, picks: { repo: string; sha: string }[]) =>

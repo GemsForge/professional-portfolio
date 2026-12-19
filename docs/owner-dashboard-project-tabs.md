@@ -69,8 +69,9 @@ flowchart TB
 
 **Rule:** a pick with no data source shows "Not connected" or "Not set up" and names what it needs. It never shows sample data or a zero. The list is `MISSING_SOURCES` in [lib/owner-dashboard-pages.ts](../lib/owner-dashboard-pages.ts):
 
-- **Overview tiles:** Apps Script projects, raw secret files in Drive, shared skills in platform, scheduled agents on the newest rules, and the PRs opened count on the merged PRs tile.
-- **Overview cards:** scheduled agents lane, proof the rules are used, subscription renewals, components built, mail volume, labels in use, threads that look unanswered, Drive cleanup.
+- **Overview tiles:** Apps Script projects, raw secret files in Drive and scheduled agents on the newest rules.
+- **Overview cards:** scheduled agents lane, subscription renewals, mail volume, labels in use, threads that look unanswered, Drive cleanup.
+- **Connected on #508:** the PRs opened count on the merged PRs tile, shared skills in platform, proof the rules are used and components built now read GitHub (see `docs/owner-dashboard-refresh.md`, "Dev engine picks"). The plan for the rest, per source with its request cost, is on #508; #509, #510 and #511 connect them.
 - **Project pages:** Claude threads, each project's Drive folders; on Google Workspace, inbox mail with no label, loose files, Gemini notebooks, Apps Script, Script property names (never values) and booking.
 
 **Example:** the Dev engine section's "Subscription renewals" card reads "Not set up" and "Needs a renewals list (service, plan, renewal date)…" until a source is connected.

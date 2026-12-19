@@ -6,7 +6,7 @@
  *
  * | 5-minute slot (mod 5) | Group      | Sections it refreshes                      |
  * | --------------------- | ---------- | ------------------------------------------ |
- * | 0                     | notion     | projects, tasks                            |
+ * | 0                     | notion     | projects, tasks, then the #508 GitHub picks |
  * | 1                     | github     | projects (stages, open PRs)                |
  * | 2                     | cloudflare | cloudflare (site health)                   |
  * | 3                     | progress   | goals (milestones), devtime                |
@@ -234,9 +234,26 @@ export function composeActivity(config: DashboardConfig, state: WorkerState, sec
   };
 }
 
-/** Success keeps the new value; failure keeps the last good value and records the error. */
-const outcome = (prior: Section | undefined, result: { value: unknown; error?: string } | { error: string }, at: string): Section =>
-  !("value" in result) ? { value: prior?.value ?? null, updatedAt: prior?.updatedAt ?? null, error: result.error } : { value: result.value, updatedAt: at, error: result.error ?? null };
+/** One source's result: a value, an error, or (with `partial`) a value read only in part. */
+type Update = { value: unknown; error?: string; partial?: boolean } | { error: string };
+
+/**
+ * Success keeps the new value; failure keeps the last good value and records the error. A partial
+ * read (#508: some owners or repositories unread) counts as a failure when there is a last good
+ * value to keep, and is stored with its error only when there is none, so it is still marked stale.
+ */
+const outcome = (prior: Section | undefined, result: Update, at: string): Section =>
+  !("value" in result) || (result.partial && prior?.value != null)
+    ? { value: prior?.value ?? null, updatedAt: prior?.updatedAt ?? null, error: result.error ?? "Read only in part." }
+    : { value: result.value, updatedAt: at, error: result.error ?? null };
+
+/**
+ * Marks a #508 GitHub read that left owners or repositories unread as partial, with a section error
+ * that names them (the budget or access message first, so the chain breaks and limits cards see it).
+ */
+const partialRead = <T extends { unread: string[]; error: string | null }>(result: { value: T } | { error: string }): Update =>
+  !("value" in result) || !result.value.unread.length ? result
+    : { value: result.value, partial: true, error: `${result.value.error ?? "Read only in part."} Not read: ${result.value.unread.join(", ")}.` };
 
 /**
  * Runs one source group and merges it into the stored snapshot. Needs the
@@ -283,7 +300,7 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     return { ...result, skipped: googleSource.hasGoogle(ctx) ? "No valid configuration has been read from the Sheet yet." : `No valid configuration has been read from the Sheet yet. ${googleSource.GOOGLE_NOT_SET}` };
   }
   const config = loaded;
-  const updates: Partial<Record<SectionName, { value: unknown; error?: string } | { error: string }>> = {};
+  const updates: Partial<Record<SectionName, Update>> = {};
 
   const attempt = async <T>(run: () => Promise<T>): Promise<{ value: T } | { error: string }> => {
     try { return { value: await run() }; } catch (error) { return { error: error instanceof BudgetExceeded ? error.message : message(error) }; }
@@ -309,6 +326,14 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     if ("value" in goals) { state.notion.goals = goals.value.rows; state.notion.goalsNote = goals.value.note; }
     updates.goals = "value" in goals ? { value: composeGoals(goals.value.rows, state.milestones ?? {}, now, config.status.goalsBoard, goals.value.note) } : goals;
     updates.notionPages = await attempt(() => notionSource.getRecentPages(ctx));
+    // Dev engine picks (#508): GitHub reads that need no new access, last so they only spend what the
+    // Notion reads left (8 requests, one more per rate-limit retry). Each fails on its own and keeps
+    // its last value; a read that leaves an owner unread is partial and keeps the last full value too.
+    const repos = [...new Set(PROJECT_DASHBOARDS.flatMap((project) => project.githubRepos))];
+    updates.prsOpened = partialRead(await attempt(() => githubSource.getPrsOpened(ctx, repos, activityDates(now).dates[0])));
+    updates.rulesProof = partialRead(await attempt(() => githubSource.getRulesProof(ctx, [...new Set(repos.map((repo) => repo.split("/")[0]))])));
+    updates.sharedSkills = await attempt(() => githubSource.getSharedSkills(ctx));
+    updates.uiComponents = await attempt(() => githubSource.getUiComponents(ctx));
   } else if (group === "github") {
     const prior = state.github;
     const github = await attempt(() => githubSource.getProjectBoards(ctx, config, activityDates(now).dates[0], { projectIds: prior?.projectIds, cursor: prior?.cursor }));

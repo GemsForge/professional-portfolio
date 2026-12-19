@@ -47,7 +47,7 @@ import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
 import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
 import { docHealthTodayItem, docHealthView, limitsTodayItem, limitsView, ownerWaitGroups, ownerWaitsTodayItem, releaseGapRows, sourceAges, staleText, staleTodayItem } from "@/lib/owner-dashboard-workspace";
 import { requestJson } from "@/lib/homepage-content";
-import { forProject, readActivity, readMail, readCalendar, readDocuments, readGoals, readHosted, readHours, readProjects, readRecaps, readRecentDrive, readRecentPages, readSection, readSites, readTasks } from "@/lib/dashboard-sources/snapshot";
+import { forProject, readActivity, readMail, readCalendar, readDocuments, readGoals, readHosted, readHours, readProjects, readPrsOpened, readRecaps, readRecentDrive, readRecentPages, readRulesProof, readSection, readSharedSkills, readSites, readTasks, readUiComponents } from "@/lib/dashboard-sources/snapshot";
 import { ReleaseButton } from "@/components/owner-dashboard-release";
 import { IntegrationRegisterPanel } from "@/components/integration-register";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
@@ -663,6 +663,52 @@ function MissingPanel({ id, wide }: { id: MissingSource; wide?: boolean }) {
   );
 }
 
+/**
+ * Proof the rules are used (#508): merged story PRs of the last 7 days scanned for their Rules used
+ * line, the skills they name, and the newest PRs without one. Unknown counts never show as 0.
+ */
+function RulesProofPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const proof = readRulesProof(snapshot);
+  const { part } = proof;
+  const known = proof.scanned !== null && proof.withLine !== null;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  return (
+    <Panel id="dash-rules-proof" title="Proof the rules are used" summary={panelSummary(part, known ? `${proof.withLine} of ${proof.scanned} name their rules` : "Not read yet")}
+      summaryTone={failed || (known && proof.withLine! < proof.scanned!) ? "warn" : undefined}
+      summaryHint="Pull requests merged into staging in the last 7 days, newest 100 per owner, scanned for their Rules used line. Bodies are not saved."
+      part={part} name="Rules proof (PR bodies)">
+      {known ? <>
+        <p>{proof.withLine} of {proof.scanned} pull requests merged into staging since {dateText(proof.since)} have a Rules used line.{proof.total !== null && proof.total > proof.scanned! ? ` Scanned the newest ${proof.scanned} of ${proof.total}.` : ""}</p>
+        {proof.unread.length ? <p className="dash-muted">Not scanned: {proof.unread.join(", ")}.</p> : null}
+        <h3 className="dash-subhead">Skills they name</h3>
+        {proof.skills.length ? <BarList label="Skills named in Rules used lines" rows={proof.skills.map((row) => ({ label: row.name, value: row.count }))} /> : <p className="dash-muted">No skill named in the scanned lines.</p>}
+        {proof.versions.length ? <p className="dash-muted">Rules versions: {proof.versions.map((row) => `${row.name} × ${row.count}`).join(" · ")}</p> : null}
+        {proof.missing.length ? <>
+          <h3 className="dash-subhead">Without the line</h3>
+          <ProjectItems rows={proof.missing.map((row) => ({ title: row.title, url: row.url, note: row.repo }))} empty="" />
+        </> : null}
+      </> : <p className="dash-empty">{failed ? "No scan saved yet." : "Appears after the next Notion refresh, which scans merged pull requests."}</p>}
+    </Panel>
+  );
+}
+
+/** Components built in GemsForge/ui (#508): contracts released and on staging only, the publish tag, or why it is unknown. */
+function UiComponentsLine({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const ui = readUiComponents(snapshot);
+  const failed = Boolean(ui.part.error) && !notSetUp(ui.part);
+  // The same note as other stale cards (sectionNote): the friendly line, with the raw error on hover.
+  const note = failed ? sectionNote(ui.part, "UI components") : null;
+  const stale = note ? ` ${note.text}` : "";
+  if (ui.released === null) return <p className="dash-muted" title={note?.title}>Components built: {note ? note.text : "appear after the next Notion refresh."}</p>;
+  return (
+    <p className={failed ? "dash-muted dash-note-stale" : "dash-muted"} title={note?.title}>
+      Components built: <strong>{ui.released.length}</strong> released on master{ui.version ? `, @gemsforge/ui ${ui.version} tagged` : ", no publish tag found"}
+      {ui.stagingOnly.length ? ` · ${ui.stagingOnly.length} more on staging (${ui.stagingOnly.join(", ")})` : ""}.{stale}
+      {safeUrl(ui.sourceUrl) ? <> <a href={safeUrl(ui.sourceUrl)!} target="_blank" rel="noopener noreferrer">Contracts<span className="visually-hidden"> in GemsForge/ui (opens in a new tab)</span></a></> : null}
+    </p>
+  );
+}
+
 /** A linked list of stories or pull requests, with a short note each; at most twelve. */
 function ProjectItems({ rows, empty }: { rows: { title: string; url: string; note?: string }[]; empty: string }) {
   return rows.length ? <ul className="dash-files">{rows.slice(0, 12).map((row) =>
@@ -1011,18 +1057,28 @@ export function OwnerDashboard() {
   const libraryRows = (library?.githubRepos ?? []).flatMap((repo) => delivery?.repos[repo] ? [delivery.repos[repo]] : []);
   const libraryStories = deliveryStories(delivery, library?.githubRepos ?? []);
 
+  // Dev engine picks read from GitHub (#508): PRs opened and the shared skills.
+  const opened = readPrsOpened(snapshot);
+  const skills = readSharedSkills(snapshot);
+  const openedNote = opened.count === null ? (notSetUp(opened.part) ? "Opened: not read yet" : "Opened: unavailable")
+    // A partial count reads as a floor ("at least"), and names its gap apart from the merges' "not counted" (#508).
+    : `${opened.unread.length ? "at least " : ""}${opened.count} opened since ${dateText(opened.since)}${opened.unread.length ? ` (${opened.unread.length} ${opened.unread.length === 1 ? "repo" : "repos"} unread)` : ""}${opened.part.error && !opened.unread.length ? ", last good count" : ""}`;
+
   // The Overview's extra tiles (#470): Gmail, Apps Script, secrets, skills, agents, PRs and releases.
   const tiles: ExtraTile[] = [
     { id: "gmail", label: "Gmail connected", value: !snapshot?.sections.mail || notSetUp(mail) ? "—" : mail.error ? "No" : "Yes", tone: mail.error ? "watch" : snapshot?.sections.mail && !notSetUp(mail) ? "ok" : "neutral",
       note: mail.error ? friendlyError(mail.error, "Gmail") : mail.updatedAt ? `Read ${dateText(mail.updatedAt)}` : "Not read yet", chip: mail.error ? { text: "Needs you", tone: "warn" } : snapshot?.sections.mail && !notSetUp(mail) ? { text: "Fine", tone: "ok" } : { text: "Not connected", tone: "quiet" } },
     { id: "apps-script", label: "Apps Script projects", value: null, missing: "appsScript" },
     { id: "secrets", label: "Raw secret files in Drive", value: null, missing: "rawSecrets" },
-    { id: "skills", label: "Shared skills in platform", value: null, missing: "sharedSkills" },
+    // A failed read keeps the last count, marked; a count never read is "—", never 0 (#508).
+    { id: "skills", label: "Shared skills in platform", value: skills.count === null ? null : <Hint text={skills.skills.join(", ") || "No skill folders"}>{skills.count}</Hint>, tone: skills.part.error && !notSetUp(skills.part) ? "watch" : "neutral",
+      note: notSetUp(skills.part) ? "Not read yet" : skills.part.error ? `${friendlyError(skills.part.error, "Platform skills")}${skills.count !== null && skills.part.updatedAt ? ` Last count ${dateText(skills.part.updatedAt)}.` : ""}` : "Skill folders on platform staging",
+      chip: skills.part.error && !notSetUp(skills.part) ? { text: skills.count === null ? "Unavailable" : "Stale", tone: "warn" } : undefined, href: safeUrl(skills.sourceUrl) },
     { id: "agents", label: "Scheduled agents on the newest rules", value: null, missing: "agentRules" },
     { id: "prs", label: since?.since ? `PRs merged since ${dateText(since.since)}` : "PRs merged", value: since ? since.count : null,
-      // PRs opened was picked with this tile but has no source yet (MISSING_SOURCES.prsOpened).
-      note: [since?.missing.length ? `${since.missing.length} ${since.missing.length === 1 ? "repo" : "repos"} not counted` : null, "Opened: not connected"].filter(Boolean).join(" · "),
-      chip: since?.missing.length ? { text: "Partial", tone: "warn" } : undefined, href: "#dash-merges-heading" },
+      // PRs opened (#508) comes from a GitHub search count; repositories it could not read are named, never counted as 0.
+      note: [since?.missing.length ? `${since.missing.length} ${since.missing.length === 1 ? "repo" : "repos"} not counted` : null, openedNote].filter(Boolean).join(" · "),
+      chip: since?.missing.length || opened.unread.length ? { text: "Partial", tone: "warn" } : undefined, href: "#dash-merges-heading" },
     { id: "releases", label: "Release PRs waiting on your yes", value: releaseCount, tone: releaseCount ? "watch" : "neutral", note: releaseCount === null ? "Not read yet" : releaseCount ? "Review on the Release lanes card" : "Nothing to approve", chip: releaseCount ? { text: "Needs you", tone: "warn" } : undefined, href: "#dash-release-gap-heading" },
   ];
   const navItems = OVERVIEW_SECTIONS.map((title) => ({ id: sectionId(title), label: title }));
@@ -1290,14 +1346,14 @@ export function OwnerDashboard() {
               })}</ul>
             </>}
           </Panel>
-          <MissingPanel id="rulesProof" />
+          <RulesProofPanel snapshot={snapshot} />
           <MissingPanel id="renewals" />
           <Panel id="dash-ui-library" title="UI library and components" summary={!libraryRows.length ? "Not set up" : `${libraryRows.reduce((sum, row) => sum + row.closedIssues, 0)} stories closed`}
-            summaryHint="Closed and open stories in GemsForge/ui. Components built need catalog and registry evidence." part={deliveryPart} name="GitHub"
+            summaryHint="Closed and open stories in GemsForge/ui. Components built are component contracts, each with a catalog story, not closed stories." part={deliveryPart} name="GitHub"
             source={library ? { href: projectDashboardHref(library.slug), label: `open the ${library.name} page`, sameTab: true } : undefined}>
             {libraryRows.length ? <p>{libraryRows.reduce((sum, row) => sum + row.openIssues, 0)} open stories · {inProgressStories(libraryStories).length} in progress · {libraryRows.reduce((sum, row) => sum + row.openPulls, 0)} open pull requests.</p>
               : <p className="dash-empty">Appears after the next progress refresh.</p>}
-            <p className="dash-muted"><ToneChip tone="quiet">Not connected</ToneChip> {MISSING_SOURCES.uiComponents.need}</p>
+            <UiComponentsLine snapshot={snapshot} />
           </Panel>
         </div>
       </KitSection>
