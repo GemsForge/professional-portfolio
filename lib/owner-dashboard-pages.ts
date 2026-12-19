@@ -32,18 +32,16 @@ export const DASHBOARD_PICKER: readonly PickerOption[] = [
 /**
  * Picks the owner wants that no saved source can fill yet (#470). Each one renders as a
  * "Not connected" card or tile that names the source it needs, never sample data: `source`
- * is the short name a tile shows, `need` the sentence a card shows. The list is the scope of
- * the follow-up story that connects them.
+ * is the short name a tile shows, `need` the sentence a card shows. #508 connected PRs opened,
+ * rules proof, shared skills and components built; #509, #510 and #511 plan the rest (the
+ * per-source plan with request costs is on #508).
  */
 export const MISSING_SOURCES = {
   appsScript: { title: "Apps Script projects", source: "Apps Script API", need: "Needs a read of the owner's Apps Script projects (Apps Script API, script.projects list)." },
   rawSecrets: { title: "Raw secret file in Drive", source: "a Drive secrets scan", need: "Needs a Drive search for files that look like secrets (names only, never contents)." },
-  sharedSkills: { title: "Shared skills in platform", source: "a platform skills read", need: "Needs a GitHub read of the skills folders in GemsForge/platform." },
   agentRules: { title: "Scheduled agents on the newest rules", source: "agent prompt versions", need: "Needs each scheduled agent's prompt version from GemsForge/platform." },
   scheduledAgents: { title: "Scheduled agents", source: "agent schedules", need: "Needs the scheduled agents' run times (Recap, Scrum Master and the others) from GemsForge/platform." },
-  rulesProof: { title: "Proof the rules are used", source: "a PR body scan", need: "Needs a scan of pull request bodies for their Rules used line and the skills they name." },
   renewals: { title: "Subscription renewals", source: "a renewals list", need: "Needs a renewals list (service, plan, renewal date), for example a Renewals tab on the configuration Sheet." },
-  uiComponents: { title: "Components built", source: "the UI catalog", need: "Needs the @gemsforge/ui catalog and package registry; closed stories alone are not evidence." },
   mailVolume: { title: "Mail volume", source: "Gmail counts", need: "Needs Gmail message counts per day (Gmail API, labels and history)." },
   mailLabels: { title: "Labels in use", source: "Gmail labels", need: "Needs Gmail's label list with thread counts." },
   unanswered: { title: "Threads that look unanswered", source: "a Gmail thread read", need: "Needs a Gmail read of threads whose last message is not yours. Mail to answer counts threads labelled for follow-up." },
@@ -54,7 +52,6 @@ export const MISSING_SOURCES = {
   booking: { title: "Booking", source: "booking pages", need: "Needs the booking pages (the discovery call, client booking pages and the portfolio Book a call button) and their next bookings." },
   notebooks: { title: "Gemini notebooks", source: "a notebooks list", need: "Needs the planned notebooks list and which ones exist." },
   claudeThreads: { title: "Claude threads", source: "a Claude threads list", need: "Needs a list of Claude threads that touched this project's repositories." },
-  prsOpened: { title: "PRs opened", source: "a GitHub opened-PR search", need: "Needs a GitHub search for pull requests created since the merge list starts; open pull requests alone don't count the closed ones." },
 } as const satisfies Record<string, { title: string; source: string; need: string }>;
 
 export type MissingSource = keyof typeof MISSING_SOURCES;
@@ -198,6 +195,7 @@ const SOURCE_NAMES: Partial<Record<SectionName, string>> = {
   hosted: "Cloudflare hosting", goals: "Notion goals", devtime: "Hours", recaps: "Gmail recaps", drive: "Drive files", notionPages: "Notion pages",
   documents: "Drive work folders", timeLog: "Time Log", limits: "Limits and access", ownerWaits: "GitHub waiting on you", releaseGap: "GitHub release gap",
   docHealth: "Doc Catalog", sharedRules: "Shared agent rules",
+  prsOpened: "GitHub PRs opened", rulesProof: "Rules proof (PR bodies)", sharedSkills: "Platform skills", uiComponents: "UI components",
 };
 
 /** Google sources a Google Workspace page owns (#470): its Gmail, Calendar and Drive reads. */
