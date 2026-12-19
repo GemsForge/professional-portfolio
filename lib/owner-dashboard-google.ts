@@ -103,6 +103,7 @@ export const REQUIRED_TABS = ["Projects", "NotionTasks", "Calendars", "DriveFold
  * Optional `Settings` tab (`Key`, `Value` columns) for values Apps Script keeps
  * in code: `NotionProjectSource`, `ProjectsLink`, `TasksLink`, `CloudflareLink`,
  * and `CronLimit` (#336: Cron Triggers allowed per Cloudflare account, 5 on Workers Free).
+ * `DriveRootTarget` (#509) is the most files and folders the owner wants in the My Drive root.
  * When a key is absent, the value from the last saved configuration is kept.
  * `TimeLogSheetId` (#304) also tells a blank value from a missing row: a row
  * whose Value is blank clears the saved ID (Hours falls back to commit
@@ -164,6 +165,8 @@ export function configFromTabs(tabs: Record<string, Row[]>, prior: DashboardConf
       docCatalogSource: settings.DocCatalogSource || prior?.status?.docCatalogSource || "",
       docCatalogLink: settings.DocCatalogLink || prior?.status?.docCatalogLink || "",
       nextDocAudit: "NextDocAudit" in settings ? settings.NextDocAudit : prior?.status?.nextDocAudit ?? "",
+      // Drive cleanup (#509): a present DriveRootTarget row wins even when blank ("No target set").
+      driveRootTarget: "DriveRootTarget" in settings ? settings.DriveRootTarget : prior?.status?.driveRootTarget ?? "",
     },
   });
 }

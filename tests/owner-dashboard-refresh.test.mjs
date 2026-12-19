@@ -506,7 +506,33 @@ const driveFiles = [
   { name: 'Notes', webViewLink: 'https://docs.google.com/document/d/doc2', modifiedTime: '2026-12-05T18:00:00Z' },
 ];
 
-const gmailLabels = [{ id: 'INBOX', name: 'INBOX' }, { id: 'Label_7', name: 'Dashboard/Follow-up' }];
+const gmailLabels = [{ id: 'INBOX', name: 'INBOX', type: 'system' }, { id: 'Label_7', name: 'Dashboard/Follow-up', type: 'user' }, { id: 'Label_8', name: 'Clients/Harbor', type: 'user' }, { id: 'Label_9', name: 'Old receipts', type: 'user' }];
+
+/**
+ * Google Workspace picks (#509): fictional Drive files and Gmail answers. Thread t1's last message is
+ * in the inbox and not sent (unanswered, no label); t2 ends with the owner's reply and is labelled.
+ */
+const appsScriptFiles = [{ name: 'Sample dashboard script', webViewLink: 'https://script.google.com/d/sample-1/edit', modifiedTime: '2026-12-05T12:00:00Z' }];
+const secretFiles = [{ name: 'sample-secrets.json', webViewLink: 'https://drive.google.com/file/d/sample-2/view', modifiedTime: '2026-12-04T12:00:00Z' }, { name: 'Secretary notes', webViewLink: 'https://docs.google.com/document/d/sample-3' }];
+const batchAnswer = (bodies) => [...bodies.flatMap((body, index) => ['--batch_y', 'Content-Type: application/http', `Content-ID: <response-part-${index}>`, '', body ? 'HTTP/1.1 200 OK' : 'HTTP/1.1 404 Not Found', 'Content-Type: application/json; charset=UTF-8', '', JSON.stringify(body ?? { error: { code: 404 } }), '']), '--batch_y--'].join('\r\n');
+const labelCounts = { INBOX: { id: 'INBOX', threadsTotal: 2, threadsUnread: 1 }, Label_7: { id: 'Label_7', threadsTotal: 4, threadsUnread: 0 }, Label_8: { id: 'Label_8', threadsTotal: 1, threadsUnread: 1 }, Label_9: { id: 'Label_9', threadsTotal: 0, threadsUnread: 0 } };
+const threadLabels = { t1: { id: 't1', messages: [{ labelIds: ['INBOX', 'UNREAD'] }] }, t2: { id: 't2', messages: [{ labelIds: ['INBOX', 'Label_8'] }, { labelIds: ['SENT'] }] } };
+
+/** Answers for the #509 Drive and Gmail reads, or null for any other request. */
+function workspacePicks(url, init = {}) {
+  if (url.startsWith('https://www.googleapis.com/drive/v3/files') && !url.includes('modifiedByMeTime')) {
+    const q = new URL(url).searchParams.get('q') ?? '';
+    if (q.includes('application/vnd.google-apps.script')) return Response.json({ files: appsScriptFiles });
+    if (q.includes("'me' in owners")) return Response.json({ files: secretFiles });
+    if (q.includes("'root' in parents")) return Response.json({ files: [{ id: 'r1' }, { id: 'r2' }, { id: 'r3' }] });
+  }
+  if (url.startsWith('https://gmail.googleapis.com/gmail/v1/users/me/threads?')) return Response.json({ threads: [{ id: 't1' }, { id: 't2' }] });
+  if (url === 'https://www.googleapis.com/batch/gmail/v1' && /\/labels\/|\/threads\//.test(init.body ?? '')) {
+    const ids = [...init.body.matchAll(/GET \/gmail\/v1\/users\/me\/(?:labels|threads)\/([^?\s]+)/g)].map((match) => decodeURIComponent(match[1]));
+    return new Response(batchAnswer(ids.map((id) => labelCounts[id] ?? threadLabels[id])), { status: 200, headers: { 'Content-Type': 'multipart/mixed; boundary=batch_y' } });
+  }
+  return null;
+}
 
 /** Fake Google token endpoint, Sheets, Calendar, Drive and Gmail APIs in front of the other fake sources. `status` maps a URL part to an HTTP status. */
 function googleUpstream({ grant = 'ok', tabs = sheetTabs, status = {}, labels = gmailLabels } = {}) {
@@ -525,9 +551,11 @@ function googleUpstream({ grant = 'ok', tabs = sheetTabs, status = {}, labels = 
       }
       return Response.json({ sheets: Object.keys(tabs).map((title) => ({ properties: { title } })) });
     }
-    if (url.startsWith('https://www.googleapis.com/')) {
+    if (url.startsWith('https://www.googleapis.com/') || url.startsWith('https://gmail.googleapis.com/gmail/v1/users/me/threads')) {
       base.calls.push({ url, init });
-      for (const [part, code] of Object.entries(status)) if (url.includes(part)) return new Response('{}', { status: code });
+      for (const [part, code] of Object.entries(status)) if (url.includes(part) || (init.body ?? '').includes?.(part)) return new Response('{}', { status: code });
+      const pick = workspacePicks(url, init);
+      if (pick) return pick;
       if (url.includes('/calendar/v3/calendars/work%40example.test/events')) return Response.json({ items: calendarItems });
       if (url.includes('/drive/v3/files') && !url.includes('modifiedByMeTime')) return Response.json({ files: driveFiles });
     }
@@ -549,7 +577,8 @@ test('Google: with no saved mappings, the Worker reads the configuration Sheet i
   const result = await run('notion', env, fetcher);
   assert.equal(result.skipped, undefined);
   assert.deepEqual(result.errors, {});
-  assert.equal(googleCalls(calls).length, 3, 'token, tab list, one batch read');
+  // #509: the Notion tick then reads the Google Workspace picks with the same token; only the Sheet read is counted here.
+  assert.equal(googleCalls(calls).filter((call) => /oauth2|sheets/.test(call.url)).length, 3, 'token, tab list, one batch read');
   const token = new URLSearchParams(calls.find((call) => call.url.includes('oauth2')).init.body);
   assert.deepEqual([token.get('grant_type'), token.get('refresh_token')], ['refresh_token', 'r-test']);
   const saved = env.BUCKET.json(CONFIG_KEY);
@@ -1227,6 +1256,7 @@ test('#468 every refresh group writes the same snapshot, state and requests as b
   // The fixture was written by this test on staging before #468 (WRITE_GOLDEN=1); it must never be regenerated to make a refactor pass.
   // #470 regenerated it once, on purpose: five project pages add five repositories, and the diff holds only their reads and records.
   // #508 regenerated it once, on purpose: the Notion tick adds the eight Dev engine reads (PRs opened, rules proof, skills, components) and their four sections.
+  // #509 regenerated it once, on purpose: the Notion tick adds the Google Workspace reads (token, three Drive lists, labels, label batch, threads, thread batch) and their five sections.
   if (process.env.WRITE_GOLDEN) { const { writeFile, mkdir } = await import('node:fs/promises'); await mkdir(new URL('./fixtures/', import.meta.url), { recursive: true }); await writeFile(golden, output); }
   assert.equal(output, await readFile(golden, 'utf8'));
 });
@@ -1282,4 +1312,63 @@ test('#508 a partial read keeps the last full value, marked stale with the owner
   assert.match(after.prsOpened.error, /HTTP 403.*Not read: GemsForge-LLC\/tax-client-platform\./);
   assert.deepEqual(after.rulesProof.value, full.rulesProof.value);
   assert.match(result.errors.rulesProof, /Not read: GemsForge-LLC\.$/);
+});
+
+/* ---------- Google Workspace picks (#509) ---------- */
+
+test('#509 the Notion tick reads the Google picks after the GitHub picks, and a failed one keeps its last value, marked stale', async () => {
+  const env = envWith(undefined, google);
+  const first = await run('notion', env, googleUpstream().fetcher);
+  assert.deepEqual(first.errors, {});
+  assert.ok(first.requests <= 45, `${first.requests} requests`);
+  let sections = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  assert.deepEqual([sections.appsScript.value.count, sections.rawSecrets.value.count, sections.driveCleanup.value.count], [1, 1, 3]);
+  assert.deepEqual([sections.mailLabels.value.inUse, sections.inboxThreads.value.unanswered, sections.inboxThreads.value.unlabelled], [2, 1, 1]);
+  assert.equal(sections.inboxThreads.value.inboxTotal, 2, 'the inbox total comes from the labels batch');
+  const stored = JSON.stringify(sections);
+  for (const text of ['Subject', 'snippet', 'Secretary notes', 'a-test']) assert.equal(stored.includes(text), false, `${text} is never saved`);
+  const later = new Date(NOW.getTime() + 1_500_000);
+  const second = await refreshGroup('notion', env, { fetcher: googleUpstream({ status: { "'root'": 503, 'root%27': 503 } }).fetcher, now: later });
+  assert.deepEqual(Object.keys(second.errors), ['driveCleanup'], 'only the failed pick reports an error');
+  sections = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  assert.deepEqual([sections.driveCleanup.value.count, sections.driveCleanup.updatedAt, sections.driveCleanup.error], [3, NOW.toISOString(), 'Google API returned HTTP 503']);
+  assert.equal(sections.appsScript.updatedAt, later.toISOString(), 'the other picks refreshed');
+});
+
+test('#509 the Google picks reuse a token the tick already has, and a refused grant marks each of them', async () => {
+  const fresh = envWith({}, google);
+  const { fetcher, calls } = googleUpstream();
+  await run('notion', fresh, fetcher);
+  assert.equal(calls.filter((call) => call.url.includes('oauth2')).length, 1, 'the Sheet read and the picks share one token');
+  const env = envWith(undefined, google);
+  await run('notion', env, googleUpstream().fetcher);
+  const result = await refreshGroup('notion', env, { fetcher: googleUpstream({ grant: 'revoked' }).fetcher, now: new Date(NOW.getTime() + 300_000) });
+  for (const name of ['appsScript', 'rawSecrets', 'driveCleanup', 'mailLabels', 'inboxThreads']) assert.equal(result.errors[name], 'Google access has expired or was revoked. Run the consent helper again.', name);
+  assert.equal(env.BUCKET.json(SNAPSHOT_KEY).sections.rawSecrets.value.count, 1, 'the last list stays');
+});
+
+test('#509 the Google picks only spend what is left, and stop cleanly at the limit', async () => {
+  const sources = await import('../lib/owner-dashboard-sources.ts');
+  const take = sources.Budget.prototype.take;
+  // The Notion and #508 reads use 14 in this fixture; leave room for the token and the first Drive read only.
+  sources.Budget.prototype.take = function limited() { if (this.used >= 16) throw new sources.BudgetExceeded(); this.used += 1; };
+  try {
+    const env = envWith(undefined, google);
+    const result = await run('notion', env, googleUpstream().fetcher);
+    assert.equal(result.requests, 16);
+    assert.equal(result.errors.appsScript, undefined, 'the first pick fits');
+    for (const name of ['rawSecrets', 'driveCleanup', 'mailLabels', 'inboxThreads']) assert.equal(result.errors[name], 'Refresh stopped at the Workers subrequest limit.', name);
+  } finally { sources.Budget.prototype.take = take; }
+});
+
+test('#509 without Google access the Notion tick leaves the picks alone and the Cloudflare tick flags them', async () => {
+  const env = envWith(undefined, google);
+  await run('notion', env, googleUpstream().fetcher);
+  const rest = { ...env, GOOGLE_REFRESH_TOKEN: undefined };
+  const notion = await refreshGroup('notion', rest, { fetcher: upstream().fetcher, now: new Date(NOW.getTime() + 300_000) });
+  assert.equal(notion.errors.appsScript, undefined);
+  const cloud = await refreshGroup('cloudflare', rest, { fetcher: upstream().fetcher, now: new Date(NOW.getTime() + 600_000) });
+  assert.equal(cloud.errors.inboxThreads, 'Google access is not set up.');
+  const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
+  assert.deepEqual([sections.inboxThreads.value.unanswered, sections.inboxThreads.error], [1, 'Google access is not set up.'], 'last count kept, flagged');
 });

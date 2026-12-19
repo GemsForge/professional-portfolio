@@ -130,6 +130,11 @@ const ACCESS_FIX: Partial<Record<SectionName, { source: string; fix: string }>> 
   rulesProof: { source: "GitHub (rules proof)", fix: "GITHUB_TOKEN (or GITHUB_TOKEN_<OWNER>): needs read access to pull requests in each owner's repositories." },
   sharedSkills: { source: "GitHub (platform skills)", fix: "GITHUB_TOKEN (or GITHUB_TOKEN_GEMSFORGE): needs read access to GemsForge/platform." },
   uiComponents: { source: "GitHub (UI components)", fix: "GITHUB_TOKEN (or GITHUB_TOKEN_GEMSFORGE): needs read access to GemsForge/ui." },
+  appsScript: { source: "Google Drive (Apps Script)", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs); the grant needs drive.metadata.readonly." },
+  rawSecrets: { source: "Google Drive (secrets scan)", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs); the grant needs drive.metadata.readonly." },
+  driveCleanup: { source: "Google Drive (My Drive root)", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs); the grant needs drive.metadata.readonly." },
+  mailLabels: { source: "Gmail (labels)", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs); the grant needs gmail.metadata." },
+  inboxThreads: { source: "Gmail (inbox sample)", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs); the grant needs gmail.metadata." },
 };
 
 /** An error that means access was refused or a credential is missing, not a passing outage. */

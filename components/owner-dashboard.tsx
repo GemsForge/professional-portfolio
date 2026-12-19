@@ -47,7 +47,7 @@ import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
 import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
 import { docHealthTodayItem, docHealthView, limitsTodayItem, limitsView, ownerWaitGroups, ownerWaitsTodayItem, releaseGapRows, sourceAges, staleText, staleTodayItem } from "@/lib/owner-dashboard-workspace";
 import { requestJson } from "@/lib/homepage-content";
-import { forProject, readActivity, readMail, readCalendar, readDocuments, readGoals, readHosted, readHours, readProjects, readPrsOpened, readRecaps, readRecentDrive, readRecentPages, readRulesProof, readSection, readSharedSkills, readSites, readTasks, readUiComponents } from "@/lib/dashboard-sources/snapshot";
+import { forProject, readActivity, readAppsScript, readDriveCleanup, readInboxThreads, readMail, readMailLabels, readCalendar, readDocuments, readGoals, readHosted, readHours, readProjects, readPrsOpened, readRawSecrets, readRecaps, readRecentDrive, readRecentPages, readRulesProof, readSection, readSharedSkills, readSites, readTasks, readUiComponents } from "@/lib/dashboard-sources/snapshot";
 import { ReleaseButton } from "@/components/owner-dashboard-release";
 import { IntegrationRegisterPanel } from "@/components/integration-register";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
@@ -125,13 +125,15 @@ const PANEL_ICON: Record<string, string> = {
 };
 
 /** Main-view icon for each project page panel (#470). */
-const PROJECT_PANEL_ICON: Record<string, string> = { today: "today", lanes: "release-gap", hours: "devtime", planned: "goals", pulls: "pulls", folders: "folders", "google-sites": "hosted" };
+const PROJECT_PANEL_ICON: Record<string, string> = { today: "today", lanes: "release-gap", hours: "devtime", planned: "goals", pulls: "pulls", folders: "folders", "google-sites": "hosted", "apps-script": "docs", "raw-secrets": "limits" };
+/** Icons for the #509 Google picks, borrowed from the panel each one sits beside. */
+const PICK_PANEL_ICON: Record<string, string> = { "mail-labels": "recaps", unanswered: "recaps", "drive-cleanup": "drive" };
 
 /** Icon square for a panel heading (#373). Unknown ids fall back to the project icon. */
 function PanelIcon({ id }: { id: string }) {
   // A project page panel uses the matching main-view icon where there is one (#470), otherwise the project icon.
   const key = id.replace(/^dash-/, "").replace(/^project-(.*)/, (_, name: string) => PROJECT_PANEL_ICON[name] ?? "project").replace(/^missing-.*/, "missing");
-  return <span className="dash-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: PANEL_ICON[key] ?? PANEL_ICON.project }} /></span>;
+  return <span className="dash-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: PANEL_ICON[PICK_PANEL_ICON[key] ?? key] ?? PANEL_ICON.project }} /></span>;
 }
 
 /**
@@ -709,6 +711,128 @@ function UiComponentsLine({ snapshot }: { snapshot: DashboardSnapshot | null }) 
   );
 }
 
+/** The friendly stale note for a #509 Google pick, with its last count's date when there is one. */
+const pickNote = (part: Section, name: string, known: boolean) =>
+  `${friendlyError(part.error ?? "", name)}${known && part.updatedAt ? ` Last count ${dateText(part.updatedAt)}.` : ""}`;
+
+/**
+ * A #509 Google pick as a band tile: its count ("N+" when Drive had more than one page), "—" and
+ * "Not read yet" before the first read, and the last count marked Stale when a read failed.
+ */
+function googlePickTile({ id, label, part, count, complete, name, note, hint, href, watch }: {
+  id: string; label: string; part: Section; count: number | null; complete: boolean; name: string; note: string; hint: string; href?: string | null; watch?: boolean;
+}): ExtraTile {
+  const failed = Boolean(part.error) && !notSetUp(part);
+  return {
+    id, label, value: count === null ? null : <Hint text={hint}>{`${count}${complete ? "" : "+"}`}</Hint>, tone: failed || watch ? "watch" : "neutral",
+    note: notSetUp(part) ? "Not read yet" : part.error ? pickNote(part, name, count !== null) : note,
+    chip: failed ? { text: count === null ? "Unavailable" : "Stale", tone: "warn" } : watch ? { text: "Needs you", tone: "warn" } : undefined, href,
+  };
+}
+
+/** Drive files as a linked list (names and links only), newest first. */
+function DriveFiles({ rows, empty }: { rows: { name: string; url: string; modifiedAt: string }[]; empty: string }) {
+  return rows.length ? <ul className="dash-files">{rows.map((row, index) =>
+    <li key={`${row.name}-${index}`}><ItemTitle title={row.name} url={safeUrl(row.url)} />{row.modifiedAt ? <span className="dash-muted"> · changed {dateText(row.modifiedAt)}</span> : null}</li>)}</ul>
+    : <p className="dash-muted">{empty}</p>;
+}
+
+/** Labels in use (#509): Gmail user labels with threads, busiest first, from the label counts. */
+function MailLabelsPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const mail = readMailLabels(snapshot);
+  const { part } = mail;
+  const known = mail.inUse !== null && mail.total !== null;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  return (
+    <Panel id="dash-mail-labels" title="Labels in use" summary={panelSummary(part, known ? `${mail.inUse}${mail.counted !== null && mail.counted < mail.total! ? "+" : ""} in use` : "Not read yet")} summaryTone={failed ? "warn" : undefined}
+      summaryHint="Your Gmail labels that hold at least one thread, with their thread counts. Label names and counts only, never messages."
+      part={part} name="Gmail labels" source={{ href: safeUrl(mail.sourceUrl), label: "Open Gmail labels" }}>
+      {known ? <>
+        <p>{mail.counted !== null && mail.counted < mail.total! ? `At least ${mail.inUse} of ${mail.total} labels hold threads. Counts read for ${mail.counted} of ${mail.total} labels.` : `${mail.inUse} of ${mail.total} labels hold threads.`}</p>
+        {mail.labels.length ? <BarList label="Threads per Gmail label" rows={mail.labels.map((row) => ({ label: row.name, value: row.threads }))} /> : <p className="dash-muted">No label holds a thread.</p>}
+      </> : <p className="dash-empty">{failed ? "No label counts saved yet." : "Appears after the next Notion refresh, which reads Gmail labels."}</p>}
+    </Panel>
+  );
+}
+
+/** What the inbox sample covers: the whole inbox, or the newest N of a known or unknown total. */
+const sampleScope = (inbox: ReturnType<typeof readInboxThreads>) => inbox.exact ? "That is the whole inbox."
+  : inbox.inboxTotal !== null ? `A sample: the newest ${inbox.sampled} of ${inbox.inboxTotal.toLocaleString("en-US")} inbox threads. Gmail’s read-only grant can’t search, so the rest aren’t counted.`
+  : `A sample of the newest ${inbox.sampled} inbox threads; the inbox total wasn’t read.`;
+
+/** Threads that look unanswered (#509): from the newest inbox threads, never message content. */
+function UnansweredPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const inbox = readInboxThreads(snapshot);
+  const { part } = inbox;
+  const known = inbox.sampled !== null && inbox.unanswered !== null;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  return (
+    <Panel id="dash-unanswered" title="Threads that look unanswered" summary={panelSummary(part, known ? `${inbox.unanswered} of ${inbox.sampled}${inbox.exact ? "" : " sampled"}` : "Not read yet")}
+      summaryTone={failed ? "warn" : undefined} part={part} name="Gmail inbox sample" source={{ href: safeUrl(inbox.sourceUrl), label: "Open the inbox" }}
+      summaryHint="A thread looks unanswered when its last message is in your inbox and isn’t one you sent. Counted from the newest 50 inbox threads.">
+      {known ? <>
+        <p>{inbox.unanswered} of the newest {inbox.sampled} inbox threads look unanswered: the last message is in your inbox and isn’t one you sent.</p>
+        <p className="dash-muted">{sampleScope(inbox)} Mail to answer counts threads labelled for follow-up.</p>
+      </> : <p className="dash-empty">{failed ? "No inbox sample saved yet." : "Appears after the next Notion refresh, which reads the newest inbox threads."}</p>}
+    </Panel>
+  );
+}
+
+/** Drive cleanup (#509): files and folders in the My Drive root against the DriveRootTarget setting. */
+function DriveCleanupPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const root = readDriveCleanup(snapshot);
+  const { part, count, target } = root;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  const shown = count === null ? "" : `${count.toLocaleString("en-US")}${root.complete ? "" : "+"}`;
+  const over = count !== null && target !== null && count > target;
+  return (
+    <Panel id="dash-drive-cleanup" title="Drive cleanup status" summary={panelSummary(part, count === null ? "Not read yet" : target === null ? `${shown} in root` : `${shown} of ${target}`)}
+      summaryTone={failed || over ? "warn" : undefined} part={part} name="My Drive root" source={{ href: safeUrl(root.sourceUrl), label: "Open My Drive" }}
+      summaryHint="Files and folders sitting directly in My Drive, against the DriveRootTarget value on the configuration Sheet's Settings tab.">
+      {count !== null ? <>
+        <p>{shown} files and folders sit directly in My Drive.{root.complete ? "" : " Drive had more than two pages, so this is a floor."}</p>
+        <p className={over ? undefined : "dash-muted"}>{target === null ? "No target set: add a DriveRootTarget row (Key, Value) to the Settings tab of the configuration Sheet."
+          : over ? `${(count - target).toLocaleString("en-US")} over your target of ${target}.` : `Within your target of ${target}.`}</p>
+      </> : <p className="dash-empty">{failed ? "No count saved yet." : "Appears after the next Notion refresh, which reads the My Drive root."}</p>}
+    </Panel>
+  );
+}
+
+/** Apps Script projects (#509, Google Workspace page): the count and the newest projects, from Drive. */
+function AppsScriptPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const scripts = readAppsScript(snapshot);
+  const { part } = scripts;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  return (
+    <Panel id="project-apps-script" title="Apps Script projects" summary={panelSummary(part, scripts.count === null ? "Not read yet" : `${scripts.count}${scripts.complete ? "" : "+"} projects`)}
+      summaryTone={failed ? "warn" : undefined} part={part} name="Drive Apps Script projects" source={{ href: safeUrl(scripts.sourceUrl), label: "Open Apps Script" }}
+      summaryHint="Standalone Apps Script files you can see in Drive, newest first. Scripts bound to a Sheet or Doc aren’t Drive files, so they aren’t counted. Names and links only.">
+      {scripts.count !== null ? <>
+        <DriveFiles rows={scripts.projects} empty="No Apps Script project in Drive." />
+        {scripts.count > scripts.projects.length ? <p className="dash-muted">Showing the newest {scripts.projects.length} of {scripts.count}{scripts.complete ? "" : "+"}.</p> : null}
+      </> : <p className="dash-empty">{failed ? "No list saved yet." : "Appears after the next Notion refresh, which reads Drive."}</p>}
+    </Panel>
+  );
+}
+
+/** Raw secret files (#509, Google Workspace page): owned files whose names look like secrets; names and links only. */
+function RawSecretsPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const secrets = readRawSecrets(snapshot);
+  const { part } = secrets;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  return (
+    <Panel id="project-raw-secrets" title="Raw secret files in Drive" summary={panelSummary(part, secrets.count === null ? "Not read yet" : secrets.count ? `${secrets.count}${secrets.complete ? "" : "+"} found` : "None found")}
+      summaryTone={failed || secrets.count ? "warn" : undefined} part={part} name="Drive secrets scan" source={{ href: safeUrl(secrets.sourceUrl), label: "Open My Drive" }}
+      summaryHint="Files you own whose names look like secrets. Names and links only: the dashboard never opens or saves a file's contents.">
+      {secrets.count !== null ? <>
+        <DriveFiles rows={secrets.files} empty="No file you own is named like a secret." />
+        {secrets.count ? <p>Move each secret into a password manager or Worker secret, then delete the file.</p> : null}
+        {secrets.patterns.length ? <p className="dash-muted">Names checked for: {secrets.patterns.join(", ")}. Drive matches the start of words, so “mysecret” is not found.</p> : null}
+      </> : <p className="dash-empty">{failed ? "No scan saved yet." : "Appears after the next Notion refresh, which scans Drive file names."}</p>}
+    </Panel>
+  );
+}
+
 /** A linked list of stories or pull requests, with a short note each; at most twelve. */
 function ProjectItems({ rows, empty }: { rows: { title: string; url: string; note?: string }[]; empty: string }) {
   return rows.length ? <ul className="dash-files">{rows.slice(0, 12).map((row) =>
@@ -1064,12 +1188,19 @@ export function OwnerDashboard() {
     // A partial count reads as a floor ("at least"), and names its gap apart from the merges' "not counted" (#508).
     : `${opened.unread.length ? "at least " : ""}${opened.count} opened since ${dateText(opened.since)}${opened.unread.length ? ` (${opened.unread.length} ${opened.unread.length === 1 ? "repo" : "repos"} unread)` : ""}${opened.part.error && !opened.unread.length ? ", last good count" : ""}`;
 
+  const scripts = readAppsScript(snapshot);
+  const secrets = readRawSecrets(snapshot);
+
   // The Overview's extra tiles (#470): Gmail, Apps Script, secrets, skills, agents, PRs and releases.
   const tiles: ExtraTile[] = [
     { id: "gmail", label: "Gmail connected", value: !snapshot?.sections.mail || notSetUp(mail) ? "—" : mail.error ? "No" : "Yes", tone: mail.error ? "watch" : snapshot?.sections.mail && !notSetUp(mail) ? "ok" : "neutral",
       note: mail.error ? friendlyError(mail.error, "Gmail") : mail.updatedAt ? `Read ${dateText(mail.updatedAt)}` : "Not read yet", chip: mail.error ? { text: "Needs you", tone: "warn" } : snapshot?.sections.mail && !notSetUp(mail) ? { text: "Fine", tone: "ok" } : { text: "Not connected", tone: "quiet" } },
-    { id: "apps-script", label: "Apps Script projects", value: null, missing: "appsScript" },
-    { id: "secrets", label: "Raw secret files in Drive", value: null, missing: "rawSecrets" },
+    // Google Workspace picks (#509): Drive counts with the existing read-only grant; names only, never contents.
+    googlePickTile({ id: "apps-script", label: "Apps Script projects", part: scripts.part, count: scripts.count, complete: scripts.complete, name: "Drive Apps Script projects",
+      note: "Standalone Apps Script files in Drive", hint: scripts.projects.map((row) => row.name).join(", ") || "No Apps Script project", href: safeUrl(scripts.sourceUrl) }),
+    googlePickTile({ id: "secrets", label: "Raw secret files in Drive", part: secrets.part, count: secrets.count, complete: secrets.complete, name: "Drive secrets scan",
+      note: secrets.count ? "Names that look like secrets; move them out" : "No file named like a secret", hint: secrets.files.map((row) => row.name).join(", ") || "None found by name",
+      href: safeUrl(secrets.sourceUrl), watch: Boolean(secrets.count) }),
     // A failed read keeps the last count, marked; a count never read is "—", never 0 (#508).
     { id: "skills", label: "Shared skills in platform", value: skills.count === null ? null : <Hint text={skills.skills.join(", ") || "No skill folders"}>{skills.count}</Hint>, tone: skills.part.error && !notSetUp(skills.part) ? "watch" : "neutral",
       note: notSetUp(skills.part) ? "Not read yet" : skills.part.error ? `${friendlyError(skills.part.error, "Platform skills")}${skills.count !== null && skills.part.updatedAt ? ` Last count ${dateText(skills.part.updatedAt)}.` : ""}` : "Skill folders on platform staging",
@@ -1361,9 +1492,9 @@ export function OwnerDashboard() {
       <KitSection icon="send" title="Mail and Drive" sub="Mail, labels and Drive at a glance; the Google Workspace page has the detail.">
         <div className="dash-sec-grid dash-sec-grid-2">
           <MissingPanel id="mailVolume" />
-          <MissingPanel id="mailLabels" />
-          <MissingPanel id="unanswered" />
-          <MissingPanel id="driveCleanup" />
+          <MailLabelsPanel snapshot={snapshot} />
+          <UnansweredPanel snapshot={snapshot} />
+          <DriveCleanupPanel snapshot={snapshot} />
         </div>
         <div className="dash-sec-grid">
           <Panel id="dash-folders" title="Work folders" wide summaryHint="Enabled rows on the DriveFolders tab. One row per folder with its newest file; open a folder for its other recent files."
@@ -1638,9 +1769,15 @@ function ProjectPage({ project, snapshot, now, band }: { project: ProjectDashboa
   const siteErrors = project.cloudflareProjects?.length && errorCounts.length && errorCounts.every((count) => count !== null) ? errorCounts.reduce<number>((sum, count) => sum + (count ?? 0), 0) : null;
   const hourRows = time ? [{ label: "This week", value: num(time.week), status: "ok" as const }, { label: "Last 30 days", value: num(time.month) }].flatMap((row) => row.value === null ? [] : [{ ...row, value: row.value }]) : [];
 
+  const inbox = readInboxThreads(snapshot);
+  const root = readDriveCleanup(snapshot);
   const tiles: ExtraTile[] = project.googleWorkspace ? [
-    { id: "unlabelled", label: "Inbox mail with no label", value: null, missing: "unlabelled" },
-    { id: "loose", label: "Loose files in My Drive root", value: null, missing: "driveCleanup" },
+    // Google Workspace picks (#509): the inbox sample and the My Drive root.
+    googlePickTile({ id: "unlabelled", label: "Inbox mail with no label", part: inbox.part, count: inbox.unlabelled, complete: true, name: "Gmail inbox sample",
+      note: inbox.sampled === null ? "" : inbox.exact ? "Inbox threads with no label" : `In the newest ${inbox.sampled} inbox threads`, hint: inbox.sampled === null ? "" : sampleScope(inbox), href: safeUrl(inbox.sourceUrl) }),
+    googlePickTile({ id: "loose", label: "Loose files in My Drive root", part: root.part, count: root.count, complete: root.complete, name: "My Drive root",
+      note: root.target === null ? "No target set" : `Target ${root.target}`, hint: "Files and folders directly in My Drive", href: safeUrl(root.sourceUrl),
+      watch: root.count !== null && root.target !== null && root.count > root.target }),
     { id: "notebooks", label: "Gemini notebooks made", value: null, missing: "notebooks" },
     { id: "sites", label: "Google Sites", value: google, note: google === null ? "Not read yet" : "From Hosted projects; use not measured" },
     mailTile(snapshot),
@@ -1747,7 +1884,8 @@ function ProjectPage({ project, snapshot, now, band }: { project: ProjectDashboa
       {project.googleWorkspace ? (
         <KitSection icon="gear" title="Google" sub="Apps Script, secrets, booking, notebooks and Sites.">
           <div className="dash-sec-grid dash-sec-grid-2">
-            <MissingPanel id="appsScript" />
+            <AppsScriptPanel snapshot={snapshot} />
+            <RawSecretsPanel snapshot={snapshot} />
             <MissingPanel id="secrets" />
             <MissingPanel id="booking" />
             <MissingPanel id="notebooks" />

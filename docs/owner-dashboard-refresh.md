@@ -80,7 +80,7 @@ How it runs (`lib/owner-dashboard-refresh.ts`):
 
 - One cron, `*/5 * * * *`, on production only (`cronsFor` in
   `scripts/deploy-target.mjs`). Each tick runs one group: Notion (projects and
-  My Tasks, then the #508 Dev engine picks), then GitHub (Project stage counts and merged PRs), then Cloudflare
+  My Tasks, then the #508 Dev engine picks and the #509 Google Workspace picks), then GitHub (Project stage counts and merged PRs), then Cloudflare
   (deployments, 24-hour Worker errors and an uptime check), then progress
   (goal milestones and, without a Time Log, hours estimated from commits). Each
   group refreshes every 20 minutes. The progress group (#343) used to ride on
@@ -255,6 +255,10 @@ Settings tab keys (all optional):
   Cloudflare tick clears the saved ID, Hours per project goes back to commit
   estimates on the GitHub tick, and the Time Log line in Device ↔ cloud sync
   reads "Not set up". Deleting the row instead keeps the last saved ID (#304).
+- `DriveRootTarget` (#509): the most files and folders you want sitting
+  directly in My Drive, a whole number. The Drive cleanup card compares the
+  root count with it. A blank value means "No target set"; deleting the row
+  keeps the last saved target.
 
 **Goals.** Every goal with Status "In progress" is shown, with no cap. For
 each one the panel shows its name, Scope, a progress bar, Next step and the
@@ -397,9 +401,34 @@ Four picks that #470 shipped as "Not connected" now read GitHub with the dashboa
 - **What counts as a line:** `Rules used:` with its colon and at least a block version or an agent; prose that mentions the line and the unfilled template don't count. The tag is the newest release tag; prerelease tags (`-beta.1`) are skipped.
 - **No bodies saved:** rules proof keeps only the parsed fields (rules version, role, skills, agent), counts and the links of the newest PRs without the line.
 - **Components built:** a contract counts as built because GemsForge/ui's accessibility test makes every contract appear in a catalog story; closed stories are not counted. "Released" is the contract on `master`; the tag stands in for the package registry, whose read would need `read:packages`.
-- **Still not connected:** the other 15 picks; #509 (Gmail and Drive), #510 (configuration Sheet) and #511 (picks that need an owner decision) plan them, with a per-source table on #508.
+- **Still not connected:** the other 15 picks; #509 (Gmail and Drive), #510 (configuration Sheet) and #511 (picks that need an owner decision) plan them, with a per-source table on #508. #509 has since connected six of them (see "Google Workspace picks").
 
 **Example:** the tile reads "PRs merged since Sep 14 · 42 opened since Sep 13", and the card reads "38 of 40 pull requests merged into staging since Dec 11 have a Rules used line", with refine-story and verify-ui as the skills named most.
+
+## Google Workspace picks (#509)
+
+Six picks that #470 shipped as "Not connected" now read Drive and Gmail **metadata** with the dashboard's existing read-only Google grant (`drive.metadata.readonly`, `gmail.metadata`). No new scope or secret. They run **last on the Notion tick**, after the #508 GitHub picks, with one token exchange (or the token the tick already has).
+
+| Section | Card or tile | Read | Requests |
+| --- | --- | --- | --- |
+| `appsScript` | Overview tile, Google Workspace "Apps Script projects" card | Drive list of standalone Apps Script files (owned or shared), newest 100; scripts bound to a Sheet or Doc aren't Drive files and aren't counted | 1 |
+| `rawSecrets` | Overview tile, Google Workspace "Raw secret files in Drive" card | Drive list of files you own whose names contain `secret`, `password`, `passwd`, `credential`, `token`, `apikey`, `api key`, `private key`, `service account` or `.env` | 1 |
+| `driveCleanup` | Overview "Drive cleanup status" card, Google Workspace "Loose files" tile | Ids of files and folders directly in My Drive, at most two pages of 1,000 | 1 to 2 |
+| `mailLabels` | Overview "Labels in use" card | Gmail label list, then the inbox and up to 49 user labels' counts in one batch | 2 |
+| `inboxThreads` | Overview "Threads that look unanswered" card, Google Workspace "Inbox mail with no label" tile | The newest 50 inbox threads, then each thread's label ids per message in one batch | 2 |
+
+- **Budget:** 8 or 9 more requests on the Notion tick (14 to 22 in the golden record; about 23 rising to about 32 in production). The 45-request cap holds: the budget stops the read first, and a pick it stops keeps its last value with "Refresh stopped at the Workers subrequest limit."
+- **No content:** Drive reads keep names, links and dates; Gmail reads keep label names, counts and label ids. Never a subject, snippet, body or attachment. Secret-looking files are listed by **name and link only**.
+- **A sample, said as one:** `gmail.metadata` can't search, so unanswered and unlabelled come from the newest 50 inbox threads. The card says "A sample: the newest 50 of N inbox threads" and is exact only when the sample is the whole inbox.
+- **Looks unanswered:** the thread's last message is in the inbox and isn't one you sent (Gmail's SENT label). **No label:** no message in the thread carries a user label.
+- **Name matching:** Drive's `name contains` matches the start of words, so "mysecret" isn't found; each name is checked again, so "Secretary notes" isn't listed. The card names the words it checks.
+- **Drive cleanup target:** the `DriveRootTarget` Settings key. Without it the card shows the count and "No target set".
+- **Label counts:** the batch's parts are matched to labels by their `response-part-N` Content-ID, since Google may answer in any order. When some counts don't come back, the card says "At least N … Counts read for M of T labels"; when none come back, the read fails and the card keeps its last value.
+- **Quota:** each batch is one budgeted request with the same 429 retry as every other Google read. A thread whose part fails is left out of the sample, so the card's "N of 50" says how many were read.
+- **Never 0 for unknown, stale keeps its value:** a pick never read shows "—" on its tile and "Not set up" with "Appears after the next Notion refresh" on its card; a failed read keeps the last value with its error, "Stale" and the date of the last good count, and a refused grant shows on "Where the chain breaks". Without Google access, the Cloudflare tick flags all five sections "Google access is not set up."
+- **Still not connected:** mail volume and Script property names need a new scope or an Apps Script change (#511); renewals, booking, notebooks and project Drive folders come from the configuration Sheet (#510).
+
+**Example:** the Overview tile reads "Raw secret files in Drive · 1 · Names that look like secrets; move them out", and the card reads "3 of the newest 50 inbox threads look unanswered … A sample: the newest 50 of 1,240 inbox threads."
 
 ## AI footers tile (PORT-312)
 

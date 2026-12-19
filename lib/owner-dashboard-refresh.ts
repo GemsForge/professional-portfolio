@@ -6,7 +6,7 @@
  *
  * | 5-minute slot (mod 5) | Group      | Sections it refreshes                      |
  * | --------------------- | ---------- | ------------------------------------------ |
- * | 0                     | notion     | projects, tasks, then the #508 GitHub picks |
+ * | 0                     | notion     | projects, tasks, then the #508 GitHub and #509 Google picks |
  * | 1                     | github     | projects (stages, open PRs)                |
  * | 2                     | cloudflare | cloudflare (site health)                   |
  * | 3                     | progress   | goals (milestones), devtime                |
@@ -334,6 +334,22 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     updates.rulesProof = partialRead(await attempt(() => githubSource.getRulesProof(ctx, [...new Set(repos.map((repo) => repo.split("/")[0]))])));
     updates.sharedSkills = await attempt(() => githubSource.getSharedSkills(ctx));
     updates.uiComponents = await attempt(() => githubSource.getUiComponents(ctx));
+    // Google Workspace picks (#509): Drive and Gmail metadata with the existing read-only grant, after the
+    // #508 reads (one token exchange, unless this tick already has a token, and 7 or 8 reads). Each fails
+    // on its own and keeps its last value. Without Google access they are left alone here; the
+    // Cloudflare tick flags them, as it does the other Google sections.
+    if (googleSource.hasGoogle(ctx)) {
+      const access: { token: string } | { error: string } = google && "token" in google ? google
+        : await attempt(() => googleSource.getGoogleToken(ctx)).then((token) => ("value" in token ? { token: token.value } : { error: token.error }));
+      const withToken = <T>(read: (token: string) => Promise<T>) => attempt(() => ("token" in access ? read(access.token) : Promise.reject(new Error(access.error))));
+      updates.appsScript = await withToken((token) => googleSource.getAppsScript(ctx, token));
+      updates.rawSecrets = await withToken((token) => googleSource.getRawSecrets(ctx, token));
+      updates.driveCleanup = await withToken((token) => googleSource.getDriveCleanup(ctx, token, config));
+      const labels = await withToken((token) => googleSource.getMailLabels(ctx, token));
+      updates.mailLabels = labels;
+      // The inbox total comes from the labels batch, so the sample can say whether it is the whole inbox.
+      updates.inboxThreads = await withToken((token) => googleSource.getInboxThreads(ctx, token, "value" in labels ? labels.value.inboxThreads : null));
+    }
   } else if (group === "github") {
     const prior = state.github;
     const github = await attempt(() => githubSource.getProjectBoards(ctx, config, activityDates(now).dates[0], { projectIds: prior?.projectIds, cursor: prior?.cursor }));
@@ -424,7 +440,8 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
       }
     } else if (!googleSource.hasGoogle(ctx)) {
       // Nothing else writes these sections now, so flag them as stale instead of showing old values as fresh.
-      for (const name of ["calendar", "mail", "documents", "drive", "recaps"] as const) updates[name] = { error: googleSource.GOOGLE_NOT_SET };
+      // The #509 picks too: the Notion tick only reads them while Google access is set.
+      for (const name of ["calendar", "mail", "documents", "drive", "recaps", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads"] as const) updates[name] = { error: googleSource.GOOGLE_NOT_SET };
     }
     // Cron usage (#336) goes last so it only spends what the other sections left of the budget.
     if ("value" in updates.cloudflare) {

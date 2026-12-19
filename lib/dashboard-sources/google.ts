@@ -1,6 +1,8 @@
 /**
  * Google data source (#468): the configuration Sheet, Calendar, Drive, Gmail
- * and the Time Log Sheet, all through one read-only grant.
+ * and the Time Log Sheet, all through one read-only grant. #509 adds the Google
+ * Workspace picks: Apps Script projects, secret-looking files, the My Drive root,
+ * labels in use and the inbox sample (metadata only, no new scope).
  *
  * {@link getGoogleToken} swaps the refresh token for an access token once per
  * run; the other getters take that token. Read-only; Studio never writes to Google.
@@ -8,6 +10,7 @@
 import type { SourceContext, DashboardConfig } from "./context.ts";
 import { googleAccessToken, googleConfigured, loadCalendar, loadDocuments, loadMail, loadSheetConfig, GOOGLE_NOT_SET } from "../owner-dashboard-google.ts";
 import { loadRecaps, loadRecentDrive, loadTimeLog, loadTimeLogStatus } from "../owner-dashboard-status.ts";
+import { loadAppsScript, loadDriveCleanup, loadInboxThreads, loadMailLabels, loadRawSecrets } from "../owner-dashboard-google-picks.ts";
 
 export { GOOGLE_NOT_SET };
 
@@ -49,3 +52,23 @@ export const getTimeLog = (ctx: SourceContext, token: string, sheetId: string) =
 /** The newest logged day and the Weekly note from the Time Log Sheet. */
 export const getTimeLogStatus = (ctx: SourceContext, token: string, sheetId: string) =>
   loadTimeLogStatus(ctx.fetcher, ctx.budget, token, sheetId);
+
+/** Apps Script projects in Drive (#509). */
+export const getAppsScript = (ctx: SourceContext, token: string) =>
+  loadAppsScript(ctx.fetcher, ctx.budget, token);
+
+/** Files the owner owns whose names look like secrets: names and links only (#509). */
+export const getRawSecrets = (ctx: SourceContext, token: string) =>
+  loadRawSecrets(ctx.fetcher, ctx.budget, token);
+
+/** Files and folders in the My Drive root, against the `DriveRootTarget` Settings value (#509). */
+export const getDriveCleanup = (ctx: SourceContext, token: string, config: DashboardConfig) =>
+  loadDriveCleanup(ctx.fetcher, ctx.budget, token, config.status.driveRootTarget);
+
+/** Gmail user labels with their thread counts, and the inbox total (#509). */
+export const getMailLabels = (ctx: SourceContext, token: string) =>
+  loadMailLabels(ctx.fetcher, ctx.budget, token);
+
+/** The newest inbox threads: how many look unanswered and how many have no label (#509). */
+export const getInboxThreads = (ctx: SourceContext, token: string, inboxTotal: number | null) =>
+  loadInboxThreads(ctx.fetcher, ctx.budget, token, inboxTotal);
