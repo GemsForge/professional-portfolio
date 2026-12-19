@@ -811,7 +811,7 @@ function DriveCleanupPanel({ snapshot }: { snapshot: DashboardSnapshot | null })
       summaryHint="Files and folders sitting directly in My Drive, against the DriveRootTarget value on the configuration Sheet's Settings tab.">
       {count !== null ? <>
         <p>{shown} files and folders sit directly in My Drive.{root.complete ? "" : " Drive had more than two pages, so this is a floor."}</p>
-        <p className={over ? undefined : "dash-muted"}>{target === null ? "No target set: add a DriveRootTarget row (Key, Value) to the Settings tab of the configuration Sheet."
+        <p className={over ? undefined : "dash-muted"}>{target === null ? <>No target set: <SetupHint add="row" name="DriveRootTarget" />.</>
           : over ? `${(count - target).toLocaleString("en-US")} over your target of ${target}.` : `Within your target of ${target}.`}</p>
       </> : <p className="dash-empty">{failed ? "No count saved yet." : "Appears after the next Notion refresh, which reads the My Drive root."}</p>}
     </Panel>
@@ -836,11 +836,21 @@ function AppsScriptPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
 }
 
 /**
+ * What to add to the configuration Sheet for a card to fill (#522), in one wording: a tab with its
+ * columns, a Settings row (Key, Value), or a column on another tab. The name is bold.
+ */
+function SetupHint({ add, name, columns = [], on = "" }: { add: "tab" | "row" | "column"; name: string; columns?: readonly string[]; on?: string }) {
+  if (add === "tab") return <>add a <strong>{name}</strong> tab to the configuration Sheet with the columns {columns.join(", ")}</>;
+  if (add === "row") return <>add a <strong>{name}</strong> row (Key, Value) to the Settings tab of the configuration Sheet</>;
+  return <>add a <strong>{name}</strong> column to the {on} tab of the configuration Sheet</>;
+}
+
+/**
  * What a #510 Sheet list card shows instead of rows: what to add when its tab is missing, or when
  * it appears when it was never read. Never sample rows.
  */
 function SheetListEmpty({ list, part, what }: { list: { present: boolean | null; tab: string; columns: string[] }; part: Section; what: string }) {
-  if (list.present === false) return <p className="dash-empty">Not set up: add a <strong>{list.tab}</strong> tab to the configuration Sheet with the columns {list.columns.join(", ")}, one row per {what}.</p>;
+  if (list.present === false) return <p className="dash-empty">Not set up: <SetupHint add="tab" name={list.tab} columns={list.columns} />, one row per {what}.</p>;
   return <p className="dash-empty">{part.error && !notSetUp(part) ? "No list saved yet." : "Appears after the next Cloudflare refresh, which reads the configuration Sheet."}</p>;
 }
 
@@ -930,7 +940,7 @@ function ProjectFoldersPanel({ snapshot, project }: { snapshot: DashboardSnapsho
       {mine.folders.length ? <WorkFolders folders={mine.folders} />
         : <p className="dash-empty">{!part.value ? "Appears after the next Cloudflare refresh, which reads the work folders."
           : mine.tagged ? `No folder has ${project.slug} in its Project column yet: put it on this project's DriveFolders rows (Enabled yes).`
-          : `No folder for this project yet: add a Project column to the DriveFolders tab of the configuration Sheet and put ${project.slug} on this project's folder rows (Enabled yes).`}</p>}
+          : <>No folder for this project yet: <SetupHint add="column" name="Project" on="DriveFolders" /> and put {project.slug} on this project&apos;s folder rows (Enabled yes).</>}</p>}
     </Panel>
   );
 }
