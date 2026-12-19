@@ -106,3 +106,6 @@ html.dash-full-screen .studio-app :is(.studio-nav,.studio-site-links){display:no
   html.dash-full-screen .studio-app{--studio-topbar-h:64px}
   html.dash-full-screen:has(.studio-app){scroll-padding-top:80px}
 }
+
+/* Keep the keyboard skip link readable against its own surface in both themes. */
+.studio-topbar .skip{background:var(--surface);color:var(--ink)}
