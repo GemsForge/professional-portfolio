@@ -167,6 +167,56 @@ export function readUiComponents(snapshot: Snap) {
   };
 }
 
+/** A Drive row as a card lists it: name, https link (or "") and last change. */
+const driveRows = (value: unknown) => list(value).map((row) => ({ name: str(row.name), url: /^https:\/\//.test(str(row.url)) ? str(row.url) : "", modifiedAt: str(row.modifiedAt) })).filter((row) => row.name);
+/** A count with whether it is the whole number (`complete`) or a floor; `count` is null until read. */
+const driveCount = (value: unknown) => ({ count: num(field(value, "count")), complete: field(value, "complete") !== false });
+
+/** Apps Script projects in Drive (#509): the count (null until read), whether it is exact, and the newest few. */
+export function readAppsScript(snapshot: Snap) {
+  const part = section(snapshot, "appsScript");
+  return { part, ...driveCount(part.value), projects: driveRows(field(part.value, "projects")), sourceUrl: field(part.value, "sourceUrl") };
+}
+
+/** Files that look like secrets (#509): names and links only; `patterns` are the words Drive was searched for. */
+export function readRawSecrets(snapshot: Snap) {
+  const part = section(snapshot, "rawSecrets");
+  return { part, ...driveCount(part.value), files: driveRows(field(part.value, "files")), patterns: strings(field(part.value, "patterns")), sourceUrl: field(part.value, "sourceUrl") };
+}
+
+/** Files and folders in the My Drive root (#509) and the owner's target; `target` is null when none is set. */
+export function readDriveCleanup(snapshot: Snap) {
+  const part = section(snapshot, "driveCleanup");
+  return { part, ...driveCount(part.value), target: num(field(part.value, "target")), sourceUrl: field(part.value, "sourceUrl") };
+}
+
+/**
+ * Gmail labels in use (#509): `inUse` and `total` are null until read; `counted` is how many labels'
+ * counts were read, so a list cut at Gmail's batch size says so.
+ */
+export function readMailLabels(snapshot: Snap) {
+  const part = section(snapshot, "mailLabels");
+  const value = part.value;
+  return {
+    part, inUse: num(field(value, "inUse")), total: num(field(value, "total")), counted: num(field(value, "counted")), inboxThreads: num(field(value, "inboxThreads")),
+    labels: list(field(value, "labels")).flatMap((row) => { const threads = num(row.threads); return str(row.name) && threads !== null ? [{ name: str(row.name), threads, unread: num(row.unread) ?? 0 }] : []; }),
+    sourceUrl: field(value, "sourceUrl"),
+  };
+}
+
+/**
+ * The inbox sample (#509): of the newest `sampled` inbox threads, how many look unanswered and how
+ * many have no label. Counts are null until read; `exact` is true only when the sample is the whole inbox.
+ */
+export function readInboxThreads(snapshot: Snap) {
+  const part = section(snapshot, "inboxThreads");
+  const value = part.value;
+  return {
+    part, sampled: num(field(value, "sampled")), exact: field(value, "exact") === true, inboxTotal: num(field(value, "inboxTotal")),
+    unanswered: num(field(value, "unanswered")), unlabelled: num(field(value, "unlabelled")), sourceUrl: field(value, "sourceUrl"),
+  };
+}
+
 /** Any section by name, for panels that only need its status (updated, error). */
 export const readSection = (snapshot: Snap, name: Parameters<typeof section>[1]): Section => section(snapshot, name);
 

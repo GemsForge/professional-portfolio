@@ -135,7 +135,8 @@ test('#508 the four picks leave MISSING_SOURCES, become status sections, and nam
     assert.equal(key in MISSING_SOURCES, false, `${key} is connected`);
     assert.ok(SECTION_NAMES.includes(key) && STATUS_SECTIONS.includes(key), `${key} is a section counted only once it fails`);
   }
-  assert.equal(Object.keys(MISSING_SOURCES).length, 15, 'the other picks stay listed as not connected');
+  // #509 connected six more (Apps Script, raw secrets, Drive cleanup, labels, unanswered, unlabelled).
+  assert.equal(Object.keys(MISSING_SOURCES).length, 9, 'the other picks stay listed as not connected');
   const at = '2026-12-18T14:00:00Z';
   const snapshot = { refreshedAt: at, sections: {
     sharedSkills: { value: { skills: ['refine-story'] }, updatedAt: at, error: 'Source API returned HTTP 403' },

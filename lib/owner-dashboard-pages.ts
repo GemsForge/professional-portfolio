@@ -33,20 +33,15 @@ export const DASHBOARD_PICKER: readonly PickerOption[] = [
  * Picks the owner wants that no saved source can fill yet (#470). Each one renders as a
  * "Not connected" card or tile that names the source it needs, never sample data: `source`
  * is the short name a tile shows, `need` the sentence a card shows. #508 connected PRs opened,
- * rules proof, shared skills and components built; #509, #510 and #511 plan the rest (the
- * per-source plan with request costs is on #508).
+ * rules proof, shared skills and components built; #509 connected Apps Script, raw secret files,
+ * Drive cleanup, labels in use, unanswered threads and unlabelled inbox mail; #510 and #511 plan
+ * the rest (the per-source plan with request costs is on #508).
  */
 export const MISSING_SOURCES = {
-  appsScript: { title: "Apps Script projects", source: "Apps Script API", need: "Needs a read of the owner's Apps Script projects (Apps Script API, script.projects list)." },
-  rawSecrets: { title: "Raw secret file in Drive", source: "a Drive secrets scan", need: "Needs a Drive search for files that look like secrets (names only, never contents)." },
   agentRules: { title: "Scheduled agents on the newest rules", source: "agent prompt versions", need: "Needs each scheduled agent's prompt version from GemsForge/platform." },
   scheduledAgents: { title: "Scheduled agents", source: "agent schedules", need: "Needs the scheduled agents' run times (Recap, Scrum Master and the others) from GemsForge/platform." },
   renewals: { title: "Subscription renewals", source: "a renewals list", need: "Needs a renewals list (service, plan, renewal date), for example a Renewals tab on the configuration Sheet." },
   mailVolume: { title: "Mail volume", source: "Gmail counts", need: "Needs Gmail message counts per day (Gmail API, labels and history)." },
-  mailLabels: { title: "Labels in use", source: "Gmail labels", need: "Needs Gmail's label list with thread counts." },
-  unanswered: { title: "Threads that look unanswered", source: "a Gmail thread read", need: "Needs a Gmail read of threads whose last message is not yours. Mail to answer counts threads labelled for follow-up." },
-  unlabelled: { title: "Inbox mail with no label", source: "Gmail inbox counts", need: "Needs Gmail's inbox count with and without user labels." },
-  driveCleanup: { title: "Drive cleanup status", source: "a My Drive root read", need: "Needs a Drive read of files in the My Drive root and a cleanup target." },
   driveFolders: { title: "Drive folder hierarchy", source: "project Drive folders", need: "Needs this project's Drive folders added to its dashboard configuration." },
   secrets: { title: "Secrets: Owner Dashboard Script properties", source: "Script property names", need: "Needs the Apps Script project's property names (values are never read or shown)." },
   booking: { title: "Booking", source: "booking pages", need: "Needs the booking pages (the discovery call, client booking pages and the portfolio Book a call button) and their next bookings." },
@@ -196,10 +191,11 @@ const SOURCE_NAMES: Partial<Record<SectionName, string>> = {
   documents: "Drive work folders", timeLog: "Time Log", limits: "Limits and access", ownerWaits: "GitHub waiting on you", releaseGap: "GitHub release gap",
   docHealth: "Doc Catalog", sharedRules: "Shared agent rules",
   prsOpened: "GitHub PRs opened", rulesProof: "Rules proof (PR bodies)", sharedSkills: "Platform skills", uiComponents: "UI components",
+  appsScript: "Drive Apps Script projects", rawSecrets: "Drive secrets scan", driveCleanup: "My Drive root", mailLabels: "Gmail labels", inboxThreads: "Gmail inbox sample",
 };
 
-/** Google sources a Google Workspace page owns (#470): its Gmail, Calendar and Drive reads. */
-export const GOOGLE_SECTIONS: readonly SectionName[] = ["mail", "recaps", "calendar", "drive", "documents"];
+/** Google sources a Google Workspace page owns (#470): its Gmail, Calendar and Drive reads, and the #509 picks. */
+export const GOOGLE_SECTIONS: readonly SectionName[] = ["mail", "recaps", "calendar", "drive", "documents", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads"];
 
 /**
  * The shared sources a project page reads its own rows from, so their breaks show on that page

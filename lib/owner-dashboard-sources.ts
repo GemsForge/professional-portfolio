@@ -63,7 +63,9 @@ export interface DashboardConfig {
    */
   status: { goalsSource: string; goalsBoard: string; timeLogSheetId: string; cronLimit: number; staleDays: number; clientNames: string[];
     /** Doc health (#362): the Doc Catalog data source, its link, and the next audit day (YYYY-MM-DD, or empty when not scheduled). */
-    docCatalogSource: string; docCatalogLink: string; nextDocAudit: string };
+    docCatalogSource: string; docCatalogLink: string; nextDocAudit: string;
+    /** Drive cleanup (#509): the most files and folders the owner wants in the My Drive root, or null when not set. */
+    driveRootTarget: number | null };
 }
 
 const LIMITS = { rows: 200, text: 300 } as const;
@@ -123,6 +125,8 @@ function statusSettings(raw: unknown): DashboardConfig["status"] {
   // Doc health (#362): catalog source, link and next audit day; a malformed value falls back.
   const catalog = text("docCatalogSource");
   const audit = auditDay(text("nextDocAudit"));
+  // Drive cleanup target (#509): a whole number from 0 to 100,000; anything else means no target.
+  const rootTarget = typeof value.driveRootTarget === "number" ? value.driveRootTarget : text("driveRootTarget") === "" ? NaN : Number(text("driveRootTarget"));
   return {
     goalsSource: /^[0-9a-f-]{32,36}$/i.test(goals) ? goals : "44e4b010-fc9d-4cd0-870f-469f0b92afde",
     goalsBoard: safeLink(value.goalsBoard) || "https://www.notion.so/11aaeadaba7780629e36f04e9043352c",
@@ -134,6 +138,7 @@ function statusSettings(raw: unknown): DashboardConfig["status"] {
     docCatalogSource: /^[0-9a-f-]{32,36}$/i.test(catalog) ? catalog : DOC_CATALOG_SOURCE,
     docCatalogLink: safeLink(value.docCatalogLink) || DOC_CATALOG_LINK,
     nextDocAudit: audit,
+    driveRootTarget: Number.isInteger(rootTarget) && rootTarget >= 0 && rootTarget <= 100_000 ? rootTarget : null,
   };
 }
 

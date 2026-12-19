@@ -7,7 +7,7 @@
     },
     {
       "group": "notion",
-      "requests": 14,
+      "requests": 22,
       "errors": {}
     },
     {
@@ -64,6 +64,14 @@
     "GET https://api.github.com/repos/GemsForge/ui/contents/packages/ui/contracts?ref=master",
     "GET https://api.github.com/repos/GemsForge/ui/contents/packages/ui/contracts?ref=staging",
     "GET https://api.github.com/repos/GemsForge/ui/tags?per_page=100",
+    "POST https://oauth2.googleapis.com/token",
+    "GET https://www.googleapis.com/drive/v3/files?q=mimeType+%3D+%27application%2Fvnd.google-apps.script%27+and+trashed+%3D+false&orderBy=modifiedTime+desc&pageSize=100&fields=nextPageToken%2Cfiles%28name%2CwebViewLink%2CmodifiedTime%29",
+    "GET https://www.googleapis.com/drive/v3/files?q=%27me%27+in+owners+and+trashed+%3D+false+and+mimeType+%21%3D+%27application%2Fvnd.google-apps.folder%27+and+%28name+contains+%27secret%27+or+name+contains+%27password%27+or+name+contains+%27passwd%27+or+name+contains+%27credential%27+or+name+contains+%27token%27+or+name+contains+%27apikey%27+or+name+contains+%27api+key%27+or+name+contains+%27private+key%27+or+name+contains+%27service+account%27+or+name+contains+%27.env%27%29&orderBy=modifiedTime+desc&pageSize=100&fields=nextPageToken%2Cfiles%28name%2CwebViewLink%2CmodifiedTime%29",
+    "GET https://www.googleapis.com/drive/v3/files?q=%27root%27+in+parents+and+trashed+%3D+false&pageSize=1000&fields=nextPageToken%2Cfiles%28id%29",
+    "GET https://gmail.googleapis.com/gmail/v1/users/me/labels",
+    "POST https://www.googleapis.com/batch/gmail/v1",
+    "GET https://gmail.googleapis.com/gmail/v1/users/me/threads?labelIds=INBOX&maxResults=50&fields=threads(id),nextPageToken",
+    "POST https://www.googleapis.com/batch/gmail/v1",
     "POST https://api.github.com/graphql",
     "POST https://api.github.com/graphql",
     "POST https://api.github.com/graphql",
@@ -1216,6 +1224,95 @@
           ],
           "version": "0.10.0",
           "sourceUrl": "https://github.com/GemsForge/ui/tree/staging/packages/ui/contracts"
+        },
+        "updatedAt": "2026-12-07T15:05:00.000Z",
+        "error": null
+      },
+      "appsScript": {
+        "value": {
+          "count": 1,
+          "complete": true,
+          "projects": [
+            {
+              "name": "Sample dashboard script",
+              "url": "https://script.google.com/d/sample-1/edit",
+              "modifiedAt": "2026-12-05T12:00:00Z"
+            }
+          ],
+          "sourceUrl": "https://script.google.com/home"
+        },
+        "updatedAt": "2026-12-07T15:05:00.000Z",
+        "error": null
+      },
+      "rawSecrets": {
+        "value": {
+          "count": 1,
+          "complete": true,
+          "files": [
+            {
+              "name": "sample-secrets.json",
+              "url": "https://drive.google.com/file/d/sample-2/view",
+              "modifiedAt": "2026-12-04T12:00:00Z"
+            }
+          ],
+          "patterns": [
+            "secret",
+            "password",
+            "passwd",
+            "credential",
+            "token",
+            "apikey",
+            "api key",
+            "private key",
+            "service account",
+            ".env"
+          ],
+          "sourceUrl": "https://drive.google.com/drive/my-drive"
+        },
+        "updatedAt": "2026-12-07T15:05:00.000Z",
+        "error": null
+      },
+      "driveCleanup": {
+        "value": {
+          "count": 3,
+          "complete": true,
+          "target": null,
+          "sourceUrl": "https://drive.google.com/drive/my-drive"
+        },
+        "updatedAt": "2026-12-07T15:05:00.000Z",
+        "error": null
+      },
+      "mailLabels": {
+        "value": {
+          "inUse": 2,
+          "total": 3,
+          "counted": 3,
+          "labels": [
+            {
+              "name": "Dashboard/Follow-up",
+              "threads": 4,
+              "unread": 0
+            },
+            {
+              "name": "Clients/Harbor",
+              "threads": 1,
+              "unread": 1
+            }
+          ],
+          "inboxThreads": 2,
+          "sourceUrl": "https://mail.google.com/mail/u/0/#settings/labels"
+        },
+        "updatedAt": "2026-12-07T15:05:00.000Z",
+        "error": null
+      },
+      "inboxThreads": {
+        "value": {
+          "sampled": 2,
+          "exact": true,
+          "inboxTotal": 2,
+          "unanswered": 1,
+          "unlabelled": 1,
+          "sourceUrl": "https://mail.google.com/mail/u/0/#inbox"
         },
         "updatedAt": "2026-12-07T15:05:00.000Z",
         "error": null
