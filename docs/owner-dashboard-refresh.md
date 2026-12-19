@@ -198,7 +198,9 @@ How it runs (`lib/owner-dashboard-google.ts`):
   with no saved mappings reads it too.
 - It reads the same tabs as `readConfig_` (Projects, NotionTasks, Calendars,
   DriveFolders, Highlights), keeps only `Enabled = yes` rows, and saves them
-  to `owner/dashboard/config.json`. A failed read keeps the saved file.
+  to `owner/dashboard/config.json`. A failed read keeps the saved file. The
+  optional Settings tab and the #510 list tabs (Renewals, Booking, Notebooks)
+  ride in the same batch read when they exist, so they cost no request.
 - The same tick then refreshes **calendar** (one request per page of each enabled
   calendar, usually one, 13 weeks back to 7 days ahead, as `loadCalendar_`) and
   **documents** (one request per enabled folder, its three newest files, as
@@ -426,9 +428,30 @@ Six picks that #470 shipped as "Not connected" now read Drive and Gmail **metada
 - **Label counts:** the batch's parts are matched to labels by their `response-part-N` Content-ID, since Google may answer in any order. When some counts don't come back, the card says "At least N … Counts read for M of T labels"; when none come back, the read fails and the card keeps its last value.
 - **Quota:** each batch is one budgeted request with the same 429 retry as every other Google read. A thread whose part fails is left out of the sample, so the card's "N of 50" says how many were read.
 - **Never 0 for unknown, stale keeps its value:** a pick never read shows "—" on its tile and "Not set up" with "Appears after the next Notion refresh" on its card; a failed read keeps the last value with its error, "Stale" and the date of the last good count, and a refused grant shows on "Where the chain breaks". Without Google access, the Cloudflare tick flags all five sections "Google access is not set up."
-- **Still not connected:** mail volume and Script property names need a new scope or an Apps Script change (#511); renewals, booking, notebooks and project Drive folders come from the configuration Sheet (#510).
+- **Still not connected:** mail volume and Script property names need a new scope or an Apps Script change (#511). Renewals, booking, notebooks and project Drive folders now come from the configuration Sheet (#510, below).
 
 **Example:** the Overview tile reads "Raw secret files in Drive · 1 · Names that look like secrets; move them out", and the card reads "3 of the newest 50 inbox threads look unanswered … A sample: the newest 50 of 1,240 inbox threads."
+
+## Lists on the configuration Sheet (#510)
+
+Four picks that #470 shipped as "Not connected" now come from lists you keep on the configuration Sheet. The tabs are **optional** and ride in the Sheet batch the Cloudflare tick already makes: **no extra request**. Add the tab, fill in rows, and the next Cloudflare refresh shows them.
+
+| Tab or column | Columns (header row) | Card | What it shows |
+| --- | --- | --- | --- |
+| `Renewals` tab | `Service`, `Plan`, `RenewalDate` | Overview "Subscription renewals" | Soonest first; within 30 days or past is flagged "Due soon" or "Check renewal" |
+| `Booking` tab | `Page`, `Link`, `EventTitle` | Google Workspace "Booking" | Each booking page with its next bookings: events in the saved calendar week whose title starts with `EventTitle` |
+| `Notebooks` tab | `Name`, `Link` | Google Workspace "Gemini notebooks" card and tile | Made of planned: a row with a link counts as made |
+| `Project` column on DriveFolders | the project page slug, such as `portfolio`, `devwiki`, `tax` | Each project page's "Drive folder hierarchy" | Enabled folders whose `Project` names the page (an alias such as `ui` works too) |
+
+- **Missing tab:** the card says "Not set up" and names the tab and its columns. Never sample rows. An **empty tab** shows "has no rows yet".
+- **Dates:** `RenewalDate` accepts what the Sheet shows for a date: `2026-12-20`, `12/20/2026` (month first), `Dec 20, 2026` or `20 Dec 2026`, years 2000 to 2099. Anything else, such as "TBD", a day-first `20/12/2026` or an impossible `2/30/2026`, is listed as "date unknown" with the text quoted, never as a rolled-over date.
+- **Long tabs:** each list tab is read up to 200 rows (the card keeps 100), so a long optional tab never stops the required mappings from loading.
+- **Links:** only `https://` links are kept; any other link is dropped and the row shows without one.
+- **Bookings:** Google offers no API for appointment pages, so pages are listed by hand. Matching uses the calendar week the Cloudflare tick already saved; before that week is read the card says "calendar week not read yet", never "no bookings".
+- **Stale keeps its value:** a failed Sheet read keeps the last saved lists, marked stale, with the Sheet's error. Other ticks don't read the Sheet and leave the lists alone. Without Google access, the Cloudflare tick flags all three "Google access is not set up."
+- **Project folders:** the Google Workspace page still shows every work folder. Other project pages show only folders tagged for them; with none, the card says to add the `Project` column.
+
+**Example:** a Renewals row "Sample hosting · Pro · 12/20/2026" read on Dec 18 shows "renews Dec 20, in 2 days" with a "Due soon" chip; a Booking row "Discovery call · https://calendar.app.google/… · Discovery" shows "next: Dec 19, 10:00 AM" when the saved week holds "Discovery call with Sample Co".
 
 ## AI footers tile (PORT-312)
 

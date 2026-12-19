@@ -487,9 +487,14 @@ const sheetTabs = {
   ],
   NotionTasks: [['DataSourceId', 'Label', 'AssigneeProperty', 'StatusProperty', 'DueProperty', 'TitleProperty', 'DoneStatuses', 'Enabled'], [TASKS_DS, 'Client work', 'Assignee', 'Status', 'Due', 'Name', '', 'yes']],
   Calendars: [['CalendarId', 'Label', 'Enabled', 'Notes'], ['work@example.test', 'Studio', 'yes'], ['off@example.test', 'Old', 'no']],
-  DriveFolders: [['FolderId', 'Label', 'Enabled'], ['folder-1', 'Dev Wiki', 'yes']],
+  // #510: the optional Project column names the project page a folder belongs to.
+  DriveFolders: [['FolderId', 'Label', 'Enabled', 'Project'], ['folder-1', 'Dev Wiki', 'yes', 'devwiki']],
   Highlights: [['Date', 'Title', 'Category', 'URL', 'Pinned'], ['2026-12-01', 'Signed second retainer', '', 'https://www.notion.so/h1', 'yes']],
   Settings: [['Key', 'Value'], ['NotionProjectSource', PROJECTS_DS], ['ProjectsLink', 'https://www.notion.so/example-projects'], ['TasksLink', 'https://www.notion.so/example-tasks']],
+  // #510 optional list tabs: fictional services, booking pages and notebooks.
+  Renewals: [['Service', 'Plan', 'RenewalDate'], ['Sample hosting', 'Pro', '12/20/2026'], ['Sample design tool', 'Team', 'Mar 3, 2027'], ['Sample domain', '', 'TBD']],
+  Booking: [['Page', 'Link', 'EventTitle'], ['Discovery call', 'https://calendar.app.google/sample-discovery', 'Client call'], ['Office hours', 'http://plain.example.test', '']],
+  Notebooks: [['Name', 'Link'], ['Sample research notebook', 'https://notebooklm.google.com/notebook/sample-1'], ['Sample planning notebook', '']],
 };
 
 /** Calendar items as the API returns them; times are around NOW (Mon 7 Dec, 10:00 New York). */
@@ -585,7 +590,7 @@ test('Google: with no saved mappings, the Worker reads the configuration Sheet i
   assert.deepEqual(saved.projects.map((row) => row.GitHubRepo), ['example-org/lantern', 'other-org/harbor'], 'disabled and blank rows dropped');
   assert.equal(saved.projects[1].CloudflareAccountId, '', 'omitted trailing cells read as blank');
   assert.deepEqual(saved.calendars, [{ CalendarId: 'work@example.test', Label: 'Studio' }]);
-  assert.deepEqual(saved.folders, [{ FolderId: 'folder-1', Label: 'Dev Wiki' }]);
+  assert.deepEqual(saved.folders, [{ FolderId: 'folder-1', Label: 'Dev Wiki', Project: 'devwiki' }]);
   assert.equal(saved.notionProjectSource, PROJECTS_DS, 'Settings tab supplies the values Apps Script keeps in code');
   assert.equal(env.BUCKET.json(SNAPSHOT_KEY).sections.projects.value.activeCount, 2);
   const stored = [...env.BUCKET.objects.values()].map((object) => object.text).join('');
@@ -695,7 +700,7 @@ test('Google: the Cloudflare tick fills calendar and work folders the way Apps S
   const query = new URL(calls.find((call) => call.url.includes('/calendar/v3/')).url).searchParams;
   assert.deepEqual([query.get('singleEvents'), query.get('timeMin'), query.get('timeMax')], ['true', '2026-09-07T15:00:00.000Z', '2027-01-06T15:00:00.000Z'], 'timeMax reaches 30 days ahead for client dates (#361); the Calendar panel still stops at the end of next week');
   assert.deepEqual(calendar.clientEvents, [], 'no ClientNames setting, so no client dates are collected');
-  assert.deepEqual(sections.documents.value.folders, [{ label: 'Dev Wiki', url: 'https://drive.google.com/drive/folders/folder-1', files: [
+  assert.deepEqual(sections.documents.value.folders, [{ label: 'Dev Wiki', project: 'devwiki', url: 'https://drive.google.com/drive/folders/folder-1', files: [
     { name: 'Roadmap', url: 'https://docs.google.com/document/d/doc1', modifiedAt: '2026-12-06T18:00:00Z' },
     { name: 'Notes', url: 'https://docs.google.com/document/d/doc2', modifiedAt: '2026-12-05T18:00:00Z' },
   ] }]);
@@ -1257,6 +1262,7 @@ test('#468 every refresh group writes the same snapshot, state and requests as b
   // #470 regenerated it once, on purpose: five project pages add five repositories, and the diff holds only their reads and records.
   // #508 regenerated it once, on purpose: the Notion tick adds the eight Dev engine reads (PRs opened, rules proof, skills, components) and their four sections.
   // #509 regenerated it once, on purpose: the Notion tick adds the Google Workspace reads (token, three Drive lists, labels, label batch, threads, thread batch) and their five sections.
+  // #510 regenerated it once, on purpose: the Sheet batch read names the Renewals, Booking and Notebooks tabs (same request count), folders carry their Project, and three list sections are added.
   if (process.env.WRITE_GOLDEN) { const { writeFile, mkdir } = await import('node:fs/promises'); await mkdir(new URL('./fixtures/', import.meta.url), { recursive: true }); await writeFile(golden, output); }
   assert.equal(output, await readFile(golden, 'utf8'));
 });
@@ -1371,4 +1377,54 @@ test('#509 without Google access the Notion tick leaves the picks alone and the 
   assert.equal(cloud.errors.inboxThreads, 'Google access is not set up.');
   const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
   assert.deepEqual([sections.inboxThreads.value.unanswered, sections.inboxThreads.error], [1, 'Google access is not set up.'], 'last count kept, flagged');
+});
+
+/* ---------- Lists on the configuration Sheet (#510) ---------- */
+
+test('#510 the Cloudflare tick saves the Renewals, Booking and Notebooks tabs from the same Sheet batch, with no extra request', async () => {
+  const env = envWith(undefined, google);
+  const { fetcher, calls } = googleUpstream();
+  const result = await run('cloudflare', env, fetcher);
+  assert.deepEqual(result.errors, {});
+  const sheets = calls.filter((call) => call.url.includes('sheets.googleapis.com'));
+  assert.equal(sheets.length, 2, 'the tab list and one batch read, as before');
+  assert.deepEqual(new URL(sheets[1].url).searchParams.getAll('ranges').slice(-3), ["'Renewals'", "'Booking'", "'Notebooks'"]);
+  const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
+  assert.deepEqual(sections.renewals.value.rows.map((row) => [row.service, row.date]), [['Sample hosting', '2026-12-20'], ['Sample design tool', '2027-03-03'], ['Sample domain', '']], 'Sheet dates as YYYY-MM-DD; unreadable as ""');
+  assert.deepEqual(sections.booking.value.pages.map((row) => [row.page, row.url]), [['Discovery call', 'https://calendar.app.google/sample-discovery'], ['Office hours', '']], 'https links only');
+  assert.deepEqual(sections.notebooks.value.notebooks.map((row) => row.url), ['https://notebooklm.google.com/notebook/sample-1', '']);
+  assert.deepEqual(sections.documents.value.folders.map((folder) => folder.project), ['devwiki'], 'folders carry their Project column');
+  assert.equal(env.BUCKET.json(CONFIG_KEY).lists.renewals.length, 3, 'the lists are saved with the mappings');
+});
+
+test('#510 a missing tab is saved as not set up and costs no range; an empty tab has no rows', async () => {
+  const required = Object.fromEntries(Object.entries(sheetTabs).filter(([name]) => !['Renewals', 'Booking', 'Notebooks'].includes(name)));
+  const env = envWith(undefined, google);
+  const { fetcher, calls } = googleUpstream({ tabs: { ...required, Notebooks: [['Name', 'Link']] } });
+  await run('cloudflare', env, fetcher);
+  const batch = calls.find((call) => call.url.includes('values:batchGet'));
+  assert.deepEqual(new URL(batch.url).searchParams.getAll('ranges').filter((range) => /Renewals|Booking|Notebooks/.test(range)), ["'Notebooks'"]);
+  const { sections } = env.BUCKET.json(SNAPSHOT_KEY);
+  assert.deepEqual([sections.renewals.value.present, sections.renewals.value.tab, sections.renewals.value.columns], [false, 'Renewals', ['Service', 'Plan', 'RenewalDate']]);
+  assert.deepEqual([sections.booking.value.present, sections.booking.value.pages], [false, []], 'never sample rows');
+  assert.deepEqual([sections.notebooks.value.present, sections.notebooks.value.notebooks], [true, []]);
+});
+
+test('#510 a failed Sheet read keeps the last saved lists, marked stale; without Google access they are flagged', async () => {
+  const env = envWith(undefined, google);
+  await run('cloudflare', env, googleUpstream().fetcher);
+  const broken = Object.fromEntries(Object.entries(sheetTabs).filter(([name]) => name !== 'Calendars'));
+  const later = new Date(NOW.getTime() + 1_500_000);
+  const failed = await refreshGroup('cloudflare', env, { fetcher: googleUpstream({ tabs: broken }).fetcher, now: later });
+  assert.equal(failed.errors.renewals, 'Missing configuration tab: Calendars');
+  let sections = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  assert.deepEqual([sections.renewals.value.rows.length, sections.renewals.updatedAt, sections.notebooks.error], [3, NOW.toISOString(), 'Missing configuration tab: Calendars']);
+  // Other ticks don't read the Sheet, so they leave the lists alone.
+  const notion = await refreshGroup('notion', env, { fetcher: googleUpstream().fetcher, now: new Date(later.getTime() + 300_000) });
+  assert.equal(notion.errors.renewals, undefined);
+  const rest = { ...env, GOOGLE_REFRESH_TOKEN: undefined };
+  const cloud = await refreshGroup('cloudflare', rest, { fetcher: upstream().fetcher, now: new Date(later.getTime() + 600_000) });
+  for (const name of ['renewals', 'booking', 'notebooks']) assert.equal(cloud.errors[name], 'Google access is not set up.', name);
+  sections = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  assert.equal(sections.booking.value.pages.length, 2, 'last list kept, flagged');
 });
