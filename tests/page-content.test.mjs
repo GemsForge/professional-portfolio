@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { IMAGE_ATTRIBUTE, PAGE_LIST_MAX, fillImageForEditing, fillSectionsForEditing, hiddenSectionPrefixes, layoutPrefix, layoutTemplate, cardArrangement, cardSetSentinel, cardsHtml, escapeHtml, fieldLabel, fillListForEditing, fillTemplate, fillTemplateForEditing, itemSentinel, listSentinel, pageStorageId, sameListItems, samePageValues, sentinel, usablePageValues, validatePageValues } from '../lib/page-content.ts';
+import { pageComponentGroups, replacePageComponent, componentSectionVisibility, IMAGE_ATTRIBUTE, PAGE_LIST_MAX, fillImageForEditing, fillSectionsForEditing, hiddenSectionPrefixes, layoutPrefix, layoutTemplate, cardArrangement, cardSetSentinel, cardsHtml, escapeHtml, fieldLabel, fillListForEditing, fillTemplate, fillTemplateForEditing, itemSentinel, listSentinel, pageStorageId, sameListItems, samePageValues, sentinel, usablePageValues, validatePageValues } from '../lib/page-content.ts';
 import { PUBLISHED_PAGE_CACHE_MS, homepageWithCreatedProjects, isStoredPageRoute, pageContentRequest, createdProjectCard, publishedCreatedPages, publishedPageText, storedPageResponse } from '../lib/page-content-server.ts';
 import { SITE_CONFIG } from '../lib/site-config.mjs';
 import { PROJECT_FOCUS_LABELS, renderProjectCard } from '../scripts/project-catalog.mts';
@@ -1149,4 +1149,57 @@ test('built-in component overrides can be unpublished and republished with owner
   const again = await (await call(env, pageApi(route, 'publish'), { method: 'POST', body: { savedAt: saved.draft.savedAt } })).json();
   assert.ok(again.published);
   assert.ok((await publishedPageText(env, route)).includes('Synthetic profile'));
+});
+
+test('selective publication keeps unrelated drafts private and rejects stale or unauthorized requests', async () => {
+  const env = { BUCKET: new Bucket() };
+  const groups = pageComponentGroups(about);
+  const first = groups.find(group => group.keys.includes(eyebrow.key));
+  const second = groups.find(group => group.id !== first.id && group.keys.some(key => about.fields.some(field => field.key === key)));
+  const secondKey = second.keys.find(key => about.fields.some(field => field.key === key));
+  const { draft } = await (await save(env, { [eyebrow.key]: 'First public', [secondKey]: 'Private second' })).json();
+  const path = pageApi('/about/', 'component');
+  const body = { group: first.id, mode: 'publish', savedAt: draft.savedAt, versionId: null };
+  assert.equal((await call(env, path, { method: 'POST', body, headers: other })).status, 403);
+  const response = await call(env, path, { method: 'POST', body });
+  assert.equal(response.status, 200);
+  const { published } = await response.json();
+  assert.equal(published.values[eyebrow.key], 'First public');
+  assert.equal(published.values[secondKey], undefined);
+  assert.equal((await call(env, path, { method: 'POST', body })).status, 409);
+  const reset = await call(env, path, { method: 'POST', body: { group: first.id, mode: 'unpublish', versionId: published.versionId } });
+  assert.equal(reset.status, 200);
+  assert.equal((await reset.json()).published.values[eyebrow.key], undefined);
+  assert.deepEqual((await (await call(env, pageApi('/about/'))).json()).draft.values, draft.values);
+  assert.deepEqual(replacePageComponent({ a: 'live', b: 'live' }, { a: 'new', b: 'private' }, { id: 'a', label: 'A', keys: ['a'] }), { a: 'new', b: 'live' });
+});
+
+test('created-page unpublish retains a private audit event across republishing', async () => {
+  const env = { BUCKET: new Bucket() };
+  const route = '/work/audit-example/';
+  await create(env, { layout: 'career', slug: 'audit-example', name: 'Example' });
+  const { draft } = await (await save(env, { heading: 'Example heading' }, route)).json();
+  const publish = () => call(env, pageApi(route, 'publish'), { method: 'POST', body: { savedAt: draft.savedAt } });
+  const { published } = await (await publish()).json();
+  await call(env, pageApi(route, 'unpublish'), { method: 'POST' });
+  assert.equal(await storedPageResponse(env, route), null);
+  const auditKeys = [...env.BUCKET.data.keys()].filter(key => key.includes('/audit/'));
+  assert.equal(auditKeys.length, 1);
+  const audit = await (await env.BUCKET.get(auditKeys[0])).json();
+  assert.equal(audit.action, 'unpublish');
+  assert.equal(audit.versionId, published.versionId);
+  assert.equal(audit.by, 'owner-site-id');
+  assert.ok(Number.isFinite(Date.parse(audit.at)));
+  await publish();
+  assert.ok(await env.BUCKET.get(auditKeys[0]));
+});
+
+test('selective section visibility preserves other sections and their order', () => {
+  const layout = templates.layouts['case-study'];
+  const group = pageComponentGroups(layout).find(item => item.id.startsWith('section:'));
+  const set = layout.sectionSets[0];
+  const id = set.cards[0].id;
+  const result = componentSectionVisibility(layout, group, {}, null);
+  assert.ok(result[set.key].hidden.includes(id));
+  assert.deepEqual(result[set.key].order, set.cards.map(card => card.id));
 });

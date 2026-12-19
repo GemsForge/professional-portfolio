@@ -872,3 +872,49 @@ export function fieldLabel(path: string): { group: string; label: string } {
 export function pageStorageId(route: string): string {
   return route === "/" ? "home" : route.replace(/^\/|\/$/g, "").replaceAll("/", "--");
 }
+
+/** A publishable group of fields on a page. Section fields follow their section prefix. */
+export interface PageComponentGroup { id: string; label: string; keys: string[] }
+
+/** Returns stable groups for selective publication, including individual layout sections. */
+export function pageComponentGroups(page: PageShape): PageComponentGroup[] {
+  const groups = new Map<string, PageComponentGroup>();
+  const add = (id: string, label: string, key: string) => {
+    const group = groups.get(id) ?? { id, label, keys: [] };
+    if (!group.keys.includes(key)) group.keys.push(key);
+    groups.set(id, group);
+  };
+  const sections = (page.sectionSets ?? []).flatMap(set => set.cards.map(card => ({
+    id: `section:${set.key}:${card.id}`, label: card.name, prefix: card.prefix,
+  })));
+  for (const item of [...page.fields, ...page.lists, ...(page.images ?? [])]) {
+    const section = sections.find(s => item.key.startsWith(s.prefix));
+    if (section) add(section.id, section.label, item.key);
+    else add(`group:${item.group}`, item.group, item.key);
+  }
+  for (const set of page.cardSets ?? []) {
+    add(`group:${set.group}`, set.group, set.key);
+  }
+  return [...groups.values()];
+}
+
+/** Replaces only the selected group's values, including resets to omitted defaults. */
+export function replacePageComponent(live: PageValues, draft: PageValues, group: PageComponentGroup): PageValues {
+  const result = { ...live };
+  for (const key of group.keys) {
+    delete result[key];
+    if (Object.hasOwn(draft, key)) result[key] = draft[key];
+  }
+  return result;
+}
+
+/** Changes only one section's visibility, retaining the live order and all other sections. */
+export function componentSectionVisibility(page: PageShape, group: PageComponentGroup, values: PageValues, source: PageValues | null): PageValues {
+  const set = (page.sectionSets ?? []).find(item => item.cards.some(card => group.id === `section:${item.key}:${card.id}`));
+  if (!set) return values;
+  const card = set.cards.find(item => group.id === `section:${set.key}:${item.id}`)!;
+  const live = cardArrangement(set, values);
+  const hidden = source === null || cardArrangement(set, source).hidden.includes(card.id);
+  return { ...values, [set.key]: { order: live.order, hidden: hidden
+    ? [...new Set([...live.hidden, card.id])] : live.hidden.filter(id => id !== card.id) } };
+}
