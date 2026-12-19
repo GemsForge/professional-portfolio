@@ -696,10 +696,12 @@ function RulesProofPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
 function UiComponentsLine({ snapshot }: { snapshot: DashboardSnapshot | null }) {
   const ui = readUiComponents(snapshot);
   const failed = Boolean(ui.part.error) && !notSetUp(ui.part);
-  const stale = failed ? ` ${friendlyError(ui.part.error!, "UI components")}${ui.part.updatedAt ? ` Last good data: ${dateText(ui.part.updatedAt)}.` : ""}` : "";
-  if (ui.released === null) return <p className="dash-muted">Components built: {failed ? stale.trim() : "appear after the next Notion refresh."}</p>;
+  // The same note as other stale cards (sectionNote): the friendly line, with the raw error on hover.
+  const note = failed ? sectionNote(ui.part, "UI components") : null;
+  const stale = note ? ` ${note.text}` : "";
+  if (ui.released === null) return <p className="dash-muted" title={note?.title}>Components built: {note ? note.text : "appear after the next Notion refresh."}</p>;
   return (
-    <p className={failed ? "dash-muted dash-note-stale" : "dash-muted"}>
+    <p className={failed ? "dash-muted dash-note-stale" : "dash-muted"} title={note?.title}>
       Components built: <strong>{ui.released.length}</strong> released on master{ui.version ? `, @gemsforge/ui ${ui.version} tagged` : ", no publish tag found"}
       {ui.stagingOnly.length ? ` · ${ui.stagingOnly.length} more on staging (${ui.stagingOnly.join(", ")})` : ""}.{stale}
       {safeUrl(ui.sourceUrl) ? <> <a href={safeUrl(ui.sourceUrl)!} target="_blank" rel="noopener noreferrer">Contracts<span className="visually-hidden"> in GemsForge/ui (opens in a new tab)</span></a></> : null}
@@ -1059,7 +1061,8 @@ export function OwnerDashboard() {
   const opened = readPrsOpened(snapshot);
   const skills = readSharedSkills(snapshot);
   const openedNote = opened.count === null ? (notSetUp(opened.part) ? "Opened: not read yet" : "Opened: unavailable")
-    : `${opened.count} opened since ${dateText(opened.since)}${opened.unread.length ? ` (${opened.unread.length} ${opened.unread.length === 1 ? "repo" : "repos"} not counted)` : ""}${opened.part.error ? ", last good count" : ""}`;
+    // A partial count reads as a floor ("at least"), and names its gap apart from the merges' "not counted" (#508).
+    : `${opened.unread.length ? "at least " : ""}${opened.count} opened since ${dateText(opened.since)}${opened.unread.length ? ` (${opened.unread.length} ${opened.unread.length === 1 ? "repo" : "repos"} unread)` : ""}${opened.part.error ? ", last good count" : ""}`;
 
   // The Overview's extra tiles (#470): Gmail, Apps Script, secrets, skills, agents, PRs and releases.
   const tiles: ExtraTile[] = [
