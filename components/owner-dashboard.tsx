@@ -711,12 +711,12 @@ function UiComponentsLine({ snapshot }: { snapshot: DashboardSnapshot | null }) 
   );
 }
 
-/** The friendly stale note for a #509 Google pick, with its last count's date when there is one. */
 /** A count as the cards show it (#522): "1,234", or "1,234+" when the read stopped early, so the count is a floor. */
 const countFloor = (count: number, complete: boolean) => `${count.toLocaleString("en-US")}${complete ? "" : "+"}`;
 /** A count from a sample (#522): "3 of 50", or "3 of 50 sampled" when the sample isn't the whole set. */
 const sampledOf = (count: number, sampled: number, whole: boolean) => `${count} of ${sampled}${whole ? "" : " sampled"}`;
 
+/** The friendly stale note for a #509 Google pick, with its last count's date when there is one. */
 const pickNote = (part: Section, name: string, known: boolean) =>
   `${friendlyError(part.error ?? "", name)}${known && part.updatedAt ? ` Last count ${dateText(part.updatedAt)}.` : ""}`;
 
