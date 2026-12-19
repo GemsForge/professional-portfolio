@@ -292,6 +292,23 @@ test('the band holds the date, the latest refresh, Refresh now and the picker; s
   }
 });
 
+test('#470 project pages hold only their picked sections, and Back keeps the band note true (QA on #470)', async () => {
+  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
+  const page = component.slice(component.indexOf('function ProjectPage'));
+  assert.match(page, /const sections = \["Today", "Releases and hours", "Planned next", "Threads and PRs from this project", "Files", \.\.\.\(project\.googleWorkspace \? \["Google"\] : \[\]\)\];/);
+  const order = ['<DashBand', '<SectionNav', 'title="Today"', 'title="Releases and hours"', 'title="Planned next"', 'title="Threads and PRs from this project"', 'title="Files"', 'title="Google"'];
+  const at = order.map((marker) => page.indexOf(marker));
+  assert.ok(at.every((index) => index > 0), 'every project section is present');
+  assert.deepEqual([...at].sort((a, b) => a - b), at, 'project sections follow the picked order');
+  assert.match(page, /chainBreaks\(snapshot, now, repos, projectSections\(project\)\)/, 'a project page lists the breaks of the sources it reads');
+  assert.equal((page.match(/mailTile\(snapshot\)/g) ?? []).length, 2, 'Mail to answer is on every project page (picked for both views)');
+  // The band's note is worked out from the view on screen, and Back or Forward also announce it.
+  const main = component.slice(component.indexOf('export function OwnerDashboard'), component.indexOf('function ProjectPage'));
+  assert.match(main, /window\.addEventListener\("popstate", onHistory\)/);
+  assert.match(main, /const pickNote = picked \? `Showing \$\{project\?\.name \?\? "Overview \(all projects\)"\}\.` : "";/);
+  assert.ok(!main.includes('setPickNote'), 'no stored note that Back could leave behind');
+});
+
 test('#269 sync: the header names the oldest source and flags a refresh nobody has run', () => {
   // One source two days old: the header says so even though the last tick was two minutes ago.
   assert.match(refreshStatus(snapshot(), now).text, /1 source needs attention · oldest data Mar 9, 4:15 AM$/);

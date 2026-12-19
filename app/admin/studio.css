@@ -1107,7 +1107,9 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash .dash-steps-other{display:grid;gap:6px;margin:0;padding:0;list-style:none}
 .dash .dash-other{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--k-line);border-left-width:4px;border-radius:10px;background:var(--k-card)}
 .dash .dash-other-ok{border-left-color:var(--k-ok)}.dash .dash-other-quiet{border-left-color:var(--k-line-strong);border-left-style:dotted}
-/* #377: each project's logo in front of its name. */
+/* Needs you and Broken carry their kit line style as well as the colour. */
+.dash .dash-other-warn{border-left-color:var(--k-watch);border-left-style:dashed}
+.dash .dash-other-bad{border-left-color:var(--k-broken);border-left-style:dotted}
 .dash-plogo{display:inline-grid;place-items:center;flex:none;vertical-align:middle;margin-right:8px;border-radius:50%;background:var(--k-card);object-fit:contain;box-shadow:0 0 0 1px var(--k-line)}
 .dash-plogo-mark{font:700 .6rem/1 Georgia,"Times New Roman",serif;letter-spacing:.02em;color:var(--k-band-ink);background:var(--k-forest)}
 
@@ -1249,9 +1251,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash .dash-lane-rows>li:first-child{border-top:0}
 /* Section links (the library SectionNav: sticky above 900px, sideways scroll on phones). */
 .dash .dash-secnav{margin:var(--space-3) 0 0}
-/* Today list: Needs you and Broken carry their kit line style as well as the colour. */
-.dash .dash-other-warn{border-left-color:var(--k-watch);border-left-style:dashed}
-.dash .dash-other-bad{border-left-color:var(--k-broken);border-left-style:dotted}
 /* Where the chain breaks, and who fixes it: one library StatusCard per break. */
 .dash .dash-breaks{display:grid;gap:var(--space-2);margin:0;padding:0;list-style:none}
 .dash .dash-breaks .gf-status-card__title a{color:inherit;text-underline-offset:3px}
@@ -1269,6 +1268,9 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash .dash-fold{border:1px solid var(--k-line);border-radius:10px;background:var(--k-card)}
 .dash .dash-fold summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px var(--space-2);align-items:center;min-height:44px;padding:var(--space-2);cursor:pointer;list-style:none}
 .dash .dash-fold summary::-webkit-details-marker{display:none}
+/* The native marker is hidden for the grid layout, so the name carries its own open/closed arrow (QA on #470). */
+.dash .dash-fold-name::before{content:"▸ " / "";color:var(--k-mute)}
+.dash .dash-fold[open] .dash-fold-name::before{content:"▾ " / ""}
 .dash .dash-fold summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .dash .dash-fold-name{font:700 var(--fs-card) Georgia,"Times New Roman",serif;overflow-wrap:anywhere}
 .dash .dash-fold summary small{grid-column:1/-1;color:var(--k-mute);font-size:var(--fs-meta);overflow-wrap:anywhere}

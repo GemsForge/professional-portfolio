@@ -130,6 +130,9 @@ const ACCESS_FIX: Partial<Record<SectionName, { source: string; fix: string }>> 
 /** An error that means access was refused or a credential is missing, not a passing outage. */
 export const isAccessError = (error: string) => /\b(?:HTTP|status|code)\s*:?\s*40[13]\b|\b40[13] (?:Unauthorized|Forbidden)\b|refused|expired or was revoked|token is not configured|is not set up|inaccessible/i.test(error);
 
+/** The setting to fix when this section's access is refused, or undefined for sections without one (#470 chain breaks). */
+export const accessFix = (name: SectionName): { source: string; fix: string } | undefined => ACCESS_FIX[name];
+
 /**
  * Every source the last refresh was refused by (#359): sections whose error is
  * an access error, Cloudflare accounts Hosted projects couldn't read, GitHub
@@ -262,11 +265,12 @@ export function decisionLine(body: string): string | null {
 
 /**
  * A release PR title by the GemsForge convention (`standards/git-and-release.md`):
- * `chore(<scope>): #<issue> release staging to production`. "release" must follow
- * the issue number directly, so a staging chore such as
- * `chore(ci): #42 update release documentation` is not a release (QA on #380).
+ * `chore(<scope>): <KEY>-<issue> release staging to main` (for example
+ * `chore(ci): PORT-505 release staging to main`), or the older `#<issue>` form. "release"
+ * must follow the issue reference directly, so a staging chore such as
+ * `chore(ci): #42 update release documentation` is not a release (QA on #380, #470).
  */
-export const isReleaseTitle = (title: string) => /^chore(\([^)]*\))?:\s*#\d+\s+release\b/i.test(title.trim());
+export const isReleaseTitle = (title: string) => /^chore(\([^)]*\))?:\s*(?:#|[A-Z][A-Z0-9]*-)\d+\s+release\b/i.test(title.trim());
 /** Production branches a release PR targets; a release search runs once per branch, so a PR into staging never asks for production approval. */
 const RELEASE_BASES = ["main", "master"] as const;
 

@@ -55,7 +55,7 @@ import { useDashboardFullScreen } from "@/hooks/use-dashboard-full-screen";
 import { ownerReleaseActions, projectDashboard, projectDashboardHref, projectLogo, type ProjectDashboardConfig } from "@/lib/owner-dashboard-projects";
 import {
   DASHBOARD_PICKER, MISSING_SOURCES, STALE_STORY_DAYS, chainBreaks, daysOld, deliveryStories, googleSites, inProgressStories, mergedSince, mergesPerDay, openPulls, plannedStories,
-  projectShortAnswer, projectToday, releasesWaiting, rulesCoverage, savedDelivery, staleWork, storiesComplete, urgentFirst,
+  projectSections, projectShortAnswer, projectToday, releasesWaiting, rulesCoverage, savedDelivery, staleWork, storiesComplete, unreadRepos, urgentFirst,
   type ChainBreak, type MissingSource, type PickerOption, type RepoStory,
 } from "@/lib/owner-dashboard-pages";
 import { boardRows, todayLanes } from "@/lib/studio-today";
@@ -124,10 +124,10 @@ const PANEL_ICON: Record<string, string> = {
   missing: '<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/>',
 };
 
-/** Icon square for a panel heading (#373). Unknown ids fall back to the chart icon. */
 /** Main-view icon for each project page panel (#470). */
 const PROJECT_PANEL_ICON: Record<string, string> = { today: "today", lanes: "release-gap", hours: "devtime", planned: "goals", pulls: "pulls", folders: "folders", "google-sites": "hosted" };
 
+/** Icon square for a panel heading (#373). Unknown ids fall back to the project icon. */
 function PanelIcon({ id }: { id: string }) {
   // A project page panel uses the matching main-view icon where there is one (#470), otherwise the project icon.
   const key = id.replace(/^dash-/, "").replace(/^project-(.*)/, (_, name: string) => PROJECT_PANEL_ICON[name] ?? "project").replace(/^missing-.*/, "missing");
@@ -139,7 +139,8 @@ function PanelIcon({ id }: { id: string }) {
  * anything else is a source in another tool and opens in a new tab.
  */
 function TodayLink({ url, children }: { url: string; children: ReactNode }) {
-  return url.startsWith("#") ? <a href={url}>{children}</a> : <a href={url} target="_blank" rel="noopener noreferrer">{children}</a>;
+  // In-page and same-site links (a project page's chain break pointing at the Overview's Limits card) stay in this tab.
+  return url.startsWith("#") || url.startsWith("/") ? <a href={url}>{children}</a> : <a href={url} target="_blank" rel="noopener noreferrer">{children}</a>;
 }
 
 /**
@@ -678,14 +679,26 @@ function ReleaseFlow({ waiting }: { waiting: number | null }) {
 
 /** Merged pull requests per day (#470, Main dashboard): the library BarList, today highlighted, or why it can't count. */
 function MergeBars({ merges, now }: { merges: ReturnType<typeof mergesPerDay>; now: Date }) {
-  if (!merges.known) return <p className="dash-muted">GitHub’s merge list is missing or partial for some repositories, so the days are not counted.</p>;
+  if (!merges.known) return <p className="dash-muted">GitHub’s merge list is not read yet for these repositories, so the days are not counted.</p>;
   const today = dayKey(now);
   return (
     <>
       <BarList label="Merged pull requests per day, last 7 days" rows={merges.days.map((row) => ({ label: row.day === today ? "Today" : new Date(`${row.day}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }), value: row.count, status: row.day === today ? "ok" : undefined }))} />
-      <p className="dash-muted">{merges.total} merged in 7 days.</p>
+      <p className="dash-muted">{merges.total} merged in 7 days.{merges.missing.length ? ` Not counted, because GitHub’s merge list for them is not read in full: ${merges.missing.join(", ")}.` : ""}</p>
     </>
   );
+}
+
+/**
+ * The Mail to answer tile (#470, picked for both views): threads labelled for follow-up. When
+ * Gmail fails, the last count stays, with the error and its age, so a refusal never blanks it.
+ */
+function mailTile(snapshot: DashboardSnapshot | null): ExtraTile {
+  const mail = readMail(snapshot);
+  const count = mail.followUpCount;
+  return { id: "mail", label: "Mail to answer", value: count, tone: mail.part.error ? "watch" : count ? "watch" : "neutral",
+    note: mail.part.error ? `${friendlyError(mail.part.error, "Gmail")}${count !== null && mail.part.updatedAt ? ` Last count ${dateText(mail.part.updatedAt)}.` : ""}` : count === null ? "Not read yet" : "Threads labelled for follow-up",
+    href: safeUrl(mail.sourceUrl), chip: mail.part.error ? { text: "Needs you", tone: "warn" } : undefined };
 }
 
 /**
@@ -779,8 +792,8 @@ export function OwnerDashboard() {
   const [refreshing, setRefreshing] = useState(false);
   /** Outcome of the last "Refresh now", announced in the band; `problems` lists sections that failed. */
   const [refreshNote, setRefreshNote] = useState<{ text: string; problems: string[] } | null>(null);
-  /** The picker's last choice, announced in the band (#470). */
-  const [pickNote, setPickNote] = useState("");
+  /** Whether the owner has changed views since the page opened (#470), by the picker or by Back and Forward, so the band can say which one shows. */
+  const [picked, setPicked] = useState(false);
   const loaded = useRef(false);
   const [state, setState] = useState<"loading" | "ready" | "empty" | "error">("loading");
   const [message, setMessage] = useState("");
@@ -805,6 +818,13 @@ export function OwnerDashboard() {
     setLeadsData(data.leads ?? null);
     setDevicesData(data.devices ?? null);
     setState(data.snapshot ? "ready" : "empty");
+  }, []);
+
+  // Back and Forward change the view too (QA on #470): the band then names the view now on screen.
+  useEffect(() => {
+    const onHistory = () => setPicked(true);
+    window.addEventListener("popstate", onHistory);
+    return () => window.removeEventListener("popstate", onHistory);
   }, []);
 
   useEffect(() => {
@@ -840,10 +860,10 @@ export function OwnerDashboard() {
     setRefreshing(false);
   };
 
-  /** The picker's choice (#470): change the address, then say which view is showing. */
+  /** The picker's choice (#470): change the address; the band then says which view is showing. */
   const choose = (option: PickerOption) => {
     setRefreshNote(null);
-    setPickNote(`Showing ${option.label}.`);
+    setPicked(true);
     openDashboardView(option.value);
   };
 
@@ -870,9 +890,10 @@ export function OwnerDashboard() {
       </Button>
     </div>
   );
-  const band = { now, stamp, stampWarn, refreshing, onRefresh: () => void refreshNow(), refreshNote, pickNote, onPick: choose };
-
   const project = projectDashboard(activeProject);
+  // Worked out from the view on screen (QA on #470), so Back and Forward never leave an old "Showing …" note.
+  const pickNote = picked ? `Showing ${project?.name ?? "Overview (all projects)"}.` : "";
+  const band = { now, stamp, stampWarn, refreshing, onRefresh: () => void refreshNow(), refreshNote, pickNote, onPick: choose };
   if (project) return (
     <div className="dash ws-editor">
       {actionsSlot ? createPortal(barActions, actionsSlot) : barActions}
@@ -958,7 +979,6 @@ export function OwnerDashboard() {
   const complete = storiesComplete(delivery);
   const merges = mergesPerDay(delivery, now);
   const since = mergedSince(delivery);
-  const pulls = openPulls(delivery);
   const releaseCount = releasesWaiting(snapshot);
   const mail = readSection(snapshot, "mail");
   const boardRowsNow = boardRows(snapshot);
@@ -974,7 +994,10 @@ export function OwnerDashboard() {
     { id: "secrets", label: "Raw secret files in Drive", value: null, missing: "rawSecrets" },
     { id: "skills", label: "Shared skills in platform", value: null, missing: "sharedSkills" },
     { id: "agents", label: "Scheduled agents on the newest rules", value: null, missing: "agentRules" },
-    { id: "prs", label: since ? `PRs merged since ${dateText(since.since)}` : "PRs merged", value: since ? since.count : null, note: pulls ? `${pulls.length} open now` : "Open count not fully read", href: "#dash-merges-heading" },
+    { id: "prs", label: since?.since ? `PRs merged since ${dateText(since.since)}` : "PRs merged", value: since ? since.count : null,
+      // PRs opened was picked with this tile but has no source yet (MISSING_SOURCES.prsOpened).
+      note: [since?.missing.length ? `${since.missing.length} ${since.missing.length === 1 ? "repo" : "repos"} not counted` : null, "Opened: not connected"].filter(Boolean).join(" · "),
+      chip: since?.missing.length ? { text: "Partial", tone: "warn" } : undefined, href: "#dash-merges-heading" },
     { id: "releases", label: "Release PRs waiting on your yes", value: releaseCount, tone: releaseCount ? "watch" : "neutral", note: releaseCount === null ? "Not read yet" : releaseCount ? "Review on the Release lanes card" : "Nothing to approve", chip: releaseCount ? { text: "Needs you", tone: "warn" } : undefined, href: "#dash-release-gap-heading" },
   ];
   const navItems = OVERVIEW_SECTIONS.map((title) => ({ id: sectionId(title), label: title }));
@@ -1086,7 +1109,7 @@ export function OwnerDashboard() {
             ) : <p className={gapPart.value === null ? "dash-empty" : "dash-muted"}>{gapPart.value === null ? "Appears after the next workspace refresh." : "No mapped repository has a staging branch."}</p>}
             {gap.skipped.length ? <p className="dash-muted">Skipped: {gap.skipped.map((row) => `${row.repo.split("/")[1]} (${row.reason.toLowerCase()})`).join(", ")}.</p> : null}
           </Panel>
-          <Panel id="dash-merges" title="Merged PRs per day" summary={!delivery?.merges ? "Not set up" : merges.known ? `${merges.total} in 7 days` : "Partial"} summaryTone={delivery?.merges && !merges.known ? "warn" : undefined}
+          <Panel id="dash-merges" title="Merged PRs per day" summary={!delivery?.merges ? "Not set up" : !merges.known ? "Not read yet" : `${merges.total} in 7 days${merges.missing.length ? ` · ${merges.missing.length} not counted` : ""}`} summaryTone={delivery?.merges && (!merges.known || merges.missing.length) ? "warn" : undefined}
             summaryHint="Pull requests merged in the last 7 days, all mapped repositories, Eastern days." part={deliveryPart} name="GitHub">
             <MergeBars merges={merges} now={now} />
           </Panel>
@@ -1520,31 +1543,37 @@ function ProjectPage({ project, snapshot, now, band }: { project: ProjectDashboa
   const { hours } = scoped.parts;
   const due = splitDue(scoped.tasks.map((row) => ({ id: str(row.id), title: str(row.title), status: str(row.status), due: str(row.due), url: str(row.url), source: str(row.source) })), now);
   const today = projectToday(snapshot, project);
-  const breaks = chainBreaks(snapshot, now, repos);
+  const breaks = chainBreaks(snapshot, now, repos, projectSections(project));
+  // Repositories with no saved record yet: their counts are unknown, never 0 (QA on #470).
+  const unread = unreadRepos(saved, repos);
+  const allUnread = hasRepos && unread.length === repos.length;
   const coverage = hasRepos ? rulesCoverage(snapshot, repos) : null;
   const active = readProjects(snapshot).projects.find((row) => repos.some((repo) => repo.toLowerCase() === str(row.repository).toLowerCase() || list(row.repositories).some((item) => str(item.repository).toLowerCase() === repo.toLowerCase())));
-  const mailData = readMail(snapshot);
-  const mail = mailData.part;
-  const mailCount = mail.error ? null : mailData.followUpCount;
   const google = googleSites(snapshot);
   const time = scoped.time;
   const format = (value: number | null) => value === null ? "—" : value.toLocaleString("en-US");
+  // A site whose error count was not read makes the total unknown, never a lower number (QA on #470).
+  const errorCounts = scoped.sites.map((site) => num(site.errors));
+  const siteErrors = project.cloudflareProjects?.length && errorCounts.length && errorCounts.every((count) => count !== null) ? errorCounts.reduce<number>((sum, count) => sum + (count ?? 0), 0) : null;
+  const hourRows = time ? [{ label: "This week", value: num(time.week), status: "ok" as const }, { label: "Last 30 days", value: num(time.month) }].flatMap((row) => row.value === null ? [] : [{ ...row, value: row.value }]) : [];
 
   const tiles: ExtraTile[] = project.googleWorkspace ? [
     { id: "unlabelled", label: "Inbox mail with no label", value: null, missing: "unlabelled" },
     { id: "loose", label: "Loose files in My Drive root", value: null, missing: "driveCleanup" },
     { id: "notebooks", label: "Gemini notebooks made", value: null, missing: "notebooks" },
     { id: "sites", label: "Google Sites", value: google, note: google === null ? "Not read yet" : "From Hosted projects; use not measured" },
-    { id: "mail", label: "Mail to answer", value: mailCount, tone: mailCount ? "watch" : "neutral", note: mail.error ? friendlyError(mail.error, "Gmail") : "Threads labelled for follow-up", href: safeUrl(mailData.sourceUrl),
-      chip: mail.error ? { text: "Needs you", tone: "warn" } : undefined },
+    mailTile(snapshot),
   ] : [
-    { id: "rules", label: coverage?.reference ? `On rules v${coverage.reference}` : "On the newest rules", value: coverage ? `${coverage.current} of ${coverage.total}` : null, tone: coverage && coverage.current < coverage.total ? "watch" : "neutral",
-      note: !hasRepos ? "No repository" : coverage ? `${coverage.total === 1 ? "repository" : "repositories"} on both branches` : "Shared rules not read yet" },
+    { id: "rules", label: coverage?.reference ? `On rules v${coverage.reference}` : "On the newest rules", value: coverage?.total ? `${coverage.current} of ${coverage.total}` : null, tone: coverage && coverage.current < coverage.total ? "watch" : "neutral",
+      note: !hasRepos ? "No repository" : !coverage ? "Shared rules not read yet" : !coverage.total ? "Not in the shared rules inventory"
+        : `${coverage.total === 1 ? "repository" : "repositories"} on both branches${coverage.unlisted.length ? ` · ${coverage.unlisted.length} not in the inventory` : ""}` },
     { id: "project", label: "Active project", value: active ? str(active.status) || "In progress" : "—", note: active ? str(active.name) : hasRepos ? "No active Notion project for this repository" : "No repository mapped" },
     { id: "tasks", label: "Tasks due", value: project.notionTaskDatabase ? due.overdue.length + due.week.length : null, tone: due.overdue.length ? "broken" : "neutral",
       note: project.notionTaskDatabase ? `${due.overdue.length} overdue` : "Needs this project's Notion task list in its config" },
     { id: "sites", label: "Sites hosted", value: project.cloudflareProjects?.length ? scoped.sites.length : null, note: project.cloudflareProjects?.length ? "From Cloudflare" : "Needs this project's Cloudflare names in its config" },
-    { id: "errors", label: "Site errors in 24 h", value: project.cloudflareProjects?.length ? scoped.sites.reduce((sum, site) => sum + (num(site.errors) ?? 0), 0) : null, note: project.cloudflareProjects?.length ? "Worker errors" : "Needs this project's Cloudflare names in its config" },
+    { id: "errors", label: "Site errors in 24 h", value: siteErrors, note: !project.cloudflareProjects?.length ? "Needs this project's Cloudflare names in its config" : siteErrors === null ? "Not read for every site yet" : "Worker errors" },
+    // Mail to answer was picked for both views (#470); Gmail is not split by project, so every page shows the same count.
+    mailTile(snapshot),
   ];
   const sections = ["Today", "Releases and hours", "Planned next", "Threads and PRs from this project", "Files", ...(project.googleWorkspace ? ["Google"] : [])];
   const noRepo = <p className="dash-empty">This project has no GitHub repository in its dashboard configuration, so this part is not connected.</p>;
@@ -1554,12 +1583,13 @@ function ProjectPage({ project, snapshot, now, band }: { project: ProjectDashboa
       <DashBand {...band} title={project.name} logo={<span className="dash-band-logo"><ProjectLogoMark name={project.name} size={64} /></span>} pick={project.slug} cards={[]} tiles={tiles} tilesLabel={`${project.name} in numbers`}
         answer={<><b>Short answer:</b> {projectShortAnswer(snapshot, project)}</>} />
       <SectionNav className="dash-secnav" label="Sections" items={sections.map((title) => ({ id: sectionId(title), label: title.replace(" from this project", "") }))} />
-      {stale ? <p className="dash-note dash-note-stale" role="status">Some GitHub details for this project could not refresh. The last known details are shown, marked by their date.</p> : null}
+      {/* A repository never read has no last details to show; the short answer already says it is not read yet. */}
+      {stale && !allUnread ? <p className="dash-note dash-note-stale" role="status">Some GitHub details for this project could not refresh. The last known details are shown, marked by their date.</p> : null}
 
       <KitSection icon="flag" startOpen title="Today" sub="Only this project.">
         <div className="dash-sec-grid dash-sec-grid-2">
-          <Panel id="project-today" title="Today, most urgent first" summary={!snapshot || !hasRepos ? "Not set up" : `${today.length} ${today.length === 1 ? "item" : "items"}`}
-            summaryTone={today.some((item) => item.tone === "bad") ? "bad" : today.length ? "warn" : undefined} part={hasRepos ? part : composedPart(snapshot, false)} name="GitHub">
+          <Panel id="project-today" title="Today, most urgent first" summary={!snapshot || !hasRepos ? "Not set up" : allUnread ? "Not read yet" : `${today.length} ${today.length === 1 ? "item" : "items"}`}
+            summaryTone={today.some((item) => item.tone === "bad") ? "bad" : today.some((item) => item.tone === "warn") ? "warn" : undefined} part={hasRepos ? part : composedPart(snapshot, false)} name="GitHub">
             {hasRepos ? <TodayList items={today} empty="Nothing on this project needs you right now." /> : noRepo}
           </Panel>
           <ChainBreaks breaks={breaks} snapshot={snapshot} scope="of this project" />
@@ -1592,29 +1622,32 @@ function ProjectPage({ project, snapshot, now, band }: { project: ProjectDashboa
           <Panel id="project-hours" title="Hours on this project" summary={!project.timeLogLabel ? "Not set up" : time ? `${format(num(time.week))} h this week` : "No row"}
             summaryHint="Hours from the Time Log Sheet for this project's row." part={hours} name="Time Log">
             {!project.timeLogLabel ? <p className="dash-empty">Needs this project’s Time Log name in its dashboard configuration.</p>
-              : time ? <BarList label={`Hours on ${project.name}`} rows={[{ label: "This week", value: num(time.week) ?? 0, status: "ok" }, { label: "Last 30 days", value: num(time.month) ?? 0 }]} />
+              : time && hourRows.length ? <BarList label={`Hours on ${project.name}`} rows={hourRows} />
+              : time ? <p className="dash-muted">The Time Log row for {project.timeLogLabel} has no hours filled in.</p>
               : <p className="dash-muted">No Time Log row named {project.timeLogLabel}.</p>}
           </Panel>
         </div>
       </KitSection>
 
       <KitSection icon="cal" title="Planned next" sub="The next stories on this project's board.">
-        <Panel id="project-planned" title="Next stories" summary={!hasRepos ? "Not set up" : `${planned.length} planned`} summaryHint="Open stories labelled future, backlog, planned or ready."
+        <Panel id="project-planned" title="Next stories" summary={!hasRepos ? "Not set up" : allUnread ? "Not read yet" : `${planned.length} planned${unread.length ? ` · ${unread.length} not read` : ""}`} summaryHint="Open stories labelled future, backlog, planned or ready."
           part={hasRepos ? part : composedPart(snapshot, false)} name="GitHub">
-          {hasRepos ? <ProjectItems rows={storyRows(planned, now, repos.length > 1)} empty={saved ? "No story has a planned label." : "Appears after the next progress refresh."} /> : noRepo}
+          {hasRepos ? <ProjectItems rows={storyRows(planned, now, repos.length > 1)} empty={saved && !allUnread ? "No story has a planned label." : "Appears after the next progress refresh."} /> : noRepo}
+          {hasRepos && unread.length && !allUnread ? <p className="dash-muted">Not read yet: {unread.join(", ")}. Their stories appear after a later refresh.</p> : null}
           {hasRepos && saved && !storiesComplete(saved, repos) ? <p className="dash-muted">This repository has more open stories than one read holds, so the list may be short.</p> : null}
         </Panel>
       </KitSection>
 
       <KitSection icon="link" title="Threads and PRs from this project" sub="Claude threads and pull requests that touched it this week.">
         <div className="dash-sec-grid dash-sec-grid-2">
-          <Panel id="project-pulls" title="Pull requests" summary={!hasRepos ? "Not set up" : pulls ? `${pulls.length} open · ${merged.known ? merged.total : "—"} merged` : "Partial"}
+          <Panel id="project-pulls" title="Pull requests" summary={!hasRepos ? "Not set up" : allUnread ? "Not read yet" : pulls ? `${pulls.length} open · ${merged.known && !merged.missing.length ? merged.total : "—"} merged` : "Partial"}
             summaryTone={hasRepos && !pulls ? "warn" : undefined} summaryHint="Open pull requests now, and pull requests merged in the last 7 days." part={hasRepos ? part : composedPart(snapshot, false)} name="GitHub">
             {hasRepos ? <>
               <h3 className="dash-subhead">Open</h3>
               <ProjectItems rows={(pulls ?? []).map((pull) => ({ ...pull, note: `${pull.head} → ${pull.base}${pull.draft ? " · draft" : ""}` }))} empty={pulls ? "No open pull requests." : "The open list is not fully read."} />
               <h3 className="dash-subhead">Merged this week</h3>
               <ProjectItems rows={merged.merges.map((row) => ({ ...row, note: dateText(row.at) }))} empty={merged.known ? "None merged in 7 days." : "Merges are not fully read."} />
+              {merged.known && merged.missing.length ? <p className="dash-muted">Merges not fully read for {merged.missing.join(", ")}.</p> : null}
             </> : noRepo}
           </Panel>
           <MissingPanel id="claudeThreads" />

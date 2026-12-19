@@ -52,19 +52,24 @@ flowchart TB
 - **Both views (band):** title, short answer, the long date, the latest refresh, **Refresh now**, the picker, the number tiles and the colour key. Then section links (the library `SectionNav`).
 - **Overview sections:** Today (most urgent first, and where the chain breaks with who fixes it); This week (your day with a now line, Next up); Projects (stages, release lanes, merged PRs per day, in progress, stale work, goals, recent progress, hours); Dev engine (rule map, shared rules per repository, UI library); Mail and Drive (work folders, recent files, pages and recaps); Health (sources, stale data, limits and access, doc health, device sync, hosted projects with Cron Triggers).
 - **Project page sections:** Today and chain breaks for this project only; Releases and hours; Planned next; Threads and PRs; Files. The Google Workspace page adds Google (Apps Script, secrets, booking, notebooks, Google Sites).
+- **Project chain breaks:** a page lists its own repositories plus the shared sources it reads (`projectSections`): Gmail, Calendar and Drive on Google Workspace; the Notion task list, Time Log and Cloudflare where the project has them.
+- **Mail to answer:** picked for both views, so every project page shows the same follow-up count as the Overview; Gmail is not split by project. When Gmail fails, the last count stays with the error.
 - **Removed by the picks:** the numbered "waiting on you" cards, the Waiting on you, Client dates, Site health, Leads and AI footers panels, and the project tab strip. Waiting on you and leads still feed the Today list; client dates no longer do. The footers API stays for a later pick.
 
 ## Refresh and request budget
 
 - **GitHub delivery:** the progress tick reads each configured repository with one budgeted GraphQL request. Five more repositories were added, so the tick reads the ones refreshed longest ago first; a repository the budget skips keeps its last details and is read on the next tick.
 - **Release gap:** the workspace tick now compares staging with production for the five added repositories too.
+- **Not read yet:** a repository with no saved record (the five added ones, until the budget reaches them) shows "Not read yet", never "nothing waits" or "0 planned". **Example:** a page whose only repository is unread says "GitHub has not read this project's repository yet".
+- **Release PRs:** found by today's names, `chore/<KEY>-<issue>-release-<date>` branches and `chore(ci): <KEY>-<issue> release …` titles, as well as the older `#<issue>` form.
+- **Merged PRs per day:** counts only repositories with a full merge list and names the rest; days step by calendar day in Eastern time.
 - **Budget:** both stay within the Worker's 45-request run budget ([lib/dashboard-sources](../lib/dashboard-sources)); the golden request record in `tests/fixtures/dashboard-sources-golden.json` shows exactly which reads were added.
 
 ## Not connected yet
 
 **Rule:** a pick with no data source shows "Not connected" or "Not set up" and names what it needs. It never shows sample data or a zero. The list is `MISSING_SOURCES` in [lib/owner-dashboard-pages.ts](../lib/owner-dashboard-pages.ts):
 
-- **Overview tiles:** Apps Script projects, raw secret files in Drive, shared skills in platform, scheduled agents on the newest rules.
+- **Overview tiles:** Apps Script projects, raw secret files in Drive, shared skills in platform, scheduled agents on the newest rules, and the PRs opened count on the merged PRs tile.
 - **Overview cards:** scheduled agents lane, proof the rules are used, subscription renewals, components built, mail volume, labels in use, threads that look unanswered, Drive cleanup.
 - **Project pages:** Claude threads, each project's Drive folders; on Google Workspace, inbox mail with no label, loose files, Gemini notebooks, Apps Script, Script property names (never values) and booking.
 

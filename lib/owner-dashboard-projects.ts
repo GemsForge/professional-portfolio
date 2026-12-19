@@ -105,12 +105,18 @@ export interface ProjectDelivery {
   errors: Record<string, string>;
 }
 
+/**
+ * A release branch by the GemsForge convention: `chore/<KEY>-<issue>-release-<date>` (for example
+ * `chore/PORT-505-release-2026-12-18`), or the older `chore/<issue>-release-<date>` (QA on #470).
+ */
+export const RELEASE_BRANCH = /^chore\/(?:[A-Za-z][A-Za-z0-9]*-)?\d+-release-/;
+
 /** A non-draft release to the production branch is an explicit owner action. */
 export function ownerReleaseActions(project: ProjectDashboardConfig, data: ProjectDelivery | null): ProjectPull[] {
   const branches = project.releaseLanes;
   if (!branches || !data) return [];
   return project.githubRepos.flatMap((repo) => (data.repos[repo]?.pulls ?? [])
-    .filter((pull) => !pull.draft && pull.base === branches.production && /^chore\/\d+-release-/.test(pull.head)));
+    .filter((pull) => !pull.draft && pull.base === branches.production && RELEASE_BRANCH.test(pull.head)));
 }
 
 /** Do not turn an old, unreadable or truncated list into a verified count. */
