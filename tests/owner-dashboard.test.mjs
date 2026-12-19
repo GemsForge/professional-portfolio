@@ -271,15 +271,25 @@ test('the Site errors card never reads a missing count as a healthy zero (#220 r
   assert.equal(both.detail, 'Worker errors in 24 h plus sites down');
 });
 
-test('the dashboard keeps its status in the top bar and reads as sections like the Project status page (#235, #375)', async () => {
+test('the band holds the date, the latest refresh, Refresh now and the picker; sections follow the owner\'s picks (#235, #375, #470)', async () => {
   const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
-  assert.match(component, /actionsSlot \? createPortal\(statusLine, actionsSlot\) : statusLine/);
-  const order = ['<header className="dash-band">', 'waiting on you` : "Nothing waiting on you"', 'title="Project lanes"', 'title="Where each source stands"', 'title="This week"', 'title="Progress and hours"', 'title="Sites and hosting"', 'title="Messages and files"'];
-  const at = order.map((marker) => component.indexOf(marker));
+  // Full screen stays in the Studio top bar (#385); the status and Refresh now moved into the band (#470).
+  assert.match(component, /actionsSlot \? createPortal\(barActions, actionsSlot\) : barActions/);
+  const band = component.slice(component.indexOf('function DashBand'), component.indexOf('/** Today\'s list (#470'));
+  assert.match(band, /<h1>\{title\}<\/h1>[\s\S]*longDate\(now\)[\s\S]*<TimeBadge[\s\S]*className="dash-band-refresh"[\s\S]*<DashboardPicker/, 'title, date, latest refresh, Refresh now, then the picker');
+  assert.match(band, /role="status"/, 'one live region announces the picker and the refresh');
+  // Overview: Today, This week, Projects, Dev engine, Mail and Drive, Health; each section link targets its heading.
+  const overview = component.slice(component.indexOf('export function OwnerDashboard'), component.indexOf('const OVERVIEW_SECTIONS'));
+  const order = ['<DashBand', '<SectionNav', 'title="Today"', 'title="This week"', 'title="Projects"', 'title="Dev engine"', 'title="Mail and Drive"', 'title="Health"'];
+  const at = order.map((marker) => overview.indexOf(marker));
   assert.ok(at.every((index) => index > 0), 'every section is present');
-  assert.deepEqual([...at].sort((a, b) => a - b), at, 'sections follow the Project status page order');
-  const sites = component.slice(component.indexOf('title="Sites and hosting"'), component.indexOf('title="Messages and files"'));
-  assert.match(sites, /id="dash-sites"[\s\S]*id="dash-hosted"/, 'Site health and Hosted projects share a section');
+  assert.deepEqual([...at].sort((a, b) => a - b), at, 'sections follow the picked order');
+  assert.match(component, /const OVERVIEW_SECTIONS = \["Today", "This week", "Projects", "Dev engine", "Mail and Drive", "Health"\] as const;/);
+  assert.match(component, /const sectionId = \(title: string\) => `dash-sec-\$\{/, 'the section links and the headings share one id rule');
+  // Parts the owner answered "Don't need it" for are gone (#470).
+  for (const gone of ['function SiteCarousel', 'id="dash-sites"', 'id="dash-leads"', 'id="dash-clients"', 'id="dash-footers"', 'id="dash-waits"', 'function DashboardProjectNav', 'function DashboardProjectSummary', 'clientDatesTodayItem']) {
+    assert.ok(!component.includes(gone), `${gone} is not on the dashboard`);
+  }
 });
 
 test('#269 sync: the header names the oldest source and flags a refresh nobody has run', () => {
@@ -403,34 +413,12 @@ test('#336 Site health: cron status lines, red at the limit', () => {
   assert.deepEqual(cronLines({ value: { sites: [] }, updatedAt: null, error: null }), [], 'snapshots from before #336 show no cron line');
 });
 
-test('#336 Site health: sites rotate in an accessible carousel, with no controls for one site', async () => {
+test('#336 Cron Triggers sit on Hosted projects now that Site health is gone (#470)', async () => {
   const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
-  const carousel = component.slice(component.indexOf('function SiteCarousel'), component.indexOf('/** Title that links out'));
-  assert.match(carousel, /aria-roledescription="carousel"/);
-  assert.match(carousel, /role="group" aria-roledescription="slide" aria-label=\{`Site \$\{current \+ 1\} of \$\{count\}`\}/, 'each slide is announced as "Site n of N"');
-  assert.match(carousel, /if \(count === 1\) return <ul className="dash-list">\{slides\[0\]\.content\}<\/ul>;/, 'one site: no controls');
-  assert.match(carousel, /aria-label="Previous site"[\s\S]*aria-label="Next site"[\s\S]*\{playing \? "Pause" : "Play"\}/, 'previous, next and a visible pause on one row');
-  assert.match(carousel, /aria-label=\{`Show site \$\{at \+ 1\} of \$\{count\}: \$\{item\.label\}`\}/, 'dot controls');
-  assert.match(carousel, /event\.key === "ArrowLeft"[\s\S]*event\.key === "ArrowRight"/, 'arrow keys');
-  assert.match(carousel, /choice === "auto" && !reduced/, 'no autoplay under reduced motion');
-  assert.match(carousel, /if \(!playing \|\| hovered \|\| count < 2\) return;/, 'hover pauses autoplay');
-  assert.match(carousel, /:focus-visible"\)\) setChoice\("pause"\)/, 'keyboard focus stops autoplay');
-  assert.match(carousel, /aria-live=\{playing \? "off" : "polite"\}/);
-  assert.doesNotMatch(carousel, /aria-pressed/, 'Pause and Play change their label, so no aria-pressed');
-  assert.doesNotMatch(carousel, /aria-roledescription="slide"[^>]*key=/, 'the slide is not remounted, so focus on its link survives');
-  const panel = component.slice(component.indexOf('id="dash-sites"'), component.indexOf('id="dash-folders"'));
-  assert.match(panel, /<SiteCarousel slides=/);
-  assert.match(panel, /siteHealthSummary\(cloud\)/, 'the summary count stays');
+  const panel = component.slice(component.indexOf('<Panel id="dash-hosted"'), component.indexOf('</Panel>', component.indexOf('<Panel id="dash-hosted"')));
   assert.match(panel, /<details className="dash-crons">\s*<summary>\s*<span className="dash-crons-label">Cron Triggers<\/span>/, 'a labelled Cron Triggers group, with the per-Worker breakdown behind a disclosure');
-  const hook = await readFile(new URL('../hooks/use-reduced-motion.ts', import.meta.url), 'utf8');
-  assert.match(hook, /useSyncExternalStore\(subscribe, \(\) => window\.matchMedia\(QUERY\)\.matches, \(\) => true\)/, 'the server render assumes reduced motion');
-});
-
-test('#336 Site health: a site without an error count keeps its monitoring note, and an unread account says why', async () => {
-  const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
-  const panel = component.slice(component.indexOf('id="dash-sites"'), component.indexOf('id="dash-folders"'));
-  assert.match(panel, /monitoring && monitoring !== "Worker analytics" \? monitoring : "Errors unavailable"/, 'a setup gap such as "Cloudflare account mapping needed" stays visible');
   assert.match(panel, /\{line\.detail \|\| line\.text\}/, 'an account with no Worker detail repeats its status instead of an empty line');
+  assert.ok(!component.includes('useReducedMotion'), 'nothing animates on its own any more');
 });
 
 test('#339 dashboard density: phones stay one column, targets keep their size, panel regions are named by the title alone', async () => {
@@ -500,7 +488,7 @@ test('no dashboard section shares its landmark name with a panel inside it (#477
   const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
   const sections = [...component.matchAll(/<KitSection [^>]*title="([^"]+)"/g)].map((m) => m[1]);
   const panels = [...component.matchAll(/<Panel [^>]*title="([^"]+)"/g)].map((m) => m[1]);
-  assert.ok(sections.includes('Progress and hours'));
+  assert.ok(sections.includes('Dev engine') && sections.includes('Releases and hours'));
   assert.deepEqual(sections.filter((title) => panels.includes(title)), []);
 });
 

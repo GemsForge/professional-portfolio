@@ -943,15 +943,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-crons[open] summary::before{content:"▾"}
 .dash-crons-label{font-size:13px;font-weight:600;color:var(--muted)}
 .dash-crons-detail{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:2px;font-size:13px;color:var(--muted)}
-.dash-carousel{display:grid;gap:6px}
-.dash-carousel .dash-list>li{padding:0}
-.dash-carousel-controls{display:flex;flex-wrap:wrap;align-items:center;gap:0}
-.dash-carousel-step,.dash-carousel-dot,.dash-carousel-toggle{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0;border:0;background:none;color:var(--accent-text);font:inherit;cursor:pointer}
-.dash-carousel-step{font-size:18px;line-height:1}
-.dash-carousel-toggle{margin-left:auto;padding:0 6px;font-size:13px;font-weight:600;text-decoration:underline}
-.dash-carousel-dot::before{content:"";width:8px;height:8px;border:2px solid var(--accent-text);border-radius:50%;background:transparent}
-.dash-carousel-dot[aria-current="true"]::before{background:var(--accent-text)}
-.dash-carousel :is(.dash-carousel-step,.dash-carousel-dot,.dash-carousel-toggle):focus-visible{outline:2px solid var(--accent);outline-offset:0}
 .dash-cal-free{margin:0;font-size:12px}
 /* Device sync rows (#300): repository, sync client or workbook name. */
 .dash-item-title{font-size:15px;font-weight:700;overflow-wrap:anywhere}
@@ -1035,25 +1026,8 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-kpi-items,.dash-kpi .gf-stat__value>span[title]{position:relative;z-index:1}
 
 /* #364: use the Studio tokens for a single scrollable project navigation row. */
-.dash-project-nav{display:flex;min-width:0;gap:8px;overflow-x:auto;padding:4px;scroll-padding:4px}
-.dash-project-nav a{white-space:nowrap;min-height:44px;display:inline-flex;align-items:center;padding:0 12px;border:1px solid var(--line);border-radius:var(--radius-card);color:var(--ink);background:var(--surface)}
-.dash-project-nav a[aria-current="page"]{font-weight:700;text-decoration:underline;text-underline-offset:4px}
-.dash-project-nav a:focus-visible,.dash-project-view summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}
-.dash-project-view{display:grid;gap:12px;min-width:0;font-family:Verdana,sans-serif}
-.dash-project-view h2,.dash-project-view h3{font-family:Georgia,serif}
-.dash-project-heading{display:flex;align-items:center;gap:12px}
-.dash-project-heading p{margin:4px 0}
-.dash-project-logo{display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:var(--radius-card);background:white;color:black;font-family:Georgia,serif}
-.dash-project-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px;margin:0}
-.dash-project-chart{display:grid;gap:6px}
-.dash-project-chart>div{display:grid;grid-template-columns:minmax(0,10rem) repeat(7,minmax(0,1fr));gap:4px;align-items:center}
-.dash-project-chart span{overflow-wrap:anywhere}
-.dash-project-chart meter{width:100%;min-width:0}
-.dash-project-table{min-width:0;overflow-x:auto}
-.dash-project-table th,.dash-project-table td{text-align:left;padding:5px 8px;vertical-align:top}
-.dash-project-table caption{text-align:left;font-weight:600}
-.dash-project-owner-actions{color-scheme:light;background:color-mix(in srgb,var(--gold-ink) 15%,white);color:CanvasText;padding:8px 12px;border-radius:var(--radius-card)}
-.dash-project-owner-actions a,.dash-project-owner-actions .dash-muted{color:inherit}
+.dash-project-view summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.dash-project-view{min-width:0}
 
 /* #370 status bars (owner, 13 Dec 2026: "I like how you use colored bars, colored borders"):
    every card carries a thick left bar and a tinted border in its status colour, with the
@@ -1101,7 +1075,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-band-answer{margin:6px 0 0;max-width:70ch;color:var(--k-band-mute)}
 .dash-band-answer b{color:var(--k-band-ink)}
 .dash-band-stamp{display:inline-flex;gap:6px;align-items:center;margin-top:10px;padding:4px 12px;border-radius:999px;background:var(--k-band-3);color:var(--k-band-mute);font-size:13px}
-.dash-band-slim{padding-block:18px}
 .dash .dash-band-keytitle{margin:4px 0 -6px;font:700 18px Georgia,"Times New Roman",serif;color:var(--k-band-ink)}
 .dash .dash-band a{color:var(--k-band-ink)}
 .studio-main .dash .dash-band .dash-kpi{border:0;background:var(--k-band-3);color:var(--k-band-mute);box-shadow:none}
@@ -1122,46 +1095,21 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-sec-grid>.dash-tall{grid-row:auto}
 
 /* Waiting on you: numbered step cards. */
-.dash-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px;margin:0;padding:0;list-style:none}
-.dash-step-num{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:var(--k-forest);color:var(--k-band-ink);font:700 16px Georgia,"Times New Roman",serif}
 
-/* Project lanes: stages in order, done tinted green, open pull requests tinted amber. */
-.dash-lanes{display:grid;gap:14px;margin:0 0 14px;padding:0;list-style:none}
-.dash-lane{display:grid;grid-template-columns:220px minmax(0,1fr);gap:14px;align-items:center;padding:16px 18px;border-radius:var(--radius-card);background:var(--k-card)}
-.dash .dash-lane-name h3{margin:0;font:700 18px/1.2 Georgia,"Times New Roman",serif}
-.dash-lane-name h3 a{color:inherit;text-underline-offset:3px}
-.dash-lane-name small{display:block;margin-top:2px;color:var(--k-mute);font-size:13px}
-.dash-lane-flow{display:flex;flex-wrap:wrap;gap:10px 26px;margin:0;padding:0;list-style:none}
-.dash-lane-step{position:relative;display:flex;flex:1;flex-direction:column;gap:4px;min-width:140px;padding:8px 12px;border:2px solid var(--k-line);border-radius:14px;font-size:14px}
-.dash-lane-step+.dash-lane-step::before{content:"→" / "";position:absolute;left:-21px;top:50%;transform:translateY(-50%);color:var(--k-forest);font-weight:700}
-.dash-lane-step b{color:var(--k-mute);font-size:12px;letter-spacing:.04em;text-transform:uppercase}
-.dash-lane-ok{border-color:var(--k-ok);background:var(--k-ok-bg)}
-.dash-lane-ok span{color:var(--k-ok);font-weight:700}
-.dash-lane-progress{border-color:var(--ink)}
-.dash-lane-warn{border-color:var(--k-watch);border-style:dashed;background:var(--k-watch-bg)}
-.dash-lane-warn a{color:var(--k-watch);font-weight:700}
-.dash-lane-empty{margin:0 0 14px;padding:16px 18px;border-radius:var(--radius-card);background:var(--k-card);color:var(--k-mute)}
 
 /* Where each source stands. */
 .dash-sources{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px;margin:0;padding:0;list-style:none}
 
-@media (max-width:760px){.dash-lane{grid-template-columns:minmax(0,1fr)}.dash-lane-flow{gap:10px}.dash-lane-step+.dash-lane-step::before{content:none}}
 .dash .dash-panel-icon{background:var(--k-forest);color:var(--k-band-ink)}
 /* The site-wide header rule makes every <header> sticky; the band scrolls with the page. */
 .dash .dash-band{position:static;z-index:auto}
-/* #375 review: unnumbered Today items under the waiting cards. */
-.dash .dash-steps-also{margin:18px 0 8px;font:600 .95rem/1.3 Georgia,"Times New Roman",serif;color:var(--k-mute)}
+/* Today list (#375, #470): one row per item, its status word and a left rule in the status colour. */
 .dash .dash-steps-other{display:grid;gap:6px;margin:0;padding:0;list-style:none}
 .dash .dash-other{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--k-line);border-left-width:4px;border-radius:10px;background:var(--k-card)}
 .dash .dash-other-ok{border-left-color:var(--k-ok)}.dash .dash-other-quiet{border-left-color:var(--k-line-strong);border-left-style:dotted}
 /* #377: each project's logo in front of its name. */
 .dash-plogo{display:inline-grid;place-items:center;flex:none;vertical-align:middle;margin-right:8px;border-radius:50%;background:var(--k-card);object-fit:contain;box-shadow:0 0 0 1px var(--k-line)}
 .dash-plogo-mark{font:700 .6rem/1 Georgia,"Times New Roman",serif;letter-spacing:.02em;color:var(--k-band-ink);background:var(--k-forest)}
-.dash-lane-name h3{display:flex;align-items:center}
-.dash-project-logo{background:transparent}
-.dash-project-logo .dash-plogo{margin:0}
-.dash .dash-project-heading{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:16px;text-align:left}
-.dash .dash-project-heading>div{flex:1;min-width:0}
 
 /* Release to production (#399): the Release gap panel's button and its dialog. */
 .dash-release-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 10px}
@@ -1186,8 +1134,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-release-actions .gf-btn{align-self:auto}
 
 /* Project lanes list each mapped repository and keep long names within the card (#233). */
-.dash-lane-name ul{display:grid;gap:4px;margin:6px 0;padding-left:18px;font-size:13px;overflow-wrap:anywhere}
-.dash-lane-name{min-width:0;overflow-wrap:anywhere}
 
 /* Library dashboard parts on the dashboard (#430). In the band, each key number is a library StatTile; its
    card replaces the old dark tile, so the wrapper only stacks the tile, its status pill and its task list. */
@@ -1201,13 +1147,8 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash .dash-key-quiet b{color:var(--k-band-ink)}
 .dash .dash-key-quiet .dash-tone-icon{background:transparent;color:var(--k-band-ink);box-shadow:inset 0 0 0 1.5px currentColor}
 /* Waiting-on-you cards: the list's number sits before the title inside each library StatusCard. */
-.dash .dash-steps>li{display:flex}
-.dash .dash-steps .gf-status-card{flex:1}
-.dash .dash-steps .dash-step-num{display:inline-grid;width:28px;height:28px;margin-right:8px;font-size:14px;vertical-align:middle}
-.dash .dash-steps .gf-status-card__title a{color:inherit;text-underline-offset:3px}
 .dash .dash-sources>li{display:flex}
 .dash .dash-sources .gf-status-card{flex:1}
-.dash-project-metrics{padding:0;list-style:none}
 
 /* Studio Today page (#459): the forest band, then Your day and Projects, then Needs your attention.
    Layout only; colours come from the library parts (BannerHeader, StatTile, DayTimeline, StageBoard). */
@@ -1240,21 +1181,15 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .studio-main .dash .gf-section-heading__badge{width:32px;height:32px;border-radius:10px;font-size:var(--fs-section)}
 .studio-main .dash .gf-section-heading__title{font-size:var(--fs-card-title)}
 .studio-main .dash .gf-section-heading__sub{margin-top:var(--space-1);font-size:var(--fs-caption)}
-.studio-main .dash :is(.dash-sec-grid,.dash-steps,.dash-sources,.dash-lanes){gap:var(--space-2)}
+.studio-main .dash :is(.dash-sec-grid,.dash-sources,.dash-breaks){gap:var(--space-2)}
 .studio-main .dash .dash-sec-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
 .studio-main .dash .dash-sec-grid-3{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
-.studio-main .dash .dash-steps{grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
 .studio-main .dash .dash-sources{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
 .studio-main .dash .gf-status-card{gap:var(--space-1);padding:var(--space-2) var(--space-3)}
-.studio-main .dash .dash-step-num{width:24px;height:24px;font-size:var(--fs-meta)}
 .studio-main .dash .dash-panel{gap:var(--space-1);padding:var(--space-2) var(--space-3)}
 .studio-main .dash .dash-panel h2{font-size:var(--fs-section)}
 .studio-main .dash .dash-panel-icon{width:28px;height:28px;border-radius:8px}
 .studio-main .dash .dash-panel-icon svg{width:16px;height:16px}
-.studio-main .dash .dash-lane{gap:var(--space-2);padding:var(--space-2) var(--space-3)}
-.studio-main .dash .dash-lane-name h3{font-size:var(--fs-section)}
-.studio-main .dash .dash-lane-step{padding:var(--space-1) var(--space-2);font-size:var(--fs-caption)}
-.studio-main .dash .dash-steps-also{margin:var(--space-2) 0 var(--space-1)}
 .studio-main .dash .dash-other{padding:var(--space-1) var(--space-2)}
 /* #489: two-panel sections flow as balanced columns, so one tall panel (Limits and access) no longer leaves a gap beside it.
    DOM order, and so keyboard order, is unchanged; a wide panel spans both columns. */
@@ -1279,12 +1214,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
   .studio-topbar .ws-actions:has(.dash-status) .ws-bar-button{flex:none;min-height:36px;padding:0 var(--space-2);font-size:var(--fs-meta)}
   .studio-topbar .dash-full-toggle{min-width:36px}
   .studio-topbar .dash-full-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-  .studio-main .dash .dash-lane{gap:var(--space-1);padding:var(--space-2)}
-  .studio-main .dash .dash-lane-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--space-2)}
-  .studio-main .dash .dash-lane-name small{margin-top:0}
-  .studio-main .dash .dash-lane-flow{gap:var(--space-1)}
-  .studio-main .dash .dash-lane-step{flex:0 1 auto;flex-direction:row;align-items:baseline;gap:var(--space-1);min-width:0;padding:2px var(--space-2);border-width:1px;border-radius:var(--radius-pill)}
-  .studio-main .dash .dash-lane-step b{font-size:var(--fs-meta)}
 }
 /* Folding sections on phones (#502, owner 18 Dec 2026: "collapse the phone panels so the page is shorter").
    The heading and its one-line summary stay visible; Show / Hide opens the body. Wider screens get no button. */
@@ -1293,3 +1222,62 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .studio-main .dash .dash-sec-toggle{flex:none;margin-top:2px}
 .studio-main .dash .dash-sec-body[hidden]{display:none}
 .studio-main .dash .dash-sec-fold .dash-sec-body:not([hidden]){margin-top:var(--space-2)}
+
+/* Main dashboard and project pages from the owner's picks (#470, 17 Dec 2026). Semantic and kit tokens only.
+   Band row: the date, the latest refresh, Refresh now and the project picker share one wrapping row on forest. */
+.dash .dash-band-row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-3)}
+.dash .dash-band-date{margin:0;font:700 var(--fs-card) Georgia,"Times New Roman",serif;color:var(--k-band-ink)}
+.dash .dash-band-row .dash-band-stamp{margin-top:0}
+.dash .dash-band-stamp-warn{background:var(--k-band-watch-bg);color:var(--k-band-watch)}
+.dash .dash-band-refresh{min-height:44px}
+.dash .dash-pick{display:flex;align-items:center;gap:var(--space-2);margin-left:auto}
+.dash .dash-pick .gf-field{display:flex;align-items:center;gap:var(--space-2);margin:0}
+.dash .dash-pick .gf-label{margin:0;color:var(--k-band-ink);font-weight:700}
+.dash .dash-pick .gf-input{width:auto;min-width:min(100%,16rem);min-height:44px;border-color:var(--k-band-mute);border-radius:999px;background:var(--k-band-3);color:var(--k-band-ink)}
+.dash .dash-band-note{margin:0;font-size:var(--fs-meta);color:var(--k-band-mute)}
+.dash .dash-band-note:empty{display:block;min-height:0}
+.dash .dash-band-note-warn{color:var(--k-band-watch)}
+.dash .dash-band-logo .dash-plogo{width:64px;height:64px;margin:0}
+.studio-main .dash .dash-band-logo .dash-plogo{width:48px;height:48px}
+/* A pick with no source yet: a faint ring and a dash, never a number; its chip keeps its own width like the status pills. */
+.dash .dash-kpi>.dash-chip{align-self:flex-start}
+.dash .dash-band .dash-kpi-missing .gf-stat__value{color:var(--k-band-mute)}
+/* Your day: room above the timeline for its "now" tag, so it never covers the panel's count chip. */
+.dash .dash-panel .gf-day{margin-top:var(--space-4)}
+/* Release lanes on a project page: one wrapping row per repository. */
+.dash .dash-lane-rows>li{padding:var(--space-1) 0;border-top:1px solid var(--k-line)}
+.dash .dash-lane-rows>li:first-child{border-top:0}
+/* Section links (the library SectionNav: sticky above 900px, sideways scroll on phones). */
+.dash .dash-secnav{margin:var(--space-3) 0 0}
+/* Today list: Needs you and Broken carry their kit line style as well as the colour. */
+.dash .dash-other-warn{border-left-color:var(--k-watch);border-left-style:dashed}
+.dash .dash-other-bad{border-left-color:var(--k-broken);border-left-style:dotted}
+/* Where the chain breaks, and who fixes it: one library StatusCard per break. */
+.dash .dash-breaks{display:grid;gap:var(--space-2);margin:0;padding:0;list-style:none}
+.dash .dash-breaks .gf-status-card__title a{color:inherit;text-underline-offset:3px}
+/* Release lanes flow: four steps, the owner's step dashed in the Needs you colour. */
+.dash .dash-flow{display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-4);margin:0 0 var(--space-2);padding:0;list-style:none;font-size:var(--fs-meta)}
+.dash .dash-flow li{position:relative;padding:2px var(--space-2);border:1.5px solid var(--k-line-strong);border-radius:999px}
+.dash .dash-flow li+li::before{content:"→" / "";position:absolute;left:calc(-1 * var(--space-3));top:50%;transform:translateY(-50%);color:var(--k-mute)}
+.dash .dash-flow .dash-flow-you{border-color:var(--k-watch);border-style:dashed;background:var(--k-watch-bg);color:var(--k-watch)}
+/* Shared rules per repository: one small card each, behind ones dashed. */
+.dash .dash-rule-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:var(--space-2);margin:var(--space-2) 0 0;padding:0;list-style:none}
+.dash .dash-rule-card{display:grid;gap:2px;padding:var(--space-2);border:1px solid var(--k-line);border-radius:10px;font-size:var(--fs-meta);overflow-wrap:anywhere}
+.dash .dash-rule-card-warn{border:1.5px dashed var(--k-watch)}
+/* Work folders: one row per folder with its newest file; open it for the rest. */
+.dash .dash-folders-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:var(--space-2);margin:0;padding:0;list-style:none}
+.dash .dash-fold{border:1px solid var(--k-line);border-radius:10px;background:var(--k-card)}
+.dash .dash-fold summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px var(--space-2);align-items:center;min-height:44px;padding:var(--space-2);cursor:pointer;list-style:none}
+.dash .dash-fold summary::-webkit-details-marker{display:none}
+.dash .dash-fold summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.dash .dash-fold-name{font:700 var(--fs-card) Georgia,"Times New Roman",serif;overflow-wrap:anywhere}
+.dash .dash-fold summary small{grid-column:1/-1;color:var(--k-mute);font-size:var(--fs-meta);overflow-wrap:anywhere}
+.dash .dash-fold[open]>.dash-files{padding:0 var(--space-2) var(--space-2)}
+/* The rule map and the stage board scroll sideways inside their card on narrow screens. */
+.dash :is(#dash-rule-map-title,#dash-projects-title){overflow-wrap:anywhere}
+.dash .dash-panel:has(.gf-pmap,.gf-board){min-width:0;overflow-x:auto}
+@media (max-width:700px){
+  .dash .dash-pick{margin-left:0;width:100%}
+  .dash .dash-pick .gf-field{width:100%}
+  .dash .dash-pick .gf-input{flex:1;min-width:0}
+}

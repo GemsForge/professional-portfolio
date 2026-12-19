@@ -10,7 +10,7 @@
  * an account ID or a secret value into the snapshot: refused sources name the
  * setting to fix (`NOTION_TOKEN`), never its value.
  */
-import { DASHBOARD_LIMITS, cronLines, dateText, dayKey, field, list, notSetUp, num, section, str, type CronLine, type DashboardSnapshot, type SectionName, type TodayItem } from "./owner-dashboard.ts";
+import { DASHBOARD_LIMITS, cronLines, dateText, dayKey, field, list, notSetUp, num, safeUrl, section, str, type CronLine, type DashboardSnapshot, type SectionName, type TodayItem } from "./owner-dashboard.ts";
 import { Budget, githubToken, jsonRequest, notionRows, notionText, type DashboardConfig, type Fetcher, type NotionRow, type SourceEnv } from "./owner-dashboard-sources.ts";
 
 const DAY_MS = 86_400_000;
@@ -308,7 +308,7 @@ export async function loadOwnerWaits(fetcher: Fetcher, budget: Budget, env: Sour
   return { items, owners, sourceUrl: "https://github.com/pulls/review-requested" };
 }
 
-/** The Waiting on you panel's items grouped by kind (#358), in the order release, review, decision. */
+/** Waiting items grouped by kind (#358), in the order release, review, decision; project pages and the Release lanes card read them (#470). */
 export function ownerWaitGroups(snapshot: DashboardSnapshot | null): { kind: WaitKind; label: string; items: OwnerWait[] }[] {
   const items = list(field(section(snapshot, "ownerWaits").value, "items")).map((row) => ({
     kind: (Object.hasOwn(WAIT_KINDS, str(row.kind)) ? str(row.kind) : "review") as WaitKind, repo: str(row.repo), number: num(row.number) ?? 0, title: str(row.title), url: str(row.url), need: str(row.need),
@@ -320,8 +320,11 @@ export function ownerWaitGroups(snapshot: DashboardSnapshot | null): { kind: Wai
 export function ownerWaitsTodayItem(snapshot: DashboardSnapshot | null): TodayItem | null {
   const part = section(snapshot, "ownerWaits");
   if (part.error || part.value === null) return null;
-  const count = ownerWaitGroups(snapshot).reduce((sum, group) => sum + group.items.length, 0);
-  return count ? { text: `${count} ${count === 1 ? "approval or decision waits" : "approvals and decisions wait"} on you in GitHub`, tone: "warn", url: "#dash-waits-heading" } : null;
+  const waits = ownerWaitGroups(snapshot).flatMap((group) => group.items);
+  const count = waits.length;
+  // #470: the dashboard has no Waiting on you panel any more, so the item opens the one waiting item, or GitHub's list.
+  const url = count === 1 ? waits[0].url : safeUrl(field(part.value, "sourceUrl"));
+  return count ? { text: `${count} ${count === 1 ? "approval or decision waits" : "approvals and decisions wait"} on you in GitHub`, tone: "warn", url } : null;
 }
 
 /* ---------- Release gap (#357) ---------- */

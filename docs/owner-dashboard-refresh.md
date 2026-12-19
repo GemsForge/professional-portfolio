@@ -382,6 +382,7 @@ Setup (owner, one time):
 
 ## AI footers tile (PORT-312)
 
+- **Not on the dashboard (#470):** the owner's picks of 17 Dec 2026 left this tile off. The route and its tests stay, so a later pick can show it again.
 - **What it shows:** the newest finished run of `strip-ai-attribution.yml` in GemsForge/.github (GemsForge/.github#23). The count comes from that run's `ai-footer-cleanup` artifact: on a dry run every footer found is still waiting; on a cleanup run, found minus changed. It also shows the run time and links to the run.
 - **How it reads:** live, on page load, through owner-only `GET /api/owner-dashboard/footers`. It isn't saved in the snapshot, so the tile never shows an older count than GitHub has. A failed read shows "Unavailable" and the reason, never a zero.
 - **Clean up now:** owner-only, same-origin `POST /api/owner-dashboard/footers` dispatches the workflow on `main` with `dry_run=false` and `days=2`, like the nightly run. While a run is in progress the button is disabled and the route answers 409.
