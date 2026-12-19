@@ -34,18 +34,15 @@ export const DASHBOARD_PICKER: readonly PickerOption[] = [
  * "Not connected" card or tile that names the source it needs, never sample data: `source`
  * is the short name a tile shows, `need` the sentence a card shows. #508 connected PRs opened,
  * rules proof, shared skills and components built; #509 connected Apps Script, raw secret files,
- * Drive cleanup, labels in use, unanswered threads and unlabelled inbox mail; #510 and #511 plan
+ * Drive cleanup, labels in use, unanswered threads and unlabelled inbox mail; #510 connected
+ * renewals, booking, notebooks and project Drive folders from the configuration Sheet; #511 plans
  * the rest (the per-source plan with request costs is on #508).
  */
 export const MISSING_SOURCES = {
   agentRules: { title: "Scheduled agents on the newest rules", source: "agent prompt versions", need: "Needs each scheduled agent's prompt version from GemsForge/platform." },
   scheduledAgents: { title: "Scheduled agents", source: "agent schedules", need: "Needs the scheduled agents' run times (Recap, Scrum Master and the others) from GemsForge/platform." },
-  renewals: { title: "Subscription renewals", source: "a renewals list", need: "Needs a renewals list (service, plan, renewal date), for example a Renewals tab on the configuration Sheet." },
   mailVolume: { title: "Mail volume", source: "Gmail counts", need: "Needs Gmail message counts per day (Gmail API, labels and history)." },
-  driveFolders: { title: "Drive folder hierarchy", source: "project Drive folders", need: "Needs this project's Drive folders added to its dashboard configuration." },
   secrets: { title: "Secrets: Owner Dashboard Script properties", source: "Script property names", need: "Needs the Apps Script project's property names (values are never read or shown)." },
-  booking: { title: "Booking", source: "booking pages", need: "Needs the booking pages (the discovery call, client booking pages and the portfolio Book a call button) and their next bookings." },
-  notebooks: { title: "Gemini notebooks", source: "a notebooks list", need: "Needs the planned notebooks list and which ones exist." },
   claudeThreads: { title: "Claude threads", source: "a Claude threads list", need: "Needs a list of Claude threads that touched this project's repositories." },
 } as const satisfies Record<string, { title: string; source: string; need: string }>;
 
@@ -192,10 +189,11 @@ const SOURCE_NAMES: Partial<Record<SectionName, string>> = {
   docHealth: "Doc Catalog", sharedRules: "Shared agent rules",
   prsOpened: "GitHub PRs opened", rulesProof: "Rules proof (PR bodies)", sharedSkills: "Platform skills", uiComponents: "UI components",
   appsScript: "Drive Apps Script projects", rawSecrets: "Drive secrets scan", driveCleanup: "My Drive root", mailLabels: "Gmail labels", inboxThreads: "Gmail inbox sample",
+  renewals: "Sheet renewals list", booking: "Sheet booking pages", notebooks: "Sheet notebooks list",
 };
 
-/** Google sources a Google Workspace page owns (#470): its Gmail, Calendar and Drive reads, and the #509 picks. */
-export const GOOGLE_SECTIONS: readonly SectionName[] = ["mail", "recaps", "calendar", "drive", "documents", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads"];
+/** Google sources a Google Workspace page owns (#470): its Gmail, Calendar and Drive reads, the #509 picks and the #510 booking and notebooks lists. */
+export const GOOGLE_SECTIONS: readonly SectionName[] = ["mail", "recaps", "calendar", "drive", "documents", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads", "booking", "notebooks"];
 
 /**
  * The shared sources a project page reads its own rows from, so their breaks show on that page

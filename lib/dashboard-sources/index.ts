@@ -7,7 +7,7 @@
  * | GitHub     | `github.ts`     | project boards, milestones, commit hours, last commit day, owner waits, release gap, shared rules, project delivery, PRs opened, rules proof, shared skills, UI components | `setRelease`      |
  * | Notion     | `notion.ts`     | projects, tasks, goals, recent pages, doc health                        | `setGoalProgress` |
  * | Cloudflare | `cloudflare.ts` | sites, hosted projects, cron usage                                      | none              |
- * | Google     | `google.ts`     | token, configuration Sheet, calendar, documents, recent Drive, mail, recaps, Time Log, Apps Script, raw secrets, Drive cleanup, mail labels, inbox threads | none |
+ * | Google     | `google.ts`     | token, configuration Sheet, calendar, documents, recent Drive, mail, recaps, Time Log, Apps Script, raw secrets, Drive cleanup, mail labels, inbox threads; the Sheet's renewals, booking and notebooks lists (#510) | none |
  * | Access     | `access.ts`     | token expiry and rate limits                                            | none              |
  * | Devices    | `devices.ts`    | device sync report                                                      | ingest route      |
  *
@@ -41,7 +41,7 @@ export const DATA_SOURCES: readonly DataSource[] = [
   { id: "github", label: "GitHub", sections: ["projects", "goals", "devtime", "ownerWaits", "releaseGap", "sharedRules", "projectDelivery", "activity", "prsOpened", "rulesProof", "sharedSkills", "uiComponents"], writes: ["Start a release"] },
   { id: "notion", label: "Notion", sections: ["projects", "tasks", "goals", "notionPages", "docHealth"], writes: ["Goal progress and next step"] },
   { id: "cloudflare", label: "Cloudflare", sections: ["cloudflare", "hosted"], writes: [] },
-  { id: "google", label: "Google", sections: ["calendar", "documents", "drive", "mail", "recaps", "devtime", "timeLog", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads"], writes: [] },
+  { id: "google", label: "Google", sections: ["calendar", "documents", "drive", "mail", "recaps", "devtime", "timeLog", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads", "renewals", "booking", "notebooks"], writes: [] },
   { id: "access", label: "Access", sections: ["limits"], writes: [] },
   { id: "devices", label: "Devices", sections: [], writes: [] },
 ];

@@ -191,7 +191,7 @@ test('#509 the readers say "not read" with null, never 0, and keep only well-for
 
 test('#509 the six picks leave MISSING_SOURCES, become status sections on the Google page, and name their fix when refused', () => {
   for (const key of ['appsScript', 'rawSecrets', 'driveCleanup', 'mailLabels', 'unanswered', 'unlabelled']) assert.equal(key in MISSING_SOURCES, false, `${key} is connected`);
-  for (const key of ['mailVolume', 'secrets', 'renewals', 'booking', 'notebooks', 'driveFolders']) assert.ok(key in MISSING_SOURCES, `${key} is still not connected`);
+  for (const key of ['mailVolume', 'secrets']) assert.ok(key in MISSING_SOURCES, `${key} is still not connected`);
   for (const name of PICKS) {
     assert.ok(SECTION_NAMES.includes(name) && STATUS_SECTIONS.includes(name) && GOOGLE_SECTIONS.includes(name), name);
   }

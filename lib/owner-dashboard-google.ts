@@ -110,6 +110,11 @@ export const REQUIRED_TABS = ["Projects", "NotionTasks", "Calendars", "DriveFold
  * estimates), while no row at all keeps the last saved ID.
  */
 export const SETTINGS_TAB = "Settings";
+/**
+ * Optional list tabs (#510) and their columns: read in the same batch as the required tabs when
+ * they exist, never with an extra request. A missing tab leaves its list null ("Not set up").
+ */
+export const LIST_TABS = { Renewals: ["Service", "Plan", "RenewalDate"], Booking: ["Page", "Link", "EventTitle"], Notebooks: ["Name", "Link"] } as const;
 
 type Row = Record<string, string>;
 
@@ -150,6 +155,8 @@ export function configFromTabs(tabs: Record<string, Row[]>, prior: DashboardConf
     calendars: enabled(tabs.Calendars ?? []),
     folders: enabled(tabs.DriveFolders ?? []),
     highlights: tabs.Highlights ?? [],
+    // Lists on optional tabs (#510): a tab that isn't there is null, so its card says what to add.
+    lists: { renewals: tabs.Renewals ?? null, booking: tabs.Booking ?? null, notebooks: tabs.Notebooks ?? null },
     // Status panels (#300): GoalsSource, GoalsBoardLink, TimeLogSheetId; CronLimit (#336) for a paid Cloudflare plan.
     status: {
       goalsSource: settings.GoalsSource || prior?.status?.goalsSource || "",
@@ -173,7 +180,8 @@ export function configFromTabs(tabs: Record<string, Row[]>, prior: DashboardConf
 
 /**
  * Reads the configuration Sheet with two requests: the tab list, then every
- * needed tab in one batch (display values, like `getDisplayValues`).
+ * needed tab in one batch (display values, like `getDisplayValues`), including the optional
+ * Settings and {@link LIST_TABS} tabs that exist.
  */
 export async function loadSheetConfig(fetcher: Fetcher, budget: Budget, env: GoogleEnv, accessToken: string, prior: DashboardConfig | null): Promise<DashboardConfig> {
   const base = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(env.DASHBOARD_CONFIG_SHEET_ID ?? "")}`;
@@ -181,7 +189,8 @@ export async function loadSheetConfig(fetcher: Fetcher, budget: Budget, env: Goo
   const titles = new Set(((meta.sheets as { properties?: { title?: string } }[] | undefined) ?? []).map((sheet) => sheet.properties?.title ?? ""));
   const missing = REQUIRED_TABS.find((tab) => !titles.has(tab));
   if (missing) throw new Error(`Missing configuration tab: ${missing}`);
-  const wanted = [...REQUIRED_TABS, ...(titles.has(SETTINGS_TAB) ? [SETTINGS_TAB] : [])];
+  // Settings and the #510 list tabs ride in the same batch when they exist: no extra request.
+  const wanted = [...REQUIRED_TABS, ...[SETTINGS_TAB, ...Object.keys(LIST_TABS)].filter((tab) => titles.has(tab))];
   const query = wanted.map((tab) => `ranges=${encodeURIComponent(`'${tab}'`)}`).join("&");
   const batch = await googleGet(fetcher, budget, `${base}/values:batchGet?${query}&valueRenderOption=FORMATTED_VALUE&majorDimension=ROWS`, accessToken);
   const ranges = (batch.valueRanges as { values?: unknown }[] | undefined) ?? [];
@@ -308,7 +317,7 @@ export async function loadDocuments(fetcher: Fetcher, budget: Budget, accessToke
     const result = await googleGet(fetcher, budget, `https://www.googleapis.com/drive/v3/files?${query}`, accessToken, `Selected folder is inaccessible: ${source.Label}`);
     const files = ((result.files as { name?: string; webViewLink?: string; modifiedTime?: string }[] | undefined) ?? [])
       .slice(0, 3).map((file) => ({ name: file.name ?? "", url: file.webViewLink ?? "", modifiedAt: file.modifiedTime ?? "" }));
-    folders.push({ label: source.Label, url: `https://drive.google.com/drive/folders/${encodeURIComponent(source.FolderId)}`, files });
+    folders.push({ label: source.Label, project: source.Project, url: `https://drive.google.com/drive/folders/${encodeURIComponent(source.FolderId)}`, files });
   }
   return { folders, sourceUrl: "https://drive.google.com/drive/my-drive" };
 }

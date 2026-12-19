@@ -26,7 +26,9 @@
  * no configuration is saved yet. The Cloudflare tick then refreshes calendar
  * (one request per calendar page), documents (one per folder) and mail (two
  * requests) with the same access token. A failed read keeps the saved mappings and
- * shows "Configuration Sheet" as a partial source in Recent progress.
+ * shows "Configuration Sheet" as a partial source in Recent progress. Whenever the Sheet is read,
+ * its optional list tabs (#510: renewals, booking pages, notebooks) are saved as their own sections
+ * from the same batch, with no extra request.
  *
  * Every run then rebuilds `activity` from what is saved. The Worker is the
  * only writer: the Apps Script push (#210) was removed in #212, so the Google
@@ -49,6 +51,7 @@ import {
   type CompletedTask, type CronCache, type WorkerScriptRef, type DashboardConfig, type Fetcher, type GitHubProgress, type NotionProject, type SourceEnv,
 } from "./owner-dashboard-sources.ts";
 import { composeClientDates } from "./owner-dashboard-workspace.ts";
+import { sheetLists } from "./owner-dashboard-sheet-picks.ts";
 import { PROJECT_DASHBOARDS } from "./owner-dashboard-projects.ts";
 import { composeGoals, parseMilestone, type GoalRow, type MilestoneProgress } from "./owner-dashboard-status.ts";
 // Every outside read and write goes through the data sources (#468).
@@ -275,6 +278,8 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
   let loaded = saved.ok ? saved.config : null;
   /** The run's Google access token, or why there is none (shown on the Google sections). */
   let google: { token: string } | { error: string } | null = null;
+  /** Whether this run read the Sheet (#510: its list tabs are written only then), and how it went. */
+  let sheetRead: "ok" | "failed" | null = null;
   // Without Google access there is no Sheet read, so an old Sheet error must not linger in Recent progress.
   if (!googleSource.hasGoogle(ctx)) delete state.google;
   // Read the Sheet on the Cloudflare tick, or on any tick when nothing is saved yet (#212).
@@ -286,10 +291,12 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
       loaded = await googleSource.getSheetConfig(ctx, token, loaded);
       await bucket.put(CONFIG_KEY, JSON.stringify(loaded), { httpMetadata: { contentType: "application/json" } });
       state.google = { configReadAt: at, error: null };
+      sheetRead = "ok";
     } catch (error) {
       const reason = message(error);
       state.google = { configReadAt: state.google?.configReadAt ?? null, error: reason };
       result.errors.config = reason;
+      sheetRead = "failed";
       if (google && "error" in google) google = { error: reason };
     }
   }
@@ -301,6 +308,16 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
   }
   const config = loaded;
   const updates: Partial<Record<SectionName, Update>> = {};
+  // Lists on the configuration Sheet (#510): renewals, booking pages and notebooks come from the
+  // Sheet read above (no request of their own); a failed read keeps the last saved lists, marked stale.
+  if (sheetRead === "ok") {
+    const lists = sheetLists(config, env.DASHBOARD_CONFIG_SHEET_ID ?? "");
+    updates.renewals = { value: lists.renewals };
+    updates.booking = { value: lists.booking };
+    updates.notebooks = { value: lists.notebooks };
+  } else if (sheetRead === "failed") {
+    for (const name of ["renewals", "booking", "notebooks"] as const) updates[name] = { error: result.errors.config ?? "The configuration Sheet could not be read." };
+  }
 
   const attempt = async <T>(run: () => Promise<T>): Promise<{ value: T } | { error: string }> => {
     try { return { value: await run() }; } catch (error) { return { error: error instanceof BudgetExceeded ? error.message : message(error) }; }
@@ -440,8 +457,9 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
       }
     } else if (!googleSource.hasGoogle(ctx)) {
       // Nothing else writes these sections now, so flag them as stale instead of showing old values as fresh.
-      // The #509 picks too: the Notion tick only reads them while Google access is set.
-      for (const name of ["calendar", "mail", "documents", "drive", "recaps", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads"] as const) updates[name] = { error: googleSource.GOOGLE_NOT_SET };
+      // The #509 picks too: the Notion tick only reads them while Google access is set; and the #510
+      // Sheet lists, which only a Sheet read writes.
+      for (const name of ["calendar", "mail", "documents", "drive", "recaps", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads", "renewals", "booking", "notebooks"] as const) updates[name] = { error: googleSource.GOOGLE_NOT_SET };
     }
     // Cron usage (#336) goes last so it only spends what the other sections left of the budget.
     if ("value" in updates.cloudflare) {

@@ -135,6 +135,9 @@ const ACCESS_FIX: Partial<Record<SectionName, { source: string; fix: string }>> 
   driveCleanup: { source: "Google Drive (My Drive root)", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs); the grant needs drive.metadata.readonly." },
   mailLabels: { source: "Gmail (labels)", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs); the grant needs gmail.metadata." },
   inboxThreads: { source: "Gmail (inbox sample)", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs); the grant needs gmail.metadata." },
+  renewals: { source: "Configuration Sheet (Renewals)", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs), or share the configuration Sheet (DASHBOARD_CONFIG_SHEET_ID) with your Google account; the grant needs spreadsheets.readonly." },
+  booking: { source: "Configuration Sheet (Booking)", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs), or share the configuration Sheet (DASHBOARD_CONFIG_SHEET_ID) with your Google account; the grant needs spreadsheets.readonly." },
+  notebooks: { source: "Configuration Sheet (Notebooks)", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs), or share the configuration Sheet (DASHBOARD_CONFIG_SHEET_ID) with your Google account; the grant needs spreadsheets.readonly." },
 };
 
 /** An error that means access was refused or a credential is missing, not a passing outage. */

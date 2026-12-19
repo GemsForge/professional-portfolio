@@ -10,7 +10,7 @@
  * {@link forProject} narrows the same rows to one project, so a project page
  * shows exactly the rows the main dashboard counts for that project.
  */
-import { field, list, num, section, str, type DashboardSnapshot, type Section } from "../owner-dashboard.ts";
+import { dayKey, field, list, num, section, str, type DashboardSnapshot, type Section } from "../owner-dashboard.ts";
 
 type Snap = DashboardSnapshot | null;
 type Row = Record<string, unknown>;
@@ -232,6 +232,78 @@ export interface ProjectScope {
   recapLabel?: string;
   /** Notion task data source id. */
   taskDatabase?: string;
+}
+
+/* ---------- Lists on the configuration Sheet (#510) ---------- */
+
+/** Renewals within this many days are flagged. */
+export const RENEWAL_DAYS = 30;
+const https = (value: unknown) => (typeof value === "string" && value.startsWith("https://") ? value : "");
+/** What every #510 list section says about its tab: present (true), missing (false), or not read yet (null). */
+const tabState = (value: unknown) => ({
+  present: field(value, "present") === true ? true : field(value, "present") === false ? false : null,
+  tab: str(field(value, "tab")), columns: Array.isArray(field(value, "columns")) ? (field(value, "columns") as unknown[]).filter((item): item is string => typeof item === "string") : [],
+  sourceUrl: https(field(value, "sourceUrl")),
+});
+
+/**
+ * Subscription renewals (#510) from the Sheet's Renewals tab, soonest first. `days` is the days
+ * until the renewal in the owner's time zone (negative once it has passed), or null for a row with
+ * no readable date ("date unknown"); `soon` flags a renewal within {@link RENEWAL_DAYS}, or past.
+ */
+export function readRenewals(snapshot: Snap, now: Date) {
+  const part = section(snapshot, "renewals");
+  const today = Date.parse(dayKey(now));
+  const rows = list(field(part.value, "rows")).flatMap((row) => {
+    const service = str(row.service);
+    if (!service) return [];
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(str(row.date)) ? str(row.date) : "";
+    const days = date ? Math.round((Date.parse(date) - today) / 86_400_000) : null;
+    return [{ service, plan: str(row.plan), date, dateText: str(row.dateText), days, soon: days !== null && days <= RENEWAL_DAYS }];
+  }).sort((a, b) => (a.days ?? Infinity) - (b.days ?? Infinity) || a.service.localeCompare(b.service));
+  return { part, ...tabState(part.value), rows, soonCount: part.value ? rows.filter((row) => row.soon).length : null };
+}
+
+/**
+ * Booking pages (#510) from the Sheet's Booking tab, each with its next bookings: events in the
+ * saved calendar week, from now on, whose title starts with the row's EventTitle (case ignored).
+ * `next` is null when the calendar week has not been read, so "no bookings" is never a guess.
+ */
+export function readBooking(snapshot: Snap, now: Date) {
+  const part = section(snapshot, "booking");
+  const week = field(section(snapshot, "calendar").value, "week");
+  const events = Array.isArray(week) ? list(week).filter((event) => Date.parse(str(event.at)) >= now.getTime()) : null;
+  const pages = list(field(part.value, "pages")).flatMap((row) => {
+    const page = str(row.page);
+    if (!page) return [];
+    const prefix = str(row.eventTitle).trim().toLowerCase();
+    const next = events === null || !prefix ? null
+      : events.filter((event) => str(event.title).trim().toLowerCase().startsWith(prefix)).map((event) => ({ title: str(event.title), at: str(event.at), url: https(event.url) }));
+    return [{ page, url: https(row.url), eventTitle: str(row.eventTitle), next }];
+  });
+  return { part, ...tabState(part.value), pages, calendarRead: events !== null };
+}
+
+/** Planned Gemini notebooks (#510) from the Sheet's Notebooks tab; one counts as made when its row has a link. */
+export function readNotebooks(snapshot: Snap) {
+  const part = section(snapshot, "notebooks");
+  const notebooks = list(field(part.value, "notebooks")).flatMap((row) => (str(row.name) ? [{ name: str(row.name), url: https(row.url) }] : []));
+  return { part, ...tabState(part.value), notebooks, made: part.value ? notebooks.filter((row) => row.url).length : null, planned: part.value ? notebooks.length : null };
+}
+
+/**
+ * One project's Drive folders (#510): the work folders whose DriveFolders row names this page in
+ * its optional `Project` column. `tagged` is false when no folder names any project yet, so the
+ * card can say the column is missing rather than "no folders".
+ */
+export function readProjectFolders(snapshot: Snap, slug: string, aliases: readonly string[] = []) {
+  const documents = readDocuments(snapshot);
+  const names = [slug, ...aliases].map((name) => name.toLowerCase());
+  return {
+    part: documents.part, sourceUrl: documents.sourceUrl,
+    folders: documents.folders.filter((folder) => names.includes(str(folder.project).trim().toLowerCase())),
+    tagged: documents.folders.some((folder) => str(folder.project).trim()),
+  };
 }
 
 const pageKey = (value: string) => value.replace(/-/g, "").toLowerCase();

@@ -32,7 +32,7 @@
   "requests": [
     "POST https://oauth2.googleapis.com/token",
     "GET https://sheets.googleapis.com/v4/spreadsheets/sheet-test-id?fields=sheets.properties.title",
-    "GET https://sheets.googleapis.com/v4/spreadsheets/sheet-test-id/values:batchGet?ranges='Projects'&ranges='NotionTasks'&ranges='Calendars'&ranges='DriveFolders'&ranges='Highlights'&ranges='Settings'&valueRenderOption=FORMATTED_VALUE&majorDimension=ROWS",
+    "GET https://sheets.googleapis.com/v4/spreadsheets/sheet-test-id/values:batchGet?ranges='Projects'&ranges='NotionTasks'&ranges='Calendars'&ranges='DriveFolders'&ranges='Highlights'&ranges='Settings'&ranges='Renewals'&ranges='Booking'&ranges='Notebooks'&valueRenderOption=FORMATTED_VALUE&majorDimension=ROWS",
     "GET https://www.example-lantern.test",
     "GET https://app.example-legacy.test",
     "GET https://api.cloudflare.com/client/v4/accounts/acct-a/workers/scripts/lantern-site/deployments",
@@ -357,6 +357,7 @@
           "folders": [
             {
               "label": "Dev Wiki",
+              "project": "devwiki",
               "url": "https://drive.google.com/drive/folders/folder-1",
               "files": [
                 {
@@ -1315,6 +1316,89 @@
           "sourceUrl": "https://mail.google.com/mail/u/0/#inbox"
         },
         "updatedAt": "2026-12-07T15:05:00.000Z",
+        "error": null
+      },
+      "renewals": {
+        "value": {
+          "present": true,
+          "tab": "Renewals",
+          "columns": [
+            "Service",
+            "Plan",
+            "RenewalDate"
+          ],
+          "sourceUrl": "https://docs.google.com/spreadsheets/d/sheet-test-id/edit",
+          "rows": [
+            {
+              "service": "Sample hosting",
+              "plan": "Pro",
+              "date": "2026-12-20",
+              "dateText": "12/20/2026"
+            },
+            {
+              "service": "Sample design tool",
+              "plan": "Team",
+              "date": "2027-03-03",
+              "dateText": "Mar 3, 2027"
+            },
+            {
+              "service": "Sample domain",
+              "plan": "",
+              "date": "",
+              "dateText": "TBD"
+            }
+          ]
+        },
+        "updatedAt": "2026-12-07T15:00:00.000Z",
+        "error": null
+      },
+      "booking": {
+        "value": {
+          "present": true,
+          "tab": "Booking",
+          "columns": [
+            "Page",
+            "Link",
+            "EventTitle"
+          ],
+          "sourceUrl": "https://docs.google.com/spreadsheets/d/sheet-test-id/edit",
+          "pages": [
+            {
+              "page": "Discovery call",
+              "url": "https://calendar.app.google/sample-discovery",
+              "eventTitle": "Client call"
+            },
+            {
+              "page": "Office hours",
+              "url": "",
+              "eventTitle": ""
+            }
+          ]
+        },
+        "updatedAt": "2026-12-07T15:00:00.000Z",
+        "error": null
+      },
+      "notebooks": {
+        "value": {
+          "present": true,
+          "tab": "Notebooks",
+          "columns": [
+            "Name",
+            "Link"
+          ],
+          "sourceUrl": "https://docs.google.com/spreadsheets/d/sheet-test-id/edit",
+          "notebooks": [
+            {
+              "name": "Sample research notebook",
+              "url": "https://notebooklm.google.com/notebook/sample-1"
+            },
+            {
+              "name": "Sample planning notebook",
+              "url": ""
+            }
+          ]
+        },
+        "updatedAt": "2026-12-07T15:00:00.000Z",
         "error": null
       }
     }
