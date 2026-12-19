@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { sheetLists } from '../lib/owner-dashboard-sheet-picks.ts';
+import { renewalDay, sheetLists } from '../lib/owner-dashboard-sheet-picks.ts';
 import { RENEWAL_DAYS, readBooking, readNotebooks, readProjectFolders, readRenewals } from '../lib/dashboard-sources/snapshot.ts';
 import { LIST_TABS, configFromTabs } from '../lib/owner-dashboard-google.ts';
 import { validateConfig } from '../lib/owner-dashboard-sources.ts';
-import { GOOGLE_SECTIONS, MISSING_SOURCES } from '../lib/owner-dashboard-pages.ts';
+import { GOOGLE_SECTIONS, MISSING_SOURCES, projectSections } from '../lib/owner-dashboard-pages.ts';
+import { PROJECT_DASHBOARDS } from '../lib/owner-dashboard-projects.ts';
 import { refusedSources } from '../lib/owner-dashboard-workspace.ts';
 import { STATUS_SECTIONS, SECTION_NAMES } from '../lib/owner-dashboard.ts';
 
@@ -32,6 +33,18 @@ test('#510 a missing tab is "not set up" with its tab and columns; an empty tab 
   const empty = lists({ Renewals: [], Booking: [], Notebooks: [] });
   assert.deepEqual([empty.renewals.present, empty.booking.present, empty.notebooks.present], [true, true, true]);
   assert.equal(empty.renewals.sourceUrl, 'https://docs.google.com/spreadsheets/d/sample-sheet/edit');
+});
+
+test('#510 a renewal date is read only as the Sheet shows a real date; anything else is "date unknown", never a rolled-over day', () => {
+  for (const [text, day] of [['2026-12-20', '2026-12-20'], ['12/20/2026', '2026-12-20'], ['Dec 20, 2026', '2026-12-20'], ['December 20, 2026', '2026-12-20'], ['20 Dec 2026', '2026-12-20'], ['Sept 3, 2027', '2027-09-03']]) assert.equal(renewalDay(text), day, text);
+  for (const text of ['20/12/2026', '13/01/2026', '2/30/2026', '2026-02-30', 'Annual 2', 'Decimal 2, 2026', 'TBD', '', '1/1/1999']) assert.equal(renewalDay(text), '', text);
+});
+
+test('#510 a long optional tab is capped, so it never makes the required mappings fail', () => {
+  const rows = Array.from({ length: 250 }, (_, i) => ({ Service: `Sample ${i}`, Plan: '', RenewalDate: '' }));
+  const check = configFromTabs({ ...required, Renewals: rows }, null);
+  assert.equal(check.ok, true);
+  assert.equal(check.config.lists.renewals.length, 200);
 });
 
 test('#510 saved mappings from before #510 have no lists, so the cards wait for the next Sheet read', () => {
@@ -81,6 +94,9 @@ test('#510 notebooks: a row with a link counts as made', () => {
   const notebooks = lists({ Notebooks: [{ Name: 'Sample research', Link: 'https://notebooklm.google.com/notebook/s1' }, { Name: 'Sample planning', Link: '' }, { Name: '', Link: 'https://x' }] }).notebooks;
   const read = readNotebooks(snap({ notebooks }));
   assert.deepEqual([read.made, read.planned, read.present], [1, 2, true]);
+  const missing = readNotebooks(snap({ notebooks: lists({}).notebooks }));
+  assert.deepEqual([missing.present, missing.made, missing.planned], [false, null, null], 'a missing tab has no count, not 0 of 0');
+  assert.equal(readRenewals(snap({ renewals: lists({}).renewals }), NOW).soonCount, null);
 });
 
 test('#510 project folders: DriveFolders rows whose Project names the page or one of its aliases', () => {
@@ -94,6 +110,7 @@ test('#510 project folders: DriveFolders rows whose Project names the page or on
   assert.deepEqual(readProjectFolders(snapshot, 'devwiki').folders.map((folder) => folder.label), ['Sample wiki'], 'case ignored');
   assert.equal(readProjectFolders(snapshot, 'tax').folders.length, 0);
   assert.equal(readProjectFolders(snap({ documents: { folders: [folders[2]] } }), 'tax').tagged, false, 'no Project column yet');
+  for (const project of PROJECT_DASHBOARDS) assert.ok(projectSections(project).includes('documents'), `${project.slug}: a failed folders read shows in its chain breaks`);
 });
 
 test('#510 the readers say "not read" with null, never 0', () => {

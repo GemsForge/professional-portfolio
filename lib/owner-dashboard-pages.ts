@@ -197,11 +197,12 @@ export const GOOGLE_SECTIONS: readonly SectionName[] = ["mail", "recaps", "calen
 
 /**
  * The shared sources a project page reads its own rows from, so their breaks show on that page
- * (QA on #470). Every page shows the Mail to answer tile, so Gmail is always one of them.
+ * (QA on #470). Every page shows the Mail to answer tile, so Gmail is always one of them, and
+ * every page shows its Drive folders (#510), so the work folders read is too.
  */
 export function projectSections(project: ProjectDashboardConfig): SectionName[] {
   return [
-    ...(project.googleWorkspace ? GOOGLE_SECTIONS : ["mail" as const]),
+    ...(project.googleWorkspace ? GOOGLE_SECTIONS : ["mail" as const, "documents" as const]),
     ...(project.notionTaskDatabase ? ["tasks" as const] : []),
     ...(project.timeLogLabel ? ["devtime" as const] : []),
     ...(project.cloudflareProjects?.length ? ["cloudflare" as const] : []),

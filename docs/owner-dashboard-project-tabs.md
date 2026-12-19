@@ -76,4 +76,4 @@ flowchart TB
 - **Connected on #510:** subscription renewals, booking, Gemini notebooks and each project's Drive folders now come from the configuration Sheet's optional Renewals, Booking and Notebooks tabs and a Project column on DriveFolders (see `docs/owner-dashboard-refresh.md`, "Lists on the configuration Sheet").
 - **Project pages:** Claude threads; on Google Workspace, Script property names (never values).
 
-**Example:** the Dev engine section's "Subscription renewals" card reads "Not set up" and "Needs a renewals list (service, plan, renewal date)…" until a source is connected.
+**Example:** the Overview's "Mail volume" card reads "Not set up" and "Needs Gmail message counts per day (Gmail API, labels and history)." until a source is connected. A connected Sheet list without its tab, such as Subscription renewals, says "Not set up: add a Renewals tab to the configuration Sheet with the columns Service, Plan, RenewalDate".

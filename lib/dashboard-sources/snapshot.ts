@@ -261,7 +261,9 @@ export function readRenewals(snapshot: Snap, now: Date) {
     const days = date ? Math.round((Date.parse(date) - today) / 86_400_000) : null;
     return [{ service, plan: str(row.plan), date, dateText: str(row.dateText), days, soon: days !== null && days <= RENEWAL_DAYS }];
   }).sort((a, b) => (a.days ?? Infinity) - (b.days ?? Infinity) || a.service.localeCompare(b.service));
-  return { part, ...tabState(part.value), rows, soonCount: part.value ? rows.filter((row) => row.soon).length : null };
+  const tab = tabState(part.value);
+  // A missing tab has no count at all ("Not set up"), so it can never read as 0.
+  return { part, ...tab, rows, soonCount: tab.present ? rows.filter((row) => row.soon).length : null };
 }
 
 /**
@@ -281,14 +283,17 @@ export function readBooking(snapshot: Snap, now: Date) {
       : events.filter((event) => str(event.title).trim().toLowerCase().startsWith(prefix)).map((event) => ({ title: str(event.title), at: str(event.at), url: https(event.url) }));
     return [{ page, url: https(row.url), eventTitle: str(row.eventTitle), next }];
   });
-  return { part, ...tabState(part.value), pages, calendarRead: events !== null };
+  // The calendar week is the Cloudflare tick's own read: when it failed, the bookings come from an older week.
+  const calendar = section(snapshot, "calendar");
+  return { part, ...tabState(part.value), pages, calendarRead: events !== null, calendarStale: events !== null && Boolean(calendar.error), calendarAt: calendar.updatedAt };
 }
 
 /** Planned Gemini notebooks (#510) from the Sheet's Notebooks tab; one counts as made when its row has a link. */
 export function readNotebooks(snapshot: Snap) {
   const part = section(snapshot, "notebooks");
   const notebooks = list(field(part.value, "notebooks")).flatMap((row) => (str(row.name) ? [{ name: str(row.name), url: https(row.url) }] : []));
-  return { part, ...tabState(part.value), notebooks, made: part.value ? notebooks.filter((row) => row.url).length : null, planned: part.value ? notebooks.length : null };
+  const tab = tabState(part.value);
+  return { part, ...tab, notebooks, made: tab.present ? notebooks.filter((row) => row.url).length : null, planned: tab.present ? notebooks.length : null };
 }
 
 /**

@@ -156,7 +156,8 @@ export function configFromTabs(tabs: Record<string, Row[]>, prior: DashboardConf
     folders: enabled(tabs.DriveFolders ?? []),
     highlights: tabs.Highlights ?? [],
     // Lists on optional tabs (#510): a tab that isn't there is null, so its card says what to add.
-    lists: { renewals: tabs.Renewals ?? null, booking: tabs.Booking ?? null, notebooks: tabs.Notebooks ?? null },
+    // They are capped at 200 rows here, so a long optional list can't make the required mappings fail validation.
+    lists: { renewals: tabs.Renewals?.slice(0, 200) ?? null, booking: tabs.Booking?.slice(0, 200) ?? null, notebooks: tabs.Notebooks?.slice(0, 200) ?? null },
     // Status panels (#300): GoalsSource, GoalsBoardLink, TimeLogSheetId; CronLimit (#336) for a paid Cloudflare plan.
     status: {
       goalsSource: settings.GoalsSource || prior?.status?.goalsSource || "",

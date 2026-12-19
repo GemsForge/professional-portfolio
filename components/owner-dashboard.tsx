@@ -845,7 +845,7 @@ function RenewalsPanel({ snapshot, now }: { snapshot: DashboardSnapshot | null; 
   const { part } = renewals;
   const failed = Boolean(part.error) && !notSetUp(part);
   const summary = renewals.present === false ? "Not set up" : renewals.soonCount === null ? "Not read yet"
-    : renewals.soonCount ? `${renewals.soonCount} within ${RENEWAL_DAYS} days` : `${renewals.rows.length} listed`;
+    : renewals.soonCount ? `${renewals.soonCount} due soon or past` : `${renewals.rows.length} listed`;
   return (
     <Panel id="dash-renewals" title="Subscription renewals" summary={panelSummary(part, summary)} summaryTone={failed || renewals.soonCount ? "warn" : undefined}
       summaryHint={`Rows on the Renewals tab of the configuration Sheet. Renewals within ${RENEWAL_DAYS} days, or already past, are flagged.`}
@@ -853,7 +853,7 @@ function RenewalsPanel({ snapshot, now }: { snapshot: DashboardSnapshot | null; 
       {renewals.present ? renewals.rows.length ? <ul className="dash-files">{renewals.rows.map((row, index) =>
         <li key={`${row.service}-${index}`}>
           <strong>{row.service}</strong>{row.plan ? <span className="dash-muted"> · {row.plan}</span> : null}
-          <span className="dash-muted"> · {row.days === null ? `date unknown${row.dateText ? ` (“${row.dateText}”)` : ""}` : `${row.days < 0 ? "renewal date" : "renews"} ${dateText(row.date)}, ${renewalWhen(row.days)}`}</span>
+          <span className="dash-muted"> · {row.days === null ? `date unknown${row.dateText ? ` (“${row.dateText}”)` : ""}` : `${row.days < 0 ? "renewal date" : "renews"} ${dateText(row.date)}${row.date.slice(0, 4) === dayKey(now).slice(0, 4) ? "" : ` ${row.date.slice(0, 4)}`}, ${renewalWhen(row.days)}`}</span>
           {row.soon ? <> <span className="dash-chip dash-chip-warn">{row.days !== null && row.days < 0 ? "Check renewal" : "Due soon"}</span></> : null}
         </li>)}</ul>
         : <p className="dash-muted">The Renewals tab has no rows yet.</p>
@@ -867,7 +867,8 @@ function BookingPanel({ snapshot, now }: { snapshot: DashboardSnapshot | null; n
   const booking = readBooking(snapshot, now);
   const { part } = booking;
   const failed = Boolean(part.error) && !notSetUp(part);
-  const upcoming = booking.pages.reduce((sum, page) => sum + (page.next?.length ?? 0), 0);
+  // One event can match two pages whose EventTitles overlap ("Call", "Call with"); count it once.
+  const upcoming = new Set(booking.pages.flatMap((page) => (page.next ?? []).map((event) => `${event.at}|${event.title}`))).size;
   const summary = booking.present === false ? "Not set up" : !part.value ? "Not read yet" : `${booking.pages.length} ${booking.pages.length === 1 ? "page" : "pages"}${booking.calendarRead ? ` · ${upcoming} booked` : ""}`;
   return (
     <Panel id="project-booking" title="Booking" summary={panelSummary(part, summary)} summaryTone={failed ? "warn" : undefined}
@@ -881,6 +882,7 @@ function BookingPanel({ snapshot, now }: { snapshot: DashboardSnapshot | null; n
         </li>)}</ul>
         : <p className="dash-muted">The Booking tab has no rows yet.</p>
         : <SheetListEmpty list={booking} part={part} what="booking page" />}
+      {booking.present && booking.calendarStale ? <p className="dash-muted dash-note-stale">The calendar couldn’t be refreshed, so bookings come from the week saved {booking.calendarAt ? dateText(booking.calendarAt) : "earlier"}.</p> : null}
     </Panel>
   );
 }
@@ -908,7 +910,7 @@ function ProjectFoldersPanel({ snapshot, project }: { snapshot: DashboardSnapsho
   const mine = readProjectFolders(snapshot, project.slug, project.aliases ?? []);
   const { part } = mine;
   return (
-    <Panel id="project-folders" title="Drive folder hierarchy" summary={panelSummary(part, `${mine.folders.length} ${mine.folders.length === 1 ? "folder" : "folders"}`)} part={part} name="Drive work folders"
+    <Panel id="project-folders" title="Drive folder hierarchy" summary={panelSummary(part, mine.tagged ? `${mine.folders.length} ${mine.folders.length === 1 ? "folder" : "folders"}` : "Not set up")} part={part} name="Drive work folders"
       summaryHint={`Enabled rows on the DriveFolders tab whose Project column is ${project.slug}.`} source={{ href: safeUrl(mine.sourceUrl), label: "Open Drive" }}>
       {mine.folders.length ? <WorkFolders folders={mine.folders} />
         : <p className="dash-empty">{!part.value ? "Appears after the next Cloudflare refresh, which reads the work folders."

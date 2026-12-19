@@ -444,7 +444,8 @@ Four picks that #470 shipped as "Not connected" now come from lists you keep on 
 | `Project` column on DriveFolders | the project page slug, such as `portfolio`, `devwiki`, `tax` | Each project page's "Drive folder hierarchy" | Enabled folders whose `Project` names the page (an alias such as `ui` works too) |
 
 - **Missing tab:** the card says "Not set up" and names the tab and its columns. Never sample rows. An **empty tab** shows "has no rows yet".
-- **Dates:** `RenewalDate` accepts what the Sheet shows (`2026-12-20`, `12/20/2026`, `Dec 20, 2026`). Anything else, such as "TBD", is listed as "date unknown" with the text quoted.
+- **Dates:** `RenewalDate` accepts what the Sheet shows for a date: `2026-12-20`, `12/20/2026` (month first), `Dec 20, 2026` or `20 Dec 2026`, years 2000 to 2099. Anything else, such as "TBD", a day-first `20/12/2026` or an impossible `2/30/2026`, is listed as "date unknown" with the text quoted, never as a rolled-over date.
+- **Long tabs:** each list tab is read up to 200 rows (the card keeps 100), so a long optional tab never stops the required mappings from loading.
 - **Links:** only `https://` links are kept; any other link is dropped and the row shows without one.
 - **Bookings:** Google offers no API for appointment pages, so pages are listed by hand. Matching uses the calendar week the Cloudflare tick already saved; before that week is read the card says "calendar week not read yet", never "no bookings".
 - **Stale keeps its value:** a failed Sheet read keeps the last saved lists, marked stale, with the Sheet's error. Other ticks don't read the Sheet and leave the lists alone. Without Google access, the Cloudflare tick flags all three "Google access is not set up."
