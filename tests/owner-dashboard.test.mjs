@@ -503,3 +503,11 @@ test('no dashboard section shares its landmark name with a panel inside it (#477
   assert.ok(sections.includes('Progress and hours'));
   assert.deepEqual(sections.filter((title) => panels.includes(title)), []);
 });
+
+test('dashboard sections fold only on phones (#502)', async () => {
+  const { sectionShown } = await import('../lib/owner-dashboard.ts');
+  assert.equal(sectionShown(false, false), true);
+  assert.equal(sectionShown(false, true), true);
+  assert.equal(sectionShown(true, false), false);
+  assert.equal(sectionShown(true, true), true);
+});

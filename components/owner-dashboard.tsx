@@ -39,6 +39,7 @@ import {
   type Section,
   type Tone,
   statusTone,
+  sectionShown,
 } from "@/lib/owner-dashboard";
 import { isRulesInventory, rulesState, type RulesRepo } from "@/lib/shared-rules";
 import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
@@ -141,15 +142,54 @@ const KIT_ICON: Record<string, string> = { user: "user", projects: "map", chart:
  * A page section in the Project status page's style (#375): the library's SectionHeading (#430: icon badge,
  * Georgia heading outside the cards and a one-line explanation), then the section's content.
  */
-function KitSection({ icon, title, sub, children }: { icon: string; title: string; sub: string; children: ReactNode }) {
+function KitSection({ icon, title, sub, startOpen = false, children }: { icon: string; title: string; sub: string; startOpen?: boolean; children: ReactNode }) {
   const id = `dash-sec-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+  const phone = useSyncExternalStore(subscribePhoneWidth, readPhoneWidth, () => false);
+  const [open, setOpen] = useState(startOpen);
+  const bodyId = `${id}-body`;
+  // A Today or "waiting on you" link to a panel inside a folded section opens that section first (#502).
+  useEffect(() => {
+    if (!phone) return;
+    const reveal = (hash: string) => {
+      const body = document.getElementById(bodyId);
+      const target = hash.length > 1 ? document.getElementById(decodeURIComponent(hash.slice(1))) : null;
+      if (!body || !target || !body.contains(target)) return;
+      setOpen(true);
+      requestAnimationFrame(() => target.scrollIntoView());
+    };
+    const onClick = (event: MouseEvent) => {
+      const link = (event.target as Element | null)?.closest?.("a[href^='#']");
+      if (link) reveal(link.getAttribute("href") ?? "");
+    };
+    const onHash = () => reveal(window.location.hash);
+    onHash();
+    document.addEventListener("click", onClick);
+    window.addEventListener("hashchange", onHash);
+    return () => { document.removeEventListener("click", onClick); window.removeEventListener("hashchange", onHash); };
+  }, [phone, bodyId]);
   return (
-    <section className="dash-sec" aria-labelledby={id}>
-      <SectionHeading id={id} title={title} sub={sub} icon={KIT_ICON[icon] ?? "flag"} />
-      {children}
+    <section className={phone ? "dash-sec dash-sec-fold" : "dash-sec"} aria-labelledby={id}>
+      <div className="dash-sec-top">
+        <SectionHeading id={id} title={title} sub={sub} icon={KIT_ICON[icon] ?? "flag"} />
+        {phone ? (
+          <Button className="dash-sec-toggle" variant="outline" tone="neutral" aria-expanded={open} aria-controls={bodyId} onPress={() => setOpen((was) => !was)}>
+            {open ? "Hide" : "Show"}<span className="visually-hidden"> {title}</span>
+          </Button>
+        ) : null}
+      </div>
+      <div id={bodyId} className="dash-sec-body" hidden={!sectionShown(phone, open)}>{children}</div>
     </section>
   );
 }
+
+/** Phone width for folding sections (#502); matches the phone layer in studio.css. */
+const PHONE_QUERY = "(max-width: 700px)";
+const subscribePhoneWidth = (onChange: () => void) => {
+  const query = window.matchMedia(PHONE_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+};
+const readPhoneWidth = () => window.matchMedia(PHONE_QUERY).matches;
 
 /** KPI card tone on the library's StatTile tones (#430); healthy and stale numbers keep the neutral accent colour. */
 const KPI_STATUS: Record<"healthy" | "attention" | "broken" | "stale", "neutral" | DashStatus> = { healthy: "neutral", attention: "watch", broken: "broken", stale: "neutral" };
@@ -798,7 +838,7 @@ export function OwnerDashboard() {
         <StatusKey />
       </header>
 
-      <KitSection icon="user" title={waiting.length ? `${waiting.length} ${waiting.length === 1 ? "thing" : "things"} waiting on you` : "Nothing waiting on you"}
+      <KitSection icon="user" startOpen title={waiting.length ? `${waiting.length} ${waiting.length === 1 ? "thing" : "things"} waiting on you` : "Nothing waiting on you"}
         sub="Most urgent first. Broken items come before the ones that only need your step.">
         {/* Only Broken and Needs-you items are numbered, so the count in the heading
             matches the cards (#375 review). Other Today items sit unnumbered below. */}
