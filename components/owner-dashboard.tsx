@@ -170,6 +170,8 @@ function KitSection({ icon, title, sub, startOpen = false, children }: { icon: s
   const phone = useSyncExternalStore(subscribePhoneWidth, readPhoneWidth, () => false);
   const [open, setOpen] = useState(startOpen);
   const bodyId = `${id}-body`;
+  /** The element to scroll to once the section has opened: it can't scroll into view while the section is folded (QA on #470). */
+  const pending = useRef<HTMLElement | null>(null);
   // A Today link to a panel inside a folded section, or a Sections link to its heading (#470), opens that section first (#502).
   useEffect(() => {
     if (!phone) return;
@@ -177,8 +179,10 @@ function KitSection({ icon, title, sub, startOpen = false, children }: { icon: s
       const body = document.getElementById(bodyId);
       const target = hash.length > 1 ? document.getElementById(decodeURIComponent(hash.slice(1))) : null;
       if (!body || !target || !(body.contains(target) || target.id === id)) return;
+      pending.current = target;
       setOpen(true);
-      requestAnimationFrame(() => target.scrollIntoView());
+      // Already open: no re-render follows, so scroll now.
+      if (!body.hidden) requestAnimationFrame(() => { pending.current = null; target.scrollIntoView(); });
     };
     const onClick = (event: MouseEvent) => {
       const link = (event.target as Element | null)?.closest?.("a[href^='#']");
@@ -190,6 +194,13 @@ function KitSection({ icon, title, sub, startOpen = false, children }: { icon: s
     window.addEventListener("hashchange", onHash);
     return () => { document.removeEventListener("click", onClick); window.removeEventListener("hashchange", onHash); };
   }, [phone, bodyId, id]);
+  // Scroll once the opened section has drawn, so the target has a place on the page.
+  useEffect(() => {
+    if (!open || !pending.current) return;
+    const target = pending.current;
+    pending.current = null;
+    requestAnimationFrame(() => target.scrollIntoView());
+  }, [open]);
   return (
     <section className={phone ? "dash-sec dash-sec-fold" : "dash-sec"} aria-labelledby={id}>
       <div className="dash-sec-top">

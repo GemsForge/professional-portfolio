@@ -1088,6 +1088,8 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 
 /* Sections: icon badge and Georgia heading outside the cards. */
 .dash-sec{padding:30px 0 6px;border-top:1px solid var(--k-line)}
+/* A section is a grid item of the page: min-width 0 lets a wide table scroll inside its own wrap instead of widening the page on phones (QA on #470). */
+.dash .dash-sec{min-width:0}
 .dash-band+.dash-sec{border-top:0}
 .dash-sec-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));align-items:start}
 .dash-sec-grid-3{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}

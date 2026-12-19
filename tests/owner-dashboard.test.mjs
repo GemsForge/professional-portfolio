@@ -308,6 +308,12 @@ test('#470 project pages hold only their picked sections, and Back keeps the ban
   assert.match(main, /if \(window\.location\.search !== lastSearch\) setPicked\(true\)/, 'a section link (hash only) announces nothing');
   assert.match(main, /if \(id\) window\.requestAnimationFrame\(\(\) => document\.getElementById\(id\)\?\.scrollIntoView\(\)\)/, 'a link to a card scrolls to it once the view has drawn');
   assert.match(page, /allUnread \? "Not read yet" : unread\.length \? `\$\{unread\.length\} not read` : "Nothing waiting"/, 'Release lanes never says nothing waits for an unread repository');
+  // Phones: a link into a folded section scrolls once it has opened, and a wide table never widens the page.
+  const section = component.slice(component.indexOf('function KitSection'), component.indexOf('function KitSection') + 2600);
+  assert.match(section, /pending\.current = target;\s*setOpen\(true\);/);
+  assert.match(section, /if \(!open \|\| !pending\.current\) return;/);
+  const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
+  assert.match(css, /\.dash \.dash-sec\{min-width:0\}/);
   assert.match(main, /const pickNote = picked \? `Showing \$\{project\?\.name \?\? "Overview \(all projects\)"\}\.` : "";/);
   assert.ok(!main.includes('setPickNote'), 'no stored note that Back could leave behind');
 });
