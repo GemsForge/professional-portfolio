@@ -1,8 +1,17 @@
-/** Configuration for Studio project tabs (#364). Unbound sources stay hidden. */
+/**
+ * Configuration for one Studio project page (#364, #470). Unbound sources stay hidden or
+ * read "Not connected" with the source they need; a page never shows sample numbers.
+ */
 export interface ProjectDashboardConfig {
+  /** Stable bookmark slug: `/admin/dashboard?project=<slug>`. Never rename one; add an alias instead. */
   slug: string;
   name: string;
+  /** Shorter slugs that open the same page (#470), such as `aura` for `aura-logbook`. */
+  aliases?: readonly string[];
+  /** Repositories read for delivery data. Empty for a project with no repository (its GitHub parts read "Not connected"). */
   githubRepos: readonly string[];
+  /** The page also shows the Google section (#470): Apps Script, secrets, booking, notebooks and Google Sites. */
+  googleWorkspace?: boolean;
   cloudflareProjects?: readonly string[];
   notionGoalPage?: string;
   notionTaskDatabase?: string;
@@ -12,10 +21,25 @@ export interface ProjectDashboardConfig {
   uiLibraryCompleteness?: boolean;
 }
 
-/** Stable slugs are part of the bookmarked dashboard URL. */
+const LANES = { staging: "staging", production: "master" } as const;
+
+/**
+ * The nine project pages, in the picker's order (owner's picks on #470, 17 Dec 2026).
+ * Slugs are part of the bookmarked dashboard URL: `aura-logbook` and `ui-library` keep their
+ * #364 bookmarks, with `aura` and `ui` as aliases. Every repository listed here costs one
+ * budgeted GitHub request on the progress tick, read oldest first (see `readProjectDelivery`).
+ * Gem Life Console reads only its GitHub repository; no GemLife data is read or written (#337).
+ */
 export const PROJECT_DASHBOARDS: readonly ProjectDashboardConfig[] = [
-  { slug: "aura-logbook", name: "Aura Logbook", githubRepos: ["GemsForge/aura-logbook-api"], timeLogLabel: "Aura Logbook", releaseLanes: { staging: "staging", production: "master" } },
-  { slug: "ui-library", name: "UI library", githubRepos: ["GemsForge/ui"], timeLogLabel: "GemsForge UI", releaseLanes: { staging: "staging", production: "master" }, uiLibraryCompleteness: true },
+  { slug: "portfolio", name: "Portfolio and Studio", githubRepos: ["GemsForge/professional-portfolio"], releaseLanes: { staging: "staging", production: "main" } },
+  { slug: "devwiki", name: "Dev Wiki", githubRepos: ["GemsForge/dev-wiki-api"], releaseLanes: LANES },
+  { slug: "aura-logbook", aliases: ["aura"], name: "Aura Logbook", githubRepos: ["GemsForge/aura-logbook-api"], timeLogLabel: "Aura Logbook", releaseLanes: LANES },
+  { slug: "tax", name: "Tax Client Platform", githubRepos: ["GemsForge-LLC/tax-client-platform"], releaseLanes: LANES },
+  { slug: "engine", name: "Dev Engine (platform)", githubRepos: ["GemsForge/platform"], releaseLanes: LANES },
+  { slug: "ui-library", aliases: ["ui"], name: "UI Library", githubRepos: ["GemsForge/ui"], timeLogLabel: "GemsForge UI", releaseLanes: LANES, uiLibraryCompleteness: true },
+  { slug: "google", name: "Google Workspace", githubRepos: [], googleWorkspace: true },
+  { slug: "gemlife", name: "GemsForge API / Gem Life Console", githubRepos: ["GemsForge/GemsForgeAPI"], releaseLanes: LANES },
+  { slug: "manual", name: "Gem Life Manual", githubRepos: [] },
 ];
 
 /** A project's logo for the dashboard (#377). `src` is null when the logo file isn't in the repository yet. */
@@ -49,9 +73,14 @@ export function orderStages<T>(stages: readonly (readonly [string, T])[]): [stri
   return stages.map((row, index) => ({ row, index })).sort((a, b) => rank(a.row[0]) - rank(b.row[0]) || a.index - b.index).map(({ row }) => [row[0], row[1]]);
 }
 
-/** A bad or old bookmark falls back to Overview. */
+/**
+ * The project page a `?project=` value opens: its slug or one of its aliases, ignoring case.
+ * `overview`, an empty value and a bad or old bookmark fall back to Overview (undefined).
+ */
 export function projectDashboard(slug: string | null): ProjectDashboardConfig | undefined {
-  return PROJECT_DASHBOARDS.find((project) => project.slug === slug);
+  const key = slug?.trim().toLowerCase();
+  if (!key) return undefined;
+  return PROJECT_DASHBOARDS.find((project) => project.slug === key || project.aliases?.includes(key));
 }
 
 /** Relative URLs retain the existing owner gate and work with browser history. */
@@ -76,12 +105,18 @@ export interface ProjectDelivery {
   errors: Record<string, string>;
 }
 
+/**
+ * A release branch by the GemsForge convention: `chore/<KEY>-<issue>-release-<date>` (for example
+ * `chore/PORT-505-release-2026-12-18`), or the older `chore/<issue>-release-<date>` (QA on #470).
+ */
+export const RELEASE_BRANCH = /^chore\/(?:[A-Za-z][A-Za-z0-9]*-)?\d+-release-/;
+
 /** A non-draft release to the production branch is an explicit owner action. */
 export function ownerReleaseActions(project: ProjectDashboardConfig, data: ProjectDelivery | null): ProjectPull[] {
   const branches = project.releaseLanes;
   if (!branches || !data) return [];
   return project.githubRepos.flatMap((repo) => (data.repos[repo]?.pulls ?? [])
-    .filter((pull) => !pull.draft && pull.base === branches.production && /^chore\/\d+-release-/.test(pull.head)));
+    .filter((pull) => !pull.draft && pull.base === branches.production && RELEASE_BRANCH.test(pull.head)));
 }
 
 /** Do not turn an old, unreadable or truncated list into a verified count. */

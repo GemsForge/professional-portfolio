@@ -10,8 +10,9 @@
  * an account ID or a secret value into the snapshot: refused sources name the
  * setting to fix (`NOTION_TOKEN`), never its value.
  */
-import { DASHBOARD_LIMITS, cronLines, dateText, dayKey, field, list, notSetUp, num, section, str, type CronLine, type DashboardSnapshot, type SectionName, type TodayItem } from "./owner-dashboard.ts";
+import { DASHBOARD_LIMITS, cronLines, dateText, dayKey, field, list, notSetUp, num, safeUrl, section, str, type CronLine, type DashboardSnapshot, type SectionName, type TodayItem } from "./owner-dashboard.ts";
 import { Budget, githubToken, jsonRequest, notionRows, notionText, type DashboardConfig, type Fetcher, type NotionRow, type SourceEnv } from "./owner-dashboard-sources.ts";
+import { RELEASE_BRANCH } from "./owner-dashboard-projects.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -129,6 +130,9 @@ const ACCESS_FIX: Partial<Record<SectionName, { source: string; fix: string }>> 
 
 /** An error that means access was refused or a credential is missing, not a passing outage. */
 export const isAccessError = (error: string) => /\b(?:HTTP|status|code)\s*:?\s*40[13]\b|\b40[13] (?:Unauthorized|Forbidden)\b|refused|expired or was revoked|token is not configured|is not set up|inaccessible/i.test(error);
+
+/** The setting to fix when this section's access is refused, or undefined for sections without one (#470 chain breaks). */
+export const accessFix = (name: SectionName): { source: string; fix: string } | undefined => ACCESS_FIX[name];
 
 /**
  * Every source the last refresh was refused by (#359): sections whose error is
@@ -262,11 +266,12 @@ export function decisionLine(body: string): string | null {
 
 /**
  * A release PR title by the GemsForge convention (`standards/git-and-release.md`):
- * `chore(<scope>): #<issue> release staging to production`. "release" must follow
- * the issue number directly, so a staging chore such as
- * `chore(ci): #42 update release documentation` is not a release (QA on #380).
+ * `chore(<scope>): <KEY>-<issue> release staging to main` (for example
+ * `chore(ci): PORT-505 release staging to main`), or the older `#<issue>` form. "release"
+ * must follow the issue reference directly, so a staging chore such as
+ * `chore(ci): #42 update release documentation` is not a release (QA on #380, #470).
  */
-export const isReleaseTitle = (title: string) => /^chore(\([^)]*\))?:\s*#\d+\s+release\b/i.test(title.trim());
+export const isReleaseTitle = (title: string) => /^chore(\([^)]*\))?:\s*(?:#|[A-Z][A-Z0-9]*-)\d+\s+release\b/i.test(title.trim());
 /** Production branches a release PR targets; a release search runs once per branch, so a PR into staging never asks for production approval. */
 const RELEASE_BASES = ["main", "master"] as const;
 
@@ -308,7 +313,7 @@ export async function loadOwnerWaits(fetcher: Fetcher, budget: Budget, env: Sour
   return { items, owners, sourceUrl: "https://github.com/pulls/review-requested" };
 }
 
-/** The Waiting on you panel's items grouped by kind (#358), in the order release, review, decision. */
+/** Waiting items grouped by kind (#358), in the order release, review, decision; project pages and the Release lanes card read them (#470). */
 export function ownerWaitGroups(snapshot: DashboardSnapshot | null): { kind: WaitKind; label: string; items: OwnerWait[] }[] {
   const items = list(field(section(snapshot, "ownerWaits").value, "items")).map((row) => ({
     kind: (Object.hasOwn(WAIT_KINDS, str(row.kind)) ? str(row.kind) : "review") as WaitKind, repo: str(row.repo), number: num(row.number) ?? 0, title: str(row.title), url: str(row.url), need: str(row.need),
@@ -320,8 +325,11 @@ export function ownerWaitGroups(snapshot: DashboardSnapshot | null): { kind: Wai
 export function ownerWaitsTodayItem(snapshot: DashboardSnapshot | null): TodayItem | null {
   const part = section(snapshot, "ownerWaits");
   if (part.error || part.value === null) return null;
-  const count = ownerWaitGroups(snapshot).reduce((sum, group) => sum + group.items.length, 0);
-  return count ? { text: `${count} ${count === 1 ? "approval or decision waits" : "approvals and decisions wait"} on you in GitHub`, tone: "warn", url: "#dash-waits-heading" } : null;
+  const waits = ownerWaitGroups(snapshot).flatMap((group) => group.items);
+  const count = waits.length;
+  // #470: the dashboard has no Waiting on you panel any more, so the item opens the one waiting item, or GitHub's list.
+  const url = count === 1 ? waits[0].url : safeUrl(field(part.value, "sourceUrl"));
+  return count ? { text: `${count} ${count === 1 ? "approval or decision waits" : "approvals and decisions wait"} on you in GitHub`, tone: "warn", url } : null;
 }
 
 /* ---------- Release gap (#357) ---------- */
@@ -348,13 +356,14 @@ const gapQuery = `query($owner:String!,$name:String!){
 /**
  * The story PR a commit on `staging` stands for (#357): a merge commit
  * ("Merge pull request #12 from owner/feat/11-x", title in the body) or a
- * squash merge ("feat(ui): #11 add x (#12)"). Merges of a release or
- * production branch back into `staging` are not stories. Null otherwise.
+ * squash merge ("feat(ui): #11 add x (#12)"). Merges of a release branch
+ * (either naming, see `RELEASE_BRANCH`) or a production branch back into
+ * `staging` are not stories. Null otherwise.
  */
 export function gapStory(repo: string, headline: string, body: string): GapStory | null {
   const merge = /^Merge pull request #(\d+) from [^/\s]+\/(\S+)/.exec(headline);
   if (merge) {
-    if (/^(chore\/\d+-release-|main$|master$|staging$)/.test(merge[2])) return null;
+    if (RELEASE_BRANCH.test(merge[2]) || /^(main|master|staging)$/.test(merge[2])) return null;
     const title = body.split("\n")[0].trim() || merge[2];
     return { number: Number(merge[1]), title: title.slice(0, 160), url: `https://github.com/${repo}/pull/${merge[1]}` };
   }

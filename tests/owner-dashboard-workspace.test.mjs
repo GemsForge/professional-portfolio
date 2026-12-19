@@ -215,7 +215,9 @@ test('the Waiting on you panel groups items and gives a Today count only above z
   ];
   const snapshot = snap({ ownerWaits: ok({ items, owners: ['example-org'], sourceUrl: 'https://github.com/pulls/review-requested' }) });
   assert.deepEqual(ownerWaitGroups(snapshot).map((group) => [group.label, group.items.length]), [['Release to approve', 1], ['Decision needed', 1]]);
-  assert.deepEqual(ownerWaitsTodayItem(snapshot), { text: '2 approvals and decisions wait on you in GitHub', tone: 'warn', url: '#dash-waits-heading' });
+  // #470: no Waiting on you panel on the page any more; several items open GitHub's list, one opens that item.
+  assert.deepEqual(ownerWaitsTodayItem(snapshot), { text: '2 approvals and decisions wait on you in GitHub', tone: 'warn', url: 'https://github.com/pulls/review-requested' });
+  assert.equal(ownerWaitsTodayItem(snap({ ownerWaits: ok({ items: items.slice(0, 1), owners: ['other-org'], sourceUrl: 'https://github.com/pulls/review-requested' }) })).url, items[0].url);
   assert.equal(ownerWaitsTodayItem(snap({ ownerWaits: ok({ items: [], owners: [] }) })), null);
   assert.equal(ownerWaitsTodayItem(snap({ ownerWaits: failed('Source API returned HTTP 403') })), null);
 });
@@ -229,6 +231,7 @@ test('gap stories come from merge and squash commits, never release back-merges 
   assert.deepEqual(gapStory('example-org/lantern', 'Merge pull request #12 from example-org/feat/11-waitlist', 'feat(ui): #11 add the waitlist\n\nBody'), { number: 12, title: 'feat(ui): #11 add the waitlist', url: 'https://github.com/example-org/lantern/pull/12' });
   assert.deepEqual(gapStory('example-org/lantern', 'fix(ui): #14 keep the footer down (#15)', ''), { number: 15, title: 'fix(ui): #14 keep the footer down', url: 'https://github.com/example-org/lantern/pull/15' });
   assert.equal(gapStory('example-org/lantern', 'Merge pull request #16 from example-org/chore/13-release-2026-12-10', 'chore(ci): #13 release'), null);
+  assert.equal(gapStory('example-org/lantern', 'Merge pull request #17 from example-org/chore/PORT-13-release-2026-12-10', 'chore(ci): PORT-13 release staging to main'), null, 'today\'s release branch names are not stories either (QA on #470)');
   assert.equal(gapStory('example-org/lantern', 'Merge branch main into staging', ''), null);
   assert.equal(gapStory('example-org/lantern', 'docs: tidy README', ''), null);
 });
@@ -394,7 +397,8 @@ test('the workspace tick writes the limits section and leaves the other sections
     'api.github.com/graphql': () => Response.json({ data: { repository: { staging: { name: 'staging' }, main: { name: 'main', compare: { aheadBy: 0, commits: { nodes: [] } } }, master: null } } }),
   });
   const result = await refreshGroup('workspace', { BUCKET: bucket, CLOUDFLARE_TOKEN: 'c-test', GITHUB_TOKEN: 'g-test', NOTION_TOKEN: 'n-test' }, { fetcher, now: NOW });
-  assert.equal(result.requests, 2 + 4 + 1 + 3 + 4, 'existing workspace reads plus platform reference, identity and two repository listings (#323)');
+  // #470 adds five project pages with a repository each, so the release gap reads five more (one GraphQL request each).
+  assert.equal(result.requests, 2 + 4 + 1 + 3 + 4 + 5, 'existing workspace reads plus platform reference, identity, two repository listings (#323) and the #470 project repositories');
   assert.equal(bucket.json(SNAPSHOT_KEY).sections.sharedRules.value.reference, '0.18.0');
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.docHealth.value.counts, { pass: 1, fail: 0, notAudited: 0, total: 1 }, 'Doc health read on the workspace tick (#362)');
   assert.deepEqual(bucket.json(SNAPSHOT_KEY).sections.ownerWaits.value.items, []);

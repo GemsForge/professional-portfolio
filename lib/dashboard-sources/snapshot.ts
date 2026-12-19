@@ -100,6 +100,12 @@ export function readRecaps(snapshot: Snap) {
   return { part, recaps: list(field(part.value, "recaps")), sourceUrl: field(part.value, "sourceUrl") };
 }
 
+/** Gmail follow-ups (#470, Google page tile): threads labelled for follow-up; a missing count stays null. */
+export function readMail(snapshot: Snap) {
+  const part = section(snapshot, "mail");
+  return { part, followUpCount: num(field(part.value, "followUpCount")), sourceUrl: field(part.value, "sourceUrl") };
+}
+
 /** Pull requests and issues waiting on the owner. */
 export function readOwnerWaits(snapshot: Snap) {
   const part = section(snapshot, "ownerWaits");

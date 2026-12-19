@@ -17,12 +17,12 @@
     },
     {
       "group": "progress",
-      "requests": 5,
+      "requests": 10,
       "errors": {}
     },
     {
       "group": "workspace",
-      "requests": 11,
+      "requests": 16,
       "errors": {
         "ownerWaits": "unexpected request https://api.github.com/search/issues?q=is%3Apr+is%3Aopen+archived%3Afalse+draft%3Afalse+user%3Aexample-org+base%3Amain+release+in%3Atitle&per_page=30",
         "docHealth": "unexpected request https://api.notion.com/v1/data_sources/434aeada-ba77-81ce-9b93-000bbe0f82ef/query"
@@ -68,6 +68,11 @@
     "GET https://api.github.com/repos/other-org/harbor/commits?since=2026-10-19T00%3A00%3A00.000Z&per_page=100&page=1",
     "POST https://api.github.com/graphql",
     "POST https://api.github.com/graphql",
+    "POST https://api.github.com/graphql",
+    "POST https://api.github.com/graphql",
+    "POST https://api.github.com/graphql",
+    "POST https://api.github.com/graphql",
+    "POST https://api.github.com/graphql",
     "GET https://api.github.com/repos/GemsForge/platform/contents/AGENTS.md?ref=staging",
     "GET https://api.github.com/user",
     "GET https://api.github.com/orgs/GemsForge-LLC/repos?type=all&per_page=100&page=1",
@@ -75,6 +80,11 @@
     "GET https://api.github.com/rate_limit",
     "GET https://api.github.com/search/issues?q=is%3Apr+is%3Aopen+archived%3Afalse+draft%3Afalse+user%3Aexample-org+base%3Amain+release+in%3Atitle&per_page=30",
     "POST https://api.notion.com/v1/data_sources/434aeada-ba77-81ce-9b93-000bbe0f82ef/query",
+    "POST https://api.github.com/graphql",
+    "POST https://api.github.com/graphql",
+    "POST https://api.github.com/graphql",
+    "POST https://api.github.com/graphql",
+    "POST https://api.github.com/graphql",
     "POST https://api.github.com/graphql",
     "POST https://api.github.com/graphql",
     "POST https://api.github.com/graphql",
@@ -968,8 +978,13 @@
         "value": {
           "repos": {},
           "errors": {
+            "GemsForge/professional-portfolio": "GitHub could not refresh this repository.",
+            "GemsForge/dev-wiki-api": "GitHub could not refresh this repository.",
             "GemsForge/aura-logbook-api": "GitHub could not refresh this repository.",
-            "GemsForge/ui": "GitHub could not refresh this repository."
+            "GemsForge-LLC/tax-client-platform": "GitHub could not refresh this repository.",
+            "GemsForge/platform": "GitHub could not refresh this repository.",
+            "GemsForge/ui": "GitHub could not refresh this repository.",
+            "GemsForge/GemsForgeAPI": "GitHub could not refresh this repository."
           },
           "merges": [
             {
@@ -1027,12 +1042,37 @@
               "readAt": "2026-12-07T15:20:00.000Z"
             },
             {
+              "repo": "GemsForge/professional-portfolio",
+              "reason": "Not readable by the dashboard token",
+              "readAt": "2026-12-07T15:20:00.000Z"
+            },
+            {
+              "repo": "GemsForge/dev-wiki-api",
+              "reason": "Not readable by the dashboard token",
+              "readAt": "2026-12-07T15:20:00.000Z"
+            },
+            {
               "repo": "GemsForge/aura-logbook-api",
               "reason": "Not readable by the dashboard token",
               "readAt": "2026-12-07T15:20:00.000Z"
             },
             {
+              "repo": "GemsForge-LLC/tax-client-platform",
+              "reason": "Not readable by the dashboard token",
+              "readAt": "2026-12-07T15:20:00.000Z"
+            },
+            {
+              "repo": "GemsForge/platform",
+              "reason": "Not readable by the dashboard token",
+              "readAt": "2026-12-07T15:20:00.000Z"
+            },
+            {
               "repo": "GemsForge/ui",
+              "reason": "Not readable by the dashboard token",
+              "readAt": "2026-12-07T15:20:00.000Z"
+            },
+            {
+              "repo": "GemsForge/GemsForgeAPI",
               "reason": "Not readable by the dashboard token",
               "readAt": "2026-12-07T15:20:00.000Z"
             }
@@ -1256,8 +1296,13 @@
     "projectDelivery": {
       "repos": {},
       "errors": {
+        "GemsForge/professional-portfolio": "GitHub could not refresh this repository.",
+        "GemsForge/dev-wiki-api": "GitHub could not refresh this repository.",
         "GemsForge/aura-logbook-api": "GitHub could not refresh this repository.",
-        "GemsForge/ui": "GitHub could not refresh this repository."
+        "GemsForge-LLC/tax-client-platform": "GitHub could not refresh this repository.",
+        "GemsForge/platform": "GitHub could not refresh this repository.",
+        "GemsForge/ui": "GitHub could not refresh this repository.",
+        "GemsForge/GemsForgeAPI": "GitHub could not refresh this repository."
       }
     }
   }
