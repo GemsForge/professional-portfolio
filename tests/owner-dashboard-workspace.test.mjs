@@ -231,6 +231,7 @@ test('gap stories come from merge and squash commits, never release back-merges 
   assert.deepEqual(gapStory('example-org/lantern', 'Merge pull request #12 from example-org/feat/11-waitlist', 'feat(ui): #11 add the waitlist\n\nBody'), { number: 12, title: 'feat(ui): #11 add the waitlist', url: 'https://github.com/example-org/lantern/pull/12' });
   assert.deepEqual(gapStory('example-org/lantern', 'fix(ui): #14 keep the footer down (#15)', ''), { number: 15, title: 'fix(ui): #14 keep the footer down', url: 'https://github.com/example-org/lantern/pull/15' });
   assert.equal(gapStory('example-org/lantern', 'Merge pull request #16 from example-org/chore/13-release-2026-12-10', 'chore(ci): #13 release'), null);
+  assert.equal(gapStory('example-org/lantern', 'Merge pull request #17 from example-org/chore/PORT-13-release-2026-12-10', 'chore(ci): PORT-13 release staging to main'), null, 'today\'s release branch names are not stories either (QA on #470)');
   assert.equal(gapStory('example-org/lantern', 'Merge branch main into staging', ''), null);
   assert.equal(gapStory('example-org/lantern', 'docs: tidy README', ''), null);
 });

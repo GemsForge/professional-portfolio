@@ -12,6 +12,7 @@
  */
 import { DASHBOARD_LIMITS, cronLines, dateText, dayKey, field, list, notSetUp, num, safeUrl, section, str, type CronLine, type DashboardSnapshot, type SectionName, type TodayItem } from "./owner-dashboard.ts";
 import { Budget, githubToken, jsonRequest, notionRows, notionText, type DashboardConfig, type Fetcher, type NotionRow, type SourceEnv } from "./owner-dashboard-sources.ts";
+import { RELEASE_BRANCH } from "./owner-dashboard-projects.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -355,13 +356,14 @@ const gapQuery = `query($owner:String!,$name:String!){
 /**
  * The story PR a commit on `staging` stands for (#357): a merge commit
  * ("Merge pull request #12 from owner/feat/11-x", title in the body) or a
- * squash merge ("feat(ui): #11 add x (#12)"). Merges of a release or
- * production branch back into `staging` are not stories. Null otherwise.
+ * squash merge ("feat(ui): #11 add x (#12)"). Merges of a release branch
+ * (either naming, see `RELEASE_BRANCH`) or a production branch back into
+ * `staging` are not stories. Null otherwise.
  */
 export function gapStory(repo: string, headline: string, body: string): GapStory | null {
   const merge = /^Merge pull request #(\d+) from [^/\s]+\/(\S+)/.exec(headline);
   if (merge) {
-    if (/^(chore\/\d+-release-|main$|master$|staging$)/.test(merge[2])) return null;
+    if (RELEASE_BRANCH.test(merge[2]) || /^(main|master|staging)$/.test(merge[2])) return null;
     const title = body.split("\n")[0].trim() || merge[2];
     return { number: Number(merge[1]), title: title.slice(0, 160), url: `https://github.com/${repo}/pull/${merge[1]}` };
   }

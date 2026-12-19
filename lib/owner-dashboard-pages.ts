@@ -311,6 +311,9 @@ export function projectShortAnswer(snapshot: DashboardSnapshot | null, project: 
   const saved = savedDelivery(snapshot);
   if (!saved) return "Waiting for the first project refresh.";
   const unread = unreadRepos(saved, repos);
+  // A read that failed for a reason other than the budget (a token, a missing repository) won't fix itself on a later refresh.
+  const failed = unread.filter((repo) => saved.errors[repo] && !/budget/i.test(saved.errors[repo]));
+  if (unread.length === repos.length && failed.length) return `GitHub could not read ${failed.length === 1 && repos.length === 1 ? "this project's repository" : `${failed.length} of this project's repositories`}; where the chain breaks says what to fix.`;
   if (unread.length === repos.length) return `GitHub has not read ${repos.length === 1 ? "this project's repository" : "this project's repositories"} yet; ${repos.length === 1 ? "it is" : "they are"} read on a later refresh.`;
   const releases = ownerReleaseActions(project, saved).length;
   const planned = plannedStories(deliveryStories(saved, repos)).length;

@@ -305,6 +305,9 @@ test('#470 project pages hold only their picked sections, and Back keeps the ban
   // The band's note is worked out from the view on screen, and Back or Forward also announce it.
   const main = component.slice(component.indexOf('export function OwnerDashboard'), component.indexOf('function ProjectPage'));
   assert.match(main, /window\.addEventListener\("popstate", onHistory\)/);
+  assert.match(main, /if \(window\.location\.search !== lastSearch\) setPicked\(true\)/, 'a section link (hash only) announces nothing');
+  assert.match(main, /if \(id\) window\.requestAnimationFrame\(\(\) => document\.getElementById\(id\)\?\.scrollIntoView\(\)\)/, 'a link to a card scrolls to it once the view has drawn');
+  assert.match(page, /allUnread \? "Not read yet" : unread\.length \? `\$\{unread\.length\} not read` : "Nothing waiting"/, 'Release lanes never says nothing waits for an unread repository');
   assert.match(main, /const pickNote = picked \? `Showing \$\{project\?\.name \?\? "Overview \(all projects\)"\}\.` : "";/);
   assert.ok(!main.includes('setPickNote'), 'no stored note that Back could leave behind');
 });

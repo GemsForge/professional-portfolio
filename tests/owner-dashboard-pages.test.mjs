@@ -138,6 +138,8 @@ test('#470 project Today: only its repositories, most urgent first; short answer
   const unread = { refreshedAt: at, sections: { projectDelivery: part({ errors: {}, repos: {} }) } };
   assert.deepEqual(unreadRepos({ errors: {}, repos: {} }, [repo]), [repo]);
   assert.match(projectShortAnswer(unread, project), /^GitHub has not read this project's repository yet/);
+  const refused = { refreshedAt: at, sections: { projectDelivery: part({ errors: { [repo]: 'GitHub HTTP 404' }, repos: {} }) } };
+  assert.equal(projectShortAnswer(refused, project), "GitHub could not read this project's repository; where the chain breaks says what to fix.", 'a failed read is never promised to fix itself');
   assert.deepEqual(projectToday(unread, project).map((item) => [item.tone, item.text]), [['quiet', `${repo} is not read yet; it is read on a later refresh`]]);
   const two = { ...project, githubRepos: [repo, 'example/second'] };
   const half = { refreshedAt: at, sections: { projectDelivery: part({ errors: {}, repos: { [repo]: repoRow(repo) } }) } };

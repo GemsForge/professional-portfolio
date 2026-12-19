@@ -821,11 +821,25 @@ export function OwnerDashboard() {
   }, []);
 
   // Back and Forward change the view too (QA on #470): the band then names the view now on screen.
+  // A section link changes only the hash, which is not a view change, so it announces nothing.
   useEffect(() => {
-    const onHistory = () => setPicked(true);
+    let lastSearch = window.location.search;
+    const onHistory = () => { if (window.location.search !== lastSearch) setPicked(true); lastSearch = window.location.search; };
+    const onPick = () => { lastSearch = window.location.search; };
     window.addEventListener("popstate", onHistory);
-    return () => window.removeEventListener("popstate", onHistory);
+    window.addEventListener(PROJECT_EVENT, onPick);
+    return () => { window.removeEventListener("popstate", onHistory); window.removeEventListener(PROJECT_EVENT, onPick); };
   }, []);
+
+  // A link to a card (a project page's chain break pointing at Limits and access) arrives before the data does,
+  // so the browser's own jump finds nothing: scroll to it once the view has drawn (QA on #470).
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (state !== "ready" || jumped.current) return;
+    jumped.current = true;
+    const id = window.location.hash.length > 1 ? decodeURIComponent(window.location.hash.slice(1)) : "";
+    if (id) window.requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
+  }, [state]);
 
   useEffect(() => {
     let active = true;
@@ -1598,7 +1612,7 @@ function ProjectPage({ project, snapshot, now, band }: { project: ProjectDashboa
 
       <KitSection icon="code" title="Releases and hours" sub="What is on staging but not live, and time spent here.">
         <div className="dash-sec-grid dash-sec-grid-2">
-          <Panel id="project-lanes" title="Release lanes" summary={!hasRepos ? "Not set up" : releases.length ? `${releases.length} waiting on you` : "Nothing waiting"} summaryTone={releases.length ? "warn" : undefined}
+          <Panel id="project-lanes" title="Release lanes" summary={!hasRepos ? "Not set up" : releases.length ? `${releases.length} waiting on you` : allUnread ? "Not read yet" : unread.length ? `${unread.length} not read` : "Nothing waiting"} summaryTone={releases.length ? "warn" : undefined}
             summaryHint="Staging, the open release pull request and production, per repository." part={hasRepos ? part : composedPart(snapshot, false)} name="GitHub">
             {hasRepos ? <>
               <ReleaseFlow waiting={releases.length} />
