@@ -23,7 +23,7 @@ const snapshot = {
       { id: 'p3', name: 'Sample wiki', status: 'In progress', url: 'https://www.notion.so/p3', repository: 'example-org/wiki', stages: { Ready: 2 }, openPulls: 1, deliveryStatus: '' },
     ] }),
     projectDelivery: part({ errors: {}, repos: { 'example-org/site': { pulls: [
-      { title: 'Release staging', url: 'https://github.com/example-org/site/pull/9', head: 'chore/8-release-2026-12-17', base: 'master', draft: false },
+      { title: 'Release staging', url: 'https://github.com/example-org/site/pull/9', head: 'chore/PORT-8-release-2026-12-17', base: 'master', draft: false },
       { title: 'A story', url: 'https://github.com/example-org/site/pull/7', head: 'feat/6-x', base: 'staging', draft: false },
     ] } } }),
     releaseGap: part({ repos: [{ repo: 'example-org/wiki', production: 'master', ahead: 3, stories: [{ number: 1, title: 'S', url: 'https://github.com/example-org/wiki/pull/1' }], compareUrl: 'https://github.com/example-org/wiki/compare/master...staging' }], skipped: [] }),

@@ -8,8 +8,20 @@ test('project bookmarks round trip only to configured project views', () => {
   assert.equal(projectDashboard('unknown'), undefined);
 });
 
+test('#470 the picker reaches nine project pages; old bookmarks, aliases and Overview still resolve', () => {
+  assert.deepEqual(PROJECT_DASHBOARDS.map((c) => c.slug), ['portfolio', 'devwiki', 'aura-logbook', 'tax', 'engine', 'ui-library', 'google', 'gemlife', 'manual']);
+  assert.equal(new Set(PROJECT_DASHBOARDS.flatMap((c) => [c.slug, ...(c.aliases ?? [])])).size, PROJECT_DASHBOARDS.length + 2, 'slugs and aliases never collide');
+  assert.equal(projectDashboard('aura-logbook').slug, 'aura-logbook', 'the #364 bookmark keeps working');
+  assert.equal(projectDashboard('aura'), projectDashboard('aura-logbook'));
+  assert.equal(projectDashboard('UI'), projectDashboard('ui-library'), 'aliases ignore case');
+  for (const value of ['overview', '', null, 'gemlife-data']) assert.equal(projectDashboard(value), undefined, `${value} falls back to Overview`);
+  assert.equal(projectDashboard('google').googleWorkspace, true);
+  assert.deepEqual(projectDashboard('manual').githubRepos, [], 'no repository: its GitHub parts read Not connected');
+  assert.deepEqual(projectDashboard('portfolio').releaseLanes, { staging: 'staging', production: 'main' });
+});
+
 test('business and other-repository releases do not leak into project owner actions', () => {
-  const c = PROJECT_DASHBOARDS[0], repo = c.githubRepos[0], x = {title:'Review this release',url:'https://example.test/pr/1',head:'chore/64-release-2026-12-13',base:'master',draft:false};
+  const c = projectDashboard('aura-logbook'), repo = c.githubRepos[0], x = {title:'Review this release',url:'https://example.test/pr/1',head:'chore/64-release-2026-12-13',base:'master',draft:false};
   const snapshot = {errors:{},repos:{ [repo]:{ openIssues:0, openPulls:2,pulls:[x,{...x,base:'staging'}]}, 'other/repo':{pulls:[x]} }};
   assert.deepEqual(ownerReleaseActions(c,snapshot), [x]);
   assert.equal(completeProjectMetric(c,snapshot,'openIssues'),0);
@@ -17,17 +29,19 @@ test('business and other-repository releases do not leak into project owner acti
   assert.equal(completeProjectMetric(c,null,'openIssues'),null);
 });
 
-test('project delivery keeps failed repository details visibly stale', async () => {
-  const { readProjectDelivery } = await import('../lib/owner-dashboard-project-delivery.ts');
+test('project delivery keeps failed repository details visibly stale and reaches every repository, oldest read first (#470)', async () => {
+  const { readProjectDelivery, deliveryReadOrder } = await import('../lib/owner-dashboard-project-delivery.ts');
   const { Budget } = await import('../lib/owner-dashboard-sources.ts');
-  const repo = PROJECT_DASHBOARDS[0].githubRepos[0];
+  const order = deliveryReadOrder().map((row) => row.repo);
+  assert.deepEqual(order, [...new Set(PROJECT_DASHBOARDS.flatMap((c) => c.githubRepos))], 'one read per repository, in picker order');
+  const repo = order[0];
   const seen = [];
   const mock = async (url, init) => {
     assert.equal(init.method, 'POST');
     assert.equal(url, 'https://api.github.com/graphql');
     const { variables } = JSON.parse(init.body);
     seen.push(variables.repo);
-    if (variables.repo === 'ui') return new Response('{}', { status: 503 });
+    if (variables.repo === 'platform') return new Response('{}', { status: 503 });
     return Response.json({ data:{ repository:{
       staging:{name:'staging'},production:{name:'master'},done:{totalCount:9},
       stories:{totalCount:100,nodes:[]}, pulls:{totalCount:0,nodes:[]}
@@ -36,8 +50,14 @@ test('project delivery keeps failed repository details visibly stale', async () 
   const result = await readProjectDelivery(mock, new Budget(5), {GITHUB_TOKEN:'test'}, new Date('2026-12-13T16:00:00Z'));
   assert.equal(result.repos[repo].openIssues, 100);
   assert.equal(result.repos[repo].issues.length, 0);
-  assert.match(result.errors['GemsForge/ui'], /could not refresh/i);
-  assert.deepEqual(seen,['aura-logbook-api','ui']);
+  assert.match(result.errors['GemsForge/platform'], /could not refresh/i);
+  assert.deepEqual(seen, order.slice(0, 5).map((name) => name.split('/')[1]), 'the budget stops the run after five requests');
+  for (const name of order.slice(5)) assert.match(result.errors[name], /request budget/, `${name} waits for the next tick`);
+  const next = deliveryReadOrder(result).map((row) => row.repo);
+  assert.deepEqual(next.slice(0, 3), ['GemsForge/platform', ...order.slice(5)], 'the next tick starts with the repositories it has not read');
+  const later = await readProjectDelivery(mock, new Budget(5), {GITHUB_TOKEN:'test'}, new Date('2026-12-13T16:25:00Z'), result);
+  assert.equal(later.repos[order[5]].openIssues, 100, 'a repository the first tick missed is read on the next');
+  assert.equal(later.repos[order[2]].at, '2026-12-13T16:00:00.000Z', 'a repository not reached this tick keeps its last record');
 });
 
 test('#377 each project gets its own logo: GemsForge for its projects, Aura Logbook and Capital Tax Pros their own', () => {

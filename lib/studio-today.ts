@@ -8,7 +8,7 @@
  * - **Stuck:** a project whose Notion status reads blocked, or whose GitHub read failed (`deliveryStatus`).
  */
 import { calendarWeek, dayKey, field, list, num, safeUrl, section, statusTone, str, toDate, type DashboardSnapshot } from "./owner-dashboard.ts";
-import { orderStages } from "./owner-dashboard-projects.ts";
+import { orderStages, RELEASE_BRANCH } from "./owner-dashboard-projects.ts";
 
 /** Status words shared with the dashboard kit: ok fine, watch needs you, broken stuck. */
 export type TodayStatus = "ok" | "watch" | "broken";
@@ -48,7 +48,6 @@ export interface StudioToday {
 const HIDDEN_STAGES = new Set(["backlog"]);
 const MAX_LANES = 8;
 
-const RELEASE_HEAD = /^chore\/\d+-release-/;
 const PRODUCTION = new Set(["master", "main"]);
 const lower = (value: string) => value.toLowerCase();
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -96,7 +95,7 @@ function releasePulls(snapshot: DashboardSnapshot | null): Map<string, { title: 
   const out = new Map<string, { title: string; url: string }[]>();
   if (!repos || typeof repos !== "object") return out;
   for (const [repo, data] of Object.entries(repos as Record<string, unknown>)) {
-    const pulls = list(field(data, "pulls")).filter((pull) => pull.draft !== true && PRODUCTION.has(str(pull.base)) && RELEASE_HEAD.test(str(pull.head)));
+    const pulls = list(field(data, "pulls")).filter((pull) => pull.draft !== true && PRODUCTION.has(str(pull.base)) && RELEASE_BRANCH.test(str(pull.head)));
     const safe = pulls.map((pull) => ({ title: str(pull.title), url: safeUrl(pull.url) ?? "" })).filter((pull) => pull.url);
     if (safe.length) out.set(lower(repo), safe);
   }

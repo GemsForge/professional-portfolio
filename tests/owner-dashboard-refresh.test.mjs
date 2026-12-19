@@ -1213,6 +1213,7 @@ test('#468 every refresh group writes the same snapshot, state and requests as b
   }, null, 2) + '\n';
   const golden = new URL('./fixtures/dashboard-sources-golden.json', import.meta.url);
   // The fixture was written by this test on staging before #468 (WRITE_GOLDEN=1); it must never be regenerated to make a refactor pass.
+  // #470 regenerated it once, on purpose: five project pages add five repositories, and the diff holds only their reads and records.
   if (process.env.WRITE_GOLDEN) { const { writeFile, mkdir } = await import('node:fs/promises'); await mkdir(new URL('./fixtures/', import.meta.url), { recursive: true }); await writeFile(golden, output); }
   assert.equal(output, await readFile(golden, 'utf8'));
 });
