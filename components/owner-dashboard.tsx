@@ -744,11 +744,11 @@ function MailLabelsPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
   const known = mail.inUse !== null && mail.total !== null;
   const failed = Boolean(part.error) && !notSetUp(part);
   return (
-    <Panel id="dash-mail-labels" title="Labels in use" summary={panelSummary(part, known ? `${mail.inUse} in use` : "Not read yet")} summaryTone={failed ? "warn" : undefined}
+    <Panel id="dash-mail-labels" title="Labels in use" summary={panelSummary(part, known ? `${mail.inUse}${mail.counted !== null && mail.counted < mail.total! ? "+" : ""} in use` : "Not read yet")} summaryTone={failed ? "warn" : undefined}
       summaryHint="Your Gmail labels that hold at least one thread, with their thread counts. Label names and counts only, never messages."
       part={part} name="Gmail labels" source={{ href: safeUrl(mail.sourceUrl), label: "Open Gmail labels" }}>
       {known ? <>
-        <p>{mail.inUse} of {mail.total} labels hold threads.{mail.counted !== null && mail.counted < mail.total! ? ` Counts read for the first ${mail.counted}.` : ""}</p>
+        <p>{mail.counted !== null && mail.counted < mail.total! ? `At least ${mail.inUse} of ${mail.total} labels hold threads. Counts read for ${mail.counted} of ${mail.total} labels.` : `${mail.inUse} of ${mail.total} labels hold threads.`}</p>
         {mail.labels.length ? <BarList label="Threads per Gmail label" rows={mail.labels.map((row) => ({ label: row.name, value: row.threads }))} /> : <p className="dash-muted">No label holds a thread.</p>}
       </> : <p className="dash-empty">{failed ? "No label counts saved yet." : "Appears after the next Notion refresh, which reads Gmail labels."}</p>}
     </Panel>
@@ -806,7 +806,7 @@ function AppsScriptPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
   return (
     <Panel id="project-apps-script" title="Apps Script projects" summary={panelSummary(part, scripts.count === null ? "Not read yet" : `${scripts.count}${scripts.complete ? "" : "+"} projects`)}
       summaryTone={failed ? "warn" : undefined} part={part} name="Drive Apps Script projects" source={{ href: safeUrl(scripts.sourceUrl), label: "Open Apps Script" }}
-      summaryHint="Apps Script files you can see in Drive, newest first. Names and links only.">
+      summaryHint="Standalone Apps Script files you can see in Drive, newest first. Scripts bound to a Sheet or Doc aren’t Drive files, so they aren’t counted. Names and links only.">
       {scripts.count !== null ? <>
         <DriveFiles rows={scripts.projects} empty="No Apps Script project in Drive." />
         {scripts.count > scripts.projects.length ? <p className="dash-muted">Showing the newest {scripts.projects.length} of {scripts.count}{scripts.complete ? "" : "+"}.</p> : null}
@@ -1197,7 +1197,7 @@ export function OwnerDashboard() {
       note: mail.error ? friendlyError(mail.error, "Gmail") : mail.updatedAt ? `Read ${dateText(mail.updatedAt)}` : "Not read yet", chip: mail.error ? { text: "Needs you", tone: "warn" } : snapshot?.sections.mail && !notSetUp(mail) ? { text: "Fine", tone: "ok" } : { text: "Not connected", tone: "quiet" } },
     // Google Workspace picks (#509): Drive counts with the existing read-only grant; names only, never contents.
     googlePickTile({ id: "apps-script", label: "Apps Script projects", part: scripts.part, count: scripts.count, complete: scripts.complete, name: "Drive Apps Script projects",
-      note: "Apps Script files in Drive", hint: scripts.projects.map((row) => row.name).join(", ") || "No Apps Script project", href: safeUrl(scripts.sourceUrl) }),
+      note: "Standalone Apps Script files in Drive", hint: scripts.projects.map((row) => row.name).join(", ") || "No Apps Script project", href: safeUrl(scripts.sourceUrl) }),
     googlePickTile({ id: "secrets", label: "Raw secret files in Drive", part: secrets.part, count: secrets.count, complete: secrets.complete, name: "Drive secrets scan",
       note: secrets.count ? "Names that look like secrets; move them out" : "No file named like a secret", hint: secrets.files.map((row) => row.name).join(", ") || "None found by name",
       href: safeUrl(secrets.sourceUrl), watch: Boolean(secrets.count) }),

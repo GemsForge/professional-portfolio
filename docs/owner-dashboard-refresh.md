@@ -411,7 +411,7 @@ Six picks that #470 shipped as "Not connected" now read Drive and Gmail **metada
 
 | Section | Card or tile | Read | Requests |
 | --- | --- | --- | --- |
-| `appsScript` | Overview tile, Google Workspace "Apps Script projects" card | Drive list of Apps Script files, newest 100 | 1 |
+| `appsScript` | Overview tile, Google Workspace "Apps Script projects" card | Drive list of standalone Apps Script files (owned or shared), newest 100; scripts bound to a Sheet or Doc aren't Drive files and aren't counted | 1 |
 | `rawSecrets` | Overview tile, Google Workspace "Raw secret files in Drive" card | Drive list of files you own whose names contain `secret`, `password`, `passwd`, `credential`, `token`, `apikey`, `api key`, `private key`, `service account` or `.env` | 1 |
 | `driveCleanup` | Overview "Drive cleanup status" card, Google Workspace "Loose files" tile | Ids of files and folders directly in My Drive, at most two pages of 1,000 | 1 to 2 |
 | `mailLabels` | Overview "Labels in use" card | Gmail label list, then the inbox and up to 49 user labels' counts in one batch | 2 |
@@ -423,7 +423,9 @@ Six picks that #470 shipped as "Not connected" now read Drive and Gmail **metada
 - **Looks unanswered:** the thread's last message is in the inbox and isn't one you sent (Gmail's SENT label). **No label:** no message in the thread carries a user label.
 - **Name matching:** Drive's `name contains` matches the start of words, so "mysecret" isn't found; each name is checked again, so "Secretary notes" isn't listed. The card names the words it checks.
 - **Drive cleanup target:** the `DriveRootTarget` Settings key. Without it the card shows the count and "No target set".
-- **Never 0 for unknown, stale keeps its value:** a pick never read shows "—" and "Not read yet"; a failed read keeps the last value with its error, "Stale" and the date of the last good count, and a refused grant shows on "Where the chain breaks". Without Google access, the Cloudflare tick flags all five sections "Google access is not set up."
+- **Label counts:** the batch's parts are matched to labels by their `response-part-N` Content-ID, since Google may answer in any order. When some counts don't come back, the card says "At least N … Counts read for M of T labels"; when none come back, the read fails and the card keeps its last value.
+- **Quota:** each batch is one budgeted request with the same 429 retry as every other Google read. A thread whose part fails is left out of the sample, so the card's "N of 50" says how many were read.
+- **Never 0 for unknown, stale keeps its value:** a pick never read shows "—" on its tile and "Not set up" with "Appears after the next Notion refresh" on its card; a failed read keeps the last value with its error, "Stale" and the date of the last good count, and a refused grant shows on "Where the chain breaks". Without Google access, the Cloudflare tick flags all five sections "Google access is not set up."
 - **Still not connected:** mail volume and Script property names need a new scope or an Apps Script change (#511); renewals, booking, notebooks and project Drive folders come from the configuration Sheet (#510).
 
 **Example:** the Overview tile reads "Raw secret files in Drive · 1 · Names that look like secrets; move them out", and the card reads "3 of the newest 50 inbox threads look unanswered … A sample: the newest 50 of 1,240 inbox threads."

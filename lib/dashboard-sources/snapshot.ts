@@ -199,7 +199,7 @@ export function readMailLabels(snapshot: Snap) {
   const value = part.value;
   return {
     part, inUse: num(field(value, "inUse")), total: num(field(value, "total")), counted: num(field(value, "counted")), inboxThreads: num(field(value, "inboxThreads")),
-    labels: list(field(value, "labels")).flatMap((row) => { const threads = num(row.threads); return str(row.name) && threads !== null ? [{ name: str(row.name), threads, unread: num(row.unread) ?? 0 }] : []; }),
+    labels: list(field(value, "labels")).flatMap((row) => { const threads = num(row.threads); return str(row.name) && threads !== null ? [{ name: str(row.name), threads, unread: num(row.unread) }] : []; }),
     sourceUrl: field(value, "sourceUrl"),
   };
 }

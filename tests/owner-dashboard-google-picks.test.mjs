@@ -31,7 +31,30 @@ test('#509 a Gmail batch answer splits into each part\'s status and JSON body', 
   const parts = parseBatch(batch([{ id: 'INBOX', threadsTotal: 3 }, null, { id: 'Label_1', threadsTotal: 0 }]));
   assert.deepEqual(parts.map((part) => part.status), [200, 404, 200]);
   assert.deepEqual(parts[0].body, { id: 'INBOX', threadsTotal: 3 });
+  assert.deepEqual(parts.map((part) => part.part), [0, 1, 2], 'each part keeps its response-part number');
   assert.deepEqual(parseBatch('not a batch'), []);
+});
+
+test('#509 label counts follow their Content-ID when Gmail answers the parts out of order', async () => {
+  const labels = [{ id: 'Label_1', name: 'Alpha', type: 'user' }, { id: 'Label_2', name: 'Beta', type: 'user' }];
+  const answer = batch([{ id: 'INBOX', threadsTotal: 10 }, { id: 'Label_1', threadsTotal: 2 }, { id: 'Label_2', threadsTotal: 7 }]);
+  const [head, ...chunks] = answer.split('--batch_z');
+  const swapped = [head, chunks[1], chunks[0], chunks[2], ...chunks.slice(3)].join('--batch_z');
+  const { calls, fetcher } = recorder((url) => (url.endsWith('/labels') ? Response.json({ labels }) : new Response(swapped, { status: 200 })));
+  const value = await loadMailLabels(fetcher, new Budget(), 'synthetic-token');
+  assert.deepEqual(value.labels.map((row) => [row.name, row.threads]), [['Beta', 7], ['Alpha', 2]]);
+  assert.equal(value.inboxThreads, 10);
+  assert.match(String(calls[1].init.body), /GET \S+\r\n\r\n--dashboard_picks/, 'each part ends its request with a blank line');
+});
+
+test('#509 a batch that hits Gmail\'s rate limit is retried once, like every other Google read', async () => {
+  let tries = 0;
+  const labels = [{ id: 'Label_1', name: 'Alpha', type: 'user' }];
+  const fetcher = async (url) => (url.endsWith('/labels') ? Response.json({ labels })
+    : ++tries === 1 ? new Response('{}', { status: 429, headers: { 'Retry-After': '0' } }) : new Response(batch([{ threadsTotal: 4 }, { threadsTotal: 1 }]), { status: 200 }));
+  const budget = new Budget();
+  const value = await loadMailLabels(fetcher, budget, 'synthetic-token');
+  assert.deepEqual([tries, budget.used, value.inUse], [2, 3, 1], 'the retry is counted on the budget');
 });
 
 test('#509 secret-looking names: word starts only, so a longer word is not a secret', () => {
@@ -105,6 +128,8 @@ test('#509 labels in use: user labels only, counts from one batch, busiest first
   assert.deepEqual(paths(calls[1].init), ['INBOX', 'Label_1', 'Label_2', 'Label_3', 'Label_4'].map((id) => `/gmail/v1/users/me/labels/${id}?fields=id,threadsTotal,threadsUnread`));
   assert.deepEqual(value.labels, [{ name: 'Receipts', threads: 31, unread: 0 }, { name: 'Clients/Sample', threads: 9, unread: 2 }]);
   assert.deepEqual([value.inUse, value.total, value.counted, value.inboxThreads], [2, 4, 3, 120], 'a label whose count failed is not counted, not 0');
+  const inboxOnly = recorder((url, init) => (url.endsWith('/labels') ? Response.json({ labels }) : new Response(batch(paths(init).map((_, i) => (i ? null : { threadsTotal: 120 }))), { status: 200 })));
+  await assert.rejects(loadMailLabels(inboxOnly.fetcher, new Budget(), 'synthetic-token'), /no label counts/, 'no user label counted is a failed read, never "0 in use"');
 });
 
 test('#509 labels in use: more labels than one batch holds are counted only in part', async () => {
@@ -160,7 +185,7 @@ test('#509 the readers say "not read" with null, never 0, and keep only well-for
   } };
   assert.deepEqual(readRawSecrets(snapshot).files.map((row) => [row.name, row.url]), [['a.env', 'https://drive.google.com/file/d/a'], ['b', '']]);
   assert.deepEqual(readRawSecrets(snapshot).patterns, ['secret']);
-  assert.deepEqual(readMailLabels(snapshot).labels, [{ name: 'Sample', threads: 3, unread: 0 }]);
+  assert.deepEqual(readMailLabels(snapshot).labels, [{ name: 'Sample', threads: 3, unread: null }], 'an unread count not read stays unknown');
   assert.equal(readInboxThreads(snapshot).exact, false, 'only true is exact');
 });
 

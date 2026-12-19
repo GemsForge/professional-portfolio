@@ -54,12 +54,16 @@ async function googleGet(fetcher: Fetcher, budget: Budget, url: string, token: s
   return body as Record<string, unknown>;
 }
 
-/** One part of a Gmail batch answer: its HTTP status and parsed JSON body (null when the body is not JSON). */
-export interface BatchPart { status: number; body: Record<string, unknown> | null }
+/**
+ * One part of a Gmail batch answer: its HTTP status, parsed JSON body (null when the body is not
+ * JSON) and the number from its `Content-ID: <response-part-N>` header (null when it has none).
+ */
+export interface BatchPart { status: number; body: Record<string, unknown> | null; part: number | null }
 
 /**
  * Splits a Gmail batch answer (`multipart/mixed`, one `application/http` part per request) into
- * its parts, in order. Each part's status line and JSON body are read; anything else is ignored.
+ * its parts, in the order they came. Each part's Content-ID, status line and JSON body are read;
+ * anything else is ignored.
  * Exported for tests.
  */
 export function parseBatch(text: string): BatchPart[] {
@@ -73,25 +77,33 @@ export function parseBatch(text: string): BatchPart[] {
     const raw = gap ? rest.slice(gap.index + gap[0].length).trim() : "";
     let body: Record<string, unknown> | null = null;
     try { const parsed = JSON.parse(raw) as unknown; body = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null; } catch { body = null; }
-    return [{ status: Number(http[1]), body }];
+    const id = /Content-ID:\s*<?response-part-(\d+)>?/i.exec(chunk.slice(0, http.index));
+    return [{ status: Number(http[1]), body, part: id ? Number(id[1]) : null }];
   });
 }
 
 /**
- * Reads several Gmail GET paths in one batch request (one budgeted subrequest). Throws when the
- * batch itself fails; a part that fails comes back with its own status, so a caller can name it.
+ * Reads several Gmail GET paths in one batch request (one budgeted subrequest, with the quota
+ * retry every Google read has). Google may answer the parts in any order, so they are put back in
+ * request order by their `response-part-N` Content-ID. Throws when the batch itself fails; a part
+ * that fails comes back with its own status, so a caller can leave it out.
  */
 export async function gmailBatch(fetcher: Fetcher, budget: Budget, token: string, paths: readonly string[]): Promise<BatchPart[]> {
   if (!paths.length) return [];
   const boundary = "dashboard_picks";
-  const body = paths.map((path, index) => `--${boundary}\r\nContent-Type: application/http\r\nContent-ID: <part-${index}>\r\n\r\nGET ${path}\r\n`).join("") + `--${boundary}--`;
-  budget.take();
-  const response = await fetcher(GMAIL_BATCH, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": `multipart/mixed; boundary=${boundary}` }, body });
+  const body = paths.map((path, index) => `--${boundary}\r\nContent-Type: application/http\r\nContent-ID: <part-${index}>\r\n\r\nGET ${path}\r\n\r\n`).join("") + `--${boundary}--`;
+  const response = await quotaRead(fetcher, budget, GMAIL_BATCH, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": `multipart/mixed; boundary=${boundary}` }, body }, undefined, true);
   if (response.status === 401) throw new Error(GRANT_EXPIRED);
   if (!response.ok) throw new Error(`Google API returned HTTP ${response.status}`);
   const parts = parseBatch(await response.text());
   if (parts.length !== paths.length) throw new Error("Gmail returned an unreadable batch answer.");
-  return parts;
+  if (parts.every((part) => part.part === null)) return parts;
+  const ordered: BatchPart[] = [];
+  for (const part of parts) {
+    if (part.part === null || part.part >= paths.length || ordered[part.part]) throw new Error("Gmail returned an unreadable batch answer.");
+    ordered[part.part] = part;
+  }
+  return ordered;
 }
 
 /** A Drive file as a card lists it: name, link and last change. */
@@ -109,7 +121,11 @@ async function driveList(fetcher: Fetcher, budget: Budget, token: string, params
   return { files: result.files as unknown[], more: typeof result.nextPageToken === "string" && Boolean(result.nextPageToken) };
 }
 
-/** Apps Script projects the owner can see in Drive: the count, whether it is exact, and the newest few. */
+/**
+ * Standalone Apps Script projects the owner can see in Drive (owned or shared): the count, whether
+ * it is exact, and the newest few. Scripts bound to a Sheet or Doc are not Drive files, so they
+ * are not counted.
+ */
 export interface AppsScriptValue { count: number; complete: boolean; projects: DriveRow[]; sourceUrl: string }
 
 /**
@@ -166,7 +182,7 @@ export async function loadDriveCleanup(fetcher: Fetcher, budget: Budget, token: 
 }
 
 /** One user label and its thread counts. */
-export interface LabelRow { name: string; threads: number; unread: number }
+export interface LabelRow { name: string; threads: number; unread: number | null }
 
 /** Labels in use: user labels with threads, and the inbox total the inbox sample needs. */
 export interface MailLabelsValue {
@@ -188,7 +204,9 @@ const count = (value: unknown) => (typeof value === "number" && Number.isInteger
 /**
  * Labels in use (#509): the label list (one request), then the inbox and up to 49 user labels'
  * counts in one Gmail batch. A label whose count did not come back is left out of `counted`, so
- * `inUse` is never padded with guesses.
+ * `inUse` is never padded with guesses (it is a floor when `counted` is below `total`). When no
+ * user label's count came back the read throws, so the section keeps its last value: "0 in use"
+ * only ever means the counts said so.
  */
 export async function loadMailLabels(fetcher: Fetcher, budget: Budget, token: string): Promise<MailLabelsValue> {
   const list = await googleGet(fetcher, budget, `${GMAIL}/labels`, token);
@@ -203,9 +221,9 @@ export async function loadMailLabels(fetcher: Fetcher, budget: Budget, token: st
   asked.forEach((label, index) => {
     const part = parts[index + 1];
     const threads = part.status === 200 ? count(part.body?.threadsTotal) : null;
-    if (threads !== null) rows.push({ name: label.name.slice(0, 80), threads, unread: count(part.body?.threadsUnread) ?? 0 });
+    if (threads !== null) rows.push({ name: label.name.slice(0, 80), threads, unread: count(part.body?.threadsUnread) });
   });
-  if (asked.length && !rows.length && inbox === null) throw new Error("Gmail returned no label counts.");
+  if (asked.length && !rows.length) throw new Error("Gmail returned no label counts.");
   const used = rows.filter((row) => row.threads > 0).sort((a, b) => b.threads - a.threads || a.name.localeCompare(b.name));
   return { inUse: used.length, total: user.length, counted: rows.length, labels: used.slice(0, KEEP_ROWS), inboxThreads: inbox, sourceUrl: "https://mail.google.com/mail/u/0/#settings/labels" };
 }
