@@ -146,6 +146,28 @@ export const isAccessError = (error: string) => /\b(?:HTTP|status|code)\s*:?\s*4
 /** The setting to fix when this section's access is refused, or undefined for sections without one (#470 chain breaks). */
 export const accessFix = (name: SectionName): { source: string; fix: string } | undefined => ACCESS_FIX[name];
 
+/** The lists one read of the configuration Sheet fills (#510), by section, as the Sheet names their tabs. */
+export const SHEET_LISTS: Partial<Record<SectionName, string>> = { renewals: "Renewals", booking: "Booking", notebooks: "Notebooks" };
+
+/**
+ * One configuration Sheet read fills every Sheet list (#510), so one failure is one row, not one
+ * per list (#522). Rows for those sections whose `same` key matches merge into the first, which
+ * gains each list's tab name in `lists`; every other row passes through with no lists.
+ */
+export function mergeSheetLists<T extends { name: SectionName }>(rows: readonly T[], same: (row: T) => string): (T & { lists: string[] })[] {
+  const out: (T & { lists: string[] })[] = [];
+  for (const row of rows) {
+    const tab = SHEET_LISTS[row.name];
+    const into = tab ? out.find((other) => other.lists.length && same(other) === same(row)) : undefined;
+    if (into) into.lists.push(tab!);
+    else out.push({ ...row, lists: tab ? [tab] : [] });
+  }
+  return out;
+}
+
+/** A merged row's name: "Configuration Sheet (Renewals, Booking, Notebooks)"; a single list keeps its own name. */
+export const sheetListsName = (name: string, lists: readonly string[]) => lists.length > 1 ? `Configuration Sheet (${lists.join(", ")})` : name;
+
 /**
  * Every source the last refresh was refused by (#359): sections whose error is
  * an access error, Cloudflare accounts Hosted projects couldn't read, GitHub
@@ -153,12 +175,13 @@ export const accessFix = (name: SectionName): { source: string; fix: string } | 
  * setting or permission to fix. Sections never set up are left to their panels.
  */
 export function refusedSources(snapshot: DashboardSnapshot | null): RefusedSource[] {
-  const rows: RefusedSource[] = [];
+  const refused: (RefusedSource & { name: SectionName })[] = [];
   for (const [name, fix] of Object.entries(ACCESS_FIX) as [SectionName, { source: string; fix: string }][]) {
     const part = section(snapshot, name);
     if (!snapshot?.sections[name] || notSetUp(part) || !part.error || !isAccessError(part.error)) continue;
-    rows.push({ ...fix, since: part.updatedAt });
+    refused.push({ name, ...fix, since: part.updatedAt });
   }
+  const rows: RefusedSource[] = mergeSheetLists(refused, (row) => row.fix).map(({ source, fix, since, lists }) => ({ source: sheetListsName(source, lists), fix, since }));
   const hosted = section(snapshot, "hosted");
   for (const account of list(field(hosted.value, "accountErrors"))) {
     const label = str(account.label);

@@ -4,7 +4,7 @@ import { renewalDay, sheetLists } from '../lib/owner-dashboard-sheet-picks.ts';
 import { RENEWAL_DAYS, readBooking, readNotebooks, readProjectFolders, readRenewals } from '../lib/dashboard-sources/snapshot.ts';
 import { LIST_TABS, configFromTabs } from '../lib/owner-dashboard-google.ts';
 import { validateConfig } from '../lib/owner-dashboard-sources.ts';
-import { GOOGLE_SECTIONS, MISSING_SOURCES, projectSections } from '../lib/owner-dashboard-pages.ts';
+import { GOOGLE_SECTIONS, MISSING_SOURCES, chainBreaks, projectSections } from '../lib/owner-dashboard-pages.ts';
 import { PROJECT_DASHBOARDS } from '../lib/owner-dashboard-projects.ts';
 import { refusedSources } from '../lib/owner-dashboard-workspace.ts';
 import { STATUS_SECTIONS, SECTION_NAMES } from '../lib/owner-dashboard.ts';
@@ -126,4 +126,59 @@ test('#510 the four picks leave MISSING_SOURCES, become status sections, and nam
   assert.ok(GOOGLE_SECTIONS.includes('booking') && GOOGLE_SECTIONS.includes('notebooks'), 'the Google Workspace page owns booking and notebooks');
   const refused = refusedSources({ refreshedAt: at, sections: { renewals: { value: null, updatedAt: null, error: 'Google API returned HTTP 403' } } });
   assert.ok(refused.some((row) => /Renewals/.test(row.source) && /spreadsheets\.readonly/.test(row.fix)), 'the refused Sheet read names its fix');
+});
+
+test('#522 one failed configuration Sheet read is one chain break naming each list, on the overview and a Google Workspace page', () => {
+  const failing = (error) => {
+    const snapshot = snap({ renewals: { present: true, rows: [] }, booking: { present: true, pages: [] }, notebooks: { present: true, notebooks: [] }, mail: { threads: [] } });
+    for (const name of ['renewals', 'booking', 'notebooks']) snapshot.sections[name].error = error;
+    return snapshot;
+  };
+  const sheet = (breaks) => breaks.filter((row) => /Sheet/.test(row.what));
+  const overview = sheet(chainBreaks(failing('Sheets API 500'), NOW));
+  assert.deepEqual(overview.map((row) => row.what), ['Configuration Sheet lists (Renewals, Booking, Notebooks)']);
+  assert.equal(overview[0].tone, 'warn');
+  const google = PROJECT_DASHBOARDS.find((project) => project.googleWorkspace);
+  const page = sheet(chainBreaks(failing('Sheets API 500'), NOW, google.githubRepos, projectSections(google)));
+  assert.deepEqual(page.map((row) => row.what), ['Configuration Sheet lists (Booking, Notebooks)'], 'the page reads Booking and Notebooks');
+  // Different errors are different failures, so each keeps its own row.
+  const split = failing('Sheets API 500');
+  split.sections.notebooks.error = 'Sheets API 503';
+  assert.deepEqual(sheet(chainBreaks(split, NOW)).map((row) => row.what), ['Configuration Sheet lists (Renewals, Booking)', 'Sheet notebooks list']);
+  // One list alone keeps its own name.
+  const one = failing(null);
+  one.sections.renewals.error = 'Sheets API 500';
+  assert.deepEqual(sheet(chainBreaks(one, NOW)).map((row) => row.what), ['Sheet renewals list']);
+});
+
+test('#522 one refused configuration Sheet read is one refused row and one chain break, with its setting', () => {
+  const snapshot = snap({ renewals: { present: true, rows: [] }, booking: { present: true, pages: [] }, notebooks: { present: true, notebooks: [] }, mail: { threads: [] } });
+  for (const name of ['renewals', 'booking', 'notebooks']) snapshot.sections[name].error = 'Google Sheets HTTP 403';
+  const refused = refusedSources(snapshot).filter((row) => /Sheet/.test(row.source));
+  assert.deepEqual(refused.map((row) => row.source), ['Configuration Sheet (Renewals, Booking, Notebooks)']);
+  assert.match(refused[0].fix, /spreadsheets\.readonly/);
+  assert.deepEqual(Object.keys(refused[0]).sort(), ['fix', 'since', 'source']);
+  const overview = chainBreaks(snapshot, NOW).filter((row) => /Sheet/.test(row.what));
+  assert.deepEqual(overview.map((row) => [row.what, row.tone]), [['Configuration Sheet (Renewals, Booking, Notebooks)', 'bad']]);
+  const google = PROJECT_DASHBOARDS.find((project) => project.googleWorkspace);
+  const page = chainBreaks(snapshot, NOW, google.githubRepos, projectSections(google)).filter((row) => /Sheet/.test(row.what));
+  assert.deepEqual(page.map((row) => [row.what, row.id]), [['Configuration Sheet (Booking, Notebooks)', 'refused-Configuration Sheet (Booking, Notebooks)']]);
+});
+
+test('#522 only the Sheet lists merge: other sources with the same error keep their rows, and refused and failed lists stay apart', () => {
+  const snapshot = snap({ renewals: { present: true, rows: [] }, booking: { present: true, pages: [] }, notebooks: { present: true, notebooks: [] }, mail: { threads: [] }, calendar: { week: [] }, drive: { files: [] } });
+  for (const name of ['renewals', 'calendar', 'drive']) snapshot.sections[name].error = 'Google API returned HTTP 500';
+  snapshot.sections.booking.error = 'Google Sheets HTTP 403';
+  snapshot.sections.notebooks.error = 'Google Sheets HTTP 401';
+  const overview = chainBreaks(snapshot, NOW);
+  const whats = overview.map((row) => row.what);
+  assert.ok(whats.includes('Google Calendar') && whats.includes('Drive files'), 'non-Sheet sources keep their own rows');
+  assert.ok(whats.includes('Sheet renewals list'), 'a failed list is not merged into refused ones');
+  assert.deepEqual(whats.filter((what) => /^Configuration Sheet/.test(what)), ['Configuration Sheet (Booking, Notebooks)'], 'refused lists with one fix merge');
+  assert.equal(new Set(overview.map((row) => row.id)).size, overview.length, 'ids stay unique');
+  // The Google Workspace page merges refused lists the same way as the overview, by their fix.
+  const google = PROJECT_DASHBOARDS.find((project) => project.googleWorkspace);
+  const page = chainBreaks(snapshot, NOW, google.githubRepos, projectSections(google)).map((row) => row.what);
+  assert.deepEqual(page.filter((what) => /Sheet/.test(what)), ['Configuration Sheet (Booking, Notebooks)']);
+  assert.ok(page.includes('Google Calendar') && page.includes('Drive files'));
 });

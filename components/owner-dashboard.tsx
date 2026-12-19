@@ -711,6 +711,11 @@ function UiComponentsLine({ snapshot }: { snapshot: DashboardSnapshot | null }) 
   );
 }
 
+/** A count as the cards show it (#522): "1,234", or "1,234+" when the read stopped early, so the count is a floor. */
+const countFloor = (count: number, complete: boolean) => `${count.toLocaleString("en-US")}${complete ? "" : "+"}`;
+/** A count from a sample (#522): "3 of 50", or "3 of 50 sampled" when the sample isn't the whole set. */
+const sampledOf = (count: number, sampled: number, whole: boolean) => `${count} of ${sampled}${whole ? "" : " sampled"}`;
+
 /** The friendly stale note for a #509 Google pick, with its last count's date when there is one. */
 const pickNote = (part: Section, name: string, known: boolean) =>
   `${friendlyError(part.error ?? "", name)}${known && part.updatedAt ? ` Last count ${dateText(part.updatedAt)}.` : ""}`;
@@ -724,18 +729,33 @@ function googlePickTile({ id, label, part, count, complete, name, note, hint, hr
 }): ExtraTile {
   const failed = Boolean(part.error) && !notSetUp(part);
   return {
-    id, label, value: count === null ? null : <Hint text={hint}>{`${count}${complete ? "" : "+"}`}</Hint>, tone: failed || watch ? "watch" : "neutral",
+    id, label, value: count === null ? null : <Hint text={hint}>{countFloor(count, complete)}</Hint>, tone: failed || watch ? "watch" : "neutral",
     note: notSetUp(part) ? "Not read yet" : part.error ? pickNote(part, name, count !== null) : note,
     chip: failed ? { text: count === null ? "Unavailable" : "Stale", tone: "warn" } : watch ? { text: "Needs you", tone: "warn" } : undefined, href,
   };
 }
 
-/** Drive files as a linked list (names and links only), newest first. */
-function DriveFiles({ rows, empty }: { rows: { name: string; url: string; modifiedAt: string }[]; empty: string }) {
-  return rows.length ? <ul className="dash-files">{rows.map((row, index) =>
-    <li key={`${row.name}-${index}`}><ItemTitle title={row.name} url={safeUrl(row.url)} />{row.modifiedAt ? <span className="dash-muted"> · changed {dateText(row.modifiedAt)}</span> : null}</li>)}</ul>
+/**
+ * One row of a {@link LinkList} (#522): its title (a link when `url` is given, which
+ * {@link ItemTitle} checks; plain or bold text when it isn't), muted notes after it, and a
+ * warning chip.
+ */
+interface LinkRow { key: string; title: string; url?: string | null; strong?: boolean; notes?: (string | null | false | undefined)[]; chip?: string | null }
+
+/** A list of linked items with short notes (#522): Drive files, stories and the Sheet lists. `empty` shows when there are no rows. */
+function LinkList({ rows, empty, limit }: { rows: LinkRow[]; empty: ReactNode; limit?: number }) {
+  return rows.length ? <ul className="dash-files">{rows.slice(0, limit).map((row) =>
+    <li key={row.key}>
+      {row.url !== undefined ? <ItemTitle title={row.title} url={safeUrl(row.url)} /> : row.strong ? <strong>{row.title}</strong> : row.title}
+      {(row.notes ?? []).filter(Boolean).map((note, index) => <span key={index} className="dash-muted"> · {note}</span>)}
+      {row.chip ? <> <span className="dash-chip dash-chip-warn">{row.chip}</span></> : null}
+    </li>)}</ul>
     : <p className="dash-muted">{empty}</p>;
 }
+
+/** Drive files as a linked list (names and links only), newest first. */
+const driveRows = (rows: { name: string; url: string; modifiedAt: string }[]): LinkRow[] =>
+  rows.map((row, index) => ({ key: `${row.name}-${index}`, title: row.name, url: row.url, notes: [row.modifiedAt && `changed ${dateText(row.modifiedAt)}`] }));
 
 /** Labels in use (#509): Gmail user labels with threads, busiest first, from the label counts. */
 function MailLabelsPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
@@ -744,7 +764,7 @@ function MailLabelsPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
   const known = mail.inUse !== null && mail.total !== null;
   const failed = Boolean(part.error) && !notSetUp(part);
   return (
-    <Panel id="dash-mail-labels" title="Labels in use" summary={panelSummary(part, known ? `${mail.inUse}${mail.counted !== null && mail.counted < mail.total! ? "+" : ""} in use` : "Not read yet")} summaryTone={failed ? "warn" : undefined}
+    <Panel id="dash-mail-labels" title="Labels in use" summary={panelSummary(part, known ? `${countFloor(mail.inUse!, mail.counted === null || mail.counted >= mail.total!)} in use` : "Not read yet")} summaryTone={failed ? "warn" : undefined}
       summaryHint="Your Gmail labels that hold at least one thread, with their thread counts. Label names and counts only, never messages."
       part={part} name="Gmail labels" source={{ href: safeUrl(mail.sourceUrl), label: "Open Gmail labels" }}>
       {known ? <>
@@ -767,7 +787,7 @@ function UnansweredPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
   const known = inbox.sampled !== null && inbox.unanswered !== null;
   const failed = Boolean(part.error) && !notSetUp(part);
   return (
-    <Panel id="dash-unanswered" title="Threads that look unanswered" summary={panelSummary(part, known ? `${inbox.unanswered} of ${inbox.sampled}${inbox.exact ? "" : " sampled"}` : "Not read yet")}
+    <Panel id="dash-unanswered" title="Threads that look unanswered" summary={panelSummary(part, known ? sampledOf(inbox.unanswered!, inbox.sampled!, inbox.exact) : "Not read yet")}
       summaryTone={failed ? "warn" : undefined} part={part} name="Gmail inbox sample" source={{ href: safeUrl(inbox.sourceUrl), label: "Open the inbox" }}
       summaryHint="A thread looks unanswered when its last message is in your inbox and isn’t one you sent. Counted from the newest 50 inbox threads.">
       {known ? <>
@@ -783,7 +803,7 @@ function DriveCleanupPanel({ snapshot }: { snapshot: DashboardSnapshot | null })
   const root = readDriveCleanup(snapshot);
   const { part, count, target } = root;
   const failed = Boolean(part.error) && !notSetUp(part);
-  const shown = count === null ? "" : `${count.toLocaleString("en-US")}${root.complete ? "" : "+"}`;
+  const shown = count === null ? "" : countFloor(count, root.complete);
   const over = count !== null && target !== null && count > target;
   return (
     <Panel id="dash-drive-cleanup" title="Drive cleanup status" summary={panelSummary(part, count === null ? "Not read yet" : target === null ? `${shown} in root` : `${shown} of ${target}`)}
@@ -791,7 +811,7 @@ function DriveCleanupPanel({ snapshot }: { snapshot: DashboardSnapshot | null })
       summaryHint="Files and folders sitting directly in My Drive, against the DriveRootTarget value on the configuration Sheet's Settings tab.">
       {count !== null ? <>
         <p>{shown} files and folders sit directly in My Drive.{root.complete ? "" : " Drive had more than two pages, so this is a floor."}</p>
-        <p className={over ? undefined : "dash-muted"}>{target === null ? "No target set: add a DriveRootTarget row (Key, Value) to the Settings tab of the configuration Sheet."
+        <p className={over ? undefined : "dash-muted"}>{target === null ? <>No target set: <SetupHint add="row" name="DriveRootTarget" />.</>
           : over ? `${(count - target).toLocaleString("en-US")} over your target of ${target}.` : `Within your target of ${target}.`}</p>
       </> : <p className="dash-empty">{failed ? "No count saved yet." : "Appears after the next Notion refresh, which reads the My Drive root."}</p>}
     </Panel>
@@ -804,15 +824,25 @@ function AppsScriptPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
   const { part } = scripts;
   const failed = Boolean(part.error) && !notSetUp(part);
   return (
-    <Panel id="project-apps-script" title="Apps Script projects" summary={panelSummary(part, scripts.count === null ? "Not read yet" : `${scripts.count}${scripts.complete ? "" : "+"} projects`)}
+    <Panel id="project-apps-script" title="Apps Script projects" summary={panelSummary(part, scripts.count === null ? "Not read yet" : `${countFloor(scripts.count, scripts.complete)} projects`)}
       summaryTone={failed ? "warn" : undefined} part={part} name="Drive Apps Script projects" source={{ href: safeUrl(scripts.sourceUrl), label: "Open Apps Script" }}
       summaryHint="Standalone Apps Script files you can see in Drive, newest first. Scripts bound to a Sheet or Doc aren’t Drive files, so they aren’t counted. Names and links only.">
       {scripts.count !== null ? <>
-        <DriveFiles rows={scripts.projects} empty="No Apps Script project in Drive." />
-        {scripts.count > scripts.projects.length ? <p className="dash-muted">Showing the newest {scripts.projects.length} of {scripts.count}{scripts.complete ? "" : "+"}.</p> : null}
+        <LinkList rows={driveRows(scripts.projects)} empty="No Apps Script project in Drive." />
+        {scripts.count > scripts.projects.length ? <p className="dash-muted">Showing the newest {scripts.projects.length} of {countFloor(scripts.count, scripts.complete)}.</p> : null}
       </> : <p className="dash-empty">{failed ? "No list saved yet." : "Appears after the next Notion refresh, which reads Drive."}</p>}
     </Panel>
   );
+}
+
+/**
+ * What to add to the configuration Sheet for a card to fill (#522), in one wording: a tab with its
+ * columns, a Settings row (Key, Value), or a column on another tab. The name is bold.
+ */
+function SetupHint({ add, name, columns = [], on = "" }: { add: "tab" | "row" | "column"; name: string; columns?: readonly string[]; on?: string }) {
+  if (add === "tab") return <>add a <strong>{name}</strong> tab to the configuration Sheet with the columns {columns.join(", ")}</>;
+  if (add === "row") return <>add a <strong>{name}</strong> row (Key, Value) to the Settings tab of the configuration Sheet</>;
+  return <>add a <strong>{name}</strong> column to the {on} tab of the configuration Sheet</>;
 }
 
 /**
@@ -820,7 +850,7 @@ function AppsScriptPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
  * it appears when it was never read. Never sample rows.
  */
 function SheetListEmpty({ list, part, what }: { list: { present: boolean | null; tab: string; columns: string[] }; part: Section; what: string }) {
-  if (list.present === false) return <p className="dash-empty">Not set up: add a <strong>{list.tab}</strong> tab to the configuration Sheet with the columns {list.columns.join(", ")}, one row per {what}.</p>;
+  if (list.present === false) return <p className="dash-empty">Not set up: <SetupHint add="tab" name={list.tab} columns={list.columns} />, one row per {what}.</p>;
   return <p className="dash-empty">{part.error && !notSetUp(part) ? "No list saved yet." : "Appears after the next Cloudflare refresh, which reads the configuration Sheet."}</p>;
 }
 
@@ -850,13 +880,10 @@ function RenewalsPanel({ snapshot, now }: { snapshot: DashboardSnapshot | null; 
     <Panel id="dash-renewals" title="Subscription renewals" summary={panelSummary(part, summary)} summaryTone={failed || renewals.soonCount ? "warn" : undefined}
       summaryHint={`Rows on the Renewals tab of the configuration Sheet. Renewals within ${RENEWAL_DAYS} days, or already past, are flagged.`}
       part={part} name="Sheet renewals list" source={renewals.sourceUrl ? { href: renewals.sourceUrl, label: "Open the configuration Sheet" } : undefined}>
-      {renewals.present ? renewals.rows.length ? <ul className="dash-files">{renewals.rows.map((row, index) =>
-        <li key={`${row.service}-${index}`}>
-          <strong>{row.service}</strong>{row.plan ? <span className="dash-muted"> · {row.plan}</span> : null}
-          <span className="dash-muted"> · {row.days === null ? `date unknown${row.dateText ? ` (“${row.dateText}”)` : ""}` : `${row.days < 0 ? "renewal date" : "renews"} ${dateText(row.date)}${row.date.slice(0, 4) === dayKey(now).slice(0, 4) ? "" : ` ${row.date.slice(0, 4)}`}, ${renewalWhen(row.days)}`}</span>
-          {row.soon ? <> <span className="dash-chip dash-chip-warn">{row.days !== null && row.days < 0 ? "Check renewal" : "Due soon"}</span></> : null}
-        </li>)}</ul>
-        : <p className="dash-muted">The Renewals tab has no rows yet.</p>
+      {renewals.present ? <LinkList empty="The Renewals tab has no rows yet." rows={renewals.rows.map((row, index) => ({
+        key: `${row.service}-${index}`, title: row.service, strong: true, chip: row.soon ? row.days !== null && row.days < 0 ? "Check renewal" : "Due soon" : null,
+        notes: [row.plan, row.days === null ? `date unknown${row.dateText ? ` (“${row.dateText}”)` : ""}` : `${row.days < 0 ? "renewal date" : "renews"} ${dateText(row.date)}${row.date.slice(0, 4) === dayKey(now).slice(0, 4) ? "" : ` ${row.date.slice(0, 4)}`}, ${renewalWhen(row.days)}`],
+      }))} />
         : <SheetListEmpty list={renewals} part={part} what="subscription" />}
     </Panel>
   );
@@ -874,13 +901,11 @@ function BookingPanel({ snapshot, now }: { snapshot: DashboardSnapshot | null; n
     <Panel id="project-booking" title="Booking" summary={panelSummary(part, summary)} summaryTone={failed ? "warn" : undefined}
       summaryHint="Rows on the Booking tab of the configuration Sheet. Next bookings are events in the saved calendar week whose title starts with the row's EventTitle."
       part={part} name="Sheet booking pages" source={booking.sourceUrl ? { href: booking.sourceUrl, label: "Open the configuration Sheet" } : undefined}>
-      {booking.present ? booking.pages.length ? <ul className="dash-files">{booking.pages.map((page, index) =>
-        <li key={`${page.page}-${index}`}>
-          <ItemTitle title={page.page} url={safeUrl(page.url)} />
-          <span className="dash-muted"> · {!page.eventTitle ? "no EventTitle, so bookings aren’t matched" : page.next === null ? "calendar week not read yet"
-            : page.next.length ? `next: ${page.next.slice(0, 3).map((event) => dateText(event.at)).join(", ")}${page.next.length > 3 ? ` and ${page.next.length - 3} more` : ""}` : "no booking in the saved calendar week"}</span>
-        </li>)}</ul>
-        : <p className="dash-muted">The Booking tab has no rows yet.</p>
+      {booking.present ? <LinkList empty="The Booking tab has no rows yet." rows={booking.pages.map((page, index) => ({
+        key: `${page.page}-${index}`, title: page.page, url: page.url,
+        notes: [!page.eventTitle ? "no EventTitle, so bookings aren’t matched" : page.next === null ? "calendar week not read yet"
+          : page.next.length ? `next: ${page.next.slice(0, 3).map((event) => dateText(event.at)).join(", ")}${page.next.length > 3 ? ` and ${page.next.length - 3} more` : ""}` : "no booking in the saved calendar week"],
+      }))} />
         : <SheetListEmpty list={booking} part={part} what="booking page" />}
       {booking.present && booking.calendarStale ? <p className="dash-muted dash-note-stale">The calendar couldn’t be refreshed, so bookings come from the week saved {booking.calendarAt ? dateText(booking.calendarAt) : "earlier"}.</p> : null}
     </Panel>
@@ -897,9 +922,9 @@ function NotebooksPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
     <Panel id="project-notebooks" title="Gemini notebooks" summary={panelSummary(part, summary)} summaryTone={failed ? "warn" : undefined}
       summaryHint="Rows on the Notebooks tab of the configuration Sheet. A notebook counts as made when its row has a link; no Google API confirms it."
       part={part} name="Sheet notebooks list" source={notebooks.sourceUrl ? { href: notebooks.sourceUrl, label: "Open the configuration Sheet" } : undefined}>
-      {notebooks.present ? notebooks.notebooks.length ? <ul className="dash-files">{notebooks.notebooks.map((row, index) =>
-        <li key={`${row.name}-${index}`}>{row.url ? <ItemTitle title={row.name} url={safeUrl(row.url)} /> : <>{row.name}<span className="dash-muted"> · planned, no link yet</span></>}</li>)}</ul>
-        : <p className="dash-muted">The Notebooks tab has no rows yet.</p>
+      {notebooks.present ? <LinkList empty="The Notebooks tab has no rows yet." rows={notebooks.notebooks.map((row, index) => ({
+        key: `${row.name}-${index}`, title: row.name, url: row.url || undefined, notes: [!row.url && "planned, no link yet"],
+      }))} />
         : <SheetListEmpty list={notebooks} part={part} what="notebook" />}
     </Panel>
   );
@@ -915,7 +940,7 @@ function ProjectFoldersPanel({ snapshot, project }: { snapshot: DashboardSnapsho
       {mine.folders.length ? <WorkFolders folders={mine.folders} />
         : <p className="dash-empty">{!part.value ? "Appears after the next Cloudflare refresh, which reads the work folders."
           : mine.tagged ? `No folder has ${project.slug} in its Project column yet: put it on this project's DriveFolders rows (Enabled yes).`
-          : `No folder for this project yet: add a Project column to the DriveFolders tab of the configuration Sheet and put ${project.slug} on this project's folder rows (Enabled yes).`}</p>}
+          : <>No folder for this project yet: <SetupHint add="column" name="Project" on="DriveFolders" /> and put {project.slug} on this project&apos;s folder rows (Enabled yes).</>}</p>}
     </Panel>
   );
 }
@@ -926,11 +951,11 @@ function RawSecretsPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
   const { part } = secrets;
   const failed = Boolean(part.error) && !notSetUp(part);
   return (
-    <Panel id="project-raw-secrets" title="Raw secret files in Drive" summary={panelSummary(part, secrets.count === null ? "Not read yet" : secrets.count ? `${secrets.count}${secrets.complete ? "" : "+"} found` : "None found")}
+    <Panel id="project-raw-secrets" title="Raw secret files in Drive" summary={panelSummary(part, secrets.count === null ? "Not read yet" : secrets.count ? `${countFloor(secrets.count, secrets.complete)} found` : "None found")}
       summaryTone={failed || secrets.count ? "warn" : undefined} part={part} name="Drive secrets scan" source={{ href: safeUrl(secrets.sourceUrl), label: "Open My Drive" }}
       summaryHint="Files you own whose names look like secrets. Names and links only: the dashboard never opens or saves a file's contents.">
       {secrets.count !== null ? <>
-        <DriveFiles rows={secrets.files} empty="No file you own is named like a secret." />
+        <LinkList rows={driveRows(secrets.files)} empty="No file you own is named like a secret." />
         {secrets.count ? <p>Move each secret into a password manager or Worker secret, then delete the file.</p> : null}
         {secrets.patterns.length ? <p className="dash-muted">Names checked for: {secrets.patterns.join(", ")}. Drive matches the start of words, so “mysecret” is not found.</p> : null}
       </> : <p className="dash-empty">{failed ? "No scan saved yet." : "Appears after the next Notion refresh, which scans Drive file names."}</p>}
@@ -940,9 +965,7 @@ function RawSecretsPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
 
 /** A linked list of stories or pull requests, with a short note each; at most twelve. */
 function ProjectItems({ rows, empty }: { rows: { title: string; url: string; note?: string }[]; empty: string }) {
-  return rows.length ? <ul className="dash-files">{rows.slice(0, 12).map((row) =>
-    <li key={row.url}><ItemTitle title={row.title} url={safeUrl(row.url)} />{row.note ? <span className="dash-muted"> · {row.note}</span> : null}</li>)}</ul>
-    : <p className="dash-muted">{empty}</p>;
+  return <LinkList rows={rows.map((row) => ({ key: row.url, title: row.title, url: row.url, notes: [row.note] }))} empty={empty} limit={12} />;
 }
 
 /** Story rows with the repository (when several) and how long ago each was updated. */
@@ -1411,7 +1434,7 @@ export function OwnerDashboard() {
                     <li key={row.repo}>
                       <span className="dash-meta">
                         <span className="dash-item-title"><a href={row.compareUrl} target="_blank" rel="noopener noreferrer">{row.repo.split("/")[1]}<span className="visually-hidden">: compare staging with {row.production} on GitHub (opens in a new tab)</span></a></span>
-                        <span className={row.ahead ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-ok"}>{row.ahead ? `${row.ahead} commit${row.ahead === 1 ? "" : "s"} · ${row.stories.length}${row.stories.length >= 10 ? "+" : ""} stor${row.stories.length === 1 ? "y" : "ies"} waiting` : "Nothing waiting"}</span>
+                        <span className={row.ahead ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-ok"}>{row.ahead ? `${row.ahead} commit${row.ahead === 1 ? "" : "s"} · ${countFloor(row.stories.length, row.stories.length < 10)} stor${row.stories.length === 1 ? "y" : "ies"} waiting` : "Nothing waiting"}</span>
                         {release ? <a className="dash-tag" href={release.url} target="_blank" rel="noopener noreferrer">Release PR #{release.number}<span className="visually-hidden"> (opens in a new tab)</span></a> : null}
                       </span>
                       {row.stories.length ? (
@@ -1996,8 +2019,8 @@ function ProjectPage({ project, snapshot, now, band }: { project: ProjectDashboa
             <BookingPanel snapshot={snapshot} now={now} />
             <NotebooksPanel snapshot={snapshot} />
             <Panel id="project-google-sites" title="Google Sites" summary={google === null ? "Not set up" : `${google} hosted`} summaryHint="Hosted projects whose host is Google Sites." part={readHosted(snapshot).part} name="Cloudflare and hosting">
-              {google ? <ul className="dash-files">{readHosted(snapshot).projects.filter((row) => str(row.host) === "google-sites").map((row) => <li key={str(row.name)}><ItemTitle title={str(row.name)} url={safeUrl(row.url)} /></li>)}</ul>
-                : <p className="dash-muted">{google === null ? "Appears after the next hosting refresh." : "No Google Sites among the hosted projects."}</p>}
+              <LinkList rows={google ? readHosted(snapshot).projects.filter((row) => str(row.host) === "google-sites").map((row) => ({ key: str(row.name), title: str(row.name), url: str(row.url) })) : []}
+                empty={google === null ? "Appears after the next hosting refresh." : "No Google Sites among the hosted projects."} />
               <p className="dash-muted">Whether each site is in use is not measured yet.</p>
             </Panel>
           </div>

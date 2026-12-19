@@ -12,7 +12,7 @@
  */
 import { DASHBOARD_LIMITS, dayKey, field, friendlyError, list, notSetUp, safeUrl, section, str, type DashboardSnapshot, type SectionName, type TodayItem, type Tone } from "./owner-dashboard.ts";
 import { ownerReleaseActions, PROJECT_DASHBOARDS, type ProjectDashboardConfig, type ProjectDelivery, type ProjectPull, type ProjectStory } from "./owner-dashboard-projects.ts";
-import { accessFix, isAccessError, ownerWaitGroups, refusedSources, releaseGapRows, tokenLines } from "./owner-dashboard-workspace.ts";
+import { accessFix, isAccessError, mergeSheetLists, ownerWaitGroups, refusedSources, releaseGapRows, sheetListsName, tokenLines } from "./owner-dashboard-workspace.ts";
 import { isRulesInventory, rulesState, type RulesRepo } from "./shared-rules.ts";
 
 const DAY_MS = 86_400_000;
@@ -219,15 +219,21 @@ export function projectSections(project: ProjectDashboardConfig): SectionName[] 
 export function chainBreaks(snapshot: DashboardSnapshot | null, now: Date, repos?: readonly string[], sections: readonly SectionName[] = []): ChainBreak[] {
   const breaks: ChainBreak[] = [];
   if (!snapshot) return breaks;
+  // Failed sources, with the configuration Sheet lists one read fills merged into one row (#522).
+  const failed = (names: readonly SectionName[]) => mergeSheetLists(names.flatMap((name) => {
+    const part = section(snapshot, name);
+    return snapshot.sections[name] && part.error && !notSetUp(part) ? [{ name, error: part.error, fix: isAccessError(part.error) ? accessFix(name) : null }] : [];
+  }), (row) => (row.fix ? `refused|${row.fix.fix}` : `failed|${row.error}`)); // Refused rows merge by their fix, as Limits and access does.
+  const sourceBreak = (row: { name: SectionName; error: string; lists: string[] }): ChainBreak => {
+    const label = row.lists.length > 1 ? `Configuration Sheet lists (${row.lists.join(", ")})` : SOURCE_NAMES[row.name] ?? row.name;
+    return { id: `source-${row.name}`, what: label, why: `${friendlyError(row.error, label)} The last good data stays on screen, marked stale.`, who: { tone: "agent", text: "opens a fix story from this error" }, tone: "warn", url: null };
+  };
   if (repos) {
-    for (const name of sections) {
-      const part = section(snapshot, name);
-      if (!snapshot.sections[name] || !part.error || notSetUp(part)) continue;
-      const label = SOURCE_NAMES[name] ?? name;
-      const fix = accessFix(name);
-      breaks.push(isAccessError(part.error) && fix
-        ? { id: `refused-${fix.source}`, what: fix.source, why: `Access refused. ${fix.fix}`, who: { tone: "you", text: "update the setting named here" }, tone: "bad", url: "/admin/dashboard#dash-limits-heading" }
-        : { id: `source-${name}`, what: label, why: `${friendlyError(part.error, label)} The last good data stays on screen, marked stale.`, who: { tone: "agent", text: "opens a fix story from this error" }, tone: "warn", url: null });
+    for (const row of failed(sections)) {
+      const what = row.fix ? sheetListsName(row.fix.source, row.lists) : "";
+      breaks.push(row.fix
+        ? { id: `refused-${what}`, what, why: `Access refused. ${row.fix.fix}`, who: { tone: "you", text: "update the setting named here" }, tone: "bad", url: "/admin/dashboard#dash-limits-heading" }
+        : sourceBreak(row));
     }
   } else {
     const refused = refusedSources(snapshot);
@@ -235,12 +241,8 @@ export function chainBreaks(snapshot: DashboardSnapshot | null, now: Date, repos
     for (const line of tokenLines(snapshot, now).filter((token) => token.tone === "bad")) {
       breaks.push({ id: `token-${line.setting}`, what: line.service, why: `${line.setting}: ${line.text}.`, who: { tone: "you", text: "renew the token" }, tone: "bad", url: "#dash-limits-heading" });
     }
-    for (const [name, label] of Object.entries(SOURCE_NAMES) as [SectionName, string][]) {
-      const part = section(snapshot, name);
-      // Refused access is already listed above, with its setting.
-      if (!snapshot.sections[name] || !part.error || notSetUp(part) || isAccessError(part.error)) continue;
-      breaks.push({ id: `source-${name}`, what: label, why: `${friendlyError(part.error, label)} The last good data stays on screen, marked stale.`, who: { tone: "agent", text: "opens a fix story from this error" }, tone: "warn", url: null });
-    }
+    // Refused access is already listed above, with its setting.
+    for (const row of failed(Object.keys(SOURCE_NAMES) as SectionName[])) if (!isAccessError(row.error)) breaks.push(sourceBreak(row));
   }
   const saved = savedDelivery(snapshot);
   for (const repo of repos ?? DASHBOARD_REPOS) {
