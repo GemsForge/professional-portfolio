@@ -96,8 +96,8 @@ export const parseArgs = (args) => {
  * Runs a `gh` command and returns its output.
  * @param {string[]} args - Arguments passed to `gh`.
  * @param {{ json?: boolean }} [options] - `json: false` returns trimmed text for
- *   commands that do not print JSON, such as `gh workflow run` (which prints the
- *   dispatched run URL); otherwise the output is parsed as JSON.
+ *   calls whose answer may be empty or not JSON, such as the workflow dispatch
+ *   (no content, or the run's details); otherwise the output is parsed as JSON.
  * @returns {any} Parsed JSON, or the trimmed text output when `json` is false.
  */
 export const runGh = (args, { json = true } = {}) => {
@@ -120,14 +120,18 @@ export function createStory(options, run = runGh) {
   const numberedTitle = options.title.replace(/^([^:]+):\s+/, `$1: #${issue.number} `);
   run(["api", `repos/${options.repo}/issues/${issue.number}`, "--method", "PATCH", "-f", `title=${numberedTitle}`]);
   const metadataWorkflow = options.metadataWorkflow || process.env.GITHUB_METADATA_WORKFLOW || "sync-issue-metadata.yml";
-  const defaultBranch = process.env.GITHUB_DEFAULT_BRANCH || run(["repo", "view", options.repo, "--json", "defaultBranchRef"]).defaultBranchRef?.name || "main";
-  const workflowArgs = ["workflow", "run", metadataWorkflow, "--repo", options.repo, "--ref", defaultBranch, "-f", `issue_number=${issue.number}`];
-  if (options.parentIssue) workflowArgs.push("-f", `parent_issue=${options.parentIssue}`);
-  if (options.blockedBy.length) workflowArgs.push("-f", `blocked_by=${options.blockedBy.join(",")}`);
-  if (options.blocking.length) workflowArgs.push("-f", `blocking=${options.blocking.join(",")}`);
-  // `gh workflow run` prints a run URL (or nothing on older gh), not JSON.
+  // REST only (#526): `gh repo view` and `gh workflow run` go through GraphQL or gh porcelain,
+  // which cloud agent sessions refuse, so the default branch and the dispatch use `gh api`.
+  const defaultBranch = process.env.GITHUB_DEFAULT_BRANCH || run(["api", `repos/${options.repo}`]).default_branch || "main";
+  const workflowArgs = ["api", `repos/${options.repo}/actions/workflows/${metadataWorkflow}/dispatches`, "--method", "POST",
+    "-f", `ref=${defaultBranch}`, "-f", `inputs[issue_number]=${issue.number}`, "-F", "return_run_details=true"];
+  if (options.parentIssue) workflowArgs.push("-f", `inputs[parent_issue]=${options.parentIssue}`);
+  if (options.blockedBy.length) workflowArgs.push("-f", `inputs[blocked_by]=${options.blockedBy.join(",")}`);
+  if (options.blocking.length) workflowArgs.push("-f", `inputs[blocking]=${options.blocking.join(",")}`);
+  // The dispatch answers with the run's details (html_url) or, without them, no content at all;
+  // read it as text so an empty answer isn't a JSON error.
   const workflowOutput = run(workflowArgs, { json: false });
-  const workflowRunURL = typeof workflowOutput === "string" ? workflowOutput.match(/https:\/\/\S+/)?.[0] : undefined;
+  const workflowRunURL = typeof workflowOutput === "string" ? workflowOutput.match(/https:\/\/github\.com\/[^\s"]+\/actions\/runs\/\d+/)?.[0] : undefined;
   return { issueNumber: issue.number, issueURL: issue.html_url, workflow: metadataWorkflow, ...(workflowRunURL && { workflowRunURL }) };
 }
 if (process.argv[1]?.endsWith("create-github-story.mjs")) {
