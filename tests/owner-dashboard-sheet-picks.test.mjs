@@ -164,3 +164,21 @@ test('#522 one refused configuration Sheet read is one refused row and one chain
   const page = chainBreaks(snapshot, NOW, google.githubRepos, projectSections(google)).filter((row) => /Sheet/.test(row.what));
   assert.deepEqual(page.map((row) => [row.what, row.id]), [['Configuration Sheet (Booking, Notebooks)', 'refused-Configuration Sheet (Booking, Notebooks)']]);
 });
+
+test('#522 only the Sheet lists merge: other sources with the same error keep their rows, and refused and failed lists stay apart', () => {
+  const snapshot = snap({ renewals: { present: true, rows: [] }, booking: { present: true, pages: [] }, notebooks: { present: true, notebooks: [] }, mail: { threads: [] }, calendar: { week: [] }, drive: { files: [] } });
+  for (const name of ['renewals', 'calendar', 'drive']) snapshot.sections[name].error = 'Google API returned HTTP 500';
+  snapshot.sections.booking.error = 'Google Sheets HTTP 403';
+  snapshot.sections.notebooks.error = 'Google Sheets HTTP 401';
+  const overview = chainBreaks(snapshot, NOW);
+  const whats = overview.map((row) => row.what);
+  assert.ok(whats.includes('Google Calendar') && whats.includes('Drive files'), 'non-Sheet sources keep their own rows');
+  assert.ok(whats.includes('Sheet renewals list'), 'a failed list is not merged into refused ones');
+  assert.deepEqual(whats.filter((what) => /^Configuration Sheet/.test(what)), ['Configuration Sheet (Booking, Notebooks)'], 'refused lists with one fix merge');
+  assert.equal(new Set(overview.map((row) => row.id)).size, overview.length, 'ids stay unique');
+  // The Google Workspace page merges refused lists the same way as the overview, by their fix.
+  const google = PROJECT_DASHBOARDS.find((project) => project.googleWorkspace);
+  const page = chainBreaks(snapshot, NOW, google.githubRepos, projectSections(google)).map((row) => row.what);
+  assert.deepEqual(page.filter((what) => /Sheet/.test(what)), ['Configuration Sheet (Booking, Notebooks)']);
+  assert.ok(page.includes('Google Calendar') && page.includes('Drive files'));
+});

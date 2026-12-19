@@ -223,7 +223,7 @@ export function chainBreaks(snapshot: DashboardSnapshot | null, now: Date, repos
   const failed = (names: readonly SectionName[]) => mergeSheetLists(names.flatMap((name) => {
     const part = section(snapshot, name);
     return snapshot.sections[name] && part.error && !notSetUp(part) ? [{ name, error: part.error, fix: isAccessError(part.error) ? accessFix(name) : null }] : [];
-  }), (row) => `${row.fix ? "refused" : "failed"}|${row.error}`);
+  }), (row) => (row.fix ? `refused|${row.fix.fix}` : `failed|${row.error}`)); // Refused rows merge by their fix, as Limits and access does.
   const sourceBreak = (row: { name: SectionName; error: string; lists: string[] }): ChainBreak => {
     const label = row.lists.length > 1 ? `Configuration Sheet lists (${row.lists.join(", ")})` : SOURCE_NAMES[row.name] ?? row.name;
     return { id: `source-${row.name}`, what: label, why: `${friendlyError(row.error, label)} The last good data stays on screen, marked stale.`, who: { tone: "agent", text: "opens a fix story from this error" }, tone: "warn", url: null };
