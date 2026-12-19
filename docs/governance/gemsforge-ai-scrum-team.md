@@ -52,6 +52,11 @@ NUMBER`, then verify the issue's milestone, labels, assignees, relationships,
 and Project membership. The Scrum Master owns story points, priority,
 iteration, and status.
 
+The script calls only GitHub's REST API (`gh api`), so it also runs in cloud
+agent sessions, which refuse GraphQL and `gh` porcelain commands (#526). It
+prints the new issue's number and URL and, when GitHub returns it, the URL of
+the metadata workflow run it started.
+
 Story titles use `type(scope): short imperative description`. The script reads
 the allowed types and scopes from `scripts/commit-policy.json` (currently
 scopes `ci`, `deps`, and `build`) and rejects anything else, so the numbered
