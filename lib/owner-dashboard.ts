@@ -718,3 +718,9 @@ export function shortAnswer(items: TodayItem[]): string {
   const parts = [broken ? `${broken} ${broken === 1 ? "thing is" : "things are"} broken` : "", waiting ? `${waiting} ${waiting === 1 ? "thing needs" : "things need"} your step` : ""].filter(Boolean);
   return `${parts.join(" and ")}. They're listed first, most urgent at the top.`;
 }
+
+/**
+ * Whether a dashboard section's body shows (#502): always on wider screens; on phones only once opened, so the
+ * page opens with every heading and its one-line summary and the owner unfolds what she needs.
+ */
+export const sectionShown = (phone: boolean, open: boolean): boolean => !phone || open;
