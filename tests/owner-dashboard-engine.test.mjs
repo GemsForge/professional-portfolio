@@ -54,8 +54,12 @@ test('#508 the Rules used line is parsed into its fields only', () => {
   assert.deepEqual(parseRulesLine('**Rules used:** `block 0.22.0 · role none · skills none · agent Codex`'), { block: 'v0.22.0', role: 'none', skills: [], agent: 'Codex' });
   assert.equal(parseRulesLine('Closes #4\nNo rules line here.'), null);
   assert.equal(parseRulesLine(null), null);
-  const odd = parseRulesLine('Rules used: block latest · role <script> · skills $(rm), ok-skill · agent ' + 'x'.repeat(80));
-  assert.deepEqual(odd, { block: null, role: null, skills: ['ok-skill'], agent: null }, 'anything that does not look like a field is dropped');
+  const odd = parseRulesLine('Rules used: block latest · role <script> · skills $(rm), ok-skill · agent Codex');
+  assert.deepEqual(odd, { block: null, role: null, skills: ['ok-skill'], agent: 'Codex' }, 'anything that does not look like a field is dropped');
+  // Review findings (QA on #512): prose, an unfilled template and a line with no block or agent are not lines.
+  assert.equal(parseRulesLine('Summary\n\nRules used line is missing from this PR.'), null, 'prose without the colon');
+  assert.equal(parseRulesLine('- Rules used: block <version> · role <builder|reviewer|none> · skills <names|none> · agent <tool>'), null, 'the unfilled template');
+  assert.equal(parseRulesLine('Rules used: skills a · agent ' + 'x'.repeat(80)), null, 'no field that identifies the run');
 });
 
 test('#508 rules proof counts the line, tallies skills and versions, and never keeps a body', async () => {
@@ -89,7 +93,7 @@ test('#508 shared skills are the folders under platform skills on staging', asyn
 
 test('#508 components built come from contracts on each branch and the newest publish tag', async () => {
   const { calls, fetcher } = recorder((url) => {
-    if (url.includes('/tags')) return Response.json([{ name: '@gemsforge/ui@0.9.2' }, { name: '@gemsforge/ui-tamagui@3.0.0' }, { name: '@gemsforge/ui@0.10.0' }, { name: 'v9.9.9' }]);
+    if (url.includes('/tags')) return Response.json([{ name: '@gemsforge/ui@0.11.0-beta.1' }, { name: '@gemsforge/ui@0.9.2' }, { name: '@gemsforge/ui-tamagui@3.0.0' }, { name: '@gemsforge/ui@0.10.0' }, { name: 'v9.9.9' }]);
     return Response.json([{ type: 'file', name: 'Button.contract.json' }, { type: 'file', name: 'index.ts' }, ...(url.endsWith('ref=staging') ? [{ type: 'file', name: 'Meter.contract.json' }] : [])]);
   });
   const budget = new Budget();

@@ -1062,7 +1062,7 @@ export function OwnerDashboard() {
   const skills = readSharedSkills(snapshot);
   const openedNote = opened.count === null ? (notSetUp(opened.part) ? "Opened: not read yet" : "Opened: unavailable")
     // A partial count reads as a floor ("at least"), and names its gap apart from the merges' "not counted" (#508).
-    : `${opened.unread.length ? "at least " : ""}${opened.count} opened since ${dateText(opened.since)}${opened.unread.length ? ` (${opened.unread.length} ${opened.unread.length === 1 ? "repo" : "repos"} unread)` : ""}${opened.part.error ? ", last good count" : ""}`;
+    : `${opened.unread.length ? "at least " : ""}${opened.count} opened since ${dateText(opened.since)}${opened.unread.length ? ` (${opened.unread.length} ${opened.unread.length === 1 ? "repo" : "repos"} unread)` : ""}${opened.part.error && !opened.unread.length ? ", last good count" : ""}`;
 
   // The Overview's extra tiles (#470): Gmail, Apps Script, secrets, skills, agents, PRs and releases.
   const tiles: ExtraTile[] = [

@@ -83,7 +83,8 @@ export interface RulesLine { block: string | null; role: string | null; skills: 
  */
 export function parseRulesLine(body: unknown): RulesLine | null {
   if (typeof body !== "string") return null;
-  const match = /^[ \t>*_-]*(?:\*\*)?Rules used:?(?:\*\*)?:?[ \t]*(.*)$/im.exec(body);
+  // The colon is required, so prose such as "Rules used line is missing" is not a line (#508 QA).
+  const match = /^[ \t>*_-]*(?:\*\*)?Rules used(?:\*\*)?:(?:\*\*)?[ \t]*(.*)$/im.exec(body);
   if (!match) return null;
   const parts = match[1].replace(/[`*]/g, "").split(/\s+·\s+|\s+\|\s+/).map((part) => part.trim());
   const value = (key: string) => parts.find((part) => part.toLowerCase().startsWith(`${key} `))?.slice(key.length + 1).trim() ?? null;
@@ -91,12 +92,14 @@ export function parseRulesLine(body: unknown): RulesLine | null {
   const role = value("role");
   const agent = value("agent");
   const skills = (value("skills") ?? "").split(",").map((name) => name.trim()).filter((name) => /^[a-z0-9][\w:.-]{0,59}$/i.test(name) && name.toLowerCase() !== "none");
-  return {
+  const line = {
     block: block && /^v?\d+\.\d+(?:\.\d+)?$/.test(block) ? (block.startsWith("v") ? block : `v${block}`) : null,
     role: role && /^[a-z][\w -]{0,29}$/i.test(role) ? role.toLowerCase() : null,
     skills: [...new Set(skills)],
     agent: agent && /^[\w .()-]{1,40}$/.test(agent) ? agent : null,
   };
+  // An unfilled template ("block <version> · agent <tool>") parses to nothing: not a line.
+  return line.block || line.agent ? line : null;
 }
 
 /** Proof the rules are used: merged story PRs scanned for their Rules used line. */
@@ -187,7 +190,7 @@ export interface UiComponentsValue {
   sourceUrl: string;
 }
 
-const semver = (value: string) => value.split(/[.-]/).slice(0, 3).map((part) => Number.parseInt(part, 10) || 0);
+const semver = (value: string) => value.split(".").slice(0, 3).map((part) => Number.parseInt(part, 10) || 0);
 const newer = (a: string, b: string) => { const [x, y] = [semver(a), semver(b)]; for (let i = 0; i < 3; i += 1) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
 
 /**
@@ -208,7 +211,8 @@ export async function loadUiComponents(fetcher: Fetcher, budget: Budget, env: So
   for (const tag of tags as { name?: unknown }[]) {
     if (typeof tag.name !== "string" || !tag.name.startsWith(tagPrefix)) continue;
     const candidate = tag.name.slice(tagPrefix.length);
-    if (/^\d+\.\d+\.\d+/.test(candidate) && (!version || newer(candidate, version))) version = candidate;
+    // Releases only: a prerelease (1.0.0-beta.1) would tie with its release and could win (#508 QA).
+    if (/^\d+\.\d+\.\d+$/.test(candidate) && (!version || newer(candidate, version))) version = candidate;
   }
   return { released, stagingOnly: built.filter((name) => !released.includes(name)), version, sourceUrl: `https://github.com/${repo}/tree/${staging}/${path}` };
 }

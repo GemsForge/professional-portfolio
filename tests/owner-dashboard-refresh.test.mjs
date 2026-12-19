@@ -1258,7 +1258,28 @@ test('#508 the GitHub picks only spend what the Notion reads leave, and stop cle
     const result = await run('notion', env, upstream().fetcher);
     assert.equal(result.requests, 7);
     assert.equal(result.errors.projects, undefined, 'the Notion reads ran first');
-    assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.prsOpened.value.unread, ['GemsForge-LLC/tax-client-platform'], 'the search the budget skipped is named, not counted as 0');
+    const opened = env.BUCKET.json(SNAPSHOT_KEY).sections.prsOpened;
+    assert.deepEqual(opened.value.unread, ['GemsForge-LLC/tax-client-platform'], 'the search the budget skipped is named, not counted as 0');
+    // With no last full value, the partial count is kept but marked stale with what it missed (QA on #512).
+    assert.equal(opened.error, 'Refresh stopped at the Workers subrequest limit. Not read: GemsForge-LLC/tax-client-platform.');
+    assert.equal(result.errors.prsOpened, opened.error, 'the partial read is reported, so it reaches the chain breaks');
     for (const name of ['rulesProof', 'sharedSkills', 'uiComponents']) assert.equal(result.errors[name], 'Refresh stopped at the Workers subrequest limit.', name);
   } finally { sources.Budget.prototype.take = take; }
+});
+
+test('#508 a partial read keeps the last full value, marked stale with the owners it missed', async () => {
+  const env = envWith();
+  await run('notion', env, upstream().fetcher);
+  const full = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  assert.equal(full.prsOpened.value.count, 15);
+  assert.equal(full.rulesProof.error, null);
+  // The second owner's searches are refused: GemsForge-LLC is not read.
+  // Only the #508 searches name GemsForge-LLC on the Notion tick.
+  const result = await refreshGroup('notion', env, { fetcher: upstream({ 'GemsForge-LLC': 403 }).fetcher, now: new Date(NOW.getTime() + 300_000) });
+  const after = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  assert.deepEqual(after.prsOpened.value, full.prsOpened.value, 'the last full count stays, not a smaller one');
+  assert.equal(after.prsOpened.updatedAt, full.prsOpened.updatedAt, 'and keeps its date, so it reads as stale');
+  assert.match(after.prsOpened.error, /HTTP 403.*Not read: GemsForge-LLC\/tax-client-platform\./);
+  assert.deepEqual(after.rulesProof.value, full.rulesProof.value);
+  assert.match(result.errors.rulesProof, /Not read: GemsForge-LLC\.$/);
 });

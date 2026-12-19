@@ -391,8 +391,10 @@ Four picks that #470 shipped as "Not connected" now read GitHub with the dashboa
 | `sharedSkills` | Shared skills in platform tile | Folders under `skills/` in GemsForge/platform on `staging` | 1 |
 | `uiComponents` | UI library and components | Component contracts in GemsForge/ui (`packages/ui/contracts`) on `master` and `staging`, and the newest `@gemsforge/ui@` tag | 3 |
 
-- **Budget:** at most 8 more requests on the Notion tick (6 to 14 in the golden record; about 10 to 15 rising to about 23 in production).
-- **Never 0 for unknown:** a repository or owner that could not be read is named ("1 repo not counted", "Not scanned: …"); a pick never read shows "—" and "Not read yet".
+- **Budget:** 8 more requests on the Notion tick (6 to 14 in the golden record; about 10 to 15 rising to about 23 in production), one more for each rate-limit retry. The 45-request cap holds either way: the budget stops the read first.
+- **Partial reads:** when PRs opened or rules proof can't read one owner (refused token, budget stop), the read counts as failed: the last full value stays, marked stale, with an error that names what was missed ("… Not read: GemsForge-LLC."), so it shows on "Where the chain breaks". With no last value, the partial one is kept with the same error and reads "at least N opened … (1 repo unread)".
+- **Never 0 for unknown:** a repository or owner that could not be read is named ("1 repo unread", "Not scanned: …"); a pick never read shows "—" and "Not read yet".
+- **What counts as a line:** `Rules used:` with its colon and at least a block version or an agent; prose that mentions the line and the unfilled template don't count. The tag is the newest release tag; prerelease tags (`-beta.1`) are skipped.
 - **No bodies saved:** rules proof keeps only the parsed fields (rules version, role, skills, agent), counts and the links of the newest PRs without the line.
 - **Components built:** a contract counts as built because GemsForge/ui's accessibility test makes every contract appear in a catalog story; closed stories are not counted. "Released" is the contract on `master`; the tag stands in for the package registry, whose read would need `read:packages`.
 - **Still not connected:** the other 15 picks; #509 (Gmail and Drive), #510 (configuration Sheet) and #511 (picks that need an owner decision) plan them, with a per-source table on #508.
