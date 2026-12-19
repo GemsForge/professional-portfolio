@@ -712,6 +712,11 @@ function UiComponentsLine({ snapshot }: { snapshot: DashboardSnapshot | null }) 
 }
 
 /** The friendly stale note for a #509 Google pick, with its last count's date when there is one. */
+/** A count as the cards show it (#522): "1,234", or "1,234+" when the read stopped early, so the count is a floor. */
+const countFloor = (count: number, complete: boolean) => `${count.toLocaleString("en-US")}${complete ? "" : "+"}`;
+/** A count from a sample (#522): "3 of 50", or "3 of 50 sampled" when the sample isn't the whole set. */
+const sampledOf = (count: number, sampled: number, whole: boolean) => `${count} of ${sampled}${whole ? "" : " sampled"}`;
+
 const pickNote = (part: Section, name: string, known: boolean) =>
   `${friendlyError(part.error ?? "", name)}${known && part.updatedAt ? ` Last count ${dateText(part.updatedAt)}.` : ""}`;
 
@@ -724,7 +729,7 @@ function googlePickTile({ id, label, part, count, complete, name, note, hint, hr
 }): ExtraTile {
   const failed = Boolean(part.error) && !notSetUp(part);
   return {
-    id, label, value: count === null ? null : <Hint text={hint}>{`${count}${complete ? "" : "+"}`}</Hint>, tone: failed || watch ? "watch" : "neutral",
+    id, label, value: count === null ? null : <Hint text={hint}>{countFloor(count, complete)}</Hint>, tone: failed || watch ? "watch" : "neutral",
     note: notSetUp(part) ? "Not read yet" : part.error ? pickNote(part, name, count !== null) : note,
     chip: failed ? { text: count === null ? "Unavailable" : "Stale", tone: "warn" } : watch ? { text: "Needs you", tone: "warn" } : undefined, href,
   };
@@ -759,7 +764,7 @@ function MailLabelsPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
   const known = mail.inUse !== null && mail.total !== null;
   const failed = Boolean(part.error) && !notSetUp(part);
   return (
-    <Panel id="dash-mail-labels" title="Labels in use" summary={panelSummary(part, known ? `${mail.inUse}${mail.counted !== null && mail.counted < mail.total! ? "+" : ""} in use` : "Not read yet")} summaryTone={failed ? "warn" : undefined}
+    <Panel id="dash-mail-labels" title="Labels in use" summary={panelSummary(part, known ? `${countFloor(mail.inUse!, mail.counted === null || mail.counted >= mail.total!)} in use` : "Not read yet")} summaryTone={failed ? "warn" : undefined}
       summaryHint="Your Gmail labels that hold at least one thread, with their thread counts. Label names and counts only, never messages."
       part={part} name="Gmail labels" source={{ href: safeUrl(mail.sourceUrl), label: "Open Gmail labels" }}>
       {known ? <>
@@ -782,7 +787,7 @@ function UnansweredPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
   const known = inbox.sampled !== null && inbox.unanswered !== null;
   const failed = Boolean(part.error) && !notSetUp(part);
   return (
-    <Panel id="dash-unanswered" title="Threads that look unanswered" summary={panelSummary(part, known ? `${inbox.unanswered} of ${inbox.sampled}${inbox.exact ? "" : " sampled"}` : "Not read yet")}
+    <Panel id="dash-unanswered" title="Threads that look unanswered" summary={panelSummary(part, known ? sampledOf(inbox.unanswered!, inbox.sampled!, inbox.exact) : "Not read yet")}
       summaryTone={failed ? "warn" : undefined} part={part} name="Gmail inbox sample" source={{ href: safeUrl(inbox.sourceUrl), label: "Open the inbox" }}
       summaryHint="A thread looks unanswered when its last message is in your inbox and isn’t one you sent. Counted from the newest 50 inbox threads.">
       {known ? <>
@@ -798,7 +803,7 @@ function DriveCleanupPanel({ snapshot }: { snapshot: DashboardSnapshot | null })
   const root = readDriveCleanup(snapshot);
   const { part, count, target } = root;
   const failed = Boolean(part.error) && !notSetUp(part);
-  const shown = count === null ? "" : `${count.toLocaleString("en-US")}${root.complete ? "" : "+"}`;
+  const shown = count === null ? "" : countFloor(count, root.complete);
   const over = count !== null && target !== null && count > target;
   return (
     <Panel id="dash-drive-cleanup" title="Drive cleanup status" summary={panelSummary(part, count === null ? "Not read yet" : target === null ? `${shown} in root` : `${shown} of ${target}`)}
@@ -819,12 +824,12 @@ function AppsScriptPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
   const { part } = scripts;
   const failed = Boolean(part.error) && !notSetUp(part);
   return (
-    <Panel id="project-apps-script" title="Apps Script projects" summary={panelSummary(part, scripts.count === null ? "Not read yet" : `${scripts.count}${scripts.complete ? "" : "+"} projects`)}
+    <Panel id="project-apps-script" title="Apps Script projects" summary={panelSummary(part, scripts.count === null ? "Not read yet" : `${countFloor(scripts.count, scripts.complete)} projects`)}
       summaryTone={failed ? "warn" : undefined} part={part} name="Drive Apps Script projects" source={{ href: safeUrl(scripts.sourceUrl), label: "Open Apps Script" }}
       summaryHint="Standalone Apps Script files you can see in Drive, newest first. Scripts bound to a Sheet or Doc aren’t Drive files, so they aren’t counted. Names and links only.">
       {scripts.count !== null ? <>
         <LinkList rows={driveRows(scripts.projects)} empty="No Apps Script project in Drive." />
-        {scripts.count > scripts.projects.length ? <p className="dash-muted">Showing the newest {scripts.projects.length} of {scripts.count}{scripts.complete ? "" : "+"}.</p> : null}
+        {scripts.count > scripts.projects.length ? <p className="dash-muted">Showing the newest {scripts.projects.length} of {countFloor(scripts.count, scripts.complete)}.</p> : null}
       </> : <p className="dash-empty">{failed ? "No list saved yet." : "Appears after the next Notion refresh, which reads Drive."}</p>}
     </Panel>
   );
@@ -936,7 +941,7 @@ function RawSecretsPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
   const { part } = secrets;
   const failed = Boolean(part.error) && !notSetUp(part);
   return (
-    <Panel id="project-raw-secrets" title="Raw secret files in Drive" summary={panelSummary(part, secrets.count === null ? "Not read yet" : secrets.count ? `${secrets.count}${secrets.complete ? "" : "+"} found` : "None found")}
+    <Panel id="project-raw-secrets" title="Raw secret files in Drive" summary={panelSummary(part, secrets.count === null ? "Not read yet" : secrets.count ? `${countFloor(secrets.count, secrets.complete)} found` : "None found")}
       summaryTone={failed || secrets.count ? "warn" : undefined} part={part} name="Drive secrets scan" source={{ href: safeUrl(secrets.sourceUrl), label: "Open My Drive" }}
       summaryHint="Files you own whose names look like secrets. Names and links only: the dashboard never opens or saves a file's contents.">
       {secrets.count !== null ? <>
@@ -1419,7 +1424,7 @@ export function OwnerDashboard() {
                     <li key={row.repo}>
                       <span className="dash-meta">
                         <span className="dash-item-title"><a href={row.compareUrl} target="_blank" rel="noopener noreferrer">{row.repo.split("/")[1]}<span className="visually-hidden">: compare staging with {row.production} on GitHub (opens in a new tab)</span></a></span>
-                        <span className={row.ahead ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-ok"}>{row.ahead ? `${row.ahead} commit${row.ahead === 1 ? "" : "s"} · ${row.stories.length}${row.stories.length >= 10 ? "+" : ""} stor${row.stories.length === 1 ? "y" : "ies"} waiting` : "Nothing waiting"}</span>
+                        <span className={row.ahead ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-ok"}>{row.ahead ? `${row.ahead} commit${row.ahead === 1 ? "" : "s"} · ${countFloor(row.stories.length, row.stories.length < 10)} stor${row.stories.length === 1 ? "y" : "ies"} waiting` : "Nothing waiting"}</span>
                         {release ? <a className="dash-tag" href={release.url} target="_blank" rel="noopener noreferrer">Release PR #{release.number}<span className="visually-hidden"> (opens in a new tab)</span></a> : null}
                       </span>
                       {row.stories.length ? (
