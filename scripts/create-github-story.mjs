@@ -117,6 +117,16 @@ export function createStory(options, run = runGh) {
   for (const assignee of options.assignees) issueArgs.push("-f", `assignees[]=${assignee}`);
   if (options.milestone) issueArgs.push("-f", `milestone=${options.milestone}`);
   const issue = run(issueArgs);
+  try {
+    return finishStory(options, issue, run);
+  } catch (error) {
+    // The issue exists now: say so, so a rerun doesn't create a duplicate story (#526).
+    throw new Error(`Created #${issue.number} (${issue.html_url}), but a later step failed: ${error.message} Don't run the script again; finish that step by hand.`);
+  }
+}
+
+/** Numbers the new story's title and dispatches the metadata workflow; returns the script's result. */
+function finishStory(options, issue, run) {
   const numberedTitle = options.title.replace(/^([^:]+):\s+/, `$1: #${issue.number} `);
   run(["api", `repos/${options.repo}/issues/${issue.number}`, "--method", "PATCH", "-f", `title=${numberedTitle}`]);
   const metadataWorkflow = options.metadataWorkflow || process.env.GITHUB_METADATA_WORKFLOW || "sync-issue-metadata.yml";

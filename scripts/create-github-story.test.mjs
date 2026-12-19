@@ -86,3 +86,12 @@ test("every inferred label exists in the repository label catalog", () => {
   const catalog = new Set(["build", "chore", "ci", "deps", "documentation", "feature", "fix", "refactor", "testing"]);
   for (const label of [...typeLabels.values(), ...policy.scopes]) assert.ok(catalog.has(label), `label '${label}' is not in the catalog`);
 });
+
+test("a failure after the issue exists names it, so a rerun doesn't create a duplicate (#526)", () => {
+  const failing = (args, options) => {
+    if (args[1]?.endsWith("/dispatches")) throw new Error("HTTP 403");
+    return fakeGh([])(args, options);
+  };
+  assert.throws(() => createStory({ title: "docs(ci): fix story script", milestone: "1", repo: "o/r", labels: [], assignees: [], blockedBy: [], blocking: [] }, failing),
+    /^Error: Created #7 \(https:\/\/github\.com\/o\/r\/issues\/7\), but a later step failed: HTTP 403 Don't run the script again/);
+});
