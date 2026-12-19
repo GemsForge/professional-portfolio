@@ -126,6 +126,10 @@ const ACCESS_FIX: Partial<Record<SectionName, { source: string; fix: string }>> 
   docHealth: { source: "Doc Catalog", fix: "NOTION_TOKEN: share the Doc Catalog with the dashboard’s Notion integration." },
   releaseGap: { source: "GitHub (release gap)", fix: "GITHUB_TOKEN (or GITHUB_TOKEN_<OWNER>): needs read access to each mapped repository." },
   projectDelivery: { source: "GitHub project details", fix: "GITHUB_TOKEN (or GITHUB_TOKEN_<OWNER>): needs read access to each mapped repository." },
+  prsOpened: { source: "GitHub (PRs opened)", fix: "GITHUB_TOKEN (or GITHUB_TOKEN_<OWNER>): needs read access to pull requests in each mapped repository." },
+  rulesProof: { source: "GitHub (rules proof)", fix: "GITHUB_TOKEN (or GITHUB_TOKEN_<OWNER>): needs read access to pull requests in each owner's repositories." },
+  sharedSkills: { source: "GitHub (platform skills)", fix: "GITHUB_TOKEN (or GITHUB_TOKEN_GEMSFORGE): needs read access to GemsForge/platform." },
+  uiComponents: { source: "GitHub (UI components)", fix: "GITHUB_TOKEN (or GITHUB_TOKEN_GEMSFORGE): needs read access to GemsForge/ui." },
 };
 
 /** An error that means access was refused or a credential is missing, not a passing outage. */

@@ -80,7 +80,7 @@ How it runs (`lib/owner-dashboard-refresh.ts`):
 
 - One cron, `*/5 * * * *`, on production only (`cronsFor` in
   `scripts/deploy-target.mjs`). Each tick runs one group: Notion (projects and
-  My Tasks), then GitHub (Project stage counts and merged PRs), then Cloudflare
+  My Tasks, then the #508 Dev engine picks), then GitHub (Project stage counts and merged PRs), then Cloudflare
   (deployments, 24-hour Worker errors and an uptime check), then progress
   (goal milestones and, without a Time Log, hours estimated from commits). Each
   group refreshes every 20 minutes. The progress group (#343) used to ride on
@@ -379,6 +379,25 @@ Setup (owner, one time):
 **Time Log behind (#300).** The same panel shows whether the business log, the "GemsForge Time Log" Sheet (the Settings tab's Time Log Sheet ID), is behind. The Worker checks it from the cloud, so it shows without the Mac reporter. On each Cloudflare tick it reads the Blocks, Manual log and Weekly tabs in one Sheets request. It takes the newest Date in Blocks and in Manual log, and the "Updated …" note on Weekly. On each GitHub tick it reads the newest commit of each mapped repository (one request each). The row is amber when the newest logged day is older than the newest commit day or more than 2 days old, and red after 7 days. It shows the last logged date, the last commit day and the Weekly note, and links the Sheet. This replaced the Excel workbook check.
 
 **Value tooltips (#300).** Each KPI value, each panel's count chip and each status tag (calendar kind and status, Time Log, repository and sync-client tags) explains how it is worked out on hover, with a help cursor. The same text follows the value as visually hidden text, so screen readers read it too. A value that isn't there ("—", "Not set up", "Unavailable") has no tooltip.
+
+## Dev engine picks (#508)
+
+Four picks that #470 shipped as "Not connected" now read GitHub with the dashboard's existing token (`GITHUB_TOKEN`, or `GITHUB_TOKEN_<OWNER>`). No new scope or secret. They run **last on the Notion tick**, the tick with the most room, so a run that reaches the 45-request limit stops only these sections; each keeps its last value with "Refresh stopped at the Workers subrequest limit."
+
+| Section | Card or tile | Read | Requests |
+| --- | --- | --- | --- |
+| `prsOpened` | PRs tile ("N opened since …") | GitHub search `is:pr created:>=<merge-list start>` with `repo:` qualifiers for the dashboard repositories, one search per owner, split under GitHub's 256-character limit; `total_count` only | 2 today |
+| `rulesProof` | Proof the rules are used | GitHub search for PRs merged into `staging` in the last 7 days, newest 100 per owner (GemsForge, GemsForge-LLC); each body is scanned for its `Rules used:` line | 2 |
+| `sharedSkills` | Shared skills in platform tile | Folders under `skills/` in GemsForge/platform on `staging` | 1 |
+| `uiComponents` | UI library and components | Component contracts in GemsForge/ui (`packages/ui/contracts`) on `master` and `staging`, and the newest `@gemsforge/ui@` tag | 3 |
+
+- **Budget:** at most 8 more requests on the Notion tick (6 to 14 in the golden record; about 10 to 15 rising to about 23 in production).
+- **Never 0 for unknown:** a repository or owner that could not be read is named ("1 repo not counted", "Not scanned: …"); a pick never read shows "—" and "Not read yet".
+- **No bodies saved:** rules proof keeps only the parsed fields (rules version, role, skills, agent), counts and the links of the newest PRs without the line.
+- **Components built:** a contract counts as built because GemsForge/ui's accessibility test makes every contract appear in a catalog story; closed stories are not counted. "Released" is the contract on `master`; the tag stands in for the package registry, whose read would need `read:packages`.
+- **Still not connected:** the other 15 picks; #509 (Gmail and Drive), #510 (configuration Sheet) and #511 (picks that need an owner decision) plan them, with a per-source table on #508.
+
+**Example:** the tile reads "PRs merged since Sep 14 · 42 opened since Sep 13", and the card reads "38 of 40 pull requests merged into staging since Dec 11 have a Rules used line", with refine-story and verify-ui as the skills named most.
 
 ## AI footers tile (PORT-312)
 

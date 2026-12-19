@@ -126,6 +126,18 @@ function upstream(overrides = {}) {
     if (url.startsWith('https://www.googleapis.com/drive/v3/files') && url.includes('modifiedByMeTime')) return Response.json({ files: [{ name: 'Proposal draft', webViewLink: 'https://docs.google.com/document/d/x', modifiedByMeTime: '2026-12-06T12:00:00Z' }, { name: 'Shared to me', webViewLink: 'https://docs.google.com/document/d/y' }] });
     if (url.includes('/messages?labelIds=SENT')) return Response.json({ messages: [{ id: 'm1' }, { id: 'm2' }] });
     if (url === 'https://www.googleapis.com/batch/gmail/v1') return new Response(gmailBatch, { status: 200 });
+    // Dev engine picks (#508): fictional search counts, PR bodies, skill folders, contracts and tags.
+    if (url.startsWith('https://api.github.com/search/issues?q=is%3Apr%20created')) return Response.json({ total_count: url.includes('GemsForge-LLC') ? 3 : 12, items: [] });
+    if (url.startsWith('https://api.github.com/search/issues?q=is%3Apr%20is%3Amerged')) return Response.json(url.includes('GemsForge-LLC') ? { total_count: 0, items: [] } : { total_count: 2, items: [
+      { title: 'feat(build): add a sample card', html_url: 'https://github.com/GemsForge/sample-repo/pull/12', body: 'Closes #11\n\nRules used: block v0.23.0 · role builder · skills refine-story, verify-ui · agent Example Agent' },
+      { title: 'fix(build): tidy a sample label', html_url: 'https://github.com/GemsForge/sample-repo/pull/13', body: 'Closes #10' },
+    ] });
+    if (url === 'https://api.github.com/repos/GemsForge/platform/contents/skills?ref=staging') return Response.json([{ type: 'dir', name: 'refine-story' }, { type: 'dir', name: 'verify-ui' }, { type: 'file', name: 'README.md' }]);
+    if (url.startsWith('https://api.github.com/repos/GemsForge/ui/contents/packages/ui/contracts')) return Response.json([
+      { type: 'file', name: 'Button.contract.json' }, { type: 'file', name: 'Card.contract.json' }, { type: 'file', name: 'README.md' },
+      ...(url.endsWith('ref=staging') ? [{ type: 'file', name: 'Meter.contract.json' }] : []),
+    ]);
+    if (url === 'https://api.github.com/repos/GemsForge/ui/tags?per_page=100') return Response.json([{ name: '@gemsforge/ui-extra@2.0.0' }, { name: '@gemsforge/ui@0.3.1' }, { name: '@gemsforge/ui@0.10.0' }]);
     throw new Error(`unexpected request ${url}`);
   };
   return { fetcher, calls };
@@ -192,8 +204,8 @@ test('Notion: projects and My Tasks match the Apps Script rules, and activity is
   const { fetcher } = upstream();
   const result = await run('notion', env, fetcher);
   assert.deepEqual(result.errors, {});
-  // Projects and tasks (2), then #300: goals query, one checklist page, one write-back, recent pages search.
-  assert.equal(result.requests, 6);
+  // Projects and tasks (2), then #300: goals query, one checklist page, one write-back, recent pages search; then #508's eight GitHub picks.
+  assert.equal(result.requests, 14, 'six Notion reads, then the eight #508 GitHub picks');
   const { sections, refreshedAt } = env.BUCKET.json(SNAPSHOT_KEY);
   assert.equal(refreshedAt, NOW.toISOString());
   assert.equal(sections.projects.value.activeCount, 2);
@@ -1214,6 +1226,39 @@ test('#468 every refresh group writes the same snapshot, state and requests as b
   const golden = new URL('./fixtures/dashboard-sources-golden.json', import.meta.url);
   // The fixture was written by this test on staging before #468 (WRITE_GOLDEN=1); it must never be regenerated to make a refactor pass.
   // #470 regenerated it once, on purpose: five project pages add five repositories, and the diff holds only their reads and records.
+  // #508 regenerated it once, on purpose: the Notion tick adds the eight Dev engine reads (PRs opened, rules proof, skills, components) and their four sections.
   if (process.env.WRITE_GOLDEN) { const { writeFile, mkdir } = await import('node:fs/promises'); await mkdir(new URL('./fixtures/', import.meta.url), { recursive: true }); await writeFile(golden, output); }
   assert.equal(output, await readFile(golden, 'utf8'));
+});
+
+/* ---------- Dev engine picks (#508) ---------- */
+
+test('#508 the Notion tick reads the four GitHub picks last, and a failed one keeps its last value, marked stale', async () => {
+  const env = envWith();
+  const first = await run('notion', env, upstream().fetcher);
+  assert.deepEqual(first.errors, {});
+  let sections = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  assert.equal(sections.prsOpened.value.count, 15);
+  assert.deepEqual(sections.sharedSkills.value.skills, ['refine-story', 'verify-ui']);
+  const later = new Date(NOW.getTime() + 1_500_000);
+  const second = await refreshGroup('notion', env, { fetcher: upstream({ '/contents/skills': 503 }).fetcher, now: later });
+  assert.deepEqual(Object.keys(second.errors), ['sharedSkills'], 'only the failed pick reports an error');
+  sections = env.BUCKET.json(SNAPSHOT_KEY).sections;
+  assert.deepEqual(sections.sharedSkills, { value: { skills: ['refine-story', 'verify-ui'], sourceUrl: 'https://github.com/GemsForge/platform/tree/staging/skills' }, updatedAt: NOW.toISOString(), error: 'Source API returned HTTP 503' });
+  assert.equal(sections.prsOpened.updatedAt, later.toISOString(), 'the other picks refreshed');
+});
+
+test('#508 the GitHub picks only spend what the Notion reads leave, and stop cleanly at the limit', async () => {
+  const sources = await import('../lib/owner-dashboard-sources.ts');
+  const take = sources.Budget.prototype.take;
+  // A run with only one request left after the Notion reads (6 in this fixture): the first opened-PR search fits.
+  sources.Budget.prototype.take = function limited() { if (this.used >= 7) throw new sources.BudgetExceeded(); this.used += 1; };
+  try {
+    const env = envWith();
+    const result = await run('notion', env, upstream().fetcher);
+    assert.equal(result.requests, 7);
+    assert.equal(result.errors.projects, undefined, 'the Notion reads ran first');
+    assert.deepEqual(env.BUCKET.json(SNAPSHOT_KEY).sections.prsOpened.value.unread, ['GemsForge-LLC/tax-client-platform'], 'the search the budget skipped is named, not counted as 0');
+    for (const name of ['rulesProof', 'sharedSkills', 'uiComponents']) assert.equal(result.errors[name], 'Refresh stopped at the Workers subrequest limit.', name);
+  } finally { sources.Budget.prototype.take = take; }
 });

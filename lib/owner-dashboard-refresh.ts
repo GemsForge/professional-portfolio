@@ -6,7 +6,7 @@
  *
  * | 5-minute slot (mod 5) | Group      | Sections it refreshes                      |
  * | --------------------- | ---------- | ------------------------------------------ |
- * | 0                     | notion     | projects, tasks                            |
+ * | 0                     | notion     | projects, tasks, then the #508 GitHub picks |
  * | 1                     | github     | projects (stages, open PRs)                |
  * | 2                     | cloudflare | cloudflare (site health)                   |
  * | 3                     | progress   | goals (milestones), devtime                |
@@ -309,6 +309,13 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     if ("value" in goals) { state.notion.goals = goals.value.rows; state.notion.goalsNote = goals.value.note; }
     updates.goals = "value" in goals ? { value: composeGoals(goals.value.rows, state.milestones ?? {}, now, config.status.goalsBoard, goals.value.note) } : goals;
     updates.notionPages = await attempt(() => notionSource.getRecentPages(ctx));
+    // Dev engine picks (#508): GitHub reads that need no new access, last so they only spend what the
+    // Notion reads left (at most 8 requests). Each fails on its own and keeps its last value.
+    const repos = [...new Set(PROJECT_DASHBOARDS.flatMap((project) => project.githubRepos))];
+    updates.prsOpened = await attempt(() => githubSource.getPrsOpened(ctx, repos, activityDates(now).dates[0]));
+    updates.rulesProof = await attempt(() => githubSource.getRulesProof(ctx, [...new Set(repos.map((repo) => repo.split("/")[0]))]));
+    updates.sharedSkills = await attempt(() => githubSource.getSharedSkills(ctx));
+    updates.uiComponents = await attempt(() => githubSource.getUiComponents(ctx));
   } else if (group === "github") {
     const prior = state.github;
     const github = await attempt(() => githubSource.getProjectBoards(ctx, config, activityDates(now).dates[0], { projectIds: prior?.projectIds, cursor: prior?.cursor }));

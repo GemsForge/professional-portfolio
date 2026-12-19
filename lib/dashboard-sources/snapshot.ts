@@ -118,6 +118,55 @@ export function readProjectDelivery<T>(snapshot: Snap) {
   return { part, value: field(part.value, "repos") && field(part.value, "errors") ? part.value as T : null };
 }
 
+/** Strings in an array field, or []. */
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
+/** `{ name, count }` rows with a finite count, or []. */
+const counts = (value: unknown) => list(value).flatMap((row) => { const count = num(row.count); return str(row.name) && count !== null ? [{ name: str(row.name), count }] : []; });
+
+/**
+ * PRs opened since `since` in the dashboard repositories (#508). `count` is null until read;
+ * `unread` names repositories left out of it, so a partial count is never shown as the whole.
+ */
+export function readPrsOpened(snapshot: Snap) {
+  const part = section(snapshot, "prsOpened");
+  return { part, count: num(field(part.value, "count")), since: str(field(part.value, "since")), unread: strings(field(part.value, "unread")) };
+}
+
+/**
+ * Proof the rules are used (#508): merged story PRs scanned for their Rules used line. Counts are
+ * null until read; `missing` lists the newest PRs without the line (title, link, repository).
+ */
+export function readRulesProof(snapshot: Snap) {
+  const part = section(snapshot, "rulesProof");
+  const value = part.value;
+  return {
+    part, since: str(field(value, "since")), total: num(field(value, "total")), scanned: num(field(value, "scanned")), withLine: num(field(value, "withLine")),
+    versions: counts(field(value, "versions")), skills: counts(field(value, "skills")),
+    missing: list(field(value, "missing")).map((row) => ({ title: str(row.title), url: str(row.url), repo: str(row.repo) })).filter((row) => row.url),
+    unread: strings(field(value, "unread")),
+  };
+}
+
+/** Shared skills in GemsForge/platform (#508); `count` is null until read, never 0 for "not read". */
+export function readSharedSkills(snapshot: Snap) {
+  const part = section(snapshot, "sharedSkills");
+  const skills = field(part.value, "skills");
+  return { part, skills: strings(skills), count: Array.isArray(skills) ? strings(skills).length : null, sourceUrl: field(part.value, "sourceUrl") };
+}
+
+/**
+ * Components built in GemsForge/ui (#508): contracts released on production and those only on
+ * staging, and the newest publish tag. `released` is null until read.
+ */
+export function readUiComponents(snapshot: Snap) {
+  const part = section(snapshot, "uiComponents");
+  const released = field(part.value, "released");
+  return {
+    part, released: Array.isArray(released) ? strings(released) : null, stagingOnly: strings(field(part.value, "stagingOnly")),
+    version: str(field(part.value, "version")) || null, sourceUrl: field(part.value, "sourceUrl"),
+  };
+}
+
 /** Any section by name, for panels that only need its status (updated, error). */
 export const readSection = (snapshot: Snap, name: Parameters<typeof section>[1]): Section => section(snapshot, name);
 
