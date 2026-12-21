@@ -1136,6 +1136,9 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-release .dash-release-confirm .dash-files li{display:list-item;padding:0;border:0}
 .dash-release-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
 .dash-release-actions .gf-btn{align-self:auto}
+/* Add a goal (PORT-337): the form inside the dashboard dialog. */
+.dash-goal-form{display:grid;gap:14px;min-width:0}
+.dash-goal-form [tabindex="-1"]:focus{outline:none}
 
 /* Project lanes list each mapped repository and keep long names within the card (#233). */
 

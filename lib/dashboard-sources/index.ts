@@ -8,6 +8,7 @@
  * | Notion     | `notion.ts`     | projects, tasks, goals, recent pages, doc health                        | `setGoalProgress` |
  * | Cloudflare | `cloudflare.ts` | sites, hosted projects, cron usage                                      | none              |
  * | Google     | `google.ts`     | token, configuration Sheet, calendar, documents, recent Drive, mail, recaps, Time Log, Apps Script, raw secrets, Drive cleanup, mail labels, inbox threads; the Sheet's renewals, booking and notebooks lists (#510) | none |
+ * | GemLife    | `gemlife.ts`    | projects, goals, services (PORT-337; replaces the Notion ones once its secrets are set) | `setGoal`         |
  * | Access     | `access.ts`     | token expiry and rate limits                                            | none              |
  * | Devices    | `devices.ts`    | device sync report                                                      | ingest route      |
  *
@@ -21,6 +22,7 @@ import type { SectionName } from "../owner-dashboard.ts";
 
 export * as github from "./github.ts";
 export * as notion from "./notion.ts";
+export * as gemlife from "./gemlife.ts";
 export * as cloudflare from "./cloudflare.ts";
 export * as google from "./google.ts";
 export * as access from "./access.ts";
@@ -30,7 +32,7 @@ export * from "./snapshot.ts";
 
 /** One outside service the dashboard reads, the snapshot sections it fills and what Studio writes back to it. */
 export interface DataSource {
-  id: "github" | "notion" | "cloudflare" | "google" | "access" | "devices";
+  id: "github" | "notion" | "gemlife" | "cloudflare" | "google" | "access" | "devices";
   label: string;
   sections: SectionName[];
   writes: string[];
@@ -40,6 +42,7 @@ export interface DataSource {
 export const DATA_SOURCES: readonly DataSource[] = [
   { id: "github", label: "GitHub", sections: ["projects", "goals", "devtime", "ownerWaits", "releaseGap", "sharedRules", "projectDelivery", "activity", "prsOpened", "rulesProof", "sharedSkills", "uiComponents"], writes: ["Start a release"] },
   { id: "notion", label: "Notion", sections: ["projects", "tasks", "goals", "notionPages", "docHealth"], writes: ["Goal progress and next step"] },
+  { id: "gemlife", label: "GemLife", sections: ["projects", "goals", "services"], writes: ["New goals"] },
   { id: "cloudflare", label: "Cloudflare", sections: ["cloudflare", "hosted"], writes: [] },
   { id: "google", label: "Google", sections: ["calendar", "documents", "drive", "mail", "recaps", "devtime", "timeLog", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads", "renewals", "booking", "notebooks"], writes: [] },
   { id: "access", label: "Access", sections: ["limits"], writes: [] },

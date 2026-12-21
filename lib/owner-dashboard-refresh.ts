@@ -54,9 +54,10 @@ import { composeClientDates } from "./owner-dashboard-workspace.ts";
 import { sheetLists } from "./owner-dashboard-sheet-picks.ts";
 import { PROJECT_DASHBOARDS } from "./owner-dashboard-projects.ts";
 import { composeGoals, parseMilestone, type GoalRow, type MilestoneProgress } from "./owner-dashboard-status.ts";
+import { composeServices, nextMatch, sourceDiff, type GemLifeEnv, type LifeGoal, type LifeProject, type LifeService, type SourceMatch } from "./owner-dashboard-gemlife.ts";
 // Every outside read and write goes through the data sources (#468).
 import {
-  access as accessSource, cloudflare as cloudflareSource, github as githubSource, google as googleSource, notion as notionSource, sourceContext,
+  access as accessSource, cloudflare as cloudflareSource, gemlife as gemlifeSource, github as githubSource, google as googleSource, notion as notionSource, sourceContext,
 } from "./dashboard-sources/index.ts";
 
 /** The one production cron. */
@@ -73,7 +74,17 @@ export function groupForTime(scheduledTime: number): RefreshGroup {
   return REFRESH_GROUPS[Math.floor(scheduledTime / 300_000) % REFRESH_GROUPS.length];
 }
 
-interface WorkerState {
+export interface WorkerState {
+  /**
+   * The last good copy of each GemLife list (PORT-337), kept so the panels still show data, with its
+   * age, while GemLife is unreachable. Present only while the GemLife secrets are set; it then feeds
+   * Projects, Goals and Services in place of the Notion rows. `match` is how it compared with Notion.
+   */
+  gemlife?: {
+    projects?: LifeProject[]; goals?: LifeGoal[]; services?: LifeService[]; match?: SourceMatch;
+    /** Why a list's last read failed; its copy above is then older than the last tick. */
+    errors?: { projects?: string; goals?: string; services?: string };
+  };
   /** Last project delivery read; repository failures retain prior rows and mark them stale. */
   projectDelivery?: ProjectDelivery;
   notion?: { projects: NotionProject[]; completed: CompletedTask[]; goals?: GoalRow[]; goalsNote?: string | null };
@@ -92,7 +103,7 @@ interface WorkerState {
   google?: { configReadAt: string | null; error: string | null };
 }
 
-export interface RefreshEnv extends SourceEnv, GoogleEnv { BUCKET?: R2Bucket; DASHBOARD_WORKER_REFRESH?: string }
+export interface RefreshEnv extends SourceEnv, GoogleEnv, GemLifeEnv { BUCKET?: R2Bucket; DASHBOARD_WORKER_REFRESH?: string }
 /** `errors.config`: the configuration Sheet could not be read; the saved mappings were used. */
 export interface RefreshResult { group: RefreshGroup; requests: number; errors: Partial<Record<SectionName | "github" | "config", string>>; skipped?: string }
 
@@ -189,6 +200,28 @@ export function cronAccounts(config: DashboardConfig, env: SourceEnv): { id: str
   });
 }
 
+/** The project rows the panels are built from: GemLife's last good copy once it has one (PORT-337), else Notion's. */
+const projectRows = (state: WorkerState): NotionProject[] => state.gemlife?.projects ?? state.notion?.projects ?? [];
+/** The goal rows the Goals panel and the milestone reads use: GemLife's last good copy once it has one, else Notion's. */
+const goalRows = (state: WorkerState): GoalRow[] | undefined => state.gemlife?.goals ?? state.notion?.goals;
+
+/** Projects section value; from GemLife it says so, and links to no board (GemLife's address stays out of the snapshot). */
+function projectsValue(config: DashboardConfig, state: WorkerState) {
+  const value = composeProjects(config, projectRows(state), state.github);
+  return state.gemlife?.projects ? { ...value, sourceUrl: "", source: "GemLife" } : value;
+}
+
+/**
+ * Goals section value from the saved rows and milestones (no requests), or null when no goals were
+ * read yet. From GemLife (PORT-337) it carries `source` and the comparison with Notion, has no board
+ * link and no write-back note: progress is not written back to GemLife.
+ */
+export function goalsValue(config: DashboardConfig, state: WorkerState, now: Date) {
+  const life = state.gemlife?.goals;
+  if (life) return { ...composeGoals(life, state.milestones ?? {}, now, "", null), source: "GemLife", notionMatch: state.gemlife?.match ?? null };
+  return state.notion?.goals ? composeGoals(state.notion.goals, state.milestones ?? {}, now, config.status.goalsBoard, state.notion.goalsNote ?? null) : null;
+}
+
 /** 13 Sunday-to-Saturday weeks ending this week, in the owner's time zone. */
 function activityDates(now: Date) {
   const today = dayKey(now);
@@ -204,7 +237,7 @@ export function composeActivity(config: DashboardConfig, state: WorkerState, sec
   const firstDay = dates[0];
   const partialSources: string[] = (["projects", "tasks", "calendar", "cloudflare"] as const).filter((name) => sections[name]?.error);
   const names: Record<string, string> = {};
-  for (const project of state.notion?.projects ?? []) {
+  for (const project of projectRows(state)) {
     names[project.id.replace(/-/g, "")] = project.name;
     for (const repo of projectRepositories(config, project.id)) names[repo.toLowerCase()] = project.name;
   }
@@ -281,6 +314,10 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
   /** Whether this run read the Sheet (#510: its list tabs are written only then), and how it went. */
   let sheetRead: "ok" | "failed" | null = null;
   // Without Google access there is no Sheet read, so an old Sheet error must not linger in Recent progress.
+  // GemLife (PORT-337) feeds Projects, Goals and Services only while its secrets are set; without them
+  // its saved copy is dropped, so the panels go back to the Notion rows.
+  const lifeOn = gemlifeSource.isOn(ctx);
+  if (!lifeOn) delete state.gemlife;
   if (!googleSource.hasGoogle(ctx)) delete state.google;
   // Read the Sheet on the Cloudflare tick, or on any tick when nothing is saved yet (#212).
   else if (group === "cloudflare" || !loaded) {
@@ -324,6 +361,26 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
   };
 
   if (group === "notion") {
+    // GemLife first (PORT-337): three requests, ahead of the Notion reads so they are never the ones
+    // the budget cuts. Each list fails on its own and keeps its last good copy.
+    const life = lifeOn ? {
+      projects: await attempt(() => gemlifeSource.getProjects(ctx)),
+      goals: await attempt(() => gemlifeSource.getGoals(ctx)),
+      services: await attempt(() => gemlifeSource.getServices(ctx)),
+    } : null;
+    if (life) {
+      state.gemlife = {
+        ...state.gemlife,
+        ...("value" in life.projects ? { projects: life.projects.value } : {}),
+        ...("value" in life.goals ? { goals: life.goals.value } : {}),
+        ...("value" in life.services ? { services: life.services.value } : {}),
+        errors: {
+          ...("error" in life.projects ? { projects: life.projects.error } : {}),
+          ...("error" in life.goals ? { goals: life.goals.error } : {}),
+          ...("error" in life.services ? { services: life.services.error } : {}),
+        },
+      };
+    }
     const projects = await attempt(() => notionSource.getProjects(ctx, config));
     const tasks = await attempt(() => notionSource.getTasks(ctx, config));
     state.notion = {
@@ -331,7 +388,6 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
       completed: "value" in tasks ? tasks.value.completed : state.notion?.completed ?? [],
       goals: state.notion?.goals, goalsNote: state.notion?.goalsNote,
     };
-    updates.projects = "value" in projects ? { value: composeProjects(config, projects.value, state.github) } : projects;
     updates.tasks = "value" in tasks ? { value: tasks.value.value } : tasks;
     // Goals (#300): read every goal, join saved milestone progress, write Progress and Next step back when they changed.
     const goals = await attempt(async () => {
@@ -341,7 +397,22 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
       return { rows, note };
     });
     if ("value" in goals) { state.notion.goals = goals.value.rows; state.notion.goalsNote = goals.value.note; }
-    updates.goals = "value" in goals ? { value: composeGoals(goals.value.rows, state.milestones ?? {}, now, config.status.goalsBoard, goals.value.note) } : goals;
+    if (life && state.gemlife) {
+      // While both are read, Notion is only the comparison: it shows the owner whether GemLife has
+      // matched it for a week before the Notion reads are removed. A failed Notion read is not a
+      // dashboard error here; it just leaves the comparison as it was.
+      state.gemlife.match = nextMatch(state.gemlife.match, {
+        projects: "value" in life.projects && "value" in projects ? sourceDiff(projects.value, life.projects.value) : null,
+        goals: "value" in life.goals && "value" in goals ? sourceDiff(goals.value.rows, life.goals.value) : null,
+      }, at);
+      updates.services = "value" in life.services ? { value: composeServices(life.services.value) } : life.services;
+    }
+    // A list GemLife has never delivered (secrets set while it is down) has no copy to keep, so that
+    // panel stays on the Notion rows until the first good read; Services then shows the GemLife error.
+    if (life && state.gemlife?.projects) updates.projects = "value" in life.projects ? { value: projectsValue(config, state) } : life.projects;
+    else updates.projects = "value" in projects ? { value: composeProjects(config, projects.value, state.github) } : projects;
+    if (life && state.gemlife?.goals) updates.goals = "value" in life.goals ? { value: goalsValue(config, state, now) } : life.goals;
+    else updates.goals = "value" in goals ? { value: composeGoals(goals.value.rows, state.milestones ?? {}, now, config.status.goalsBoard, goals.value.note) } : goals;
     updates.notionPages = await attempt(() => notionSource.getRecentPages(ctx));
     // Dev engine picks (#508): GitHub reads that need no new access, last so they only spend what the
     // Notion reads left (8 requests, one more per rate-limit retry). Each fails on its own and keeps
@@ -383,15 +454,18 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
   } else if (group === "progress") {
     // Goal milestones (#300): one request each, for the goals saved on the last Notion tick.
     let milestoneError: string | null = null;
-    const urls = (state.notion?.goals ?? []).filter((goal) => goal.status === "In progress" && parseMilestone(goal.milestone)).map((goal) => goal.milestone);
+    const urls = (goalRows(state) ?? []).filter((goal) => goal.status === "In progress" && parseMilestone(goal.milestone)).map((goal) => goal.milestone);
     if (urls.length) {
       const milestones = await attempt(() => githubSource.getMilestones(ctx, urls));
       if ("value" in milestones) state.milestones = { ...(state.milestones ?? {}), ...milestones.value };
       else milestoneError = milestones.error;
     }
     // A failed milestone read still recomposes the goals but keeps the error on the section, so the panel warns (#300).
-    if (state.notion?.goals) updates.goals = { value: composeGoals(state.notion.goals, state.milestones ?? {}, now, config.status.goalsBoard, state.notion.goalsNote ?? null), ...(milestoneError ? { error: milestoneError } : {}) };
-    else if (milestoneError) updates.goals = { error: milestoneError };
+    // While GemLife's goals are an older copy (its last read failed), the section is left alone, so it
+    // keeps that copy's date and error instead of looking freshly read (PORT-337).
+    const lifeCopyOld = Boolean(state.gemlife?.goals && state.gemlife.errors?.goals);
+    const recomposed = lifeCopyOld ? null : goalsValue(config, state, now);
+    if (recomposed) updates.goals = { value: recomposed, ...(milestoneError ? { error: milestoneError } : {}) };
     // Time Log behind (#300): the newest commit day, compared with the business log on the Google tick.
     if (config.status.timeLogSheetId) {
       const repos = [...new Set(config.projects.map((row) => row.GitHubRepo).filter(Boolean))];
@@ -480,9 +554,11 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     const snapshot: DashboardSnapshot = stored?.ok ? stored.snapshot : { refreshedAt: null, sections: {} };
     const sections = { ...snapshot.sections };
     for (const [name, update] of Object.entries(updates)) sections[name as SectionName] = outcome(sections[name as SectionName], update, at);
+    // Services has no Notion source, so its last GemLife copy leaves with the secrets (PORT-337).
+    if (!lifeOn) delete sections.services;
     // GitHub progress changes the Projects value but not when Notion last loaded.
-    if (group === "github" && sections.projects?.value && state.notion?.projects.length) {
-      sections.projects = { ...sections.projects, value: composeProjects(config, state.notion.projects, state.github) };
+    if (group === "github" && sections.projects?.value && projectRows(state).length) {
+      sections.projects = { ...sections.projects, value: projectsValue(config, state) };
     }
     sections.activity = { value: composeActivity(config, state, sections, now), updatedAt: at, error: null };
     // Client dates (#361): composed on the workspace tick from the saved calendar and tasks, with no requests.
@@ -508,3 +584,35 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
   return { ...result, skipped: "The snapshot kept changing during the refresh; the next run will try again." };
 }
 
+/**
+ * Adds a goal just saved to GemLife (PORT-337) to the saved copy and to the Goals section, so it
+ * shows without waiting for the next tick. The section keeps its date and error: this is not a read.
+ * Makes no outside request. Returns false when there is no GemLife copy to add it to, or the
+ * saved state or the snapshot kept changing; the goal then appears after the next Notion-slot refresh.
+ */
+export async function addSavedGoal(bucket: R2Bucket, goal: LifeGoal, now: Date): Promise<boolean> {
+  const saved = validateConfig(await readJson<unknown>(bucket, CONFIG_KEY));
+  if (!saved.ok) return false;
+  // The state is written only if it has not changed since it was read, so a refresh that saved in
+  // between is not overwritten with an older copy. (A refresh that read the state before this write
+  // and saves after it still drops the goal until the next GemLife read brings it back.)
+  let state: WorkerState | null = null;
+  for (let tries = 0; tries < 3 && !state; tries += 1) {
+    const object = await bucket.get(STATE_KEY);
+    const read = object ? await object.json<WorkerState>().catch(() => null) : null;
+    if (!object || !read?.gemlife?.goals) return false;
+    read.gemlife.goals = [...read.gemlife.goals.filter((row) => row.gemlifeId !== goal.gemlifeId || !goal.gemlifeId), goal];
+    if (await bucket.put(STATE_KEY, JSON.stringify(read), { onlyIf: { etagMatches: object.etag }, httpMetadata: { contentType: "application/json" } })) state = read;
+  }
+  if (!state) return false;
+  for (let tries = 0; tries < 3; tries += 1) {
+    const current = await bucket.get(SNAPSHOT_KEY);
+    const stored = current ? validateSnapshot(await current.json<unknown>().catch(() => null)) : null;
+    if (!current || !stored?.ok) return false;
+    const prior = stored.snapshot.sections.goals;
+    const sections = { ...stored.snapshot.sections, goals: { value: goalsValue(saved.config, state, now), updatedAt: prior?.updatedAt ?? null, error: prior?.error ?? null } };
+    const written = await bucket.put(SNAPSHOT_KEY, JSON.stringify({ ...stored.snapshot, sections }), { onlyIf: { etagMatches: current.etag }, httpMetadata: { contentType: "application/json" } });
+    if (written) return true;
+  }
+  return false;
+}

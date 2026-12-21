@@ -24,6 +24,7 @@ import {
   leadsSection,
   list,
   notSetUp,
+  notionMatchText,
   num,
   projectFilters,
   recentActivity,
@@ -47,8 +48,9 @@ import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
 import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
 import { docHealthTodayItem, docHealthView, limitsTodayItem, limitsView, ownerWaitGroups, ownerWaitsTodayItem, releaseGapRows, sourceAges, staleText, staleTodayItem } from "@/lib/owner-dashboard-workspace";
 import { requestJson } from "@/lib/homepage-content";
-import { forProject, readActivity, readAppsScript, readDriveCleanup, readInboxThreads, readMail, readMailLabels, readCalendar, readDocuments, readGoals, readHosted, readHours, readBooking, readNotebooks, readProjectFolders, readProjects, readPrsOpened, readRawSecrets, readRecaps, readRenewals, RENEWAL_DAYS, readRecentDrive, readRecentPages, readRulesProof, readSection, readSharedSkills, readSites, readTasks, readUiComponents } from "@/lib/dashboard-sources/snapshot";
+import { forProject, readActivity, readAppsScript, readDriveCleanup, readInboxThreads, readMail, readMailLabels, readCalendar, readDocuments, readGoals, readHosted, readHours, readBooking, readNotebooks, readProjectFolders, readProjects, readPrsOpened, readRawSecrets, readRecaps, readRenewals, RENEWAL_DAYS, readRecentDrive, readRecentPages, readRulesProof, readSection, readServices, readSharedSkills, readSites, readTasks, readUiComponents } from "@/lib/dashboard-sources/snapshot";
 import { ReleaseButton } from "@/components/owner-dashboard-release";
+import { GoalButton } from "@/components/owner-dashboard-goal";
 import { IntegrationRegisterPanel } from "@/components/integration-register";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { useDashboardFullScreen } from "@/hooks/use-dashboard-full-screen";
@@ -1261,6 +1263,10 @@ export function OwnerDashboard() {
   const activity = activityData.part;
   // Status panels (#300).
   const goalsData = readGoals(snapshot), devtimeData = readHours(snapshot), hostedData = readHosted(snapshot);
+  // GemLife (PORT-337): once its secrets are set it feeds Projects, Goals and Services, and the panels say so.
+  const lifeGoals = goalsData.source === "GemLife", lifeProjects = readProjects(snapshot).source === "GemLife";
+  const servicesData = readServices(snapshot);
+  const match = goalsData.notionMatch;
   const driveData = readRecentDrive(snapshot), notionPagesData = readRecentPages(snapshot), recapsData = readRecaps(snapshot);
   const goals = goalsData.part;
   const devtime = devtimeData.part;
@@ -1414,8 +1420,8 @@ export function OwnerDashboard() {
 
       <KitSection icon="map" title="Projects" sub="Stories at each stage, what is waiting to release, and what moved.">
         <Panel id="dash-projects" title="Projects by stage" wide summary={summaryFor(readSection(snapshot, "projects"), `${boardRowsNow.length} active`)} summaryTone={readSection(snapshot, "projects").error ? "warn" : undefined}
-          summaryHint="Each active Notion project with its GitHub board stages. Amber waits on you; red is stuck."
-          part={readSection(snapshot, "projects")} name="The Notion project list">
+          summaryHint={`Each active ${lifeProjects ? "GemLife" : "Notion"} project with its GitHub board stages. Amber waits on you; red is stuck.`}
+          part={readSection(snapshot, "projects")} name={lifeProjects ? "GemLife projects" : "The Notion project list"}>
           <StageBoard label="Active projects by stage" rows={boardRowsNow} empty="No active projects in the saved data." />
         </Panel>
         <div className="dash-sec-grid dash-sec-grid-2">
@@ -1466,9 +1472,11 @@ export function OwnerDashboard() {
             <h3 className="dash-subhead">Not started</h3>
             <ProjectItems rows={storyRows(staleStories.notStarted, now, true)} empty="None in the loaded stories." />
           </Panel>
-          <Panel id="dash-goals" title="Goals" summaryHint="Goals on the Notion goals board whose Status is In progress; stalled means no edit for 14 days." summary={summaryFor(goals, countText(goalsData.activeCount, "in progress") + (stalled ? ` · ${stalled} stalled` : ""))} summaryTone={goals.error || stalled ? "warn" : undefined}
-            part={goals} name="The Notion goals board" stale={staleFor("goals")} source={{ href: safeUrl(goalsData.sourceUrl), label: "Open the goals board" }}>
+          <Panel id="dash-goals" title="Goals" summaryHint={`Goals ${lifeGoals ? "in GemLife" : "on the Notion goals board"} whose Status is In progress; stalled means no edit for 14 days.`} summary={summaryFor(goals, countText(goalsData.activeCount, "in progress") + (stalled ? ` · ${stalled} stalled` : ""))} summaryTone={goals.error || stalled ? "warn" : undefined}
+            part={goals} name={lifeGoals ? "GemLife goals" : "The Notion goals board"} stale={staleFor("goals")} source={{ href: safeUrl(goalsData.sourceUrl), label: "Open the goals board" }}>
             {goalsData.writeNote ? <p className="dash-note dash-note-stale">{goalsData.writeNote}</p> : null}
+            {/* Add a goal (PORT-337): shown once GemLife feeds this panel; the goal saves to GemLife. */}
+            {lifeGoals ? <GoalButton onSaved={() => void fetchView().then(show)} /> : null}
             <CappedList max={2} label="Goals, scrollable">
             <ul className="dash-list">
               {goalRows.length ? goalRows.map((goal, index) => {
@@ -1497,7 +1505,28 @@ export function OwnerDashboard() {
                 Up next: {goalsData.nextCount ?? 0} · Blocked: {goalsData.blockedCount ?? 0}
               </p>
             ) : null}
+            {/* Matching Notion (PORT-337): the evidence for removing the Notion reads after a week of matching data. */}
+            {lifeGoals ? <p className="dash-muted">{notionMatchText(match)}</p> : null}
           </Panel>
+          {/* Services (PORT-337): read from GemLife; the panel appears once GemLife is connected. */}
+          {notSetUp(servicesData.part) ? null : (
+            <Panel id="dash-services" title="Services" summaryHint="The services you offer, as listed in GemLife." summary={summaryFor(servicesData.part, countText(servicesData.count, "listed"))} summaryTone={servicesData.part.error ? "warn" : undefined}
+              part={servicesData.part} name="GemLife services">
+              <CappedList max={4} label="Services, scrollable">
+                <ul className="dash-list">
+                  {servicesData.services.length ? servicesData.services.map((service, index) => (
+                    <li key={str(service.id) || index}>
+                      <ItemTitle title={str(service.name)} url={safeUrl(service.url)} />
+                      <span className="dash-meta">
+                        {str(service.status) ? <span className="dash-chip">{str(service.status)}</span> : null}
+                        {str(service.category) ? <span>{str(service.category)}</span> : null}
+                      </span>
+                    </li>
+                  )) : <li className="dash-empty">{servicesData.part.error ? "No service data." : "No services are listed in GemLife."}</li>}
+                </ul>
+              </CappedList>
+            </Panel>
+          )}
           <Panel id="dash-recent" title="Recent progress" summaryHint="Merged pull requests, completed tasks, milestones and highlights in the last 14 days." summary={summaryFor(activity, `${recentCount} recent ${recentCount === 1 ? "item" : "items"}`)} summaryTone={activity.error || partial ? "warn" : undefined}
             part={activity} name="Activity" stale={staleFor("activity")}>
             <p className="dash-muted">Last 14 days{partial ? " · some sources could not be read, so counts may be incomplete" : ""}</p>
