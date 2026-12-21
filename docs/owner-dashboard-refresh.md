@@ -1,4 +1,4 @@
-# Owner dashboard Worker refresh (#211, #212, #269, #300)
+# Owner dashboard Worker refresh (#211, #212, #269, #300, PORT-337)
 
 The studio dashboard (`/admin/dashboard`) shows one snapshot,
 `owner/dashboard/snapshot.json` in R2. The Worker is its only writer: it
@@ -463,3 +463,51 @@ Four picks that #470 shipped as "Not connected" now come from lists you keep on 
 - **Secret (owner step):** add the Worker secret `PROJECTS_TOKEN` (the same classic token the workflow uses; owner decision, 12 Dec 2026, on #312) in staging and production. Without it the tile reads runs with the dashboard's `GITHUB_TOKEN`, says "Not set up" on the button and starts nothing.
 
 **Example:** the nightly run found 89 footers and changed 87, so the tile reads "2 waiting", "Last run Dec 17, 2:25 PM" and links to that run.
+
+## GemLife projects, goals and services (PORT-337)
+
+- **Status:** built against a stubbed GemLife and **switched off**. The GemLife routes come from GemsForge/GemsForgeAPI#580, which had not shipped on 19 Dec 2026 (owner decision that day: build with stubs). Until the three secrets below are set, the dashboard reads Notion exactly as before.
+- **What it does:** on the Notion tick, the Worker reads projects, goals and services from hosted GemLife and uses them for Projects by stage, Goals and a new Services panel. The Goals panel gets an "Add a goal…" button that saves a goal to GemLife.
+- **Budget:** 3 requests per Notion tick (one per list), sent before the Notion reads so the 45-request limit never cuts them. A save is 1 request, outside the cron.
+
+| Section | Tick | Requests | Source |
+| --- | --- | --- | --- |
+| `projects` | Notion | 1 | GemLife projects (joined with GitHub board stages as before) |
+| `goals` | Notion, then progress | 1, then 1 per milestone | GemLife goals and GitHub milestones |
+| `services` | Notion | 1 | GemLife services |
+
+**How the dashboard reads and saves GemLife**
+
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Comfortaa, Verdana, sans-serif","fontSize":"15px","background":"#ffffff","textColor":"#1f2a22","primaryColor":"#f4f4f2","primaryTextColor":"#1f2a22","primaryBorderColor":"#365e3c","secondaryColor":"#ffffff","secondaryTextColor":"#1f2a22","secondaryBorderColor":"#5f6b66","tertiaryColor":"#ffffff","tertiaryTextColor":"#1f2a22","tertiaryBorderColor":"#5f6b66","lineColor":"#365e3c","clusterBkg":"#ffffff","clusterBorder":"#5f6b66","titleColor":"#1f2a22","edgeLabelBackground":"#ffffff","nodeTextColor":"#1f2a22","cScale0":"#365e3c","cScaleLabel0":"#ffffff","cScale1":"#e3ede4","cScaleLabel1":"#1f2a22","cScale2":"#f4f4f2","cScaleLabel2":"#1f2a22","cScale3":"#e3ede4","cScaleLabel3":"#1f2a22","cScale4":"#f4f4f2","cScaleLabel4":"#1f2a22","cScale5":"#e3ede4","cScaleLabel5":"#1f2a22","cScale6":"#f4f4f2","cScaleLabel6":"#1f2a22","cScale7":"#e3ede4","cScaleLabel7":"#1f2a22","cScale8":"#f4f4f2","cScaleLabel8":"#1f2a22","cScale9":"#e3ede4","cScaleLabel9":"#1f2a22","cScale10":"#f4f4f2","cScaleLabel10":"#1f2a22","cScale11":"#e3ede4","cScaleLabel11":"#1f2a22","cScalePeer0":"#365e3c","cScalePeer1":"#365e3c","cScalePeer2":"#365e3c","cScalePeer3":"#365e3c","cScalePeer4":"#365e3c","cScalePeer5":"#365e3c","cScalePeer6":"#365e3c","cScalePeer7":"#365e3c","cScalePeer8":"#365e3c","cScalePeer9":"#365e3c","cScalePeer10":"#365e3c","cScalePeer11":"#365e3c","cScaleInv0":"#365e3c","cScaleInv1":"#365e3c","cScaleInv2":"#365e3c","cScaleInv3":"#365e3c","cScaleInv4":"#365e3c","cScaleInv5":"#365e3c","cScaleInv6":"#365e3c","cScaleInv7":"#365e3c","cScaleInv8":"#365e3c","cScaleInv9":"#365e3c","cScaleInv10":"#365e3c","cScaleInv11":"#365e3c"},"flowchart":{"curve":"linear","padding":14,"nodeSpacing":36,"rankSpacing":44,"htmlLabels":true,"wrappingWidth":300,"useMaxWidth":false},"themeCSS":".cluster-label, .cluster-label span, .titleText, .section text, b, strong { font-family: Georgia, 'Times New Roman', serif; } .cluster-label span { font-weight: 700; } .edgeLabel { color: #5f6b66; } .eventWrapper { filter: none; }","timeline":{"useMaxWidth":false,"padding":8}}}%%
+%% title: How the dashboard reads and saves GemLife
+%% caption: The Worker is the only thing that talks to GemLife; the page only ever reads the snapshot.
+flowchart LR
+  cron["<b>Notion tick</b><br/>every 25 minutes"] --> worker["<b>Portfolio Worker</b><br/>refresh and goals route"]:::key
+  form["<b>Add a goal form</b><br/>Owner Dashboard"] --> worker
+  worker -- "Access service token" --> life["<b>GemLife API</b><br/>behind Access and the Tunnel"]
+  worker --> state["<b>Last good copy</b><br/>R2 state"]
+  state --> snapshot["<b>Dashboard snapshot</b><br/>R2"]
+  snapshot --> page["<b>Owner Dashboard</b><br/>Projects, Goals, Services"]
+  classDef key fill:#365e3c,stroke:#365e3c,color:#ffffff,font-weight:bold
+  classDef done fill:#e3ede4,stroke:#365e3c,color:#1f2a22
+  classDef todo fill:#fdf3c4,stroke:#5f6b66,color:#1f2a22,stroke-dasharray:5 3
+  classDef muted fill:#ffffff,stroke:#5f6b66,color:#5f6b66
+```
+
+**Caption:** the Worker is the only thing that talks to GemLife; the page only ever reads the snapshot.
+
+- **Assumed contract:** `GET /api/dashboard/projects`, `/goals` and `/services`, and `POST /api/dashboard/goals`. Replies may be a bare list or `{ projects | goals | services: [...] }`; rows use camelCase (`id`, `name`, `status`, `updatedAt`, `url`, and for goals `projectId`, `scope`, `nextStep`, `githubRepo`, `milestoneNumber`). Every assumption is in `lib/owner-dashboard-gemlife.ts`, so a different route or field in #580 is a change to that one file.
+- **Joining repositories:** a project or goal that still carries the `notionPageId` the Notion import kept (#578) uses it as its id, so the configuration Sheet's Projects tab and the project pages keep matching without edits.
+- **Last good copy:** each list fails on its own. A failed read keeps the last copy in R2 and the panel reads "Couldn’t refresh … Last good data: Dec 19, 10:00 AM." The rest of the tick still runs, and the progress tick leaves the date alone.
+- **Matching Notion:** while both are read, Notion is only compared (names and statuses). The Goals panel's last line reads "GemLife has matched Notion since Dec 19" or "GemLife differs from Notion: 2 goals". That line is the evidence for removing the Notion projects and goals reads and `NOTION_TOKEN` after a week, which needs the owner's yes and its own change.
+- **Privacy:** no GemLife address or token is saved, shown or logged. Errors name the problem without the address, redirects from Access are never followed, and links that point at GemLife are dropped from every row.
+- **Saving a goal:** owner-only, same-origin `POST /api/owner-dashboard/goals`. The Worker checks the fields, checks the project is one GemLife listed, then sends one request to GemLife's validated route. Nothing writes SQL. A refused or unreachable save says so and keeps what was typed.
+- **Not yet:** goal progress and next step are not written back to GemLife (the Notion write-back keeps running while Notion is read), and a GemLife goal without a milestone shows no progress.
+
+**Secrets (owner step, once #580 and #581 are live):** set these three Worker secrets on staging first, then production. All three must be set for GemLife to switch on.
+
+- `GEMLIFE_API_URL`: the https address of the GemLife Tunnel hostname.
+- `GEMLIFE_ACCESS_CLIENT_ID` and `GEMLIFE_ACCESS_CLIENT_SECRET`: the Cloudflare Access service token for the dashboard.
+
+**Example:** with the secrets set, a tick reads 2 projects, 2 goals and 2 services from GemLife. The next tick finds GemLife stopped: Goals still lists "Launch the Studio" with "Couldn’t refresh GemLife goals. Showing the last saved data. Last good data: Dec 7, 10:00 AM.", while Tasks due and Notion pages show the new time.
