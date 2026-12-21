@@ -32,3 +32,22 @@ export async function writeFileAtomic(file, data) {
     throw error;
   }
 }
+
+/** Matches the temp names `writeFileAtomic` uses: `.<name>.<pid>-<12 hex>.tmp`. */
+const TEMP_NAME = /^\..+\.\d+-[0-9a-f]{12}\.tmp$/;
+
+/**
+ * Tells whether `file` is one of `writeFileAtomic`'s temp files.
+ *
+ * A temp file exists only between the write and the rename. A recursive copy
+ * of the same folder (for example `cp("static-source/assets", ...)` in
+ * `prepare-pages.mjs`) must skip it. Otherwise, while another build is
+ * writing, the copy fails with ENOENT when the file is renamed away, or leaves
+ * a stray temp file in its destination.
+ *
+ * @param {string} file Any path; only its last segment is checked.
+ * @returns {boolean} True for a `writeFileAtomic` temp file name.
+ */
+export function isAtomicTempFile(file) {
+  return TEMP_NAME.test(path.basename(file));
+}

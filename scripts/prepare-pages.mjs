@@ -11,7 +11,7 @@ import { applySiteRedesign } from "./site-redesign.mjs";
 import { SITE_CONFIG, assertValidSiteConfig } from "../lib/site-config.mjs";
 import { renderVisitorThemesCss } from "../lib/site-theme.ts";
 // Outputs are replaced in one step, so parallel test processes never read a partial file (#533).
-import { writeFileAtomic } from "./write-file-atomic.mjs";
+import { isAtomicTempFile, writeFileAtomic } from "./write-file-atomic.mjs";
 
 // Stop the build (this runs as `prebuild`) before anything is written when the
 // active site configuration is invalid or carries a secret (#165).
@@ -393,7 +393,8 @@ const walkthroughSteps = Object.fromEntries(GRID_POSTS.filter((post) => post.wal
 await writeFileAtomic("lib/walkthrough-steps.json", `${JSON.stringify(walkthroughSteps, null, 2)}\n`);
 // Visitor theme stylesheet (#287), regenerated from the catalog so it can never drift from lib/site-theme.ts.
 await writeFileAtomic("static-source/assets/site-themes.css", renderVisitorThemesCss());
-await cp("static-source/assets", "public/assets", { recursive: true });
+// Skip another build's in-flight temp files, which vanish mid-copy (#533).
+await cp("static-source/assets", "public/assets", { recursive: true, filter: (source) => !isAtomicTempFile(source) });
 // Static crawler files are served from public/ ahead of the page fallback.
 await writeFileAtomic("public/robots.txt", renderRobots());
 // sitemap.xml is no longer a static file: the Worker renders it from these routes plus the pages
