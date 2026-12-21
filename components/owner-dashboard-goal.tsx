@@ -54,6 +54,8 @@ export function GoalButton({ onSaved }: { onSaved?: () => void }) {
   };
 
   const close = () => {
+    // A save in flight finishes first: closing over it would leave the filled form to be sent twice.
+    if (phase === "saving") return;
     const done = phase === "saved";
     dialogRef.current?.close();
     setPhase("closed");
@@ -89,10 +91,10 @@ export function GoalButton({ onSaved }: { onSaved?: () => void }) {
         <Button variant="outline" className="dash-goal-open" onPress={() => void open()}>Add a goal…</Button>
         <p className="dash-muted">Saves to GemLife.</p>
       </div>
-      <dialog ref={dialogRef} className="home-history ws-history dash-release dash-goal" aria-labelledby="dash-goal-heading" onClose={() => { if (phase !== "closed") close(); }}>
+      <dialog ref={dialogRef} className="home-history ws-history dash-release dash-goal" aria-labelledby="dash-goal-heading" onCancel={(event) => { if (phase === "saving") event.preventDefault(); }} onClose={() => { if (phase !== "closed") close(); }}>
         <div className="ws-history-head">
           <h2 id="dash-goal-heading" ref={headingRef} tabIndex={-1}>{phase === "saved" ? "Goal saved" : "Add a goal"}</h2>
-          <Button variant="outline" tone="neutral" onPress={close}>{phase === "saved" ? "Done" : "Close"}</Button>
+          <Button variant="outline" tone="neutral" disabled={busy} onPress={close}>{phase === "saved" ? "Done" : "Close"}</Button>
         </div>
 
         {phase === "loading" ? <p className="dash-muted" role="status">Reading the GemLife projects…</p> : null}

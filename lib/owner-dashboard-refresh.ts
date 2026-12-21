@@ -405,13 +405,14 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
         projects: "value" in life.projects && "value" in projects ? sourceDiff(projects.value, life.projects.value) : null,
         goals: "value" in life.goals && "value" in goals ? sourceDiff(goals.value.rows, life.goals.value) : null,
       }, at);
-      updates.projects = "value" in life.projects ? { value: projectsValue(config, state) } : life.projects;
-      updates.goals = "value" in life.goals ? { value: goalsValue(config, state, now) } : life.goals;
       updates.services = "value" in life.services ? { value: composeServices(life.services.value) } : life.services;
-    } else {
-      updates.projects = "value" in projects ? { value: composeProjects(config, projects.value, state.github) } : projects;
-      updates.goals = "value" in goals ? { value: composeGoals(goals.value.rows, state.milestones ?? {}, now, config.status.goalsBoard, goals.value.note) } : goals;
     }
+    // A list GemLife has never delivered (secrets set while it is down) has no copy to keep, so that
+    // panel stays on the Notion rows until the first good read; Services then shows the GemLife error.
+    if (life && state.gemlife?.projects) updates.projects = "value" in life.projects ? { value: projectsValue(config, state) } : life.projects;
+    else updates.projects = "value" in projects ? { value: composeProjects(config, projects.value, state.github) } : projects;
+    if (life && state.gemlife?.goals) updates.goals = "value" in life.goals ? { value: goalsValue(config, state, now) } : life.goals;
+    else updates.goals = "value" in goals ? { value: composeGoals(goals.value.rows, state.milestones ?? {}, now, config.status.goalsBoard, goals.value.note) } : goals;
     updates.notionPages = await attempt(() => notionSource.getRecentPages(ctx));
     // Dev engine picks (#508): GitHub reads that need no new access, last so they only spend what the
     // Notion reads left (8 requests, one more per rate-limit retry). Each fails on its own and keeps
@@ -462,9 +463,9 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     // A failed milestone read still recomposes the goals but keeps the error on the section, so the panel warns (#300).
     // While GemLife's goals are an older copy (its last read failed), the section is left alone, so it
     // keeps that copy's date and error instead of looking freshly read (PORT-337).
-    const recomposed = state.gemlife?.errors?.goals ? null : goalsValue(config, state, now);
+    const lifeCopyOld = Boolean(state.gemlife?.goals && state.gemlife.errors?.goals);
+    const recomposed = lifeCopyOld ? null : goalsValue(config, state, now);
     if (recomposed) updates.goals = { value: recomposed, ...(milestoneError ? { error: milestoneError } : {}) };
-    else if (milestoneError && !state.gemlife?.errors?.goals) updates.goals = { error: milestoneError };
     // Time Log behind (#300): the newest commit day, compared with the business log on the Google tick.
     if (config.status.timeLogSheetId) {
       const repos = [...new Set(config.projects.map((row) => row.GitHubRepo).filter(Boolean))];
@@ -553,6 +554,8 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     const snapshot: DashboardSnapshot = stored?.ok ? stored.snapshot : { refreshedAt: null, sections: {} };
     const sections = { ...snapshot.sections };
     for (const [name, update] of Object.entries(updates)) sections[name as SectionName] = outcome(sections[name as SectionName], update, at);
+    // Services has no Notion source, so its last GemLife copy leaves with the secrets (PORT-337).
+    if (!lifeOn) delete sections.services;
     // GitHub progress changes the Projects value but not when Notion last loaded.
     if (group === "github" && sections.projects?.value && projectRows(state).length) {
       sections.projects = { ...sections.projects, value: projectsValue(config, state) };
@@ -585,14 +588,23 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
  * Adds a goal just saved to GemLife (PORT-337) to the saved copy and to the Goals section, so it
  * shows without waiting for the next tick. The section keeps its date and error: this is not a read.
  * Makes no outside request. Returns false when there is no GemLife copy to add it to, or the
- * snapshot kept changing; the goal then appears after the next Notion-slot refresh.
+ * saved state or the snapshot kept changing; the goal then appears after the next Notion-slot refresh.
  */
 export async function addSavedGoal(bucket: R2Bucket, goal: LifeGoal, now: Date): Promise<boolean> {
-  const state = await readJson<WorkerState>(bucket, STATE_KEY);
   const saved = validateConfig(await readJson<unknown>(bucket, CONFIG_KEY));
-  if (!state?.gemlife?.goals || !saved.ok) return false;
-  state.gemlife.goals = [...state.gemlife.goals.filter((row) => row.gemlifeId !== goal.gemlifeId || !goal.gemlifeId), goal];
-  await bucket.put(STATE_KEY, JSON.stringify(state), { httpMetadata: { contentType: "application/json" } });
+  if (!saved.ok) return false;
+  // The state is written only if it has not changed since it was read, so a refresh that saved in
+  // between is not overwritten with an older copy. (A refresh that read the state before this write
+  // and saves after it still drops the goal until the next GemLife read brings it back.)
+  let state: WorkerState | null = null;
+  for (let tries = 0; tries < 3 && !state; tries += 1) {
+    const object = await bucket.get(STATE_KEY);
+    const read = object ? await object.json<WorkerState>().catch(() => null) : null;
+    if (!object || !read?.gemlife?.goals) return false;
+    read.gemlife.goals = [...read.gemlife.goals.filter((row) => row.gemlifeId !== goal.gemlifeId || !goal.gemlifeId), goal];
+    if (await bucket.put(STATE_KEY, JSON.stringify(read), { onlyIf: { etagMatches: object.etag }, httpMetadata: { contentType: "application/json" } })) state = read;
+  }
+  if (!state) return false;
   for (let tries = 0; tries < 3; tries += 1) {
     const current = await bucket.get(SNAPSHOT_KEY);
     const stored = current ? validateSnapshot(await current.json<unknown>().catch(() => null)) : null;

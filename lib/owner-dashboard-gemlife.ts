@@ -76,8 +76,11 @@ function publicLink(value: unknown, env: GemLifeEnv): string {
   } catch { return ""; }
 }
 
-/** Removes anything address-like from a reason GemLife gave, so no host reaches the page. */
-const safeReason = (value: unknown) => text(value, 200).replace(/\bhttps?:\/\/\S+/gi, "").replace(/\s+/g, " ").trim();
+/** Removes URLs and bare host names from a reason GemLife gave, so no address reaches the page. */
+const safeReason = (value: unknown) => text(value, 200)
+  .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "")              // any URL
+  .replace(/\b[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:\/\S*)?/g, "") // bare hosts, IP addresses, host:port
+  .replace(/\s+/g, " ").trim();
 
 /**
  * One request to GemLife with the Access service token, counted against the
@@ -253,6 +256,9 @@ export function validateGoal(raw: unknown): { ok: true; goal: GoalInput } | { ok
   return { ok: true, goal: { name, projectId, status, scope, nextStep, githubRepo, milestoneNumber } };
 }
 
+/** An id as GemLife sent it: a number only when turning it into one loses nothing ("007" and ids past 2^53 stay text). */
+const wireId = (id: string): string | number => (String(Number(id)) === id && Number.isSafeInteger(Number(id)) ? Number(id) : id);
+
 /**
  * Saves a new goal through GemLife's validated route (one request; nothing
  * writes SQL). Empty optional fields are left out, because GemLife's create
@@ -260,7 +266,7 @@ export function validateGoal(raw: unknown): { ok: true; goal: GoalInput } | { ok
  * goal as GemLife saved it, or as sent when the reply carries no row.
  */
 export async function saveLifeGoal(fetcher: Fetcher, budget: Budget, env: GemLifeEnv, goal: GoalInput, now: Date): Promise<LifeGoal> {
-  const body: Record<string, unknown> = { name: goal.name, projectId: /^\d+$/.test(goal.projectId) ? Number(goal.projectId) : goal.projectId, status: goal.status };
+  const body: Record<string, unknown> = { name: goal.name, projectId: wireId(goal.projectId), status: goal.status };
   if (goal.scope) body.scope = goal.scope;
   if (goal.nextStep) body.nextStep = goal.nextStep;
   if (goal.githubRepo) body.githubRepo = goal.githubRepo;

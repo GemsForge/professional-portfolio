@@ -57,10 +57,11 @@ const lifeServices = [
 
 /**
  * Fake upstreams: Notion's projects and goals, and GemLife. `down` makes every
- * GemLife call fail the given way; `goals` replaces GemLife's goal list. Any
+ * GemLife call fail the given way (`downRoute` fails one list with HTTP 503);
+ * `goals` and `projects` replace GemLife's lists. Any
  * other request answers 404, so its own section fails alone. Calls are recorded.
  */
-function upstream({ down = null, goals = lifeGoals, save = null } = {}) {
+function upstream({ down = null, goals = lifeGoals, save = null, projects = lifeProjects, downRoute = null } = {}) {
   const calls = [];
   const fetcher = async (url, init = {}) => {
     calls.push({ url, init });
@@ -68,8 +69,9 @@ function upstream({ down = null, goals = lifeGoals, save = null } = {}) {
       if (down === 'network') throw new Error(`connect ECONNREFUSED ${LIFE_HOST}:443`);
       if (down === 'access') return new Response('', { status: 302, headers: { Location: 'https://access.example.test/login' } });
       if (down) return new Response('{}', { status: down });
+      if (downRoute && init.method !== 'POST' && url.endsWith(downRoute)) return new Response('{}', { status: 503 });
       if (init.method === 'POST' && url.endsWith(GEMLIFE_ROUTES.goals)) return save ? save(JSON.parse(init.body)) : Response.json({ goal: { id: 23, ...JSON.parse(init.body), updatedAt: NOW.toISOString() } }, { status: 201 });
-      if (url.endsWith(GEMLIFE_ROUTES.projects)) return Response.json({ projects: lifeProjects });
+      if (url.endsWith(GEMLIFE_ROUTES.projects)) return Response.json({ projects });
       if (url.endsWith(GEMLIFE_ROUTES.goals)) return Response.json({ goals });
       if (url.endsWith(GEMLIFE_ROUTES.services)) return Response.json(lifeServices);
     }
@@ -235,6 +237,41 @@ test('removing the secrets drops the GemLife copy and the panels go back to Noti
   assert.equal(bucket.json(STATE_KEY).gemlife, undefined);
   assert.equal(readGoals(bucket.json(SNAPSHOT_KEY)).source, '');
   assert.equal(readProjects(bucket.json(SNAPSHOT_KEY)).source, '');
+  assert.equal(bucket.json(SNAPSHOT_KEY).sections.services, undefined, 'Services has no Notion source, so it leaves with the secrets');
+});
+
+test('with the secrets set before GemLife ever answers, Projects and Goals stay on Notion and only Services warns', async () => {
+  const env = envWith(life);
+  const result = await refreshGroup('notion', env, { ...upstream({ down: 503 }), now: NOW });
+  const first = snapshotOf(env);
+  assert.equal(readProjects(first).source, '');
+  assert.equal(readGoals(first).source, '');
+  assert.equal(first.sections.projects.error, null);
+  assert.equal(first.sections.goals.error, null);
+  assert.equal(first.sections.goals.updatedAt, NOW.toISOString());
+  assert.deepEqual(first.sections.goals.value.goals.map((row) => row.name), ['Launch the Studio']);
+  assert.equal(first.sections.services.error, 'GemLife returned HTTP 503');
+  assert.equal(result.errors.projects, undefined);
+  assert.equal(result.errors.goals, undefined);
+  // The progress tick still recomposes the Notion goals: there is no GemLife copy to protect.
+  await refreshGroup('progress', env, { ...upstream({ down: 503 }), now: LATER });
+  assert.equal(snapshotOf(env).sections.goals.updatedAt, LATER.toISOString());
+  assert.equal(snapshotOf(env).sections.goals.error, null);
+});
+
+test('one GemLife list failing keeps only that panel on its last copy', async () => {
+  const env = envWith(life);
+  await refreshGroup('notion', env, { ...upstream(), now: NOW });
+  const result = await refreshGroup('notion', env, { ...upstream({ downRoute: GEMLIFE_ROUTES.goals }), now: LATER });
+  const after = snapshotOf(env);
+  assert.equal(result.errors.projects, undefined);
+  assert.equal(result.errors.services, undefined);
+  assert.equal(after.sections.goals.error, 'GemLife returned HTTP 503');
+  assert.equal(after.sections.goals.updatedAt, NOW.toISOString());
+  for (const name of ['projects', 'services']) {
+    assert.equal(after.sections[name].error, null);
+    assert.equal(after.sections[name].updatedAt, LATER.toISOString());
+  }
 });
 
 test('the source cards name GemLife for Projects and Goals once it feeds them', async () => {
@@ -300,6 +337,17 @@ test('saving a goal sends it to GemLife once and shows it in the Goals panel wit
   assertNoSecrets(JSON.stringify(body) + env.BUCKET.text(SNAPSHOT_KEY), 'the reply and the snapshot');
 });
 
+test('a project id is sent to GemLife exactly as GemLife gave it', async () => {
+  for (const id of ['9007199254740993', '007', 'p-11']) {
+    const env = envWith(life);
+    await refreshGroup('notion', env, { ...upstream({ projects: [{ id, name: 'Lantern Booking App', status: 'In progress' }] }), now: NOW });
+    const { fetcher, calls } = upstream();
+    const response = await withFetch(fetcher, () => ownerDashboardRequest(post({ ...newGoal, projectId: id }), env, LATER));
+    assert.equal(response.status, 201);
+    assert.equal(JSON.parse(calls[0].init.body).projectId, id, `${id} is not turned into a different number`);
+  }
+});
+
 test('a goal that fails the checks, or names a project GemLife did not list, is not sent', async () => {
   const env = envWith(life);
   await refreshGroup('notion', env, { ...upstream(), now: NOW });
@@ -322,6 +370,10 @@ test('a save GemLife turns down or cannot receive says so, saves nothing here an
   assert.equal(turnedDown.status, 422);
   const reason = (await turnedDown.json()).error;
   assert.equal(reason, 'GemLife did not accept the goal: Goal name is already used. See');
+  // A bare host, an address with a port or another scheme is removed too.
+  const leaky = upstream({ save: () => Response.json({ reason: 'Could not connect to db.internal.test:5432 or 10.0.0.7 via postgres://db.internal.test/life' }, { status: 422 }) });
+  const leaked = (await (await withFetch(leaky.fetcher, () => ownerDashboardRequest(post(newGoal), env, LATER))).json()).error;
+  assert.equal(leaked, 'GemLife did not accept the goal: Could not connect to or via');
   for (const how of ['network', 503, 'access']) {
     const response = await withFetch(upstream({ down: how }).fetcher, () => ownerDashboardRequest(post(newGoal), env, LATER));
     assert.equal(response.status, 502);
