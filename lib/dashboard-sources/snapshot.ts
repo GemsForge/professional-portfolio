@@ -15,10 +15,10 @@ import { dayKey, field, list, num, section, str, type DashboardSnapshot, type Se
 type Snap = DashboardSnapshot | null;
 type Row = Record<string, unknown>;
 
-/** Projects in progress (Notion joined with GitHub board stages). */
+/** Projects in progress (Notion or GemLife joined with GitHub board stages); `source` is "GemLife" once it feeds the panel (PORT-337). */
 export function readProjects(snapshot: Snap) {
   const part = section(snapshot, "projects");
-  return { part, projects: list(field(part.value, "projects")) };
+  return { part, projects: list(field(part.value, "projects")), source: str(field(part.value, "source")) };
 }
 
 /** Tasks due, from the Notion task lists. */
@@ -56,14 +56,36 @@ export function readActivity(snapshot: Snap) {
   return { part, recentCount: num(field(part.value, "recentCount")), partialSources: Array.isArray(partial) ? partial : [] };
 }
 
-/** Goals in progress with their milestone progress. */
+/**
+ * How GemLife compared with Notion on the last tick that read both (PORT-337):
+ * rows that differ per list (null when not compared) and since when both have matched.
+ */
+export interface NotionMatch { projects: number | null; goals: number | null; checkedAt: string; since: string }
+
+/**
+ * Goals in progress with their milestone progress. `source` is "GemLife" once
+ * it feeds the panel, and `notionMatch` is then the comparison with Notion
+ * (null before the first one).
+ */
 export function readGoals(snapshot: Snap) {
   const part = section(snapshot, "goals");
   return {
     part, goals: list(field(part.value, "goals")), activeCount: num(field(part.value, "activeCount")),
     stalledCount: num(field(part.value, "stalledCount")), nextCount: num(field(part.value, "nextCount")), blockedCount: num(field(part.value, "blockedCount")),
     writeNote: str(field(part.value, "writeNote")), sourceUrl: field(part.value, "sourceUrl"),
+    source: str(field(part.value, "source")), notionMatch: readMatch(field(part.value, "notionMatch")),
   };
+}
+
+function readMatch(raw: unknown): NotionMatch | null {
+  const checkedAt = str(field(raw, "checkedAt"));
+  return checkedAt ? { projects: num(field(raw, "projects")), goals: num(field(raw, "goals")), checkedAt, since: str(field(raw, "since")) } : null;
+}
+
+/** Services from GemLife (PORT-337); the section is absent until GemLife is connected. */
+export function readServices(snapshot: Snap) {
+  const part = section(snapshot, "services");
+  return { part, services: list(field(part.value, "services")), count: num(field(part.value, "count")) };
 }
 
 /** Hours per project, from the Time Log Sheet or estimated from commits; `weeks` keeps only well-formed Monday keys. */

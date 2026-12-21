@@ -27,6 +27,8 @@
  * - `/api/owner-dashboard/release` and `/release/run` (#399): owner-only release
  *   preview, dispatch and run status (see `owner-dashboard-release.ts`). The
  *   repositories are the ones the saved Release gap section tracks.
+ * - `/api/owner-dashboard/goals` (PORT-337): owner-only; lists the GemLife projects a
+ *   new goal can belong to and saves one goal to GemLife (see `owner-dashboard-goals.ts`).
  * - `/api/owner-dashboard/footers` (PORT-312): owner-only AI footer cleanup
  *   status and "Clean up now" (see `owner-dashboard-footers.ts`).
  */
@@ -41,6 +43,7 @@ import { getDevices } from "./dashboard-sources/devices.ts";
 import { REFRESH_GROUPS, groupForTime, refreshGroup, type RefreshEnv } from "./owner-dashboard-refresh.ts";
 import { releaseRequest, trackedRepos, type ReleaseEnv } from "./owner-dashboard-release.ts";
 import { footersRequest, type FooterEnv } from "./owner-dashboard-footers.ts";
+import { OWNER_DASHBOARD_GOALS_API, goalsRequest } from "./owner-dashboard-goals.ts";
 
 export { SNAPSHOT_KEY };
 
@@ -131,6 +134,7 @@ export async function ownerDashboardRequest(request: Request, env: OwnerDashboar
   if (url.pathname === `${OWNER_DASHBOARD_API}/integrations`) return integrationRegisterRequest(request, env.BUCKET);
   if (url.pathname === OWNER_DASHBOARD_REFRESH_API) return refreshRequest(request, url, env, now);
   if (url.pathname === OWNER_DASHBOARD_FOOTERS_API) return footersRequest(request, env, fetch, now);
+  if (url.pathname === OWNER_DASHBOARD_GOALS_API) return goalsRequest(request, env, fetch, now);
   if (url.pathname === OWNER_DASHBOARD_RELEASE_API || url.pathname === `${OWNER_DASHBOARD_RELEASE_API}/run`) {
     const saved = env.BUCKET ? await env.BUCKET.get(SNAPSHOT_KEY) : null;
     const raw = saved ? await saved.json<unknown>().catch(() => null) : null;
