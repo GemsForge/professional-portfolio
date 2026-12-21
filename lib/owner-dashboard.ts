@@ -23,8 +23,9 @@ export const DASHBOARD_TIME_ZONE = "America/New_York";
 /**
  * `goals`, `devtime`, `hosted`, `drive`, `notionPages` `recaps` and `timeLog` (Time Log behind) are the status panels (#300).
  * `limits` and the other Workspace health sections (#357 to #362) are read on the `workspace` refresh tick.
+ * `services` (PORT-337) is written only once GemLife is connected.
  */
-export const SECTION_NAMES = ["projects", "tasks", "calendar", "mail", "cloudflare", "documents", "activity", "goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog", "projectDelivery", "limits", "ownerWaits", "releaseGap", "freshness", "clientDates", "docHealth", "sharedRules", "prsOpened", "rulesProof", "sharedSkills", "uiComponents", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads", "renewals", "booking", "notebooks", "mailVolume", "scriptProperties", "agentSchedules"] as const;
+export const SECTION_NAMES = ["projects", "tasks", "calendar", "mail", "cloudflare", "documents", "activity", "goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog", "projectDelivery", "limits", "ownerWaits", "releaseGap", "freshness", "clientDates", "docHealth", "sharedRules", "prsOpened", "rulesProof", "sharedSkills", "uiComponents", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads", "renewals", "booking", "notebooks", "services", "mailVolume", "scriptProperties", "agentSchedules"] as const;
 export type SectionName = (typeof SECTION_NAMES)[number];
 /**
  * Status panels (#300). Until their first refresh they are absent from older
@@ -32,7 +33,7 @@ export type SectionName = (typeof SECTION_NAMES)[number];
  * them does not report six "sources need attention" on every existing snapshot.
  * Their panels still show "not set up" while absent.
  */
-export const STATUS_SECTIONS: readonly SectionName[] = ["goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog", "projectDelivery", "limits", "ownerWaits", "releaseGap", "freshness", "clientDates", "docHealth", "sharedRules", "prsOpened", "rulesProof", "sharedSkills", "uiComponents", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads", "renewals", "booking", "notebooks", "mailVolume", "scriptProperties", "agentSchedules"];
+export const STATUS_SECTIONS: readonly SectionName[] = ["goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog", "projectDelivery", "limits", "ownerWaits", "releaseGap", "freshness", "clientDates", "docHealth", "sharedRules", "prsOpened", "rulesProof", "sharedSkills", "uiComponents", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads", "renewals", "booking", "notebooks", "services", "mailVolume", "scriptProperties", "agentSchedules"];
 
 export interface Section {
   value: unknown;
@@ -169,6 +170,18 @@ export function sectionNote(part: Section, name: string): { text: string; stale:
     return { text: friendlyError(part.error, name) + (part.updatedAt ? ` Last good data: ${dateText(part.updatedAt)}.` : ""), stale: true, title: `Needs refresh: ${part.error}` };
   }
   return { text: part.updatedAt ? `Updated ${dateText(part.updatedAt)}` : "Not set up yet", stale: false };
+}
+
+/**
+ * One line on how GemLife compares with Notion (PORT-337), for the Goals panel: the evidence the
+ * owner needs before the Notion reads are removed. `match` is the `notionMatch` the snapshot carries.
+ */
+export function notionMatchText(match: { projects: number | null; goals: number | null; checkedAt: string; since: string } | null): string {
+  if (!match) return "GemLife has not been compared with Notion yet.";
+  if (match.since) return `GemLife has matched Notion since ${dateText(match.since)}.`;
+  const part = (count: number | null, one: string, many: string) => (count ? `${count} ${count === 1 ? one : many}` : "");
+  const differs = [part(match.projects, "project", "projects"), part(match.goals, "goal", "goals")].filter(Boolean).join(" and ");
+  return differs ? `GemLife differs from Notion: ${differs} (checked ${dateText(match.checkedAt)}).` : `GemLife is still being compared with Notion (checked ${dateText(match.checkedAt)}).`;
 }
 
 /** True when a section has never been written (missing from the snapshot, or saved with no value and no date). */
@@ -691,8 +704,10 @@ const SOURCE_CARDS: { id: SectionName; label: string; tool: string }[] = [
  * (pass `stale`, the `sourceAges` rows, #213), Not connected for one never set up, and Fine otherwise.
  */
 export function sourceStatuses(snapshot: DashboardSnapshot | null, now: Date, stale: { section: SectionName; stale: boolean; at: string; days: number }[] = []): SourceStatus[] {
-  return SOURCE_CARDS.map(({ id, label, tool }) => {
+  return SOURCE_CARDS.map(({ id, label, tool: listed }) => {
     const part = section(snapshot, id);
+    // PORT-337: Projects and Goals name GemLife once it feeds them.
+    const tool = field(part.value, "source") === "GemLife" ? "GemLife" : listed;
     const base = { id, label, tool, updatedAt: part.updatedAt };
     if (part.error) {
       const unset = !part.updatedAt && /not configured|not set up/i.test(part.error);
