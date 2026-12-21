@@ -11,6 +11,9 @@
  * lengths and list sizes), then saved whole to `owner/dashboard/devices.json`,
  * replacing the last one. The dashboard GET returns it as the `devices` section,
  * and the panel calls it stale after {@link DEVICE_STALE_MS}.
+ *
+ * Since #511 a report may carry `threads`: how many Claude Code and Codex sessions started in each
+ * repository in the last 7 days. Counts and repository names only, never a session's title or text.
  */
 import { OWNER_DASHBOARD_API, type Section } from "./owner-dashboard.ts";
 
@@ -27,14 +30,30 @@ const MAX_BODY = 64 * 1024;
 export interface RepoStatus { name: string; branch: string; uncommitted: number; unpushed: number; behind: number; error: string }
 /** One sync client (Google Drive for desktop, iCloud Drive, OneDrive). Counts are null when unknown. */
 export interface SyncProvider { name: string; pending: number | null; failed: number | null; note: string }
-/** A validated report from the Mac. */
-export interface DeviceReport { device: string; generatedAt: string; repos: RepoStatus[]; providers: SyncProvider[] }
+/** Claude Code and Codex sessions started in one repository (GitHub `owner/name`, or a folder name). */
+export interface ThreadRow { repo: string; claudeCode: number; codex: number }
+/** Session counts over the last `days` days (#511); `other` is sessions outside any repository. */
+export interface ThreadCounts { days: number; repos: ThreadRow[]; other: { claudeCode: number; codex: number } }
+/** A validated report from the Mac. `threads` is null for a reporter older than #511 or with threads switched off. */
+export interface DeviceReport { device: string; generatedAt: string; repos: RepoStatus[]; providers: SyncProvider[]; threads: ThreadCounts | null }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown, max = 200) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.min(Math.floor(value), 1_000_000) : 0);
 const maybeCount = (value: unknown) => (value === null || value === undefined ? null : count(value));
 const rows = (value: unknown, max: number) => (Array.isArray(value) ? value.filter(isRecord).slice(0, max) : []);
+
+/** The `threads` part of a report (#511), or null when it is absent or not an object. Repository names must look like one. */
+function threadCounts(raw: unknown): ThreadCounts | null {
+  if (!isRecord(raw)) return null;
+  const other = isRecord(raw.other) ? raw.other : {};
+  return {
+    days: Math.min(count(raw.days), 31) || 7,
+    repos: rows(raw.repos, 200).map((row) => ({ repo: text(row.repo, 120), claudeCode: count(row.claudeCode), codex: count(row.codex) }))
+      .filter((row) => /^[\w .-]+(?:\/[\w.-]+)?$/.test(row.repo)),
+    other: { claudeCode: count(other.claudeCode), codex: count(other.codex) },
+  };
+}
 
 /** Validates a report; unknown fields are dropped and every string and list is capped. */
 export function validateDeviceReport(raw: unknown): { ok: true; report: DeviceReport } | { ok: false; error: string } {
@@ -48,6 +67,7 @@ export function validateDeviceReport(raw: unknown): { ok: true; report: DeviceRe
       generatedAt: new Date(generatedAt).toISOString(),
       repos: rows(raw.repos, 200).map((repo) => ({ name: text(repo.name, 120), branch: text(repo.branch, 120), uncommitted: count(repo.uncommitted), unpushed: count(repo.unpushed), behind: count(repo.behind), error: text(repo.error) })).filter((repo) => repo.name),
       providers: rows(raw.providers, 10).map((provider) => ({ name: text(provider.name, 60), pending: maybeCount(provider.pending), failed: maybeCount(provider.failed), note: text(provider.note) })).filter((provider) => provider.name),
+      threads: threadCounts(raw.threads),
     },
   };
 }
