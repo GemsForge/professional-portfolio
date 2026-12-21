@@ -367,8 +367,9 @@ export function readScriptProperties(snapshot: Snap) {
 
 /**
  * Scheduled agents (#511) from the GemsForge/platform schedule file. `present` is null until read,
- * false when the file isn't there yet. `onNewest` per agent is true, false or null (unknown); the
- * totals count only agents whose state is known.
+ * false when the file isn't there yet. `onNewest` per agent is true, false or null (unknown).
+ * `known` counts agents whose state is known; the `onNewest` total is null when none is known, so
+ * an unread version never shows as 0 (#532 review).
  */
 export function readAgentSchedules(snapshot: Snap) {
   const part = section(snapshot, "agentSchedules");
@@ -383,7 +384,8 @@ export function readAgentSchedules(snapshot: Snap) {
   }] : []));
   return {
     part, present, agents, versionsRead: field(value, "versionsRead") === true, file: str(field(value, "file")), sourceUrl: https(field(value, "sourceUrl")),
-    onNewest: present ? agents.filter((agent) => agent.onNewest === true).length : null,
+    onNewest: present && (!agents.length || agents.some((agent) => agent.onNewest !== null)) ? agents.filter((agent) => agent.onNewest === true).length : null,
+    known: agents.filter((agent) => agent.onNewest !== null).length,
     unknown: agents.filter((agent) => agent.onNewest === null).length,
   };
 }

@@ -153,7 +153,7 @@ function parseCounts(name, text, checked) {
 /** Days of sessions the thread counts cover (#511). */
 export const THREAD_DAYS = 7;
 /** Bytes read from the start of a session file to find its folder and start time. */
-const HEAD_BYTES = 256 * 1024;
+const HEAD_BYTES = 256 * 1024; // lines are parsed in memory until one has a folder; only folder and time are kept
 
 /** Calls `pick` on each JSON line in the first {@link HEAD_BYTES} of a file and returns its first non-null answer. */
 function firstLine(file, pick) {
@@ -187,7 +187,8 @@ export function claudeCodeSessions(root, since) {
     for (const file of entries(join(root, project.name)).filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl'))) {
       const path = join(root, project.name, file.name);
       try { if (statSync(path).mtimeMs < since) continue; } catch { continue; }
-      const start = firstLine(path, (row) => startOf(row?.cwd, row?.timestamp));
+      if (file.name.startsWith('agent-')) continue; // a subagent's transcript, not a session the owner started
+      const start = firstLine(path, (row) => (row?.isSidechain === true ? false : startOf(row?.cwd, row?.timestamp)));
       if (start && start.at >= since) sessions.push(start);
     }
   }

@@ -1245,7 +1245,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .studio-main .dash .dash-band-logo .dash-plogo{width:48px;height:48px}
 /* A pick with no source yet: a faint ring and a dash, never a number; its chip keeps its own width like the status pills. */
 .dash .dash-kpi>.dash-chip{align-self:flex-start}
-.dash .dash-band .dash-kpi-missing .gf-stat__value{color:var(--k-band-mute)}
 /* Your day: room above the timeline for its "now" tag, so it never covers the panel's count chip. */
 .dash .dash-panel .gf-day{margin-top:var(--space-4)}
 /* Release lanes on a project page: one wrapping row per repository. */

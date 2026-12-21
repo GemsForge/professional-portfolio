@@ -121,7 +121,6 @@ const PANEL_ICON: Record<string, string> = {
   "shared-rules": '<path d="M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4zM20 4h-6a3 3 0 0 0-3 3"/><path d="M20 4v14h-7"/>',
   "ui-library": '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   sources: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
-  missing: '<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/>',
 };
 
 /** Main-view icon for each project page panel (#470). */
@@ -132,7 +131,7 @@ const PICK_PANEL_ICON: Record<string, string> = { "mail-labels": "recaps", unans
 /** Icon square for a panel heading (#373). Unknown ids fall back to the project icon. */
 function PanelIcon({ id }: { id: string }) {
   // A project page panel uses the matching main-view icon where there is one (#470), otherwise the project icon.
-  const key = id.replace(/^dash-/, "").replace(/^project-(.*)/, (_, name: string) => PROJECT_PANEL_ICON[name] ?? "project").replace(/^missing-.*/, "missing");
+  const key = id.replace(/^dash-/, "").replace(/^project-(.*)/, (_, name: string) => PROJECT_PANEL_ICON[name] ?? "project");
   return <span className="dash-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: PANEL_ICON[PICK_PANEL_ICON[key] ?? key] ?? PANEL_ICON.project }} /></span>;
 }
 
@@ -845,17 +844,25 @@ function SheetListEmpty({ list, part, what }: { list: { present: boolean | null;
 /** Days until a renewal, as the card says it. */
 const renewalWhen = (days: number) => days < 0 ? `passed ${-days} ${days === -1 ? "day" : "days"} ago` : days === 0 ? "today" : `in ${days} ${days === 1 ? "day" : "days"}`;
 
+/**
+ * Agents on their newest prompt, as the tile and card say it (#511): "2 of 3", "1 of 2 known" when
+ * some versions couldn't be read, or null when none is known, so an unread version never reads as 0.
+ */
+const agentsOnNewestText = (agents: ReturnType<typeof readAgentSchedules>) =>
+  !agents.present || agents.onNewest === null ? null : agents.unknown ? `${agents.onNewest} of ${agents.known} known` : `${agents.onNewest} of ${agents.agents.length}`;
+
 /** Scheduled agents on the newest rules (#511) as a band tile: agents on their newest prompt, of those listed in the platform schedule file. */
 function agentsTile(agents: ReturnType<typeof readAgentSchedules>): ExtraTile {
   const { part } = agents;
   const failed = Boolean(part.error) && !notSetUp(part);
   const behind = agents.agents.filter((agent) => agent.onNewest === false).length;
   return {
-    id: "agents", label: "Scheduled agents on the newest rules", value: agents.present && agents.onNewest !== null ? `${agents.onNewest} of ${agents.agents.length}` : null,
-    tone: failed || behind ? "watch" : agents.present ? "ok" : "neutral",
+    id: "agents", label: "Scheduled agents on the newest rules", value: agentsOnNewestText(agents),
+    tone: failed || behind || (agents.present && agents.unknown) ? "watch" : agents.present ? "ok" : "neutral",
     note: notSetUp(part) ? "Not read yet" : agents.present === false ? "Needs agents/automations/schedules.json in platform" : part.error ? pickNote(part, "GitHub agent schedules", agents.present === true)
       : behind ? `${behind} behind its prompt file` : agents.unknown ? `${agents.unknown} not known yet` : "Each runs its newest prompt",
-    chip: failed ? { text: agents.present === null ? "Unavailable" : "Stale", tone: "warn" } : behind ? { text: "Needs you", tone: "warn" } : agents.present === false ? { text: "Not set up", tone: "quiet" } : undefined,
+    chip: failed ? { text: agents.present === null ? "Unavailable" : "Stale", tone: "warn" } : behind ? { text: "Needs you", tone: "warn" }
+      : agents.present === false ? { text: "Not set up", tone: "quiet" } : agents.present && agents.unknown ? { text: "Not known yet", tone: "quiet" } : undefined,
     href: "#dash-agent-schedules-title",
   };
 }
@@ -1017,13 +1024,14 @@ function AgentSchedulesPanel({ snapshot }: { snapshot: DashboardSnapshot | null 
   const { part } = agents;
   const failed = Boolean(part.error) && !notSetUp(part);
   const behind = agents.agents.filter((agent) => agent.onNewest === false).length;
-  const summary = agents.present === false ? "Not set up" : agents.present === null ? "Not read yet" : `${agents.onNewest} of ${agents.agents.length} on the newest prompt`;
+  const newest = agentsOnNewestText(agents);
+  const summary = agents.present === false ? "Not set up" : agents.present === null ? "Not read yet" : newest ? `${newest} on the newest prompt` : "Prompt versions not known";
   return (
-    <Panel id="dash-agent-schedules" title="Scheduled agents" summary={panelSummary(part, summary)} summaryTone={failed || behind ? "warn" : undefined}
+    <Panel id="dash-agent-schedules" title="Scheduled agents" summary={panelSummary(part, summary)} summaryTone={failed || behind || agents.unknown ? "warn" : undefined}
       summaryHint="Agents in agents/automations/schedules.json on GemsForge/platform staging. An agent is on the newest prompt when it reads its prompt file on each run, or when its applied commit is the file's last commit."
       part={part} name="GitHub agent schedules" source={agents.sourceUrl ? { href: agents.sourceUrl, label: "Open the schedule file" } : undefined}>
-      {agents.present ? <LinkList empty="The schedule file lists no agents." rows={agents.agents.map((agent) => ({
-        key: agent.name, title: agent.name, strong: true,
+      {agents.present ? <LinkList empty="The schedule file lists no agents." rows={agents.agents.map((agent, index) => ({
+        key: `${index}-${agent.name}`, title: agent.name, strong: true,
         notes: [scheduleText(agent), agent.runsOn && `${agent.runsOn}${agent.where ? ` (${agent.where === "mac" ? "the Mac" : "cloud"})` : ""}`,
           agent.readsLive ? "reads its prompt on each run" : agent.version ? `prompt ${agent.version.slice(0, 7)}${agent.versionAt ? ` of ${dateText(agent.versionAt)}` : ""}` : "prompt version not read"],
         chip: agent.onNewest === false ? "Behind its prompt" : null,
@@ -1040,14 +1048,16 @@ function AgentSchedulesPanel({ snapshot }: { snapshot: DashboardSnapshot | null 
  * repositories in the last 7 days, shown separately, from the Mac's device report. Counts only;
  * claude.ai chats have no API, so they aren't counted.
  */
-function ThreadsPanel({ devices, repos }: { devices: Section | null; repos: readonly string[] }) {
+function ThreadsPanel({ devices, repos, now }: { devices: Section | null; repos: readonly string[]; now: Date }) {
   const threads = readThreads(devices, repos);
   const part = devices ?? { value: null, updatedAt: null, error: "Not set up" };
+  // The Mac reporter stopped sending: its counts are an old window, not the last 7 days.
+  const stale = threads.read && repos.length && devicesStale(part, now) ? `The Mac's last report is from ${dateText(part.updatedAt ?? "")}, so these counts may be out of date.` : undefined;
   const summary = !repos.length ? "Not set up" : threads.claudeCode === null ? "Not set up" : `${threads.claudeCode} Claude Code · ${threads.codex} Codex`;
   return (
     <Panel id="project-threads" title="Claude threads" summary={summary}
       summaryHint={`Claude Code and Codex sessions started in this project's repositories in the last ${threads.days} days, counted on the Mac by the device sync reporter. Counts only, never titles or text. claude.ai chats aren't counted: they have no API.`}
-      part={threads.read && repos.length ? part : { value: null, updatedAt: null, error: null }} name="Mac device report">
+      part={threads.read && repos.length ? part : { value: null, updatedAt: null, error: null }} name="Mac device report" stale={stale}>
       {!repos.length ? <p className="dash-empty">This project has no repository mapped.</p>
         : threads.read ? <>
           {threads.rows.length ? <ul className="dash-files">{threads.rows.map((row) => <li key={row.repo}><strong>{row.repo}</strong><span className="dash-muted"> · {row.claudeCode} Claude Code · {row.codex} Codex</span></li>)}</ul>
@@ -2127,7 +2137,7 @@ function ProjectPage({ project, snapshot, devices, now, band }: { project: Proje
               {merged.known && merged.missing.length ? <p className="dash-muted">Merges not fully read for {merged.missing.join(", ")}.</p> : null}
             </> : noRepo}
           </Panel>
-          <ThreadsPanel devices={devices} repos={project.githubRepos} />
+          <ThreadsPanel devices={devices} repos={project.githubRepos} now={now} />
         </div>
       </KitSection>
 

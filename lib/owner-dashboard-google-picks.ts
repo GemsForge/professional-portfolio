@@ -338,7 +338,8 @@ export function mailVolumeDays(messages: readonly ({ at: number; labels: readonl
  * (`format=minimal`, only `internalDate` and `labelIds` kept), so at most 11 requests.
  * `gmail.metadata` cannot search by date, so the counts come from this sample: days it does not
  * reach are unknown, never 0. Mail already archived out of the inbox is not counted; sent mail,
- * drafts and chats in the inbox are not counted as received.
+ * drafts and chats in the inbox are not counted as received. A message deleted between the list
+ * and the batch (404) is skipped; any other failed part cuts the sample there.
  */
 export async function loadMailVolume(fetcher: Fetcher, budget: Budget, token: string, now: Date): Promise<MailVolumeValue> {
   const list = await googleGet(fetcher, budget, `${GMAIL}/messages?labelIds=INBOX&maxResults=${MAIL_VOLUME_SAMPLE}&fields=messages(id),nextPageToken`, token);
@@ -348,6 +349,8 @@ export async function loadMailVolume(fetcher: Fetcher, budget: Budget, token: st
   for (let start = 0; start < ids.length; start += MESSAGE_BATCH) {
     const parts = await gmailBatch(fetcher, budget, token, ids.slice(start, start + MESSAGE_BATCH).map((id) => `/gmail/v1/users/me/messages/${encodeURIComponent(id)}?format=minimal&fields=internalDate,labelIds`));
     for (const part of parts) {
+      // A message deleted between the list and the batch answers 404: it is gone, not a gap in the sample.
+      if (part.status === 404) continue;
       const at = Number(part.body?.internalDate);
       messages.push(part.status === 200 && Number.isFinite(at) && at > 0
         ? { at, labels: Array.isArray(part.body?.labelIds) ? (part.body.labelIds as unknown[]).filter((id): id is string => typeof id === "string") : [] }

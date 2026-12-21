@@ -294,7 +294,7 @@ export function agentSchedule(raw: unknown): Omit<AgentSchedule, "version" | "ve
 
 /** Whether an agent runs its newest prompt: always when it reads the file live, else when its applied commit is the newest. */
 export const onNewestPrompt = (agent: Pick<AgentSchedule, "readsLive" | "appliedCommit">, version: string): boolean | null =>
-  agent.readsLive ? true : agent.appliedCommit && version ? version.startsWith(agent.appliedCommit) : null;
+  agent.readsLive ? (version ? true : null) : agent.appliedCommit && version ? version.startsWith(agent.appliedCommit) : null;
 
 /**
  * Scheduled agents (#511): the schedule file from GemsForge/platform `staging` (one request; a

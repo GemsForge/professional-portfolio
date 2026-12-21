@@ -27,8 +27,10 @@ const recorder = (handler) => {
   const calls = [];
   return { calls, fetcher: async (url, init = {}) => { calls.push({ url, init }); return handler(url, init); } };
 };
+/** A Gmail batch answer: an object is a 200 part, null a 404 (message gone), 'fail' a 500. */
 const batch = (bodies) => [...bodies.flatMap((body, i) => ['--batch_z', 'Content-Type: application/http', `Content-ID: <response-part-${i}>`, '',
-  body ? 'HTTP/1.1 200 OK' : 'HTTP/1.1 404 Not Found', 'Content-Type: application/json; charset=UTF-8', '', JSON.stringify(body ?? { error: { code: 404 } }), '']), '--batch_z--'].join('\r\n');
+  body === 'fail' ? 'HTTP/1.1 500 Internal Server Error' : body ? 'HTTP/1.1 200 OK' : 'HTTP/1.1 404 Not Found', 'Content-Type: application/json; charset=UTF-8', '',
+  JSON.stringify(body && body !== 'fail' ? body : { error: { code: body ? 500 : 404 } }), '']), '--batch_z--'].join('\r\n');
 const paths = (init) => [...String(init.body).matchAll(/GET (\S+)/g)].map((match) => match[1]);
 
 /* ---------- Mail volume ---------- */
@@ -83,8 +85,14 @@ test('#511 mail volume reads the newest 500 messages with at most 11 requests, d
 });
 
 test('#511 mail volume throws when no date comes back, so the section keeps its last value', async () => {
-  const { fetcher } = recorder((url) => (url.includes('/messages?') ? Response.json({ messages: [{ id: 'm1' }] }) : new Response(batch([null]), { status: 200 })));
+  const { fetcher } = recorder((url) => (url.includes('/messages?') ? Response.json({ messages: [{ id: 'm1' }] }) : new Response(batch(['fail']), { status: 200 })));
   await assert.rejects(loadMailVolume(fetcher, new Budget(), 'a-test', NOW), /no message dates/);
+  // A message deleted between the list and the batch answers 404: skipped, so the sample isn't cut there.
+  const dated = { internalDate: String(at('2026-12-18T12:00:00Z')), labelIds: ['INBOX'] };
+  const older = { internalDate: String(at('2026-12-16T12:00:00Z')), labelIds: ['INBOX'] };
+  const { fetcher: gone } = recorder((url) => (url.includes('/messages?') ? Response.json({ messages: [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }] }) : new Response(batch([dated, null, older]), { status: 200 })));
+  const value = await loadMailVolume(gone, new Budget(), 'a-test', NOW);
+  assert.deepEqual([value.sampled, value.complete], [2, true], 'the deleted message is left out, the rest is whole');
   const limited = new Budget(1);
   const { fetcher: many } = recorder(() => Response.json({ messages: [{ id: 'm1' }] }));
   await assert.rejects(loadMailVolume(many, limited, 'a-test', NOW), BudgetExceeded, 'stops cleanly at the request limit');
@@ -141,7 +149,8 @@ test('#511 a schedule entry is checked field by field; a bad path or missing nam
   assert.deepEqual([finisher.where, finisher.days, finisher.every, finisher.between, finisher.appliedCommit], ['', 'mon, thu', '2h', ['08:00', '22:00'], 'abc1234']);
   assert.equal(finisher.timeZone, 'America/New_York');
   assert.deepEqual([escape, nameless], [null, null]);
-  assert.equal(onNewestPrompt({ readsLive: true, appliedCommit: '' }, ''), true, 'reads its prompt on each run');
+  assert.equal(onNewestPrompt({ readsLive: true, appliedCommit: '' }, 'aaaa1111'), true, 'reads its prompt on each run');
+  assert.equal(onNewestPrompt({ readsLive: true, appliedCommit: '' }, ''), null, 'a prompt file with no history (missing): unknown');
   assert.equal(onNewestPrompt({ readsLive: false, appliedCommit: 'abc1234' }, 'abc1234ffff'), true);
   assert.equal(onNewestPrompt({ readsLive: false, appliedCommit: 'abc1234' }, 'def5678'), false);
   assert.equal(onNewestPrompt({ readsLive: false, appliedCommit: '' }, 'def5678'), null, 'no applied commit: unknown, never yes');
@@ -173,7 +182,11 @@ test('#511 a failed version read keeps the schedules and shows "on the newest" a
   assert.deepEqual(value.agents.map((agent) => agent.onNewest), [true, null], 'the live reader is still on its newest prompt; the other is unknown');
   const snapshot = { refreshedAt: NOW.toISOString(), sections: { agentSchedules: { value, updatedAt: NOW.toISOString(), error: null } } };
   const read = readAgentSchedules(snapshot);
-  assert.deepEqual([read.present, read.onNewest, read.unknown], [true, 1, 1]);
+  assert.deepEqual([read.present, read.onNewest, read.known, read.unknown], [true, 1, 1, 1]);
+  // Review of #532: when no agent's state is known the total is unknown, never 0.
+  const blind = { ...value, agents: value.agents.map((agent) => ({ ...agent, onNewest: null })) };
+  const none = readAgentSchedules({ refreshedAt: NOW.toISOString(), sections: { agentSchedules: { value: blind, updatedAt: NOW.toISOString(), error: null } } });
+  assert.deepEqual([none.onNewest, none.known, none.unknown], [null, 0, 2]);
   assert.equal(readAgentSchedules({ refreshedAt: NOW.toISOString(), sections: {} }).onNewest, null, 'not read yet');
 });
 
@@ -197,6 +210,8 @@ test('#511 a device report carries thread counts only; odd repository names are 
   const report = { generatedAt: NOW.toISOString(), repos: [], providers: [], threads: { days: 7, repos: [
     { repo: 'sample-org/app', claudeCode: 3, codex: 2, title: 'never kept' },
     { repo: '../../etc', claudeCode: 1, codex: 0 },
+    { repo: '../etc', claudeCode: 1, codex: 0 },
+    { repo: '..', claudeCode: 1, codex: 0 },
     { repo: 'Sample Folder', claudeCode: 1, codex: -4 },
   ], other: { claudeCode: 5, codex: 'x' } } };
   const check = validateDeviceReport(report);
@@ -225,6 +240,8 @@ test('#511 the reporter counts Claude Code and Codex sessions by start time and 
     write(join(claude, 'proj-a', 's2.jsonl'), [{ type: 'user', cwd: '/work/app/.claude/worktrees/x', timestamp: '2026-12-01T10:00:00Z' }], new Date('2026-12-01T10:00:00Z'));
     write(join(claude, 'proj-a', 's3.jsonl'), [{ type: 'user', cwd: '/notes', timestamp: '2026-12-16T10:00:00Z' }]);
     write(join(claude, 'proj-a', 'sub', 'agent.jsonl'), [{ type: 'user', cwd: '/work/app', timestamp: '2026-12-17T10:00:00Z' }]);
+    write(join(claude, 'proj-a', 'agent-1a2b.jsonl'), [{ type: 'user', cwd: '/work/app', timestamp: '2026-12-17T10:00:00Z' }]);
+    write(join(claude, 'proj-a', 's4.jsonl'), [{ type: 'user', isSidechain: true, cwd: '/work/app', timestamp: '2026-12-17T10:00:00Z' }]);
     write(join(codex, '2026', '12', '17', 'rollout-1.jsonl'), [{ type: 'session_meta', timestamp: '2026-12-17T09:00:00Z', payload: { cwd: '/work/app', timestamp: '2026-12-17T08:59:00Z' } }]);
     write(join(codex, '2026', '12', '01', 'rollout-2.jsonl'), [{ type: 'session_meta', payload: { cwd: '/work/app', timestamp: '2026-12-01T09:00:00Z' } }]);
     write(join(codex, '2026', '12', '17', 'notes.txt'), [{ type: 'session_meta', payload: { cwd: '/work/app', timestamp: '2026-12-17T09:00:00Z' } }]);

@@ -50,7 +50,7 @@ function threadCounts(raw: unknown): ThreadCounts | null {
   return {
     days: Math.min(count(raw.days), 31) || 7,
     repos: rows(raw.repos, 200).map((row) => ({ repo: text(row.repo, 120), claudeCode: count(row.claudeCode), codex: count(row.codex) }))
-      .filter((row) => /^[\w .-]+(?:\/[\w.-]+)?$/.test(row.repo)),
+      .filter((row) => /^[\w .-]+(?:\/[\w.-]+)?$/.test(row.repo) && !row.repo.split("/").some((piece) => /^\.+$/.test(piece.trim()))),
     other: { claudeCode: count(other.claudeCode), codex: count(other.codex) },
   };
 }
