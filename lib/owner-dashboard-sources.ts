@@ -49,6 +49,8 @@ export interface RenewalRow { Service: string; Plan: string; RenewalDate: string
 export interface BookingRow { Page: string; Link: string; EventTitle: string }
 /** One optional Notebooks tab row (#510): a planned Gemini notebook and, once made, its link. */
 export interface NotebookRow { Name: string; Link: string }
+/** One optional ScriptProperties tab row (#511): an Apps Script project's name and one of its Script property names, never a value. */
+export interface ScriptPropertyRow { Project: string; Property: string }
 
 /**
  * The mappings the Worker needs, read from the configuration Sheet by the
@@ -69,7 +71,7 @@ export interface DashboardConfig {
    * Lists the owner keeps on optional tabs (#510). Null means the tab does not exist (the card
    * says "Not set up" and names it); an empty list means the tab is there with no rows.
    */
-  lists: { renewals: RenewalRow[] | null; booking: BookingRow[] | null; notebooks: NotebookRow[] | null };
+  lists: { renewals: RenewalRow[] | null; booking: BookingRow[] | null; notebooks: NotebookRow[] | null; scriptProperties: ScriptPropertyRow[] | null };
   /**
    * Status panels (#300), from the Sheet's Settings tab: the Goals data
    * source and board link (defaulting to "GemsForge Goals"), and the
@@ -180,6 +182,7 @@ export function validateConfig(raw: unknown): { ok: true; config: DashboardConfi
           renewals: optionalRows<RenewalRow>(isRecord(raw.lists) ? raw.lists.renewals : undefined, ["Service", "Plan", "RenewalDate"], "renewals"),
           booking: optionalRows<BookingRow>(isRecord(raw.lists) ? raw.lists.booking : undefined, ["Page", "Link", "EventTitle"], "booking"),
           notebooks: optionalRows<NotebookRow>(isRecord(raw.lists) ? raw.lists.notebooks : undefined, ["Name", "Link"], "notebooks"),
+          scriptProperties: optionalRows<ScriptPropertyRow>(isRecord(raw.lists) ? raw.lists.scriptProperties : undefined, ["Project", "Property"], "scriptProperties"),
         },
         status: statusSettings(raw.status),
       },

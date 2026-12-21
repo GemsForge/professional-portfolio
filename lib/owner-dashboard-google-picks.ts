@@ -1,7 +1,8 @@
 /**
  * Google Workspace picks read with the dashboard's existing read-only grant (#509): Apps Script
  * projects, secret-looking files and the My Drive root from Drive, and labels in use, threads that
- * look unanswered and inbox mail with no label from Gmail.
+ * look unanswered and inbox mail with no label from Gmail. #511 adds mail volume: messages received
+ * per day, from a sample of the newest messages (owner decision, 21 Dec 2026: keep `gmail.metadata`).
  *
  * These were "Not connected" on #470. Every read uses scopes the consent helper already asks for
  * (`drive.metadata.readonly`, `gmail.metadata`), counted on the run's {@link Budget}; no new scope
@@ -14,6 +15,7 @@
  */
 import { quotaRead } from "./quota-read.ts";
 import { GRANT_EXPIRED, plainLabel } from "./owner-dashboard-google.ts";
+import { dayKey } from "./owner-dashboard.ts";
 import type { Budget, Fetcher } from "./owner-dashboard-sources.ts";
 
 const DRIVE = "https://www.googleapis.com/drive/v3/files";
@@ -276,4 +278,82 @@ export async function loadInboxThreads(fetcher: Fetcher, budget: Budget, token: 
   }
   if (ids.length && !sampled) throw new Error("Gmail returned no inbox threads.");
   return { sampled, exact: !more && sampled === ids.length, inboxTotal, unanswered, unlabelled, sourceUrl: "https://mail.google.com/mail/u/0/#inbox" };
+}
+
+/** Newest inbox messages the mail-volume sample lists (one Gmail list page; Gmail's maximum is 500). */
+export const MAIL_VOLUME_SAMPLE = 500;
+/** Days the mail-volume card shows, today included. */
+export const MAIL_VOLUME_DAYS = 7;
+/** Message dates read in one Gmail batch, as for the other #509 batches. */
+const MESSAGE_BATCH = 50;
+/** Labels that mark mail the owner wrote, not mail received. */
+const NOT_RECEIVED = new Set(["SENT", "DRAFT", "CHAT"]);
+
+/** One day of mail volume: messages received that day, or null when the sample does not cover the whole day. */
+export interface MailVolumeDay { day: string; received: number | null }
+
+/** Mail received per day (#511), counted from a sample of the newest inbox messages. */
+export interface MailVolumeValue {
+  /** The last {@link MAIL_VOLUME_DAYS} days in the owner's time zone, oldest first, today last. */
+  days: MailVolumeDay[];
+  /** Messages whose date was read (received and sent). */
+  sampled: number;
+  /** True when the sample reached past the oldest day shown, so every day's count is exact. */
+  complete: boolean;
+  sourceUrl: string;
+}
+
+/** The last `count` day keys (YYYY-MM-DD) in the owner's time zone, oldest first, ending today. */
+function lastDayKeys(now: Date, count: number): string[] {
+  const anchor = new Date(`${dayKey(now)}T12:00:00Z`).getTime();
+  return Array.from({ length: count }, (_, index) => new Date(anchor - (count - 1 - index) * 86_400_000).toISOString().slice(0, 10));
+}
+
+/**
+ * Counts received messages per day from dated messages, newest first (#511). The sample is cut
+ * at the first message whose date could not be read, so a gap is never counted as quiet. When
+ * the sample is whole (`ended` true and nothing was cut) every day is exact. Otherwise the day of
+ * the oldest message read may be partial, so it and every day before it are null, never 0.
+ * Exported for tests.
+ */
+export function mailVolumeDays(messages: readonly ({ at: number; labels: readonly string[] } | null)[], ended: boolean, now: Date): { days: MailVolumeDay[]; sampled: number; complete: boolean } {
+  const cut = messages.indexOf(null);
+  const read = (cut < 0 ? messages : messages.slice(0, cut)) as { at: number; labels: readonly string[] }[];
+  const complete = ended && cut < 0;
+  const keys = lastDayKeys(now, MAIL_VOLUME_DAYS);
+  // Gmail lists the newest messages first, so every day after the oldest one read is whole.
+  const edgeDay = complete || !read.length ? "" : dayKey(new Date(Math.min(...read.map((message) => message.at))));
+  const counts = new Map(keys.map((key) => [key, 0]));
+  for (const message of read) {
+    const key = dayKey(new Date(message.at));
+    if (counts.has(key) && !message.labels.some((label) => NOT_RECEIVED.has(label))) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const days = keys.map((day) => ({ day, received: complete || (edgeDay && day > edgeDay) ? counts.get(day) ?? 0 : null }));
+  return { days, sampled: read.length, complete };
+}
+
+/**
+ * Mail volume (#511, option B as the owner decided it): the newest {@link MAIL_VOLUME_SAMPLE}
+ * inbox messages (one request), then each message's date and labels in Gmail batches of 50
+ * (`format=minimal`, only `internalDate` and `labelIds` kept), so at most 11 requests.
+ * `gmail.metadata` cannot search by date, so the counts come from this sample: days it does not
+ * reach are unknown, never 0. Mail already archived out of the inbox is not counted; sent mail,
+ * drafts and chats in the inbox are not counted as received.
+ */
+export async function loadMailVolume(fetcher: Fetcher, budget: Budget, token: string, now: Date): Promise<MailVolumeValue> {
+  const list = await googleGet(fetcher, budget, `${GMAIL}/messages?labelIds=INBOX&maxResults=${MAIL_VOLUME_SAMPLE}&fields=messages(id),nextPageToken`, token);
+  const ids = (Array.isArray(list.messages) ? list.messages as { id?: unknown }[] : []).map((message) => message.id).filter((id): id is string => typeof id === "string");
+  const more = typeof list.nextPageToken === "string" && Boolean(list.nextPageToken);
+  const messages: ({ at: number; labels: string[] } | null)[] = [];
+  for (let start = 0; start < ids.length; start += MESSAGE_BATCH) {
+    const parts = await gmailBatch(fetcher, budget, token, ids.slice(start, start + MESSAGE_BATCH).map((id) => `/gmail/v1/users/me/messages/${encodeURIComponent(id)}?format=minimal&fields=internalDate,labelIds`));
+    for (const part of parts) {
+      const at = Number(part.body?.internalDate);
+      messages.push(part.status === 200 && Number.isFinite(at) && at > 0
+        ? { at, labels: Array.isArray(part.body?.labelIds) ? (part.body.labelIds as unknown[]).filter((id): id is string => typeof id === "string") : [] }
+        : null);
+    }
+  }
+  if (ids.length && messages[0] === null) throw new Error("Gmail returned no message dates.");
+  return { ...mailVolumeDays(messages, !more, now), sourceUrl: "https://mail.google.com/mail/u/0/#inbox" };
 }

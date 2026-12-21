@@ -7,7 +7,7 @@
     },
     {
       "group": "notion",
-      "requests": 22,
+      "requests": 26,
       "errors": {}
     },
     {
@@ -64,6 +64,8 @@
     "GET https://api.github.com/repos/GemsForge/ui/contents/packages/ui/contracts?ref=master",
     "GET https://api.github.com/repos/GemsForge/ui/contents/packages/ui/contracts?ref=staging",
     "GET https://api.github.com/repos/GemsForge/ui/tags?per_page=100",
+    "GET https://api.github.com/repos/GemsForge/platform/contents/agents/automations/schedules.json?ref=staging",
+    "POST https://api.github.com/graphql",
     "POST https://oauth2.googleapis.com/token",
     "GET https://www.googleapis.com/drive/v3/files?q=mimeType+%3D+%27application%2Fvnd.google-apps.script%27+and+trashed+%3D+false&orderBy=modifiedTime+desc&pageSize=100&fields=nextPageToken%2Cfiles%28name%2CwebViewLink%2CmodifiedTime%29",
     "GET https://www.googleapis.com/drive/v3/files?q=%27me%27+in+owners+and+trashed+%3D+false+and+mimeType+%21%3D+%27application%2Fvnd.google-apps.folder%27+and+%28name+contains+%27secret%27+or+name+contains+%27password%27+or+name+contains+%27passwd%27+or+name+contains+%27credential%27+or+name+contains+%27token%27+or+name+contains+%27apikey%27+or+name+contains+%27api+key%27+or+name+contains+%27private+key%27+or+name+contains+%27service+account%27+or+name+contains+%27.env%27%29&orderBy=modifiedTime+desc&pageSize=100&fields=nextPageToken%2Cfiles%28name%2CwebViewLink%2CmodifiedTime%29",
@@ -71,6 +73,8 @@
     "GET https://gmail.googleapis.com/gmail/v1/users/me/labels",
     "POST https://www.googleapis.com/batch/gmail/v1",
     "GET https://gmail.googleapis.com/gmail/v1/users/me/threads?labelIds=INBOX&maxResults=50&fields=threads(id),nextPageToken",
+    "POST https://www.googleapis.com/batch/gmail/v1",
+    "GET https://gmail.googleapis.com/gmail/v1/users/me/messages?labelIds=INBOX&maxResults=500&fields=messages(id),nextPageToken",
     "POST https://www.googleapis.com/batch/gmail/v1",
     "POST https://api.github.com/graphql",
     "POST https://api.github.com/graphql",
@@ -1399,6 +1403,109 @@
           ]
         },
         "updatedAt": "2026-12-07T15:00:00.000Z",
+        "error": null
+      },
+      "mailVolume": {
+        "value": {
+          "days": [
+            {
+              "day": "2026-12-01",
+              "received": 0
+            },
+            {
+              "day": "2026-12-02",
+              "received": 0
+            },
+            {
+              "day": "2026-12-03",
+              "received": 1
+            },
+            {
+              "day": "2026-12-04",
+              "received": 0
+            },
+            {
+              "day": "2026-12-05",
+              "received": 0
+            },
+            {
+              "day": "2026-12-06",
+              "received": 1
+            },
+            {
+              "day": "2026-12-07",
+              "received": 1
+            }
+          ],
+          "sampled": 4,
+          "complete": true,
+          "sourceUrl": "https://mail.google.com/mail/u/0/#inbox"
+        },
+        "updatedAt": "2026-12-07T15:05:00.000Z",
+        "error": null
+      },
+      "scriptProperties": {
+        "value": {
+          "present": false,
+          "tab": "ScriptProperties",
+          "columns": [
+            "Project",
+            "Property"
+          ],
+          "sourceUrl": "https://docs.google.com/spreadsheets/d/sheet-test-id/edit",
+          "projects": []
+        },
+        "updatedAt": "2026-12-07T15:00:00.000Z",
+        "error": null
+      },
+      "agentSchedules": {
+        "value": {
+          "file": "GemsForge/platform/agents/automations/schedules.json",
+          "sourceUrl": "https://github.com/GemsForge/platform/blob/staging/agents/automations/schedules.json",
+          "present": true,
+          "versionsRead": true,
+          "agents": [
+            {
+              "name": "Sample planner",
+              "runsOn": "Claude scheduled task",
+              "where": "cloud",
+              "timeZone": "America/New_York",
+              "days": "daily",
+              "times": [
+                "08:39",
+                "17:39"
+              ],
+              "every": "",
+              "between": [],
+              "promptFile": "agents/automations/sample-planner.md",
+              "readsLive": true,
+              "appliedCommit": "",
+              "version": "aaaa111122223333",
+              "versionAt": "2026-12-05T10:00:00Z",
+              "onNewest": true
+            },
+            {
+              "name": "Sample finisher",
+              "runsOn": "Codex scheduled task",
+              "where": "mac",
+              "timeZone": "America/New_York",
+              "days": "weekdays",
+              "times": [],
+              "every": "2h",
+              "between": [
+                "08:00",
+                "22:00"
+              ],
+              "promptFile": "agents/automations/sample-finisher.prompt.md",
+              "readsLive": false,
+              "appliedCommit": "abc1234",
+              "version": "ffff000011112222",
+              "versionAt": "2026-12-06T10:00:00Z",
+              "onNewest": false
+            }
+          ]
+        },
+        "updatedAt": "2026-12-07T15:05:00.000Z",
         "error": null
       }
     }
