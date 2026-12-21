@@ -6,7 +6,7 @@
  *
  * | 5-minute slot (mod 5) | Group      | Sections it refreshes                      |
  * | --------------------- | ---------- | ------------------------------------------ |
- * | 0                     | notion     | projects, tasks, then the #508 GitHub and #509 Google picks |
+ * | 0                     | notion     | projects, tasks, then the #508 GitHub and #509 Google picks, then the #511 picks |
  * | 1                     | github     | projects (stages, open PRs)                |
  * | 2                     | cloudflare | cloudflare (site health)                   |
  * | 3                     | progress   | goals (milestones), devtime                |
@@ -27,8 +27,8 @@
  * (one request per calendar page), documents (one per folder) and mail (two
  * requests) with the same access token. A failed read keeps the saved mappings and
  * shows "Configuration Sheet" as a partial source in Recent progress. Whenever the Sheet is read,
- * its optional list tabs (#510: renewals, booking pages, notebooks) are saved as their own sections
- * from the same batch, with no extra request.
+ * its optional list tabs (#510: renewals, booking pages, notebooks; #511: Script property names) are
+ * saved as their own sections from the same batch, with no extra request.
  *
  * Every run then rebuilds `activity` from what is saved. The Worker is the
  * only writer: the Apps Script push (#210) was removed in #212, so the Google
@@ -352,8 +352,9 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     updates.renewals = { value: lists.renewals };
     updates.booking = { value: lists.booking };
     updates.notebooks = { value: lists.notebooks };
+    updates.scriptProperties = { value: lists.scriptProperties };
   } else if (sheetRead === "failed") {
-    for (const name of ["renewals", "booking", "notebooks"] as const) updates[name] = { error: result.errors.config ?? "The configuration Sheet could not be read." };
+    for (const name of ["renewals", "booking", "notebooks", "scriptProperties"] as const) updates[name] = { error: result.errors.config ?? "The configuration Sheet could not be read." };
   }
 
   const attempt = async <T>(run: () => Promise<T>): Promise<{ value: T } | { error: string }> => {
@@ -422,6 +423,8 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
     updates.rulesProof = partialRead(await attempt(() => githubSource.getRulesProof(ctx, [...new Set(repos.map((repo) => repo.split("/")[0]))])));
     updates.sharedSkills = await attempt(() => githubSource.getSharedSkills(ctx));
     updates.uiComponents = await attempt(() => githubSource.getUiComponents(ctx));
+    // Scheduled agents (#511): the platform schedule file and one GraphQL read of the prompt versions.
+    updates.agentSchedules = await attempt(() => githubSource.getAgentSchedules(ctx));
     // Google Workspace picks (#509): Drive and Gmail metadata with the existing read-only grant, after the
     // #508 reads (one token exchange, unless this tick already has a token, and 7 or 8 reads). Each fails
     // on its own and keeps its last value. Without Google access they are left alone here; the
@@ -437,6 +440,8 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
       updates.mailLabels = labels;
       // The inbox total comes from the labels batch, so the sample can say whether it is the whole inbox.
       updates.inboxThreads = await withToken((token) => googleSource.getInboxThreads(ctx, token, "value" in labels ? labels.value.inboxThreads : null));
+      // Mail volume (#511) goes last: one Gmail list and up to ten batches, so it only spends what is left.
+      updates.mailVolume = await withToken((token) => googleSource.getMailVolume(ctx, token));
     }
   } else if (group === "github") {
     const prior = state.github;
@@ -533,7 +538,7 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
       // Nothing else writes these sections now, so flag them as stale instead of showing old values as fresh.
       // The #509 picks too: the Notion tick only reads them while Google access is set; and the #510
       // Sheet lists, which only a Sheet read writes.
-      for (const name of ["calendar", "mail", "documents", "drive", "recaps", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads", "renewals", "booking", "notebooks"] as const) updates[name] = { error: googleSource.GOOGLE_NOT_SET };
+      for (const name of ["calendar", "mail", "documents", "drive", "recaps", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads", "renewals", "booking", "notebooks", "mailVolume", "scriptProperties"] as const) updates[name] = { error: googleSource.GOOGLE_NOT_SET };
     }
     // Cron usage (#336) goes last so it only spends what the other sections left of the budget.
     if ("value" in updates.cloudflare) {

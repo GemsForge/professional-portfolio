@@ -11,8 +11,12 @@
  * `unread`, never counted as 0, and when nothing could be read the loader throws, so the section
  * keeps its last good value with the error. Pull request bodies are never returned: only the
  * fields parsed from their "Rules used" line, and the links of PRs that lack one.
+ *
+ * #511 adds the scheduled agents: the schedule file in GemsForge/platform (PLAT-282) and the last
+ * commit of each agent's prompt file, its prompt version (owner decision, 21 Dec 2026).
  */
-import { githubToken, jsonRequest, type Budget, type Fetcher, type SourceEnv } from "./owner-dashboard-sources.ts";
+import { BudgetExceeded, githubToken, jsonRequest, type Budget, type Fetcher, type SourceEnv } from "./owner-dashboard-sources.ts";
+import { quotaRead } from "./quota-read.ts";
 
 const API = "https://api.github.com";
 const DAY_MS = 86_400_000;
@@ -215,4 +219,132 @@ export async function loadUiComponents(fetcher: Fetcher, budget: Budget, env: So
     if (/^\d+\.\d+\.\d+$/.test(candidate) && (!version || newer(candidate, version))) version = candidate;
   }
   return { released, stagingOnly: built.filter((name) => !released.includes(name)), version, sourceUrl: `https://github.com/${repo}/tree/${staging}/${path}` };
+}
+
+/** The schedule of every scheduled agent, kept in GemsForge/platform (#511, PLAT-282). */
+export const AGENT_SCHEDULES = { repo: "GemsForge/platform", ref: "staging", path: "agents/automations/schedules.json" } as const;
+/** Most agents a schedule file may list; more are not shown. */
+export const MAX_AGENTS = 30;
+
+/** One scheduled agent, as the dashboard shows it. Strings are "" when the file leaves them out. */
+export interface AgentSchedule {
+  name: string;
+  /** What runs it, such as "Claude scheduled task". */
+  runsOn: string;
+  /** "cloud" or "mac", or "" when the file doesn't say. */
+  where: "cloud" | "mac" | "";
+  timeZone: string;
+  /** "daily", "weekdays" or days such as "mon, thu". */
+  days: string;
+  /** Run times, HH:MM in `timeZone`. Empty for an agent that runs every few hours instead. */
+  times: string[];
+  /** "2h" for every two hours, between `between[0]` and `between[1]`; "" when `times` is used. */
+  every: string;
+  between: string[];
+  /** The file its saved prompt reads, in GemsForge/platform. */
+  promptFile: string;
+  /** True when the saved prompt only loads `promptFile` on each run, so it always runs the newest. */
+  readsLive: boolean;
+  /** The commit of `promptFile` the saved prompt was last applied from, or "". */
+  appliedCommit: string;
+  /** The prompt file's last commit on staging (its prompt version), or "" when it was not read. */
+  version: string;
+  versionAt: string;
+  /** Whether the agent runs the newest prompt version; null when that can't be told. */
+  onNewest: boolean | null;
+}
+
+/** The schedule file (#511): `present` is false until PLAT-282 adds it. */
+export interface AgentSchedulesValue {
+  present: boolean;
+  agents: AgentSchedule[];
+  /** False when the prompt versions could not be read; the schedules still show. */
+  versionsRead: boolean;
+  file: string;
+  sourceUrl: string;
+}
+
+const text = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+const clock = (value: unknown) => (typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : "");
+const DAY_NAMES = new Set(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]);
+
+/**
+ * One agent from the schedule file, or null when it has no name or no usable prompt file path.
+ * Every field is checked and capped; anything unexpected is dropped, never shown. Exported for tests.
+ */
+export function agentSchedule(raw: unknown): Omit<AgentSchedule, "version" | "versionAt" | "onNewest"> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const row = raw as Record<string, unknown>;
+  const name = text(row.name, 80);
+  const promptFile = text(row.promptFile, 200);
+  if (!name || !/^[\w./-]+$/.test(promptFile) || promptFile.split("/").includes("..")) return null;
+  const days = Array.isArray(row.days) ? row.days.map((day) => text(day, 3).toLowerCase()).filter((day) => DAY_NAMES.has(day)).join(", ")
+    : ["daily", "weekdays"].includes(text(row.days, 10)) ? text(row.days, 10) : "";
+  const every = typeof row.every === "string" && /^([1-9]|1\d|2[0-4])h$/.test(row.every) ? row.every : "";
+  const between = Array.isArray(row.between) ? row.between.map(clock) : [];
+  const applied = text(row.appliedCommit, 40).toLowerCase();
+  return {
+    name, runsOn: text(row.runsOn, 80), where: row.where === "cloud" || row.where === "mac" ? row.where : "",
+    timeZone: text(row.timeZone, 40) || "America/New_York", days,
+    times: Array.isArray(row.times) ? row.times.map(clock).filter(Boolean).slice(0, 24) : [],
+    every, between: every && between.length === 2 && between.every(Boolean) ? between : [],
+    promptFile, readsLive: row.readsLive === true, appliedCommit: /^[0-9a-f]{7,40}$/.test(applied) ? applied : "",
+  };
+}
+
+/** Whether an agent runs its newest prompt: always when it reads the file live, else when its applied commit is the newest. */
+export const onNewestPrompt = (agent: Pick<AgentSchedule, "readsLive" | "appliedCommit">, version: string): boolean | null =>
+  agent.readsLive ? (version ? true : null) : agent.appliedCommit && version ? version.startsWith(agent.appliedCommit) : null;
+
+/**
+ * Scheduled agents (#511): the schedule file from GemsForge/platform `staging` (one request; a
+ * missing file is `present: false`, so the card says what to add), then the last commit of each
+ * prompt file in one GraphQL request. A failed version read keeps the schedules and marks
+ * `versionsRead` false, so "on the newest rules" shows as unknown, never as yes.
+ */
+export async function loadAgentSchedules(fetcher: Fetcher, budget: Budget, env: SourceEnv): Promise<AgentSchedulesValue> {
+  const { repo, ref, path } = AGENT_SCHEDULES;
+  const base = { file: `${repo}/${path}`, sourceUrl: `https://github.com/${repo}/blob/${ref}/${path}` };
+  const token = githubToken(env, ownerOf(repo));
+  if (!token) throw new Error("Read-only API token is not configured.");
+  const response = await quotaRead(fetcher, budget, `${API}/repos/${repo}/contents/${path}?ref=${encodeURIComponent(ref)}`,
+    { headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github.raw+json", "User-Agent": "GemsForge-Owner-Dashboard" } });
+  if (response.status === 404) return { ...base, present: false, agents: [], versionsRead: false };
+  if (!response.ok) throw new Error(`Source API returned HTTP ${response.status}`);
+  let parsed: unknown;
+  try { parsed = JSON.parse(await response.text()); } catch { throw new Error(`${path} is not valid JSON.`); }
+  const list = parsed && typeof parsed === "object" && Array.isArray((parsed as { agents?: unknown }).agents) ? (parsed as { agents: unknown[] }).agents : null;
+  if (!list) throw new Error(`${path} has no agents list.`);
+  const agents = list.map(agentSchedule).filter((agent): agent is NonNullable<typeof agent> => agent !== null).slice(0, MAX_AGENTS);
+  const files = [...new Set(agents.map((agent) => agent.promptFile))];
+  let versions: Record<string, { oid: string; at: string }> = {};
+  let versionsRead = false;
+  if (files.length) {
+    try {
+      const [owner, name] = repo.split("/");
+      const vars = files.map((_, index) => `$p${index}:String!`).join(",");
+      const fields = files.map((_, index) => `f${index}:history(first:1,path:$p${index}){nodes{oid committedDate}}`).join(" ");
+      const result = await jsonRequest(fetcher, budget, `${API}/graphql`, token, {
+        method: "POST", readOnly: true, headers,
+        body: { query: `query($owner:String!,$name:String!,$ref:String!,${vars}){repository(owner:$owner,name:$name){object(expression:$ref){... on Commit{${fields}}}}}`,
+          variables: { owner, name, ref, ...Object.fromEntries(files.map((file, index) => [`p${index}`, file])) } },
+      });
+      const commit = (result.data as { repository?: { object?: Record<string, { nodes?: { oid?: unknown; committedDate?: unknown }[] }> | null } } | undefined)?.repository?.object;
+      if (!commit) throw new Error("GitHub returned no commit history.");
+      versions = Object.fromEntries(files.flatMap((file, index) => {
+        const node = commit[`f${index}`]?.nodes?.[0];
+        return typeof node?.oid === "string" ? [[file, { oid: node.oid, at: typeof node.committedDate === "string" ? node.committedDate : "" }]] : [];
+      }));
+      versionsRead = true;
+    } catch (error) {
+      if (error instanceof BudgetExceeded) throw error;
+    }
+  }
+  return {
+    ...base, present: true, versionsRead,
+    agents: agents.map((agent) => {
+      const version = versions[agent.promptFile]?.oid ?? "";
+      return { ...agent, version, versionAt: versions[agent.promptFile]?.at ?? "", onNewest: versionsRead ? onNewestPrompt(agent, version) : agent.readsLive ? true : null };
+    }),
+  };
 }

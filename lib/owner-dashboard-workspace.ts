@@ -137,6 +137,9 @@ const ACCESS_FIX: Partial<Record<SectionName, { source: string; fix: string }>> 
   inboxThreads: { source: "Gmail (inbox sample)", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs); the grant needs gmail.metadata." },
   renewals: { source: "Configuration Sheet (Renewals)", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs), or share the configuration Sheet (DASHBOARD_CONFIG_SHEET_ID) with your Google account; the grant needs spreadsheets.readonly." },
   booking: { source: "Configuration Sheet (Booking)", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs), or share the configuration Sheet (DASHBOARD_CONFIG_SHEET_ID) with your Google account; the grant needs spreadsheets.readonly." },
+  scriptProperties: { source: "Configuration Sheet (ScriptProperties)", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs), or share the configuration Sheet (DASHBOARD_CONFIG_SHEET_ID) with your Google account; the grant needs spreadsheets.readonly." },
+  mailVolume: { source: "Gmail (mail volume)", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs); the grant needs gmail.metadata." },
+  agentSchedules: { source: "GitHub (agent schedules)", fix: "GITHUB_TOKEN (or GITHUB_TOKEN_GEMSFORGE): needs read access to GemsForge/platform." },
   notebooks: { source: "Configuration Sheet (Notebooks)", fix: "GOOGLE_REFRESH_TOKEN: run the Google consent helper again (scripts/google-consent.mjs), or share the configuration Sheet (DASHBOARD_CONFIG_SHEET_ID) with your Google account; the grant needs spreadsheets.readonly." },
 };
 
@@ -147,7 +150,7 @@ export const isAccessError = (error: string) => /\b(?:HTTP|status|code)\s*:?\s*4
 export const accessFix = (name: SectionName): { source: string; fix: string } | undefined => ACCESS_FIX[name];
 
 /** The lists one read of the configuration Sheet fills (#510), by section, as the Sheet names their tabs. */
-export const SHEET_LISTS: Partial<Record<SectionName, string>> = { renewals: "Renewals", booking: "Booking", notebooks: "Notebooks" };
+export const SHEET_LISTS: Partial<Record<SectionName, string>> = { renewals: "Renewals", booking: "Booking", notebooks: "Notebooks", scriptProperties: "ScriptProperties" };
 
 /**
  * One configuration Sheet read fills every Sheet list (#510), so one failure is one row, not one

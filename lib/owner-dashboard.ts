@@ -25,7 +25,7 @@ export const DASHBOARD_TIME_ZONE = "America/New_York";
  * `limits` and the other Workspace health sections (#357 to #362) are read on the `workspace` refresh tick.
  * `services` (PORT-337) is written only once GemLife is connected.
  */
-export const SECTION_NAMES = ["projects", "tasks", "calendar", "mail", "cloudflare", "documents", "activity", "goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog", "projectDelivery", "limits", "ownerWaits", "releaseGap", "freshness", "clientDates", "docHealth", "sharedRules", "prsOpened", "rulesProof", "sharedSkills", "uiComponents", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads", "renewals", "booking", "notebooks", "services"] as const;
+export const SECTION_NAMES = ["projects", "tasks", "calendar", "mail", "cloudflare", "documents", "activity", "goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog", "projectDelivery", "limits", "ownerWaits", "releaseGap", "freshness", "clientDates", "docHealth", "sharedRules", "prsOpened", "rulesProof", "sharedSkills", "uiComponents", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads", "renewals", "booking", "notebooks", "services", "mailVolume", "scriptProperties", "agentSchedules"] as const;
 export type SectionName = (typeof SECTION_NAMES)[number];
 /**
  * Status panels (#300). Until their first refresh they are absent from older
@@ -33,7 +33,7 @@ export type SectionName = (typeof SECTION_NAMES)[number];
  * them does not report six "sources need attention" on every existing snapshot.
  * Their panels still show "not set up" while absent.
  */
-export const STATUS_SECTIONS: readonly SectionName[] = ["goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog", "projectDelivery", "limits", "ownerWaits", "releaseGap", "freshness", "clientDates", "docHealth", "sharedRules", "prsOpened", "rulesProof", "sharedSkills", "uiComponents", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads", "renewals", "booking", "notebooks", "services"];
+export const STATUS_SECTIONS: readonly SectionName[] = ["goals", "devtime", "hosted", "drive", "notionPages", "recaps", "timeLog", "projectDelivery", "limits", "ownerWaits", "releaseGap", "freshness", "clientDates", "docHealth", "sharedRules", "prsOpened", "rulesProof", "sharedSkills", "uiComponents", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads", "renewals", "booking", "notebooks", "services", "mailVolume", "scriptProperties", "agentSchedules"];
 
 export interface Section {
   value: unknown;

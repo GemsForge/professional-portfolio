@@ -6,9 +6,8 @@
  * stale work, merges per day), the "where the chain breaks, and who fixes it" cards, a project
  * page's own Today list and short answer, and the picks that have no data source yet.
  *
- * Nothing here invents a number. A part without a source is listed in {@link MISSING_SOURCES}
- * and shows as "Not connected" with the source it needs; a count that could not be read is
- * `null`, never 0.
+ * Nothing here invents a number. A part without a source would be listed in {@link MISSING_SOURCES}
+ * (empty since #511); a count that could not be read is `null`, never 0.
  */
 import { DASHBOARD_LIMITS, dayKey, field, friendlyError, list, notSetUp, safeUrl, section, str, type DashboardSnapshot, type SectionName, type TodayItem, type Tone } from "./owner-dashboard.ts";
 import { ownerReleaseActions, PROJECT_DASHBOARDS, type ProjectDashboardConfig, type ProjectDelivery, type ProjectPull, type ProjectStory } from "./owner-dashboard-projects.ts";
@@ -30,21 +29,17 @@ export const DASHBOARD_PICKER: readonly PickerOption[] = [
 ];
 
 /**
- * Picks the owner wants that no saved source can fill yet (#470). Each one renders as a
- * "Not connected" card or tile that names the source it needs, never sample data: `source`
- * is the short name a tile shows, `need` the sentence a card shows. #508 connected PRs opened,
- * rules proof, shared skills and components built; #509 connected Apps Script, raw secret files,
- * Drive cleanup, labels in use, unanswered threads and unlabelled inbox mail; #510 connected
- * renewals, booking, notebooks and project Drive folders from the configuration Sheet; #511 plans
- * the rest (the per-source plan with request costs is on #508).
+ * Picks the owner wants that no saved source can fill yet (#470). Each one would render as a
+ * "Not connected" card or tile that names the source it needs, never sample data. #508 connected
+ * PRs opened, rules proof, shared skills and components built; #509 connected Apps Script, raw
+ * secret files, Drive cleanup, labels in use, unanswered threads and unlabelled inbox mail; #510
+ * connected renewals, booking, notebooks and project Drive folders from the configuration Sheet;
+ * #511 connected the last five after the owner's decisions (21 Dec 2026): mail volume (sampled),
+ * Script property names (the ScriptProperties tab), the scheduled agents and their prompt versions
+ * (the GemsForge/platform schedule file) and Claude threads (the Mac's device report). None is
+ * left; a pick added later starts here.
  */
-export const MISSING_SOURCES = {
-  agentRules: { title: "Scheduled agents on the newest rules", source: "agent prompt versions", need: "Needs each scheduled agent's prompt version from GemsForge/platform." },
-  scheduledAgents: { title: "Scheduled agents", source: "agent schedules", need: "Needs the scheduled agents' run times (Recap, Scrum Master and the others) from GemsForge/platform." },
-  mailVolume: { title: "Mail volume", source: "Gmail counts", need: "Needs Gmail message counts per day (Gmail API, labels and history)." },
-  secrets: { title: "Secrets: Owner Dashboard Script properties", source: "Script property names", need: "Needs the Apps Script project's property names (values are never read or shown)." },
-  claudeThreads: { title: "Claude threads", source: "a Claude threads list", need: "Needs a list of Claude threads that touched this project's repositories." },
-} as const satisfies Record<string, { title: string; source: string; need: string }>;
+export const MISSING_SOURCES = {} as const satisfies Record<string, { title: string; source: string; need: string }>;
 
 export type MissingSource = keyof typeof MISSING_SOURCES;
 
@@ -190,10 +185,11 @@ const SOURCE_NAMES: Partial<Record<SectionName, string>> = {
   prsOpened: "GitHub PRs opened", rulesProof: "Rules proof (PR bodies)", sharedSkills: "Platform skills", uiComponents: "UI components",
   appsScript: "Drive Apps Script projects", rawSecrets: "Drive secrets scan", driveCleanup: "My Drive root", mailLabels: "Gmail labels", inboxThreads: "Gmail inbox sample",
   renewals: "Sheet renewals list", booking: "Sheet booking pages", notebooks: "Sheet notebooks list",
+  mailVolume: "Gmail mail volume", scriptProperties: "Sheet Script property names", agentSchedules: "GitHub agent schedules",
 };
 
-/** Google sources a Google Workspace page owns (#470): its Gmail, Calendar and Drive reads, the #509 picks and the #510 booking and notebooks lists. */
-export const GOOGLE_SECTIONS: readonly SectionName[] = ["mail", "recaps", "calendar", "drive", "documents", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads", "booking", "notebooks"];
+/** Google sources a Google Workspace page owns (#470): its Gmail, Calendar and Drive reads, the #509 picks, the #510 booking and notebooks lists and the #511 Script property names. */
+export const GOOGLE_SECTIONS: readonly SectionName[] = ["mail", "recaps", "calendar", "drive", "documents", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads", "booking", "notebooks", "scriptProperties"];
 
 /**
  * The shared sources a project page reads its own rows from, so their breaks show on that page

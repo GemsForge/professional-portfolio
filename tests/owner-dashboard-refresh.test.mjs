@@ -77,6 +77,12 @@ const gmailBatch = [
  * Fake upstream APIs. `overrides` maps a URL substring to a status code, so a
  * test can revoke one token. Every call is recorded.
  */
+/** A fictional platform schedule file (#511): one agent that reads its prompt live, one applied from an older commit. */
+const agentSchedules = { version: 1, agents: [
+  { name: 'Sample planner', runsOn: 'Claude scheduled task', where: 'cloud', timeZone: 'America/New_York', days: 'daily', times: ['08:39', '17:39'], promptFile: 'agents/automations/sample-planner.md', readsLive: true },
+  { name: 'Sample finisher', runsOn: 'Codex scheduled task', where: 'mac', timeZone: 'America/New_York', days: 'weekdays', every: '2h', between: ['08:00', '22:00'], promptFile: 'agents/automations/sample-finisher.prompt.md', appliedCommit: 'abc1234' },
+] };
+
 function upstream(overrides = {}) {
   const calls = [];
   const fetcher = async (url, init = {}) => {
@@ -86,6 +92,8 @@ function upstream(overrides = {}) {
     if (url.includes(`/data_sources/${PROJECTS_DS}/query`)) return Response.json({ results: notionProjects, has_more: false });
     if (url.includes(`/data_sources/${TASKS_DS}/query`)) return Response.json({ results: notionTasks, has_more: false });
     if (url === 'https://api.github.com/graphql') {
+      // Scheduled agents (#511): the last commit of each prompt file, in the order the schedule lists them.
+      if (body.query.includes('history(first:1')) return Response.json({ data: { repository: { object: { f0: { nodes: [{ oid: 'aaaa111122223333', committedDate: '2026-12-05T10:00:00Z' }] }, f1: { nodes: [{ oid: 'ffff000011112222', committedDate: '2026-12-06T10:00:00Z' }] } } } } });
       if (body.query.includes('repositoryOwner')) return Response.json({ data: { repositoryOwner: { projectV2: { id: 'PVT_lantern' } } } });
       if (body.query.includes('repository(owner')) return Response.json({ data: { repository: null } });
       return Response.json({ data: { node: { items: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [
@@ -137,6 +145,8 @@ function upstream(overrides = {}) {
       { type: 'file', name: 'Button.contract.json' }, { type: 'file', name: 'Card.contract.json' }, { type: 'file', name: 'README.md' },
       ...(url.endsWith('ref=staging') ? [{ type: 'file', name: 'Meter.contract.json' }] : []),
     ]);
+    // Scheduled agents (#511): a fictional schedule file in the PLAT-282 format.
+    if (url === 'https://api.github.com/repos/GemsForge/platform/contents/agents/automations/schedules.json?ref=staging') return new Response(JSON.stringify(agentSchedules), { status: 200 });
     if (url === 'https://api.github.com/repos/GemsForge/ui/tags?per_page=100') return Response.json([{ name: '@gemsforge/ui-extra@2.0.0' }, { name: '@gemsforge/ui@0.3.1' }, { name: '@gemsforge/ui@0.10.0' }]);
     throw new Error(`unexpected request ${url}`);
   };
@@ -204,8 +214,9 @@ test('Notion: projects and My Tasks match the Apps Script rules, and activity is
   const { fetcher } = upstream();
   const result = await run('notion', env, fetcher);
   assert.deepEqual(result.errors, {});
-  // Projects and tasks (2), then #300: goals query, one checklist page, one write-back, recent pages search; then #508's eight GitHub picks.
-  assert.equal(result.requests, 14, 'six Notion reads, then the eight #508 GitHub picks');
+  // Projects and tasks (2), then #300: goals query, one checklist page, one write-back, recent pages search; then #508's eight GitHub picks
+  // and #511's schedule file and prompt-version query.
+  assert.equal(result.requests, 16, 'six Notion reads, the eight #508 GitHub picks, then the two #511 agent reads');
   const { sections, refreshedAt } = env.BUCKET.json(SNAPSHOT_KEY);
   assert.equal(refreshedAt, NOW.toISOString());
   assert.equal(sections.projects.value.activeCount, 2);
@@ -521,6 +532,9 @@ const appsScriptFiles = [{ name: 'Sample dashboard script', webViewLink: 'https:
 const secretFiles = [{ name: 'sample-secrets.json', webViewLink: 'https://drive.google.com/file/d/sample-2/view', modifiedTime: '2026-12-04T12:00:00Z' }, { name: 'Secretary notes', webViewLink: 'https://docs.google.com/document/d/sample-3' }];
 const batchAnswer = (bodies) => [...bodies.flatMap((body, index) => ['--batch_y', 'Content-Type: application/http', `Content-ID: <response-part-${index}>`, '', body ? 'HTTP/1.1 200 OK' : 'HTTP/1.1 404 Not Found', 'Content-Type: application/json; charset=UTF-8', '', JSON.stringify(body ?? { error: { code: 404 } }), '']), '--batch_y--'].join('\r\n');
 const labelCounts = { INBOX: { id: 'INBOX', threadsTotal: 2, threadsUnread: 1 }, Label_7: { id: 'Label_7', threadsTotal: 4, threadsUnread: 0 }, Label_8: { id: 'Label_8', threadsTotal: 1, threadsUnread: 1 }, Label_9: { id: 'Label_9', threadsTotal: 0, threadsUnread: 0 } };
+/** Mail volume (#511): fictional message dates around NOW (Mon 7 Dec, 10:00 New York); m2 is the owner's reply, so it isn't counted. */
+const messageDates = { m1: { internalDate: String(Date.parse('2026-12-07T14:00:00Z')), labelIds: ['INBOX'] }, m2: { internalDate: String(Date.parse('2026-12-07T14:30:00Z')), labelIds: ['SENT'] },
+  m3: { internalDate: String(Date.parse('2026-12-06T15:00:00Z')), labelIds: ['Label_8'] }, m4: { internalDate: String(Date.parse('2026-12-03T15:00:00Z')), labelIds: ['INBOX', 'UNREAD'] } };
 const threadLabels = { t1: { id: 't1', messages: [{ labelIds: ['INBOX', 'UNREAD'] }] }, t2: { id: 't2', messages: [{ labelIds: ['INBOX', 'Label_8'] }, { labelIds: ['SENT'] }] } };
 
 /** Answers for the #509 Drive and Gmail reads, or null for any other request. */
@@ -532,9 +546,10 @@ function workspacePicks(url, init = {}) {
     if (q.includes("'root' in parents")) return Response.json({ files: [{ id: 'r1' }, { id: 'r2' }, { id: 'r3' }] });
   }
   if (url.startsWith('https://gmail.googleapis.com/gmail/v1/users/me/threads?')) return Response.json({ threads: [{ id: 't1' }, { id: 't2' }] });
-  if (url === 'https://www.googleapis.com/batch/gmail/v1' && /\/labels\/|\/threads\//.test(init.body ?? '')) {
-    const ids = [...init.body.matchAll(/GET \/gmail\/v1\/users\/me\/(?:labels|threads)\/([^?\s]+)/g)].map((match) => decodeURIComponent(match[1]));
-    return new Response(batchAnswer(ids.map((id) => labelCounts[id] ?? threadLabels[id])), { status: 200, headers: { 'Content-Type': 'multipart/mixed; boundary=batch_y' } });
+  if (url.startsWith('https://gmail.googleapis.com/gmail/v1/users/me/messages?labelIds=INBOX&maxResults=')) return Response.json({ messages: Object.keys(messageDates).map((id) => ({ id })) });
+  if (url === 'https://www.googleapis.com/batch/gmail/v1' && /\/labels\/|\/threads\/|format=minimal/.test(init.body ?? '')) {
+    const ids = [...init.body.matchAll(/GET \/gmail\/v1\/users\/me\/(?:labels|threads|messages)\/([^?\s]+)/g)].map((match) => decodeURIComponent(match[1]));
+    return new Response(batchAnswer(ids.map((id) => labelCounts[id] ?? threadLabels[id] ?? messageDates[id])), { status: 200, headers: { 'Content-Type': 'multipart/mixed; boundary=batch_y' } });
   }
   return null;
 }
@@ -556,7 +571,7 @@ function googleUpstream({ grant = 'ok', tabs = sheetTabs, status = {}, labels = 
       }
       return Response.json({ sheets: Object.keys(tabs).map((title) => ({ properties: { title } })) });
     }
-    if (url.startsWith('https://www.googleapis.com/') || url.startsWith('https://gmail.googleapis.com/gmail/v1/users/me/threads')) {
+    if (url.startsWith('https://www.googleapis.com/') || url.startsWith('https://gmail.googleapis.com/gmail/v1/users/me/threads') || url.startsWith('https://gmail.googleapis.com/gmail/v1/users/me/messages?labelIds=INBOX&maxResults=')) {
       base.calls.push({ url, init });
       for (const [part, code] of Object.entries(status)) if (url.includes(part) || (init.body ?? '').includes?.(part)) return new Response('{}', { status: code });
       const pick = workspacePicks(url, init);
@@ -1263,6 +1278,7 @@ test('#468 every refresh group writes the same snapshot, state and requests as b
   // #508 regenerated it once, on purpose: the Notion tick adds the eight Dev engine reads (PRs opened, rules proof, skills, components) and their four sections.
   // #509 regenerated it once, on purpose: the Notion tick adds the Google Workspace reads (token, three Drive lists, labels, label batch, threads, thread batch) and their five sections.
   // #510 regenerated it once, on purpose: the Sheet batch read names the Renewals, Booking and Notebooks tabs (same request count), folders carry their Project, and three list sections are added.
+  // #511 regenerated it once, on purpose: the Notion tick adds the schedule file, one prompt-version query and the mail volume reads (list, one batch), and three sections are added.
   if (process.env.WRITE_GOLDEN) { const { writeFile, mkdir } = await import('node:fs/promises'); await mkdir(new URL('./fixtures/', import.meta.url), { recursive: true }); await writeFile(golden, output); }
   assert.equal(output, await readFile(golden, 'utf8'));
 });
@@ -1356,14 +1372,14 @@ test('#509 the Google picks reuse a token the tick already has, and a refused gr
 test('#509 the Google picks only spend what is left, and stop cleanly at the limit', async () => {
   const sources = await import('../lib/owner-dashboard-sources.ts');
   const take = sources.Budget.prototype.take;
-  // The Notion and #508 reads use 14 in this fixture; leave room for the token and the first Drive read only.
-  sources.Budget.prototype.take = function limited() { if (this.used >= 16) throw new sources.BudgetExceeded(); this.used += 1; };
+  // The Notion, #508 and #511 agent reads use 16 in this fixture; leave room for the token and the first Drive read only.
+  sources.Budget.prototype.take = function limited() { if (this.used >= 18) throw new sources.BudgetExceeded(); this.used += 1; };
   try {
     const env = envWith(undefined, google);
     const result = await run('notion', env, googleUpstream().fetcher);
-    assert.equal(result.requests, 16);
+    assert.equal(result.requests, 18);
     assert.equal(result.errors.appsScript, undefined, 'the first pick fits');
-    for (const name of ['rawSecrets', 'driveCleanup', 'mailLabels', 'inboxThreads']) assert.equal(result.errors[name], 'Refresh stopped at the Workers subrequest limit.', name);
+    for (const name of ['rawSecrets', 'driveCleanup', 'mailLabels', 'inboxThreads', 'mailVolume']) assert.equal(result.errors[name], 'Refresh stopped at the Workers subrequest limit.', name);
   } finally { sources.Budget.prototype.take = take; }
 });
 

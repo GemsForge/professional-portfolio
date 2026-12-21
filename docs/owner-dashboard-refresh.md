@@ -367,6 +367,7 @@ The **Device ↔ cloud sync** panel shows what the Mac last reported: git reposi
 How it works:
 - The reporter only reads. It runs `git status`, `git fetch --quiet` (turn off with `"fetch": false`) and `git rev-list` per repository. For each cloud folder it finds files changed in the last 7 days (Spotlight) and asks macOS for their upload state (a short Swift check; needs the Xcode command line tools).
 - The report carries repository folder names, branch names and counts. It carries no file names, paths or contents.
+- Since #511 it also carries `threads`: Claude Code and Codex sessions started per repository in the last 7 days, counts only (see "Picks the owner decided"). An older reporter sends none, and the project pages' Claude threads card says "Not set up".
 - It POSTs to `POST /api/owner-dashboard/devices` with `Authorization: Bearer <token>`. The Worker compares the token with its `DEVICE_SYNC_TOKEN` secret (at least 32 characters) in constant time. It validates the report and saves it to `owner/dashboard/devices.json`. Without the secret the route answers 503 and stores nothing.
 
 Setup (owner, one time):
@@ -403,7 +404,7 @@ Four picks that #470 shipped as "Not connected" now read GitHub with the dashboa
 - **What counts as a line:** `Rules used:` with its colon and at least a block version or an agent; prose that mentions the line and the unfilled template don't count. The tag is the newest release tag; prerelease tags (`-beta.1`) are skipped.
 - **No bodies saved:** rules proof keeps only the parsed fields (rules version, role, skills, agent), counts and the links of the newest PRs without the line.
 - **Components built:** a contract counts as built because GemsForge/ui's accessibility test makes every contract appear in a catalog story; closed stories are not counted. "Released" is the contract on `master`; the tag stands in for the package registry, whose read would need `read:packages`.
-- **Still not connected:** the other 15 picks; #509 (Gmail and Drive), #510 (configuration Sheet) and #511 (picks that need an owner decision) plan them, with a per-source table on #508. #509 has since connected six of them (see "Google Workspace picks").
+- **The other 15 picks:** #509 (Gmail and Drive), #510 (configuration Sheet) and #511 (picks that needed an owner decision) connected them, with a per-source table on #508.
 
 **Example:** the tile reads "PRs merged since Sep 14 · 42 opened since Sep 13", and the card reads "38 of 40 pull requests merged into staging since Dec 11 have a Rules used line", with refine-story and verify-ui as the skills named most.
 
@@ -428,7 +429,7 @@ Six picks that #470 shipped as "Not connected" now read Drive and Gmail **metada
 - **Label counts:** the batch's parts are matched to labels by their `response-part-N` Content-ID, since Google may answer in any order. When some counts don't come back, the card says "At least N … Counts read for M of T labels"; when none come back, the read fails and the card keeps its last value.
 - **Quota:** each batch is one budgeted request with the same 429 retry as every other Google read. A thread whose part fails is left out of the sample, so the card's "N of 50" says how many were read.
 - **Never 0 for unknown, stale keeps its value:** a pick never read shows "—" on its tile and "Not set up" with "Appears after the next Notion refresh" on its card; a failed read keeps the last value with its error, "Stale" and the date of the last good count, and a refused grant shows on "Where the chain breaks". Without Google access, the Cloudflare tick flags all five sections "Google access is not set up."
-- **Still not connected:** mail volume and Script property names need a new scope or an Apps Script change (#511). Renewals, booking, notebooks and project Drive folders now come from the configuration Sheet (#510, below).
+- **Mail volume and Script property names:** connected on #511 without a new scope (see "Picks the owner decided" below). Renewals, booking, notebooks and project Drive folders come from the configuration Sheet (#510, below).
 
 **Example:** the Overview tile reads "Raw secret files in Drive · 1 · Names that look like secrets; move them out", and the card reads "3 of the newest 50 inbox threads look unanswered … A sample: the newest 50 of 1,240 inbox threads."
 
@@ -453,6 +454,26 @@ Four picks that #470 shipped as "Not connected" now come from lists you keep on 
 - **Project folders:** the Google Workspace page still shows every work folder. Other project pages show only folders tagged for them; with none, the card says to add the `Project` column.
 
 **Example:** a Renewals row "Sample hosting · Pro · 12/20/2026" read on Dec 18 shows "renews Dec 20, in 2 days" with a "Due soon" chip; a Booking row "Discovery call · https://calendar.app.google/… · Discovery" shows "next: Dec 19, 10:00 AM" when the saved week holds "Discovery call with Sample Co".
+
+## Picks the owner decided (#511)
+
+The last five "Not connected" picks needed an owner decision on access. The owner answered all four on 21 Dec 2026 ([#511](https://github.com/GemsForge/professional-portfolio/issues/511)); `MISSING_SOURCES` is now empty.
+
+| Section or source | Card or tile | Read | Requests |
+| --- | --- | --- | --- |
+| `mailVolume` | Overview "Mail volume" | The newest 500 inbox messages, then each one's date and labels in batches of 50 (`format=minimal`). Mail already archived out of the inbox isn't counted; sent mail and drafts aren't counted as received | 1 list + up to 10 batches, last on the Notion tick |
+| `scriptProperties` | Google Workspace "Secrets: Script property names" | An optional `ScriptProperties` tab (`Project`, `Property`) on the configuration Sheet, written by the Apps Script project itself, names only | 0 (same Sheet batch) |
+| `agentSchedules` | Overview "Scheduled agents on the newest rules" tile, "Scheduled agents" card, scheduled agents line under Your day | `agents/automations/schedules.json` on GemsForge/platform `staging` ([PLAT-282](https://github.com/GemsForge/platform/issues/282)), then the last commit of each prompt file in one GraphQL query | 2, on the Notion tick |
+| device report `threads` | Each project page's "Claude threads" | The Mac reporter counts Claude Code and Codex sessions per repository over the last 7 days | 0 (the Mac pushes it) |
+
+- **Decided, mail volume:** option B, keep `gmail.metadata`: the newest 500 inbox messages. The scope can't search by date, so the count is a sample. A day the newest 500 inbox messages don't reach in full shows as "Not counted", never 0. Only dates and label ids are read, never a subject, snippet or body.
+- **Decided, scheduled agents, unknown versions:** when a prompt version can't be read, that agent is "not known", and the tile and card say "1 of 2 known" or "Prompt versions not known", never 0 (#532 review).
+- **Decided, Script property names:** names only, never values. A cell that doesn't read like a property name (a space, a URL, over 64 characters, or a run of 20 or more letters and digits that mixes both, as a token does) is dropped before the configuration is saved. That check is a backstop, not the guarantee: a short value such as `hunter2` still reads like a name, so names-only rests on the Apps Script writing names only. The Worker fetches the whole tab range and keeps only the `Project` and `Property` columns. The Apps Script change that writes the tab is released with `apps-script-release`: test copy first, the original only on the owner's yes.
+- **Decided, scheduled agents:** one schedule file in GemsForge/platform lists every scheduled agent, wherever it runs. An agent is **on the newest rules** when its saved prompt only loads its prompt file on each run (`readsLive`), or when its `appliedCommit` is the prompt file's last commit. Without `appliedCommit`, or when the version read fails, it shows as unknown, never as yes. Until the file exists, the card, tile and line say "Not set up" and name it.
+- **Decided, threads:** Claude Code and Codex, shown separately, counts per repository only. The reporter reads each session file's folder and start time (Claude Code: the first line with a `cwd` in `~/.claude/projects/*/*.jsonl`, skipping subagent `agent-*.jsonl` files and sidechain lines; Codex: the `session_meta` line in `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`), maps the folder to its repository's GitHub `owner/name` (a worktree counts for its main repository), and sends counts. It reads up to the first 256 KB of a file and parses lines in memory until one has a folder, so an opening prompt may be parsed, but only the folder and time are kept. No title, prompt or reply leaves the Mac. A report over an hour old marks the card stale. claude.ai chats have no API and aren't counted; the card says so. Switch it off with `"threads": false` in the reporter config.
+- **Budget:** 4 more requests on the Notion tick in the golden record (22 to 26); in production up to 13 more (2 for the agents, up to 11 for mail volume). The 45-request cap holds: mail volume runs last and stops cleanly at the limit, keeping its last value.
+
+**Example:** with 500 inbox messages reaching back 9 days, Mail volume shows a bar per day for the last 7 days; with only 3 days reached, it shows bars for the 2 newest days and "Not counted: Sat, Dec 12, …, Wed, Dec 16".
 
 ## AI footers tile (PORT-312)
 

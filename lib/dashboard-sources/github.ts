@@ -4,7 +4,8 @@
  * Getters: project board stages and merged pull requests, goal milestones,
  * commit hours, the newest commit day, owner waits, the release gap, the
  * shared-rules inventory, per-project delivery and the Dev engine picks (#508: PRs opened, proof
- * the rules are used, shared skills and components built). Setter: {@link setRelease}
+ * the rules are used, shared skills and components built) and the scheduled agents with their
+ * prompt versions (#511). Setter: {@link setRelease}
  * starts the release workflow (the only GitHub write Studio makes).
  *
  * Each function is the one place its read happens; the refresh and the
@@ -19,7 +20,7 @@ import type { RulesInventory } from "../shared-rules.ts";
 import { readProjectDelivery } from "../owner-dashboard-project-delivery.ts";
 import type { ProjectDelivery } from "../owner-dashboard-projects.ts";
 import { dispatchRelease, type ReleaseEnv } from "../owner-dashboard-release.ts";
-import { loadPrsOpened, loadRulesProof, loadSharedSkills, loadUiComponents, type PrsOpenedValue, type RulesProofValue, type SharedSkillsValue, type UiComponentsValue } from "../owner-dashboard-engine.ts";
+import { loadAgentSchedules, loadPrsOpened, loadRulesProof, loadSharedSkills, loadUiComponents, type AgentSchedulesValue, type PrsOpenedValue, type RulesProofValue, type SharedSkillsValue, type UiComponentsValue } from "../owner-dashboard-engine.ts";
 
 /** Project board stage counts, open PRs and merged PRs since `sinceDay`; resumes from `cursor` when the last run hit the budget. */
 export const getProjectBoards = (ctx: SourceContext, config: DashboardConfig, sinceDay: string, resume: Pick<GitHubProgress, "projectIds" | "cursor"> | Record<string, never> = {}): Promise<GitHubProgress> =>
@@ -68,6 +69,10 @@ export const getSharedSkills = (ctx: SourceContext): Promise<SharedSkillsValue> 
 /** Components built in GemsForge/ui: contracts on each branch and the newest publish tag (#508). */
 export const getUiComponents = (ctx: SourceContext): Promise<UiComponentsValue> =>
   loadUiComponents(ctx.fetcher, ctx.budget, ctx.env);
+
+/** Scheduled agents from the GemsForge/platform schedule file, with each prompt file's last commit (#511). */
+export const getAgentSchedules = (ctx: SourceContext): Promise<AgentSchedulesValue> =>
+  loadAgentSchedules(ctx.fetcher, ctx.budget, ctx.env);
 
 /** Starts the release workflow for the picked commits. The owner's click in Studio is the approval. */
 export const setRelease = (ctx: Pick<SourceContext, "fetcher"> & { env: ReleaseEnv }, picks: { repo: string; sha: string }[]) =>

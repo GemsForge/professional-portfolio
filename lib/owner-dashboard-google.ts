@@ -113,8 +113,20 @@ export const SETTINGS_TAB = "Settings";
 /**
  * Optional list tabs (#510) and their columns: read in the same batch as the required tabs when
  * they exist, never with an extra request. A missing tab leaves its list null ("Not set up").
+ * `ScriptProperties` (#511) is written by an Apps Script project: its name and each Script
+ * property's name, never a value.
  */
-export const LIST_TABS = { Renewals: ["Service", "Plan", "RenewalDate"], Booking: ["Page", "Link", "EventTitle"], Notebooks: ["Name", "Link"] } as const;
+export const LIST_TABS = { Renewals: ["Service", "Plan", "RenewalDate"], Booking: ["Page", "Link", "EventTitle"], Notebooks: ["Name", "Link"], ScriptProperties: ["Project", "Property"] } as const;
+
+/**
+ * True when a ScriptProperties cell reads like a property name (#511): letters, digits and `_`,
+ * `.` or `-` between them, at most 64 characters, and no run of 20 or more letters and digits
+ * that mixes both, which is what a token or key looks like. Anything else is dropped before the
+ * configuration is saved, so a value pasted into the tab by mistake is never stored or shown.
+ */
+export const scriptPropertyName = (name: string) =>
+  name.length <= 64 && /^[A-Za-z][A-Za-z0-9]*(?:[_.-][A-Za-z0-9]+)*$/.test(name)
+  && !(name.match(/[A-Za-z0-9]{20,}/g) ?? []).some((run) => /\d/.test(run) && /[A-Za-z]/.test(run));
 
 type Row = Record<string, string>;
 
@@ -157,7 +169,12 @@ export function configFromTabs(tabs: Record<string, Row[]>, prior: DashboardConf
     highlights: tabs.Highlights ?? [],
     // Lists on optional tabs (#510): a tab that isn't there is null, so its card says what to add.
     // They are capped at 200 rows here, so a long optional list can't make the required mappings fail validation.
-    lists: { renewals: tabs.Renewals?.slice(0, 200) ?? null, booking: tabs.Booking?.slice(0, 200) ?? null, notebooks: tabs.Notebooks?.slice(0, 200) ?? null },
+    lists: {
+      renewals: tabs.Renewals?.slice(0, 200) ?? null, booking: tabs.Booking?.slice(0, 200) ?? null, notebooks: tabs.Notebooks?.slice(0, 200) ?? null,
+      // Names only (#511): a cell that doesn't read like a property name is dropped here, before anything is saved.
+      scriptProperties: tabs.ScriptProperties?.map((row) => ({ Project: (row.Project ?? "").slice(0, 80), Property: (row.Property ?? "").trim() }))
+        .filter((row) => scriptPropertyName(row.Property)).slice(0, 200) ?? null,
+    },
     // Status panels (#300): GoalsSource, GoalsBoardLink, TimeLogSheetId; CronLimit (#336) for a paid Cloudflare plan.
     status: {
       goalsSource: settings.GoalsSource || prior?.status?.goalsSource || "",
