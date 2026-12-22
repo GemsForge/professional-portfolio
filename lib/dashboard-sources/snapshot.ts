@@ -15,10 +15,10 @@ import { dayKey, field, list, num, section, str, type DashboardSnapshot, type Se
 type Snap = DashboardSnapshot | null;
 type Row = Record<string, unknown>;
 
-/** Projects in progress (Notion joined with GitHub board stages). */
+/** Projects in progress (Notion or GemLife joined with GitHub board stages); `source` is "GemLife" once it feeds the panel (PORT-337). */
 export function readProjects(snapshot: Snap) {
   const part = section(snapshot, "projects");
-  return { part, projects: list(field(part.value, "projects")) };
+  return { part, projects: list(field(part.value, "projects")), source: str(field(part.value, "source")) };
 }
 
 /** Tasks due, from the Notion task lists. */
@@ -56,14 +56,36 @@ export function readActivity(snapshot: Snap) {
   return { part, recentCount: num(field(part.value, "recentCount")), partialSources: Array.isArray(partial) ? partial : [] };
 }
 
-/** Goals in progress with their milestone progress. */
+/**
+ * How GemLife compared with Notion on the last tick that read both (PORT-337):
+ * rows that differ per list (null when not compared) and since when both have matched.
+ */
+export interface NotionMatch { projects: number | null; goals: number | null; checkedAt: string; since: string }
+
+/**
+ * Goals in progress with their milestone progress. `source` is "GemLife" once
+ * it feeds the panel, and `notionMatch` is then the comparison with Notion
+ * (null before the first one).
+ */
 export function readGoals(snapshot: Snap) {
   const part = section(snapshot, "goals");
   return {
     part, goals: list(field(part.value, "goals")), activeCount: num(field(part.value, "activeCount")),
     stalledCount: num(field(part.value, "stalledCount")), nextCount: num(field(part.value, "nextCount")), blockedCount: num(field(part.value, "blockedCount")),
     writeNote: str(field(part.value, "writeNote")), sourceUrl: field(part.value, "sourceUrl"),
+    source: str(field(part.value, "source")), notionMatch: readMatch(field(part.value, "notionMatch")),
   };
+}
+
+function readMatch(raw: unknown): NotionMatch | null {
+  const checkedAt = str(field(raw, "checkedAt"));
+  return checkedAt ? { projects: num(field(raw, "projects")), goals: num(field(raw, "goals")), checkedAt, since: str(field(raw, "since")) } : null;
+}
+
+/** Services from GemLife (PORT-337); the section is absent until GemLife is connected. */
+export function readServices(snapshot: Snap) {
+  const part = section(snapshot, "services");
+  return { part, services: list(field(part.value, "services")), count: num(field(part.value, "count")) };
 }
 
 /** Hours per project, from the Time Log Sheet or estimated from commits; `weeks` keeps only well-formed Monday keys. */
@@ -328,5 +350,83 @@ export function forProject(snapshot: Snap, scope: ProjectScope) {
     sites: sites.sites.filter((row) => scope.cloudflare?.some((value) => value === row.worker || value === row.hostname) ?? false),
     recap: scope.recapLabel ? recaps.recaps.find((row) => row.project === scope.recapLabel) ?? null : null,
     tasks: tasks.dueTasks.filter((row) => Boolean(scope.taskDatabase) && str(row.source) === scope.taskDatabase),
+  };
+}
+
+/* ---------- Picks that needed a decision (#511) ---------- */
+
+/**
+ * Mail received per day (#511), oldest day first. `received` is null for a day the sample of the
+ * newest messages does not cover in full, so a day is never shown as 0 unless it was counted.
+ * `days` is empty until the first read.
+ */
+export function readMailVolume(snapshot: Snap) {
+  const part = section(snapshot, "mailVolume");
+  const days = list(field(part.value, "days")).flatMap((row) => (/^\d{4}-\d{2}-\d{2}$/.test(str(row.day)) ? [{ day: str(row.day), received: num(row.received) }] : []));
+  const known = days.filter((row) => row.received !== null);
+  return {
+    part, days, sampled: num(field(part.value, "sampled")), complete: field(part.value, "complete") === true,
+    /** Received on the days counted, or null when no day was counted. */
+    total: known.length ? known.reduce((sum, row) => sum + row.received!, 0) : null, countedDays: known.length,
+    sourceUrl: https(field(part.value, "sourceUrl")),
+  };
+}
+
+/**
+ * Script property names (#511) from the Sheet's ScriptProperties tab, grouped by Apps Script
+ * project. Names only: the tab never holds values, and cells that don't read like a name were
+ * dropped before saving. `count` is null when the tab is missing or not read yet.
+ */
+export function readScriptProperties(snapshot: Snap) {
+  const part = section(snapshot, "scriptProperties");
+  const projects = list(field(part.value, "projects")).flatMap((row) => {
+    const names = Array.isArray(row.names) ? (row.names as unknown[]).filter((name): name is string => typeof name === "string" && Boolean(name)) : [];
+    return str(row.project) ? [{ project: str(row.project), names }] : [];
+  });
+  const tab = tabState(part.value);
+  return { part, ...tab, projects, count: tab.present ? projects.reduce((sum, row) => sum + row.names.length, 0) : null };
+}
+
+/**
+ * Scheduled agents (#511) from the GemsForge/platform schedule file. `present` is null until read,
+ * false when the file isn't there yet. `onNewest` per agent is true, false or null (unknown).
+ * `known` counts agents whose state is known; the `onNewest` total is null when none is known, so
+ * an unread version never shows as 0 (#532 review).
+ */
+export function readAgentSchedules(snapshot: Snap) {
+  const part = section(snapshot, "agentSchedules");
+  const value = part.value;
+  const present = field(value, "present") === true ? true : field(value, "present") === false ? false : null;
+  const agents = list(field(value, "agents")).flatMap((row) => (str(row.name) ? [{
+    name: str(row.name), runsOn: str(row.runsOn), where: str(row.where), timeZone: str(row.timeZone), days: str(row.days),
+    times: Array.isArray(row.times) ? (row.times as unknown[]).filter((time): time is string => typeof time === "string" && /^\d{2}:\d{2}$/.test(time)) : [],
+    every: str(row.every), between: Array.isArray(row.between) ? (row.between as unknown[]).filter((time): time is string => typeof time === "string") : [],
+    promptFile: str(row.promptFile), readsLive: row.readsLive === true, version: str(row.version), versionAt: str(row.versionAt),
+    onNewest: row.onNewest === true ? true : row.onNewest === false ? false : null,
+  }] : []));
+  return {
+    part, present, agents, versionsRead: field(value, "versionsRead") === true, file: str(field(value, "file")), sourceUrl: https(field(value, "sourceUrl")),
+    onNewest: present && (!agents.length || agents.some((agent) => agent.onNewest !== null)) ? agents.filter((agent) => agent.onNewest === true).length : null,
+    known: agents.filter((agent) => agent.onNewest !== null).length,
+    unknown: agents.filter((agent) => agent.onNewest === null).length,
+  };
+}
+
+/**
+ * Claude Code and Codex sessions (#511) from the Mac's device report, for the repositories given
+ * (all of them when `repos` is omitted). Counts are null when no report carries threads yet, so a
+ * missing reporter never reads as "no threads".
+ */
+export function readThreads(devices: Section | null, repos?: readonly string[]) {
+  const threads = field(devices?.value, "threads");
+  const rows = list(field(threads, "repos")).map((row) => ({ repo: str(row.repo), claudeCode: num(row.claudeCode) ?? 0, codex: num(row.codex) ?? 0 })).filter((row) => row.repo);
+  const wanted = repos ? new Set(repos.map((repo) => repo.toLowerCase())) : null;
+  const shown = wanted ? rows.filter((row) => wanted.has(row.repo.toLowerCase())) : rows;
+  const read = Boolean(threads) && !devices?.error;
+  const other = field(threads, "other");
+  return {
+    read, days: num(field(threads, "days")) ?? 7, updatedAt: devices?.updatedAt ?? null, rows: shown,
+    claudeCode: read ? shown.reduce((sum, row) => sum + row.claudeCode, 0) : null, codex: read ? shown.reduce((sum, row) => sum + row.codex, 0) : null,
+    other: read && !wanted ? { claudeCode: num(field(other, "claudeCode")) ?? 0, codex: num(field(other, "codex")) ?? 0 } : null,
   };
 }

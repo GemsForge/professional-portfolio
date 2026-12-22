@@ -9,11 +9,18 @@
  * pushes, pulls or changes a sync client. File names and paths stay on the
  * Mac: the report carries repository folder names, branches and counts.
  *
+ * #511 adds Claude threads: how many Claude Code and Codex sessions started in
+ * each repository in the last 7 days (owner decision, 21 Dec 2026). Only the
+ * session files' folder and start time are read, never a title, prompt or
+ * reply, and only the repository (its GitHub owner/name) and the counts are
+ * sent. claude.ai chats have no local files or API, so they aren't counted.
+ *
  * Config: ~/.config/gemsforge/device-sync.json (override with DEVICE_SYNC_CONFIG)
  *   {
  *     "endpoint": "https://<site>/api/owner-dashboard/devices",
  *     "reposRoot": "~/GitRepositories",          // optional, this is the default
- *     "fetch": true                               // `git fetch` before counting "behind"
+ *     "fetch": true,                              // `git fetch` before counting "behind"
+ *     "threads": true                             // count Claude Code and Codex sessions (#511)
  *   }
  * Token: DEVICE_SYNC_TOKEN, else the macOS Keychain item "gemsforge-device-sync"
  * (`security add-generic-password -s gemsforge-device-sync -a "$USER" -w`).
@@ -21,9 +28,9 @@
  * `--dry-run` prints the report instead of sending it.
  */
 import { execFile } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -143,6 +150,115 @@ function parseCounts(name, text, checked) {
   return { name, pending, failed, note: `${checked} recent file${checked === 1 ? '' : 's'} checked` };
 }
 
+/** Days of sessions the thread counts cover (#511). */
+export const THREAD_DAYS = 7;
+/** Bytes read from the start of a session file to find its folder and start time. */
+const HEAD_BYTES = 256 * 1024; // lines are parsed in memory until one has a folder; only folder and time are kept
+
+/** Calls `pick` on each JSON line in the first {@link HEAD_BYTES} of a file and returns its first non-null answer. */
+function firstLine(file, pick) {
+  let fd;
+  try {
+    fd = openSync(file, 'r');
+    const buffer = Buffer.alloc(HEAD_BYTES);
+    const lines = buffer.subarray(0, readSync(fd, buffer, 0, HEAD_BYTES, 0)).toString('utf8').split('\n');
+    for (const line of lines) {
+      let row;
+      try { row = JSON.parse(line); } catch { continue; }
+      const hit = pick(row);
+      if (hit) return hit;
+    }
+  } catch { /* unreadable file: not counted */ } finally { if (fd !== undefined) closeSync(fd); }
+  return null;
+}
+
+const startOf = (cwd, at) => (typeof cwd === 'string' && cwd && Number.isFinite(Date.parse(at)) ? { cwd, at: Date.parse(at) } : null);
+const entries = (dir) => { try { return readdirSync(dir, { withFileTypes: true }); } catch { return []; } };
+
+/**
+ * Claude Code sessions started since `since` (ms): one file per session,
+ * `<root>/<project folder>/<session id>.jsonl`; its first line with a `cwd`
+ * gives the folder and start time. Subagent files sit in subfolders and are
+ * not sessions. Files not changed since `since` are skipped unread.
+ */
+export function claudeCodeSessions(root, since) {
+  const sessions = [];
+  for (const project of entries(root).filter((entry) => entry.isDirectory())) {
+    for (const file of entries(join(root, project.name)).filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl'))) {
+      const path = join(root, project.name, file.name);
+      try { if (statSync(path).mtimeMs < since) continue; } catch { continue; }
+      if (file.name.startsWith('agent-')) continue; // a subagent's transcript, not a session the owner started
+      const start = firstLine(path, (row) => (row?.isSidechain === true ? false : startOf(row?.cwd, row?.timestamp)));
+      if (start && start.at >= since) sessions.push(start);
+    }
+  }
+  return sessions;
+}
+
+/**
+ * Codex sessions started since `since` (ms): `<root>/YYYY/MM/DD/rollout-*.jsonl`,
+ * whose first line (`session_meta`) has the folder and start time. Only the day
+ * folders from the day before `since` on are opened.
+ */
+export function codexSessions(root, since) {
+  const sessions = [];
+  const first = new Date(since - 86_400_000).toISOString().slice(0, 10);
+  for (const year of entries(root).filter((entry) => entry.isDirectory() && /^\d{4}$/.test(entry.name))) {
+    for (const month of entries(join(root, year.name)).filter((entry) => entry.isDirectory() && /^\d{2}$/.test(entry.name))) {
+      for (const day of entries(join(root, year.name, month.name)).filter((entry) => entry.isDirectory() && /^\d{2}$/.test(entry.name))) {
+        if (`${year.name}-${month.name}-${day.name}` < first) continue;
+        const dir = join(root, year.name, month.name, day.name);
+        for (const file of entries(dir).filter((entry) => entry.isFile() && /^rollout-.*\.jsonl$/.test(entry.name))) {
+          const start = firstLine(join(dir, file.name), (row) => (row?.type === 'session_meta' ? startOf(row.payload?.cwd, row.payload?.timestamp ?? row.timestamp) : null));
+          if (start && start.at >= since) sessions.push(start);
+        }
+      }
+    }
+  }
+  return sessions;
+}
+
+/** GitHub `owner/name` from a remote URL, or '' for any other host. Exported for tests. */
+export const githubSlug = (url) => /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(url ?? '')?.[1] ?? '';
+
+/**
+ * The repository a session folder belongs to: its GitHub `owner/name`, else
+ * the main checkout's folder name, or null outside any repository. A worktree
+ * counts for its main repository. A folder that no longer exists (a removed
+ * worktree) is looked up from its nearest existing parent.
+ */
+export async function repoForFolder(folder) {
+  let dir = folder;
+  while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
+  if (dir === HOME || dirname(dir) === dir) return null;
+  const common = await out('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir']);
+  if (!common) return null;
+  const slug = githubSlug(await out('git', ['--git-dir', common, 'remote', 'get-url', 'origin']));
+  return slug || basename(common === '.git' || common.endsWith('/.git') ? dirname(common) : common);
+}
+
+/**
+ * Claude Code and Codex sessions per repository over the last {@link THREAD_DAYS}
+ * days (#511): counts only. Sessions outside any repository are in `other`.
+ */
+export async function threadCounts({ claudeRoot = join(HOME, '.claude', 'projects'), codexRoot = join(HOME, '.codex', 'sessions'), now = new Date(), lookup = repoForFolder } = {}) {
+  const since = now.getTime() - THREAD_DAYS * 86_400_000;
+  const repos = new Map();
+  const other = { claudeCode: 0, codex: 0 };
+  const known = new Map();
+  for (const [tool, sessions] of [['claudeCode', claudeCodeSessions(claudeRoot, since)], ['codex', codexSessions(codexRoot, since)]]) {
+    for (const { cwd } of sessions) {
+      if (!known.has(cwd)) known.set(cwd, await lookup(cwd));
+      const repo = known.get(cwd);
+      if (!repo) { other[tool] += 1; continue; }
+      const row = repos.get(repo) ?? { repo, claudeCode: 0, codex: 0 };
+      row[tool] += 1;
+      repos.set(repo, row);
+    }
+  }
+  return { days: THREAD_DAYS, repos: [...repos.values()].sort((a, b) => a.repo.localeCompare(b.repo)), other };
+}
+
 /** Builds the full report. */
 export async function buildReport(config, now = new Date()) {
   const repos = [];
@@ -153,6 +269,8 @@ export async function buildReport(config, now = new Date()) {
     device: (config.device ?? hostname().replace(/\.local$/, '')).slice(0, 80),
     generatedAt: now.toISOString(),
     repos, providers,
+    // Claude threads (#511): session counts per repository, unless the config switches them off.
+    threads: config.threads === false ? null : await threadCounts({ now }),
   };
 }
 
@@ -172,7 +290,7 @@ async function main() {
   if (!secret) throw new Error('No device sync token: set DEVICE_SYNC_TOKEN or the Keychain item gemsforge-device-sync.');
   const response = await fetch(config.endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` }, body: JSON.stringify(report) });
   if (!response.ok) throw new Error(`The dashboard answered ${response.status}: ${(await response.text()).slice(0, 200)}`);
-  console.log(`Sent at ${report.generatedAt}: ${report.repos.length} repositories, ${report.providers.length} sync clients.`);
+  console.log(`Sent at ${report.generatedAt}: ${report.repos.length} repositories, ${report.providers.length} sync clients${report.threads ? `, sessions in ${report.threads.repos.length} repositories` : ''}.`);
 }
 
 // Compare as file URLs so a path with spaces or other escaped characters still runs main().

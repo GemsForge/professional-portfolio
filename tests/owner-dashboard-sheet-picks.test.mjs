@@ -50,7 +50,7 @@ test('#510 a long optional tab is capped, so it never makes the required mapping
 test('#510 saved mappings from before #510 have no lists, so the cards wait for the next Sheet read', () => {
   const check = validateConfig({ projects: [], folders: [{ FolderId: 'f1', Label: 'Sample' }] });
   assert.equal(check.ok, true);
-  assert.deepEqual(check.config.lists, { renewals: null, booking: null, notebooks: null });
+  assert.deepEqual(check.config.lists, { renewals: null, booking: null, notebooks: null, scriptProperties: null });
   assert.equal(check.config.folders[0].Project, '', 'no Project column reads as blank');
 });
 

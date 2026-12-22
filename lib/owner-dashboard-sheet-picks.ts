@@ -8,6 +8,10 @@
  * tab is `present: true` with no rows, never sample data. A failed Sheet read keeps the last saved
  * lists, marked stale. Per-project Drive folders (#510) use the optional `Project` column on
  * DriveFolders instead and are carried on the `documents` section's folders.
+ *
+ * #511 adds Script property names: an Apps Script project writes its own property names (never
+ * values) to an optional `ScriptProperties` tab, read the same way. Cells that don't read like a
+ * property name are dropped before the configuration is saved (`scriptPropertyName`).
  */
 import { LIST_TABS } from "./owner-dashboard-google.ts";
 import type { DashboardConfig } from "./owner-dashboard-sources.ts";
@@ -59,14 +63,17 @@ interface ListValue { present: boolean; tab: string; columns: readonly string[];
 export interface RenewalsValue extends ListValue { rows: RenewalItem[] }
 export interface BookingValue extends ListValue { pages: BookingItem[] }
 export interface NotebooksValue extends ListValue { notebooks: NotebookItem[] }
+/** One Apps Script project and its Script property names (#511), never their values. */
+export interface ScriptPropertiesProject { project: string; names: string[] }
+export interface ScriptPropertiesValue extends ListValue { projects: ScriptPropertiesProject[] }
 
 /**
  * The three list sections from a configuration just read from the Sheet. Rows without a name are
  * dropped; at most 100 rows of each list are kept (the Sheet read caps each list tab at 200 rows).
  */
-export function sheetLists(config: DashboardConfig, sheetId: string): { renewals: RenewalsValue; booking: BookingValue; notebooks: NotebooksValue } {
+export function sheetLists(config: DashboardConfig, sheetId: string): { renewals: RenewalsValue; booking: BookingValue; notebooks: NotebooksValue; scriptProperties: ScriptPropertiesValue } {
   const base = (tab: keyof typeof LIST_TABS, rows: unknown[] | null): ListValue => ({ present: rows !== null, tab, columns: LIST_TABS[tab], sourceUrl: SHEET_URL(sheetId) });
-  const { renewals, booking, notebooks } = config.lists;
+  const { renewals, booking, notebooks, scriptProperties } = config.lists;
   return {
     renewals: { ...base("Renewals", renewals), rows: (renewals ?? []).filter((row) => row.Service).slice(0, 100)
       .map((row) => ({ service: row.Service.slice(0, 120), plan: row.Plan.slice(0, 120), date: renewalDay(row.RenewalDate), dateText: row.RenewalDate.slice(0, 40) })) },
@@ -74,5 +81,12 @@ export function sheetLists(config: DashboardConfig, sheetId: string): { renewals
       .map((row) => ({ page: row.Page.slice(0, 120), url: https(row.Link), eventTitle: row.EventTitle.slice(0, 120) })) },
     notebooks: { ...base("Notebooks", notebooks), notebooks: (notebooks ?? []).filter((row) => row.Name).slice(0, 100)
       .map((row) => ({ name: row.Name.slice(0, 120), url: https(row.Link) })) },
+    // Grouped by project in the tab's order; a blank Project groups under "Apps Script". Names are unique per project.
+    scriptProperties: { ...base("ScriptProperties", scriptProperties), projects: (scriptProperties ?? []).reduce<ScriptPropertiesProject[]>((groups, row) => {
+      const project = row.Project.trim() || "Apps Script";
+      const group = groups.find((item) => item.project === project) ?? (groups.push({ project, names: [] }), groups[groups.length - 1]);
+      if (!group.names.includes(row.Property)) group.names.push(row.Property);
+      return groups;
+    }, []).slice(0, 20) },
   };
 }

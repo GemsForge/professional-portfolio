@@ -303,7 +303,7 @@ test('the visitor theme stylesheet is generated from the catalog and both copies
 test('static pages link the visitor theme stylesheet and the React layout imports it (#287)', async () => {
   const prepare = await readFile(new URL('../scripts/prepare-pages.mjs', import.meta.url), 'utf8');
   assert.match(prepare, /<link rel="stylesheet" href="\/assets\/site-themes\.css">/);
-  assert.match(prepare, /writeFile\("static-source\/assets\/site-themes\.css", renderVisitorThemesCss\(\)\)/);
+  assert.match(prepare, /writeFileAtomic\("static-source\/assets\/site-themes\.css", renderVisitorThemesCss\(\)\)/);
   const layout = await readFile(new URL('../app/layout.tsx', import.meta.url), 'utf8');
   assert.match(layout, /import "\.\.\/static-source\/assets\/site-themes\.css"/);
   assert.match(layout, /renderThemeBootScript\(\)/);

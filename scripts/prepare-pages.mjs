@@ -1,4 +1,4 @@
-import { cp, readdir, writeFile } from "node:fs/promises";
+import { cp, readdir } from "node:fs/promises";
 import { siApple, siDotnet, siMui, siMoq, siOpenjdk, siPostgresql, siSpotify, siTestinglibrary, siVitest } from "simple-icons";
 // Node 22.13+ strips the catalog's TypeScript types at import time; no runtime
 // transpiler or JSX dependency is needed for this build-time-only module.
@@ -10,6 +10,8 @@ import { renderCaseStudyPages, renderProductMarkup, renderSitePages } from "./re
 import { applySiteRedesign } from "./site-redesign.mjs";
 import { SITE_CONFIG, assertValidSiteConfig } from "../lib/site-config.mjs";
 import { renderVisitorThemesCss } from "../lib/site-theme.ts";
+// Outputs are replaced in one step, so parallel test processes never read a partial file (#533).
+import { isAtomicTempFile, writeFileAtomic } from "./write-file-atomic.mjs";
 
 // Stop the build (this runs as `prebuild`) before anything is written when the
 // active site configuration is invalid or carries a secret (#165).
@@ -380,20 +382,21 @@ for (const [route, html] of await renderCaseStudyPages(PROJECTS)) {
   if (pages[route]) throw new Error(`${route} has both a site page and a case study component.`);
   pages[route] = finalizePage(route, html);
 }
-await writeFile("lib/static-pages.json", JSON.stringify(pages));
+await writeFileAtomic("lib/static-pages.json", JSON.stringify(pages));
 // Every address the build serves or redirects, so a Studio-created page can never take one (#258).
 pageTemplates.builtRoutes = Object.keys(pages).sort();
 const appFolders = (await readdir("app", { withFileTypes: true })).filter((entry) => entry.isDirectory() && /^[a-z0-9-]+$/.test(entry.name)).map((entry) => entry.name);
 pageTemplates.reservedSegments = [...new Set([...RESERVED_SEGMENTS, ...appFolders, ...Object.keys(pages).map((route) => route.split("/")[1]).filter(Boolean)])].sort();
-await writeFile("lib/page-templates.json", JSON.stringify(pageTemplates));
+await writeFileAtomic("lib/page-templates.json", JSON.stringify(pageTemplates));
 // The owner asset manager lists these step titles so an upload can target a walkthrough step.
 const walkthroughSteps = Object.fromEntries(GRID_POSTS.filter((post) => post.walkthrough?.length).map((post) => [post.slug, post.walkthrough.map((step) => step.title)]));
-await writeFile("lib/walkthrough-steps.json", `${JSON.stringify(walkthroughSteps, null, 2)}\n`);
+await writeFileAtomic("lib/walkthrough-steps.json", `${JSON.stringify(walkthroughSteps, null, 2)}\n`);
 // Visitor theme stylesheet (#287), regenerated from the catalog so it can never drift from lib/site-theme.ts.
-await writeFile("static-source/assets/site-themes.css", renderVisitorThemesCss());
-await cp("static-source/assets", "public/assets", { recursive: true });
+await writeFileAtomic("static-source/assets/site-themes.css", renderVisitorThemesCss());
+// Skip another build's in-flight temp files, which vanish mid-copy (#533).
+await cp("static-source/assets", "public/assets", { recursive: true, filter: (source) => !isAtomicTempFile(source) });
 // Static crawler files are served from public/ ahead of the page fallback.
-await writeFile("public/robots.txt", renderRobots());
+await writeFileAtomic("public/robots.txt", renderRobots());
 // sitemap.xml is no longer a static file: the Worker renders it from these routes plus the pages
 // created and published in Studio (#258). A static file would be served before the Worker runs.
 console.log(`Prepared ${Object.keys(pages).length} portfolio pages.`);

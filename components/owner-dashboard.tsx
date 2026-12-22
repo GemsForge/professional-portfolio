@@ -24,6 +24,7 @@ import {
   leadsSection,
   list,
   notSetUp,
+  notionMatchText,
   num,
   projectFilters,
   recentActivity,
@@ -47,16 +48,17 @@ import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
 import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
 import { docHealthTodayItem, docHealthView, limitsTodayItem, limitsView, ownerWaitGroups, ownerWaitsTodayItem, releaseGapRows, sourceAges, staleText, staleTodayItem } from "@/lib/owner-dashboard-workspace";
 import { requestJson } from "@/lib/homepage-content";
-import { forProject, readActivity, readAppsScript, readDriveCleanup, readInboxThreads, readMail, readMailLabels, readCalendar, readDocuments, readGoals, readHosted, readHours, readBooking, readNotebooks, readProjectFolders, readProjects, readPrsOpened, readRawSecrets, readRecaps, readRenewals, RENEWAL_DAYS, readRecentDrive, readRecentPages, readRulesProof, readSection, readSharedSkills, readSites, readTasks, readUiComponents } from "@/lib/dashboard-sources/snapshot";
+import { forProject, readActivity, readAppsScript, readDriveCleanup, readInboxThreads, readMail, readMailLabels, readCalendar, readDocuments, readGoals, readHosted, readHours, readBooking, readNotebooks, readProjectFolders, readProjects, readPrsOpened, readRawSecrets, readRecaps, readRenewals, RENEWAL_DAYS, readRecentDrive, readRecentPages, readRulesProof, readSection, readServices, readMailVolume, readScriptProperties, readAgentSchedules, readThreads, readSharedSkills, readSites, readTasks, readUiComponents } from "@/lib/dashboard-sources/snapshot";
 import { ReleaseButton } from "@/components/owner-dashboard-release";
+import { GoalButton } from "@/components/owner-dashboard-goal";
 import { IntegrationRegisterPanel } from "@/components/integration-register";
 import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { useDashboardFullScreen } from "@/hooks/use-dashboard-full-screen";
 import { ownerReleaseActions, projectDashboard, projectDashboardHref, projectLogo, type ProjectDashboardConfig } from "@/lib/owner-dashboard-projects";
 import {
-  DASHBOARD_PICKER, MISSING_SOURCES, STALE_STORY_DAYS, chainBreaks, daysOld, deliveryStories, googleSites, inProgressStories, mergedSince, mergesPerDay, openPulls, plannedStories,
+  DASHBOARD_PICKER, STALE_STORY_DAYS, chainBreaks, daysOld, deliveryStories, googleSites, inProgressStories, mergedSince, mergesPerDay, openPulls, plannedStories,
   projectSections, projectShortAnswer, projectToday, releasesWaiting, rulesCoverage, savedDelivery, staleWork, storiesComplete, unreadRepos, urgentFirst,
-  type ChainBreak, type MissingSource, type PickerOption, type RepoStory,
+  type ChainBreak, type PickerOption, type RepoStory,
 } from "@/lib/owner-dashboard-pages";
 import { boardRows, todayLanes } from "@/lib/studio-today";
 
@@ -121,7 +123,6 @@ const PANEL_ICON: Record<string, string> = {
   "shared-rules": '<path d="M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4zM20 4h-6a3 3 0 0 0-3 3"/><path d="M20 4v14h-7"/>',
   "ui-library": '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   sources: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
-  missing: '<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/>',
 };
 
 /** Main-view icon for each project page panel (#470). */
@@ -132,7 +133,7 @@ const PICK_PANEL_ICON: Record<string, string> = { "mail-labels": "recaps", unans
 /** Icon square for a panel heading (#373). Unknown ids fall back to the project icon. */
 function PanelIcon({ id }: { id: string }) {
   // A project page panel uses the matching main-view icon where there is one (#470), otherwise the project icon.
-  const key = id.replace(/^dash-/, "").replace(/^project-(.*)/, (_, name: string) => PROJECT_PANEL_ICON[name] ?? "project").replace(/^missing-.*/, "missing");
+  const key = id.replace(/^dash-/, "").replace(/^project-(.*)/, (_, name: string) => PROJECT_PANEL_ICON[name] ?? "project");
   return <span className="dash-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: PANEL_ICON[PICK_PANEL_ICON[key] ?? key] ?? PANEL_ICON.project }} /></span>;
 }
 
@@ -522,7 +523,7 @@ function DashboardPicker({ value, onPick }: { value: string; onPick: (option: Pi
 }
 
 /** One extra number tile (#470) beside the KPI cards; a pick with no source shows a dash, "Not connected" and what it needs. */
-interface ExtraTile { id: string; label: string; value: ReactNode | null; note?: string; tone?: "neutral" | DashStatus; chip?: { text: string; tone: Tone }; href?: string | null; missing?: MissingSource }
+interface ExtraTile { id: string; label: string; value: ReactNode | null; note?: string; tone?: "neutral" | DashStatus; chip?: { text: string; tone: Tone }; href?: string | null }
 
 /** A KPI card in the band (#300, #339, #430): the library StatTile, its status chip, a stale note and, for tasks, the tasks it counted. */
 function KpiTile({ kpi }: { kpi: KpiCard }) {
@@ -561,15 +562,13 @@ function KpiTile({ kpi }: { kpi: KpiCard }) {
   );
 }
 
-/** An extra tile (#470): a number from a saved source, or "Not connected" with the source it needs. */
+/** An extra tile (#470): a number from a saved source, or "Not set up" before its first read. Every pick has a source since #511. */
 function ExtraTileItem({ tile }: { tile: ExtraTile }) {
-  const missing = tile.missing ? MISSING_SOURCES[tile.missing] : null;
   const label = tile.href ? <a className="dash-kpi-link" href={tile.href} {...(tile.href.startsWith("#") ? {} : { target: "_blank", rel: "noopener noreferrer" })}>{tile.label}<span className="dash-title-arrow" aria-hidden="true">{tile.href.startsWith("#") ? "↓" : "↗"}</span>{tile.href.startsWith("#") ? null : <span className="visually-hidden"> (opens in a new tab)</span>}</a> : tile.label;
   return (
-    <li className={`dash-kpi ${missing ? "dash-kpi-missing" : "dash-kpi-healthy"}`}>
-      <StatTile variant="plain" tone={missing ? "neutral" : tile.tone ?? "neutral"} value={missing ? <Hint text={missing.need}>—</Hint> : tile.value ?? "—"} label={label}
-        note={missing ? `Needs ${missing.source}` : tile.note} />
-      {missing ? <ToneChip tone="quiet">Not connected</ToneChip> : tile.chip ? <ToneChip tone={tile.chip.tone}>{tile.chip.text}</ToneChip> : tile.value === null ? <ToneChip tone="quiet">Not set up</ToneChip> : null}
+    <li className="dash-kpi dash-kpi-healthy">
+      <StatTile variant="plain" tone={tile.tone ?? "neutral"} value={tile.value ?? "—"} label={label} note={tile.note} />
+      {tile.chip ? <ToneChip tone={tile.chip.tone}>{tile.chip.text}</ToneChip> : tile.value === null ? <ToneChip tone="quiet">Not set up</ToneChip> : null}
     </li>
   );
 }
@@ -651,16 +650,6 @@ function ChainBreaks({ breaks, snapshot, scope }: { breaks: ChainBreak[]; snapsh
           ))}
         </ul>
       ) : <p className="dash-muted">{snapshot ? "Nothing is broken: every connected source and repository read." : "Appears after the first refresh."}</p>}
-    </Panel>
-  );
-}
-
-/** A pick with no data source yet (#470): the card the owner chose, saying "Not set up" and what it needs. Never sample data. */
-function MissingPanel({ id, wide }: { id: MissingSource; wide?: boolean }) {
-  const item = MISSING_SOURCES[id];
-  return (
-    <Panel id={`dash-missing-${id}`} title={item.title} summary="Not set up" part={{ value: null, updatedAt: null, error: null }} name={item.title} wide={wide}>
-      <p className="dash-empty">{item.need}</p>
     </Panel>
   );
 }
@@ -857,6 +846,29 @@ function SheetListEmpty({ list, part, what }: { list: { present: boolean | null;
 /** Days until a renewal, as the card says it. */
 const renewalWhen = (days: number) => days < 0 ? `passed ${-days} ${days === -1 ? "day" : "days"} ago` : days === 0 ? "today" : `in ${days} ${days === 1 ? "day" : "days"}`;
 
+/**
+ * Agents on their newest prompt, as the tile and card say it (#511): "2 of 3", "1 of 2 known" when
+ * some versions couldn't be read, or null when none is known, so an unread version never reads as 0.
+ */
+const agentsOnNewestText = (agents: ReturnType<typeof readAgentSchedules>) =>
+  !agents.present || agents.onNewest === null ? null : agents.unknown ? `${agents.onNewest} of ${agents.known} known` : `${agents.onNewest} of ${agents.agents.length}`;
+
+/** Scheduled agents on the newest rules (#511) as a band tile: agents on their newest prompt, of those listed in the platform schedule file. */
+function agentsTile(agents: ReturnType<typeof readAgentSchedules>): ExtraTile {
+  const { part } = agents;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  const behind = agents.agents.filter((agent) => agent.onNewest === false).length;
+  return {
+    id: "agents", label: "Scheduled agents on the newest rules", value: agentsOnNewestText(agents),
+    tone: failed || behind || (agents.present && agents.unknown) ? "watch" : agents.present ? "ok" : "neutral",
+    note: notSetUp(part) ? "Not read yet" : agents.present === false ? "Needs agents/automations/schedules.json in platform" : part.error ? pickNote(part, "GitHub agent schedules", agents.present === true)
+      : behind ? `${behind} behind its prompt file` : agents.unknown ? `${agents.unknown} not known yet` : "Each runs its newest prompt",
+    chip: failed ? { text: agents.present === null ? "Unavailable" : "Stale", tone: "warn" } : behind ? { text: "Needs you", tone: "warn" }
+      : agents.present === false ? { text: "Not set up", tone: "quiet" } : agents.present && agents.unknown ? { text: "Not known yet", tone: "quiet" } : undefined,
+    href: "#dash-agent-schedules-title",
+  };
+}
+
 /** Gemini notebooks made (#510) as a band tile: made of planned, what to add when the tab is missing, and stale on a failed Sheet read. */
 function notebooksTile(notebooks: ReturnType<typeof readNotebooks>): ExtraTile {
   const { part } = notebooks;
@@ -926,6 +938,134 @@ function NotebooksPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
         key: `${row.name}-${index}`, title: row.name, url: row.url || undefined, notes: [!row.url && "planned, no link yet"],
       }))} />
         : <SheetListEmpty list={notebooks} part={part} what="notebook" />}
+    </Panel>
+  );
+}
+
+/* ---------- Picks that needed the owner's decision (#511) ---------- */
+
+/** A day key (YYYY-MM-DD) as a short weekday and date, read at noon UTC so it never shifts a day. */
+const shortDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+
+/**
+ * Mail volume (#511): mail received per day for the last 7 days, from a sample of the newest 500
+ * inbox messages (Gmail's read-only metadata grant can't search by date). Days the sample doesn't cover
+ * in full are listed as not counted, never shown as 0.
+ */
+function MailVolumePanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const volume = readMailVolume(snapshot);
+  const { part } = volume;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  const counted = volume.days.filter((row) => row.received !== null);
+  const missed = volume.days.filter((row) => row.received === null);
+  const summary = !volume.days.length ? "Not read yet" : volume.total === null ? "Not counted" : `${volume.total.toLocaleString("en-US")} in ${volume.countedDays} ${volume.countedDays === 1 ? "day" : "days"}`;
+  return (
+    <Panel id="dash-mail-volume" title="Mail volume" summary={panelSummary(part, summary)} summaryTone={failed ? "warn" : undefined}
+      summaryHint="Mail received per day, from the newest 500 messages in the Gmail inbox; mail you already archived isn't counted. Dates and labels only, never messages."
+      part={part} name="Gmail mail volume" source={{ href: safeUrl(volume.sourceUrl), label: "Open the Gmail inbox" }}>
+      {volume.days.length ? <>
+        {counted.length ? <BarList label="Mail received per day" rows={counted.map((row) => ({ label: shortDay(row.day), value: row.received! }))} /> : null}
+        {missed.length ? <p className="dash-muted">Not counted: {missed.map((row) => shortDay(row.day)).join(", ")}. The newest {volume.sampled ?? 0} messages don’t reach back that far, and the read-only grant can’t search by date.</p>
+          : <p className="dash-muted">{volume.complete ? "Every message in the last 7 days was counted." : `Counted from the newest ${volume.sampled ?? 0} messages.`}</p>}
+      </> : <p className="dash-empty">{failed ? "No counts saved yet." : "Appears after the next Notion refresh, which reads Gmail."}</p>}
+    </Panel>
+  );
+}
+
+/**
+ * Script property names (#511, Google Workspace page): what each Apps Script project keeps in its
+ * Script properties, by name. The project writes the names to the ScriptProperties tab itself;
+ * values are never written, read or shown.
+ */
+function ScriptPropertiesPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const props = readScriptProperties(snapshot);
+  const { part } = props;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  const summary = props.present === false ? "Not set up" : props.count === null ? "Not read yet" : `${props.count} ${props.count === 1 ? "name" : "names"}`;
+  return (
+    <Panel id="project-script-properties" title="Secrets: Script property names" summary={panelSummary(part, summary)} summaryTone={failed ? "warn" : undefined}
+      summaryHint="Names an Apps Script project keeps in its Script properties, written to the ScriptProperties tab of the configuration Sheet by the project itself. Values are never written, read or shown."
+      part={part} name="Sheet Script property names" source={props.sourceUrl ? { href: props.sourceUrl, label: "Open the configuration Sheet" } : undefined}>
+      {props.present ? props.projects.length ? <ul className="dash-files">{props.projects.map((row) =>
+        <li key={row.project}><strong>{row.project}</strong><span className="dash-muted"> · {row.names.join(", ") || "no properties"}</span></li>)}</ul>
+        : <p className="dash-muted">The ScriptProperties tab has no names yet.</p>
+        : props.present === false ? <p className="dash-empty">Not set up: the Apps Script project writes a <strong>ScriptProperties</strong> tab (Project, Property) to the configuration Sheet, names only.</p>
+        : <SheetListEmpty list={props} part={part} what="property" />}
+    </Panel>
+  );
+}
+
+/** A run time (HH:MM) as the card says it: "8:39 AM". */
+const clockText = (time: string) => { const [hour, minute] = time.split(":").map(Number); return `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`; };
+type AgentRow = ReturnType<typeof readAgentSchedules>["agents"][number];
+/** An agent's schedule in words: "8:39 AM, 5:39 PM daily" or "every 2h, 8:00 AM to 10:00 PM, weekdays", with its time zone when it isn't the dashboard's. */
+const scheduleText = (agent: AgentRow) => [
+  agent.every ? `every ${agent.every}${agent.between.length === 2 ? `, ${clockText(agent.between[0])} to ${clockText(agent.between[1])}` : ""}` : agent.times.map(clockText).join(", ") || "no run times",
+  agent.days || "days not given", agent.timeZone && agent.timeZone !== DASHBOARD_TIME_ZONE ? agent.timeZone : "",
+].filter(Boolean).join(" · ");
+/** True when an agent runs on `now`'s weekday in the dashboard's time zone. */
+const runsToday = (agent: AgentRow, now: Date) => {
+  const weekday = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: DASHBOARD_TIME_ZONE }).format(now).toLowerCase();
+  return agent.days === "daily" || (agent.days === "weekdays" && !["sat", "sun"].includes(weekday)) || agent.days.split(", ").includes(weekday);
+};
+
+/** The scheduled agents lane line (#511) under Your day: which agents run today and when. */
+function AgentsTodayLine({ snapshot, now }: { snapshot: DashboardSnapshot | null; now: Date }) {
+  const agents = readAgentSchedules(snapshot);
+  if (agents.present !== true) return <p className="dash-muted"><ToneChip tone="quiet">{agents.present === false ? "Not set up" : "Not read yet"}</ToneChip> Scheduled agents lane: {agents.present === false ? "appears once GemsForge/platform has agents/automations/schedules.json (PLAT-282)." : "appears after the next Notion refresh."}</p>;
+  const today = agents.agents.filter((agent) => runsToday(agent, now));
+  return <p className="dash-muted"><strong>Scheduled agents today:</strong> {today.length ? today.map((agent) => `${agent.name} ${agent.every ? `every ${agent.every}` : agent.times.map(clockText).join(", ")}${agent.timeZone !== DASHBOARD_TIME_ZONE ? ` (${agent.timeZone})` : ""}`).join(" · ") : "none."}</p>;
+}
+
+/**
+ * Scheduled agents (#511, Dev engine): every agent in the GemsForge/platform schedule file, where
+ * and when it runs, and whether it runs its newest prompt version (the prompt file's last commit).
+ */
+function AgentSchedulesPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const agents = readAgentSchedules(snapshot);
+  const { part } = agents;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  const behind = agents.agents.filter((agent) => agent.onNewest === false).length;
+  const newest = agentsOnNewestText(agents);
+  const summary = agents.present === false ? "Not set up" : agents.present === null ? "Not read yet" : newest ? `${newest} on the newest prompt` : "Prompt versions not known";
+  return (
+    <Panel id="dash-agent-schedules" title="Scheduled agents" summary={panelSummary(part, summary)} summaryTone={failed || behind || agents.unknown ? "warn" : undefined}
+      summaryHint="Agents in agents/automations/schedules.json on GemsForge/platform staging. An agent is on the newest prompt when it reads its prompt file on each run, or when its applied commit is the file's last commit."
+      part={part} name="GitHub agent schedules" source={agents.sourceUrl ? { href: agents.sourceUrl, label: "Open the schedule file" } : undefined}>
+      {agents.present ? <LinkList empty="The schedule file lists no agents." rows={agents.agents.map((agent, index) => ({
+        key: `${index}-${agent.name}`, title: agent.name, strong: true,
+        notes: [scheduleText(agent), agent.runsOn && `${agent.runsOn}${agent.where ? ` (${agent.where === "mac" ? "the Mac" : "cloud"})` : ""}`,
+          agent.readsLive ? "reads its prompt on each run" : agent.version ? `prompt ${agent.version.slice(0, 7)}${agent.versionAt ? ` of ${dateText(agent.versionAt)}` : ""}` : "prompt version not read"],
+        chip: agent.onNewest === false ? "Behind its prompt" : null,
+      }))} />
+        : <p className="dash-empty">{agents.present === false ? "Not set up: add agents/automations/schedules.json to GemsForge/platform (PLAT-282)."
+          : failed ? "No schedule saved yet." : "Appears after the next Notion refresh, which reads GemsForge/platform."}</p>}
+      {agents.present && !agents.versionsRead && agents.agents.some((agent) => !agent.readsLive) ? <p className="dash-muted dash-note-stale">Prompt versions couldn’t be read, so agents that don’t read their prompt live show as unknown.</p> : null}
+    </Panel>
+  );
+}
+
+/**
+ * Claude threads (#511, project pages): Claude Code and Codex sessions started in this project's
+ * repositories in the last 7 days, shown separately, from the Mac's device report. Counts only;
+ * claude.ai chats have no API, so they aren't counted.
+ */
+function ThreadsPanel({ devices, repos, now }: { devices: Section | null; repos: readonly string[]; now: Date }) {
+  const threads = readThreads(devices, repos);
+  const part = devices ?? { value: null, updatedAt: null, error: "Not set up" };
+  // The Mac reporter stopped sending: its counts are an old window, not the last 7 days.
+  const stale = threads.read && repos.length && devicesStale(part, now) ? `The Mac's last report is from ${dateText(part.updatedAt ?? "")}, so these counts may be out of date.` : undefined;
+  const summary = !repos.length ? "Not set up" : threads.claudeCode === null ? "Not set up" : `${threads.claudeCode} Claude Code · ${threads.codex} Codex`;
+  return (
+    <Panel id="project-threads" title="Claude threads" summary={summary}
+      summaryHint={`Claude Code and Codex sessions started in this project's repositories in the last ${threads.days} days, counted on the Mac by the device sync reporter. Counts only, never titles or text. claude.ai chats aren't counted: they have no API.`}
+      part={threads.read && repos.length ? part : { value: null, updatedAt: null, error: null }} name="Mac device report" stale={stale}>
+      {!repos.length ? <p className="dash-empty">This project has no repository mapped.</p>
+        : threads.read ? <>
+          {threads.rows.length ? <ul className="dash-files">{threads.rows.map((row) => <li key={row.repo}><strong>{row.repo}</strong><span className="dash-muted"> · {row.claudeCode} Claude Code · {row.codex} Codex</span></li>)}</ul>
+            : <p className="dash-muted">No Claude Code or Codex session started in these repositories in the last {threads.days} days.</p>}
+          <p className="dash-muted">claude.ai chats aren’t counted: they have no API.</p>
+        </> : <p className="dash-empty">Not set up: run the device sync reporter on the Mac (scripts/device-sync-reporter.mjs, #511 or later) to send session counts.</p>}
     </Panel>
   );
 }
@@ -1220,7 +1360,7 @@ export function OwnerDashboard() {
   if (project) return (
     <div className="dash ws-editor">
       {actionsSlot ? createPortal(barActions, actionsSlot) : barActions}
-      <ProjectPage project={project} snapshot={snapshot} now={now} band={band} />
+      <ProjectPage project={project} snapshot={snapshot} devices={devicesData} now={now} band={band} />
     </div>
   );
 
@@ -1261,6 +1401,10 @@ export function OwnerDashboard() {
   const activity = activityData.part;
   // Status panels (#300).
   const goalsData = readGoals(snapshot), devtimeData = readHours(snapshot), hostedData = readHosted(snapshot);
+  // GemLife (PORT-337): once its secrets are set it feeds Projects, Goals and Services, and the panels say so.
+  const lifeGoals = goalsData.source === "GemLife", lifeProjects = readProjects(snapshot).source === "GemLife";
+  const servicesData = readServices(snapshot);
+  const match = goalsData.notionMatch;
   const driveData = readRecentDrive(snapshot), notionPagesData = readRecentPages(snapshot), recapsData = readRecaps(snapshot);
   const goals = goalsData.part;
   const devtime = devtimeData.part;
@@ -1318,6 +1462,7 @@ export function OwnerDashboard() {
 
   const scripts = readAppsScript(snapshot);
   const secrets = readRawSecrets(snapshot);
+  const agents = readAgentSchedules(snapshot);
 
   // The Overview's extra tiles (#470): Gmail, Apps Script, secrets, skills, agents, PRs and releases.
   const tiles: ExtraTile[] = [
@@ -1333,7 +1478,7 @@ export function OwnerDashboard() {
     { id: "skills", label: "Shared skills in platform", value: skills.count === null ? null : <Hint text={skills.skills.join(", ") || "No skill folders"}>{skills.count}</Hint>, tone: skills.part.error && !notSetUp(skills.part) ? "watch" : "neutral",
       note: notSetUp(skills.part) ? "Not read yet" : skills.part.error ? `${friendlyError(skills.part.error, "Platform skills")}${skills.count !== null && skills.part.updatedAt ? ` Last count ${dateText(skills.part.updatedAt)}.` : ""}` : "Skill folders on platform staging",
       chip: skills.part.error && !notSetUp(skills.part) ? { text: skills.count === null ? "Unavailable" : "Stale", tone: "warn" } : undefined, href: safeUrl(skills.sourceUrl) },
-    { id: "agents", label: "Scheduled agents on the newest rules", value: null, missing: "agentRules" },
+    agentsTile(agents),
     { id: "prs", label: since?.since ? `PRs merged since ${dateText(since.since)}` : "PRs merged", value: since ? since.count : null,
       // PRs opened (#508) comes from a GitHub search count; repositories it could not read are named, never counted as 0.
       note: [since?.missing.length ? `${since.missing.length} ${since.missing.length === 1 ? "repo" : "repos"} not counted` : null, openedNote].filter(Boolean).join(" · "),
@@ -1372,7 +1517,7 @@ export function OwnerDashboard() {
             {day.lanes.length ? <DayTimeline label="Today's calendar, with a now line" lanes={day.lanes} timeZone={DASHBOARD_TIME_ZONE} />
               : <p className="dash-muted">{calendar.error ? "No calendar data." : "Nothing with a time today."}</p>}
             {day.allDay.length ? <p className="dash-muted"><strong>All day:</strong> {day.allDay.join(" · ")}</p> : null}
-            <p className="dash-muted"><ToneChip tone="quiet">Not connected</ToneChip> Scheduled agents lane: {MISSING_SOURCES.scheduledAgents.need}</p>
+            <AgentsTodayLine snapshot={snapshot} now={now} />
           </Panel>
           <Panel id="dash-calendar" title="Next up" summaryHint="Calendar events and Notion tasks due in the week shown." summary={summaryFor(calendar, `${weekCount} this week`)} summaryTone={calendar.error || tasks.error ? "warn" : undefined}
             part={calendar} name="Calendar" stale={staleFor("calendar")} source={{ href: safeUrl(calendarData.sourceUrl), label: "Open calendar" }}>
@@ -1414,8 +1559,8 @@ export function OwnerDashboard() {
 
       <KitSection icon="map" title="Projects" sub="Stories at each stage, what is waiting to release, and what moved.">
         <Panel id="dash-projects" title="Projects by stage" wide summary={summaryFor(readSection(snapshot, "projects"), `${boardRowsNow.length} active`)} summaryTone={readSection(snapshot, "projects").error ? "warn" : undefined}
-          summaryHint="Each active Notion project with its GitHub board stages. Amber waits on you; red is stuck."
-          part={readSection(snapshot, "projects")} name="The Notion project list">
+          summaryHint={`Each active ${lifeProjects ? "GemLife" : "Notion"} project with its GitHub board stages. Amber waits on you; red is stuck.`}
+          part={readSection(snapshot, "projects")} name={lifeProjects ? "GemLife projects" : "The Notion project list"}>
           <StageBoard label="Active projects by stage" rows={boardRowsNow} empty="No active projects in the saved data." />
         </Panel>
         <div className="dash-sec-grid dash-sec-grid-2">
@@ -1466,9 +1611,11 @@ export function OwnerDashboard() {
             <h3 className="dash-subhead">Not started</h3>
             <ProjectItems rows={storyRows(staleStories.notStarted, now, true)} empty="None in the loaded stories." />
           </Panel>
-          <Panel id="dash-goals" title="Goals" summaryHint="Goals on the Notion goals board whose Status is In progress; stalled means no edit for 14 days." summary={summaryFor(goals, countText(goalsData.activeCount, "in progress") + (stalled ? ` · ${stalled} stalled` : ""))} summaryTone={goals.error || stalled ? "warn" : undefined}
-            part={goals} name="The Notion goals board" stale={staleFor("goals")} source={{ href: safeUrl(goalsData.sourceUrl), label: "Open the goals board" }}>
+          <Panel id="dash-goals" title="Goals" summaryHint={`Goals ${lifeGoals ? "in GemLife" : "on the Notion goals board"} whose Status is In progress; stalled means no edit for 14 days.`} summary={summaryFor(goals, countText(goalsData.activeCount, "in progress") + (stalled ? ` · ${stalled} stalled` : ""))} summaryTone={goals.error || stalled ? "warn" : undefined}
+            part={goals} name={lifeGoals ? "GemLife goals" : "The Notion goals board"} stale={staleFor("goals")} source={{ href: safeUrl(goalsData.sourceUrl), label: "Open the goals board" }}>
             {goalsData.writeNote ? <p className="dash-note dash-note-stale">{goalsData.writeNote}</p> : null}
+            {/* Add a goal (PORT-337): shown once GemLife feeds this panel; the goal saves to GemLife. */}
+            {lifeGoals ? <GoalButton onSaved={() => void fetchView().then(show)} /> : null}
             <CappedList max={2} label="Goals, scrollable">
             <ul className="dash-list">
               {goalRows.length ? goalRows.map((goal, index) => {
@@ -1497,7 +1644,28 @@ export function OwnerDashboard() {
                 Up next: {goalsData.nextCount ?? 0} · Blocked: {goalsData.blockedCount ?? 0}
               </p>
             ) : null}
+            {/* Matching Notion (PORT-337): the evidence for removing the Notion reads after a week of matching data. */}
+            {lifeGoals ? <p className="dash-muted">{notionMatchText(match)}</p> : null}
           </Panel>
+          {/* Services (PORT-337): read from GemLife; the panel appears once GemLife is connected. */}
+          {notSetUp(servicesData.part) ? null : (
+            <Panel id="dash-services" title="Services" summaryHint="The services you offer, as listed in GemLife." summary={summaryFor(servicesData.part, countText(servicesData.count, "listed"))} summaryTone={servicesData.part.error ? "warn" : undefined}
+              part={servicesData.part} name="GemLife services">
+              <CappedList max={4} label="Services, scrollable">
+                <ul className="dash-list">
+                  {servicesData.services.length ? servicesData.services.map((service, index) => (
+                    <li key={str(service.id) || index}>
+                      <ItemTitle title={str(service.name)} url={safeUrl(service.url)} />
+                      <span className="dash-meta">
+                        {str(service.status) ? <span className="dash-chip">{str(service.status)}</span> : null}
+                        {str(service.category) ? <span>{str(service.category)}</span> : null}
+                      </span>
+                    </li>
+                  )) : <li className="dash-empty">{servicesData.part.error ? "No service data." : "No services are listed in GemLife."}</li>}
+                </ul>
+              </CappedList>
+            </Panel>
+          )}
           <Panel id="dash-recent" title="Recent progress" summaryHint="Merged pull requests, completed tasks, milestones and highlights in the last 14 days." summary={summaryFor(activity, `${recentCount} recent ${recentCount === 1 ? "item" : "items"}`)} summaryTone={activity.error || partial ? "warn" : undefined}
             part={activity} name="Activity" stale={staleFor("activity")}>
             <p className="dash-muted">Last 14 days{partial ? " · some sources could not be read, so counts may be incomplete" : ""}</p>
@@ -1606,6 +1774,7 @@ export function OwnerDashboard() {
             </>}
           </Panel>
           <RulesProofPanel snapshot={snapshot} />
+          <AgentSchedulesPanel snapshot={snapshot} />
           <RenewalsPanel snapshot={snapshot} now={now} />
           <Panel id="dash-ui-library" title="UI library and components" summary={!libraryRows.length ? "Not set up" : `${libraryRows.reduce((sum, row) => sum + row.closedIssues, 0)} stories closed`}
             summaryHint="Closed and open stories in GemsForge/ui. Components built are component contracts, each with a catalog story, not closed stories." part={deliveryPart} name="GitHub"
@@ -1619,7 +1788,7 @@ export function OwnerDashboard() {
 
       <KitSection icon="send" title="Mail and Drive" sub="Mail, labels and Drive at a glance; the Google Workspace page has the detail.">
         <div className="dash-sec-grid dash-sec-grid-2">
-          <MissingPanel id="mailVolume" />
+          <MailVolumePanel snapshot={snapshot} />
           <MailLabelsPanel snapshot={snapshot} />
           <UnansweredPanel snapshot={snapshot} />
           <DriveCleanupPanel snapshot={snapshot} />
@@ -1866,7 +2035,7 @@ type BandProps = Omit<Parameters<typeof DashBand>[0], "title" | "logo" | "answer
  * Releases and hours, Planned next, Threads and PRs, Files and, on the Google Workspace page,
  * Google. Every number is this project's own, read with the filters the Overview uses (#468).
  */
-function ProjectPage({ project, snapshot, now, band }: { project: ProjectDashboardConfig; snapshot: DashboardSnapshot | null; now: Date; band: BandProps }) {
+function ProjectPage({ project, snapshot, devices, now, band }: { project: ProjectDashboardConfig; snapshot: DashboardSnapshot | null; devices: Section | null; now: Date; band: BandProps }) {
   const saved = savedDelivery(snapshot);
   const part = readSection(snapshot, "projectDelivery");
   const repos = project.githubRepos;
@@ -1997,7 +2166,7 @@ function ProjectPage({ project, snapshot, now, band }: { project: ProjectDashboa
               {merged.known && merged.missing.length ? <p className="dash-muted">Merges not fully read for {merged.missing.join(", ")}.</p> : null}
             </> : noRepo}
           </Panel>
-          <MissingPanel id="claudeThreads" />
+          <ThreadsPanel devices={devices} repos={project.githubRepos} now={now} />
         </div>
       </KitSection>
 
@@ -2015,7 +2184,7 @@ function ProjectPage({ project, snapshot, now, band }: { project: ProjectDashboa
           <div className="dash-sec-grid dash-sec-grid-2">
             <AppsScriptPanel snapshot={snapshot} />
             <RawSecretsPanel snapshot={snapshot} />
-            <MissingPanel id="secrets" />
+            <ScriptPropertiesPanel snapshot={snapshot} />
             <BookingPanel snapshot={snapshot} now={now} />
             <NotebooksPanel snapshot={snapshot} />
             <Panel id="project-google-sites" title="Google Sites" summary={google === null ? "Not set up" : `${google} hosted`} summaryHint="Hosted projects whose host is Google Sites." part={readHosted(snapshot).part} name="Cloudflare and hosting">

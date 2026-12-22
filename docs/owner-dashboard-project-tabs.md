@@ -69,11 +69,10 @@ flowchart TB
 
 **Rule:** a pick with no data source shows "Not connected" or "Not set up" and names what it needs. It never shows sample data or a zero. The list is `MISSING_SOURCES` in [lib/owner-dashboard-pages.ts](../lib/owner-dashboard-pages.ts):
 
-- **Overview tiles:** scheduled agents on the newest rules.
-- **Overview cards:** scheduled agents lane, mail volume.
+- **Nothing left:** #511 connected the last five picks, so the list is empty until a new pick is added.
 - **Connected on #508:** the PRs opened count on the merged PRs tile, shared skills in platform, proof the rules are used and components built now read GitHub (see `docs/owner-dashboard-refresh.md`, "Dev engine picks"). The plan for the rest, per source with its request cost, is on #508; #509, #510 and #511 connect them.
 - **Connected on #509:** Apps Script projects, raw secret files in Drive (names and links only), Drive cleanup, labels in use, threads that look unanswered and inbox mail with no label now read Drive and Gmail metadata (see `docs/owner-dashboard-refresh.md`, "Google Workspace picks"). The Google Workspace page's Google section gains Apps Script and raw secret file cards.
 - **Connected on #510:** subscription renewals, booking, Gemini notebooks and each project's Drive folders now come from the configuration Sheet's optional Renewals, Booking and Notebooks tabs and a Project column on DriveFolders (see `docs/owner-dashboard-refresh.md`, "Lists on the configuration Sheet").
-- **Project pages:** Claude threads; on Google Workspace, Script property names (never values).
+- **Connected on #511:** mail volume (a sample of the newest 500 Gmail inbox messages), Script property names (never values) on Google Workspace, the scheduled agents tile, card and Your day line (the GemsForge/platform schedule file), and each project page's Claude threads (Claude Code and Codex session counts from the Mac reporter). See `docs/owner-dashboard-refresh.md`, "Picks the owner decided".
 
-**Example:** the Overview's "Mail volume" card reads "Not set up" and "Needs Gmail message counts per day (Gmail API, labels and history)." until a source is connected. A connected Sheet list without its tab, such as Subscription renewals, says "Not set up: add a Renewals tab to the configuration Sheet with the columns Service, Plan, RenewalDate".
+**Example:** before its source is read, the "Scheduled agents" card reads "Not set up: add agents/automations/schedules.json to GemsForge/platform (PLAT-282)." A connected Sheet list without its tab, such as Subscription renewals, says "Not set up: add a Renewals tab to the configuration Sheet with the columns Service, Plan, RenewalDate".

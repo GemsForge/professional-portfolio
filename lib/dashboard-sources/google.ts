@@ -2,7 +2,8 @@
  * Google data source (#468): the configuration Sheet, Calendar, Drive, Gmail
  * and the Time Log Sheet, all through one read-only grant. #509 adds the Google
  * Workspace picks: Apps Script projects, secret-looking files, the My Drive root,
- * labels in use and the inbox sample (metadata only, no new scope).
+ * labels in use and the inbox sample (metadata only, no new scope). #511 adds mail volume, from
+ * a sample of the newest messages with the same `gmail.metadata` scope.
  *
  * {@link getGoogleToken} swaps the refresh token for an access token once per
  * run; the other getters take that token. Read-only; Studio never writes to Google.
@@ -10,7 +11,7 @@
 import type { SourceContext, DashboardConfig } from "./context.ts";
 import { googleAccessToken, googleConfigured, loadCalendar, loadDocuments, loadMail, loadSheetConfig, GOOGLE_NOT_SET } from "../owner-dashboard-google.ts";
 import { loadRecaps, loadRecentDrive, loadTimeLog, loadTimeLogStatus } from "../owner-dashboard-status.ts";
-import { loadAppsScript, loadDriveCleanup, loadInboxThreads, loadMailLabels, loadRawSecrets } from "../owner-dashboard-google-picks.ts";
+import { loadAppsScript, loadDriveCleanup, loadInboxThreads, loadMailLabels, loadMailVolume, loadRawSecrets } from "../owner-dashboard-google-picks.ts";
 
 export { GOOGLE_NOT_SET };
 
@@ -72,3 +73,7 @@ export const getMailLabels = (ctx: SourceContext, token: string) =>
 /** The newest inbox threads: how many look unanswered and how many have no label (#509). */
 export const getInboxThreads = (ctx: SourceContext, token: string, inboxTotal: number | null) =>
   loadInboxThreads(ctx.fetcher, ctx.budget, token, inboxTotal);
+
+/** Mail received per day for the last 7 days, from the newest 500 inbox messages; days the sample misses are unknown (#511). */
+export const getMailVolume = (ctx: SourceContext, token: string) =>
+  loadMailVolume(ctx.fetcher, ctx.budget, token, ctx.now);
