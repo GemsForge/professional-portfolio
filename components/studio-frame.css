@@ -73,16 +73,20 @@ html:has(.studio-app){scroll-padding-top:85px}
 @media (max-width:600px){.studio-app .gf-shell__main{padding:16px 12px}}
 
 /* Below 900px the page's actions take their own rows of the top bar, so jumps clear them too. */
-@media (max-width:899px){html:has(.studio-app){scroll-padding-top:160px}}
+@media (max-width:899px){
+  html:has(.studio-app){scroll-padding-top:160px}
+  .studio-app .gf-shell__brand{flex:1}
+  .studio-app .gf-shell__page-actions:not(:empty){order:3;flex-basis:100%}
+}
+/* Beside the full menu, a page's actions need the brand's room to stay on one row: the crest stands in for the name. */
+@media (min-width:900px) and (max-width:1099px){.studio-app:has(.gf-shell__page-actions:not(:empty)) .studio-brand span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
 /* Phones (#284): one readable row. The brand shows only its crest and full screen only its icon (both keep their
    accessible names), and the breadcrumb only the current tool, because the crest already links home. */
 @media (max-width:700px){
   .studio-app>.gf-shell__header{padding-inline:12px 8px;gap:8px}
-  .studio-app .gf-shell__brand{flex:1}
   .studio-brand span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .studio-app .gf-breadcrumb__item:not(:last-child),.studio-app .gf-breadcrumb__item+.gf-breadcrumb__item::before{display:none}
   .studio-app .gf-shell__full{gap:0;font-size:0}
-  .studio-app .gf-shell__page-actions:not(:empty){order:3;flex-basis:100%}
 }
 
 /* Status chips: text labels, never colour alone */
