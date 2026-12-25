@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import { BarList, Button, DayTimeline, ProcessMap, SectionHeading, SectionNav, StageBoard, StatTile, StatusCard, StatusKey as KitStatusKey, StatusPill, TimeBadge, type DashStatus } from "@gemsforge/ui";
 import { Loading } from "@/components/ui-states";
 import { StudioSelect } from "@/components/studio-form";
-import { createPortal } from "react-dom";
 import {
   DASHBOARD_TIME_ZONE,
   OWNER_DASHBOARD_API,
@@ -52,8 +51,6 @@ import { forProject, readActivity, readAppsScript, readDriveCleanup, readInboxTh
 import { ReleaseButton } from "@/components/owner-dashboard-release";
 import { GoalButton } from "@/components/owner-dashboard-goal";
 import { IntegrationRegisterPanel } from "@/components/integration-register";
-import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
-import { useDashboardFullScreen } from "@/hooks/use-dashboard-full-screen";
 import { ownerReleaseActions, projectDashboard, projectDashboardHref, projectLogo, type ProjectDashboardConfig } from "@/lib/owner-dashboard-projects";
 import {
   DASHBOARD_PICKER, STALE_STORY_DAYS, chainBreaks, daysOld, deliveryStories, googleSites, inProgressStories, mergedSince, mergesPerDay, openPulls, plannedStories,
@@ -1249,9 +1246,6 @@ export function OwnerDashboard() {
   const [now, setNow] = useState<Date | null>(null);
   const [pick, setPick] = useState("");
   const [showAll, setShowAll] = useState(false);
-  const actionsSlot = useStudioActionsSlot();
-  // Full screen mode (#385): hides the Studio menu so the dashboard fills the screen.
-  const [fullScreen, toggleFullScreen] = useDashboardFullScreen();
 
   /** Shows a loaded view. The first failure shows the error page; later ones keep the data and add a note. */
   const show = useCallback(({ data, error }: Awaited<ReturnType<typeof fetchView>>) => {
@@ -1343,23 +1337,12 @@ export function OwnerDashboard() {
   const status = refreshStatus(snapshot, now);
   const stamp = !snapshot ? "No snapshot saved yet · the dashboard fills in after the first refresh" : reloadError ? `${status.text} · couldn’t reload just now, showing the view loaded earlier` : status.text;
   const stampWarn = Boolean(status.failures || status.overdue || reloadError);
-  // The Studio top bar keeps Full screen (#385); the refresh status and Refresh now moved into the band (#470).
-  const barActions = (
-    <div className="ws-actions">
-      {/* Full screen (#385): the side menu and portfolio links step aside; Esc or the same button restores them. */}
-      <Button className="ws-bar-button dash-full-toggle" onPress={toggleFullScreen}>
-        {/* The label sits in its own span so phones can hide it visually (#498) and keep it as the accessible name. */}
-        <span aria-hidden="true">{fullScreen ? "⤡ " : "⤢ "}</span><span className="dash-full-label">{fullScreen ? "Exit full screen" : "Full screen"}</span>
-      </Button>
-    </div>
-  );
   const project = projectDashboard(activeProject);
   // Worked out from the view on screen (QA on #470), so Back and Forward never leave an old "Showing …" note.
   const pickNote = picked ? `Showing ${project?.name ?? "Overview (all projects)"}.` : "";
   const band = { now, stamp, stampWarn, refreshing, onRefresh: () => void refreshNow(), refreshNote, pickNote, onPick: choose };
   if (project) return (
     <div className="dash ws-editor">
-      {actionsSlot ? createPortal(barActions, actionsSlot) : barActions}
       <ProjectPage project={project} snapshot={snapshot} devices={devicesData} now={now} band={band} />
     </div>
   );
@@ -1489,7 +1472,6 @@ export function OwnerDashboard() {
 
   return (
     <div className="dash ws-editor">
-      {actionsSlot ? createPortal(barActions, actionsSlot) : barActions}
       {/* Layout (#470, owner's picks 17 Dec 2026): the band first (title, short answer, date, latest refresh, Refresh now,
           the project picker, the numbers and the colour key), the section links, then Today, This week, Projects,
           Dev engine, Mail and Drive, and Health. */}

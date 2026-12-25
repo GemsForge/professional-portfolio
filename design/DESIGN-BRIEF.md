@@ -13,7 +13,7 @@ Only these are the owner's decisions:
 | Studio home layout | Studio opens on a **Today page**: header counts, then **Your day** (the day strip with times), then the **project stage board**. Tools stay in the side menu. | "I like the project board, especially the numbers stories at their stages with the different light indication. … I also like the your day section with the time." (16 Dec 2026) | `picker-studio-home-round1.html` (L2), `picker-studio-home-round2.html` (M1) |
 | Day strip vs day rail | The home uses the **day strip** (`DayTimeline`); the **day rail** stays a library component (`DayRail`, GemsForge/ui#131). | "I like the day strip in place of the day rail, but I'd like to keep the day rail as a component." (16 Dec 2026) | `picker-studio-home-round2.html` (M1, M2) |
 | Stage bars | **Never** show project stages as bars. | "I don't like the stage bars for the project. That doesn't really translate well for me." (16 Dec 2026) | `picker-studio-home-round2.html` (M3) |
-| Studio frame | Studio keeps its own side menu and top bar, not the library AppShell. | Decision card "Keep Studio's menu" (16 Dec 2026, #432) | none |
+| Studio frame | Studio uses the shared `AppShell` from `@gemsforge/ui` (sections variant) for its top bar, side menu and full screen, in Studio's forest colours. Supersedes "Keep Studio's menu" (decision card, 16 Dec 2026, #432). | "write a story to move Studio onto the shared frame" (25 Dec 2026, #539) | none |
 
 Everything else in this brief is **proposed**. Treat proposals as defaults the owner may still change; never describe them as the owner's choice.
 

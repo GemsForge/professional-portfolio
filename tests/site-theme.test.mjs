@@ -105,7 +105,7 @@ test('a non-default theme covers the Studio, light, OS dark and chosen dark', ()
   assert.match(css, /(^|\n)html:root\{--bg:#eef3f5;/);
   assert.match(css, /@media \(prefers-color-scheme:dark\)\{html:root:not\(\[data-theme="light"\]\)\{--bg:#0f171c;/);
   assert.match(css, /html:root\[data-theme="dark"\]\{--bg:#0f171c;/);
-  assert.match(css, /html :is\(\.studio-nav,\.studio-page\)\{--studio-forest:#14232b;--studio-forest-2:#1d4e63;--studio-on:#eef3f5;/, 'the Studio top bar and nav use the band colors');
+  assert.match(css, /html \.studio-page\{--studio-forest:#14232b;--studio-forest-2:#1d4e63;--studio-on:#eef3f5;/, 'the Studio top bar and nav use the band colors');
 });
 
 test('the Studio theme API is owner-only and same-origin for writes', async () => {

@@ -1,7 +1,8 @@
 "use client";
 
+import { AppShellActions } from "@gemsforge/ui";
 import { useEffect, useMemo, useState } from "react";
-import { createPortal, flushSync } from "react-dom";
+import { flushSync } from "react-dom";
 import Link from "next/link";
 import {
   DEFAULT_EMAIL_FIELDS,
@@ -18,7 +19,6 @@ import { type EMAIL_COLORS } from "@/lib/email-templates";
 import { gmailComposeUrl } from "@/lib/inquiry-content";
 import { OWNER_MESSENGER_API, templatePrefill } from "@/lib/messenger-content";
 import { requestJson } from "@/lib/homepage-content";
-import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { WorkspaceOutline } from "@/components/workspace-outline";
 
 /** Input id for a field; error summary links target it. */
@@ -88,7 +88,6 @@ export function EmailTemplateGenerator({ senderAddress, brandRevision }: EmailTe
   /** Link to the Gmail draft saved for `replyTo`, once saved. */
   const [draftUrl, setDraftUrl] = useState("");
   const [saving, setSaving] = useState(false);
-  const actionsSlot = useStudioActionsSlot();
 
   // A Messenger "Reply with template" link carries ?to=&firstName=&project=.
   // Read once after mount (the page is statically rendered); invalid values are dropped.
@@ -223,7 +222,7 @@ export function EmailTemplateGenerator({ senderAddress, brandRevision }: EmailTe
 
   return (
     <div className="home-editor ws-editor">
-      {actionsSlot ? createPortal(actions, actionsSlot) : actions}
+      <AppShellActions>{actions}</AppShellActions>
       <div className="ws-status-row">
         <dl className="home-state">
           <div><dt>Template</dt><dd>{WHAT_I_NEED_SOURCE.name} · from the {WHAT_I_NEED_SOURCE.capture}</dd></div>

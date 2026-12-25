@@ -1,15 +1,14 @@
 "use client";
 
 // Intentional: use browser navigation because client-side route transitions are failing.
+import { StudioActions } from "@/components/studio-actions";
 import { useEffect, useRef, useState } from "react";
 import { Loading } from "@/components/ui-states";
 import type { KeyboardEvent } from "react";
-import { createPortal } from "react-dom";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { KnowledgeMarkdown } from "@/components/knowledge-markdown";
 import type { KnowledgeResource } from "@/lib/knowledge-types";
-import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 
 /**
  * Height of the sticky site header plus the collapsed reader heading and page
@@ -23,7 +22,7 @@ const PUBLIC_LIBRARY_HREF = "/knowledge/";
 
 /**
  * Space the owner reader leaves above headings and the article when scrolling:
- * the GemsForge Studio top bar (`--studio-topbar-h`, taller below 1280px) plus
+ * the GemsForge Studio top bar (`--studio-topbar-h` in components/studio-frame.css) plus
  * a 16px gap. Public pages use `STICKY_READER_OFFSET_PX`.
  */
 function studioReaderOffset(): number {
@@ -58,8 +57,6 @@ export function KnowledgeReader({ id, publicMode = false }: {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeContentsTitle, setActiveContentsTitle] = useState("");
   const pageTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  // The studio top bar's actions slot (owner view); null until hydrated, so the actions render in place until then.
-  const actionsSlot = useStudioActionsSlot();
   const studio = !publicMode;
 
   useEffect(() => {
@@ -248,7 +245,7 @@ export function KnowledgeReader({ id, publicMode = false }: {
       {!["text/html", "text/markdown"].includes(resource.contentType) && <a className="ws-bar-button" href={documentHref(resource.id)}>{download}original</a>}
     </div> : null;
     return <div className="knowledge-page knowledge-reader knowledge-studio-reader">
-      {actions && (actionsSlot ? createPortal(actions, actionsSlot) : actions)}
+      {actions ? <StudioActions>{actions}</StudioActions> : null}
       <div className="studio-intro studio-intro-compact">
         <h1>{heading}</h1>
         {resource && <p className="lead">{resource.filename} · {kindLabel}</p>}
