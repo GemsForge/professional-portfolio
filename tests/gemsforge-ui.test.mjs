@@ -101,7 +101,7 @@ test("the Brand kit editor's fields and buttons render through GemsForge UI part
     "components/brand-rules-field.tsx"].map((file) => readFile(file, "utf8")));
   assert.match(helper, /export function StudioTextArea\(/);
   assert.match(helper, /export function StudioFileField\(/);
-  assert.match(kit, /import \{ Button, Field, FieldGroup \} from "@gemsforge\/ui";/);
+  assert.match(kit, /import \{ AppShellActions, Button, Field, FieldGroup \} from "@gemsforge\/ui";/);
   assert.match(rules, /import \{ Button \} from "@gemsforge\/ui";/);
   // Named exceptions: the top bar's History and Save (#432), the History dialog's Close and Restore (#432),
   // and the native colour picker beside each hex field.
@@ -131,11 +131,11 @@ test("the release dialog, Content promotion, appearance choice and Messenger act
 });
 
 test("the Studio top bar, History dialogs and home actions use the GemsForge UI Button (#448)", async () => {
-  const [booking, kit, promotion, dashboard, next, workspace, inventory, css] = await Promise.all(["components/booking-editor.tsx", "components/brand-kit.tsx",
-    "components/content-promotion.tsx", "components/owner-dashboard.tsx", "components/studio-next-actions.tsx", "components/studio-workspace.tsx",
+  const [booking, kit, promotion, next, workspace, inventory, css] = await Promise.all(["components/booking-editor.tsx", "components/brand-kit.tsx",
+    "components/content-promotion.tsx", "components/studio-next-actions.tsx", "components/studio-workspace.tsx",
     "components/component-inventory.tsx", "app/admin/studio.css"].map((file) => readFile(file, "utf8")));
   // Top bar actions keep the light-on-forest skin (.ws-bar-button) on top of the library Button.
-  for (const source of [booking, kit, promotion, dashboard]) {
+  for (const source of [booking, kit, promotion]) {
     assert.doesNotMatch(source, /<(button|a) [^>]*className="ws-bar-button/, "no hand-built top bar control is left");
     assert.match(source, /<Button [^>]*className="ws-bar-button/);
   }
@@ -159,12 +159,11 @@ test("Studio colours read tokens; three named groups keep raw hex (#452)", () =>
   assert.doesNotMatch(studio, /\.ws-outline-issue\{color:#/);
 });
 
-test("the Studio menu keeps its own labels; the home's library parts load in a client component (#454, #459)", async () => {
-  const [workspace, nav] = await Promise.all(["components/studio-workspace.tsx", "lib/studio-nav.ts"].map((file) => readFile(file, "utf8")));
-  // The server-rendered shell can't import @gemsforge/ui directly (no "use client" marker); the Today page is a client component.
+test("the server-rendered shell takes its library parts from client components (#459, #539)", async () => {
+  const [workspace, frame] = await Promise.all(["components/studio-workspace.tsx", "components/studio-frame.tsx"].map((file) => readFile(file, "utf8")));
+  // The server-rendered shell can't import @gemsforge/ui directly (no "use client" marker), so the frame and the Today page are client components.
   assert.doesNotMatch(workspace, /from "@gemsforge\/ui"/);
   assert.match(workspace, /import \{ StudioToday \} from "@\/components\/studio-today";/);
-  // Owner decision, 16 Dec 2026 (#432): Studio keeps its own menu, so the menu's labels stay Studio markup.
-  assert.match(nav, /studio-chip studio-chip-planned/);
-  assert.doesNotMatch(workspace, /AppShell/);
+  assert.match(workspace, /import \{ StudioFrame \} from "@\/components\/studio-frame";/);
+  assert.match(frame, /^"use client";/);
 });

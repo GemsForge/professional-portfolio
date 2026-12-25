@@ -1,7 +1,7 @@
 /**
  * Primary portfolio links, shared by the public site header
  * (components/site-header.tsx) and the studio top bar (#235:
- * components/studio-workspace.tsx and `renderStudioTopbar` in
+ * components/studio-frame.tsx and `renderStudioFrame` in
  * lib/studio-nav.ts), so the owner keeps the same way back to the portfolio
  * on studio pages. Each entry is `[href, label]`. The Dev Wiki link is not
  * listed here because the public header swaps it for "Portfolio" on wiki pages.

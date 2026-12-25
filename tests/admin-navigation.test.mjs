@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { OWNER_EMAILS, adminPageRequest, isOwner, ownerPageGate } from '../lib/media-server.ts';
 import { ASSETS_MANAGER_PATH, isStudioPath, resolveStudioRoute } from '../lib/studio-routes.ts';
-import { renderStudioNav, studioNavCurrentLabel } from '../lib/studio-nav.ts';
+import { renderStudioFrame, studioNavCurrentLabel, studioNavGroups } from '../lib/studio-nav.ts';
 import { summarizeStudioStats, studioNextActions } from '../lib/studio-stats.ts';
 import { AVAILABLE_STUDIO_TOOLS, PLANNED_STUDIO_TOOLS, STUDIO_TOOLS, plannedStudioTool } from '../lib/studio-tools.ts';
 // Owner requests use the active site's first owner, so they pass for any site (#165).
@@ -181,24 +181,23 @@ test('studio registry separates available tools from planned ones', () => {
   assert.equal(plannedStudioTool('templates'), undefined, 'templates is available (#160)');
 });
 
-test('one studio navigation renderer serves every studio page', () => {
-  const nav = renderStudioNav('brand-kit');
-  assert.match(nav, /^<nav class="studio-nav" aria-label="Studio workspace">/);
-  assert.match(nav, /<a class="studio-brand" href="\/admin"><img src="\/assets\/gemsforge-crest\.webp" alt=""/);
-  assert.match(nav, /<details class="studio-menu" open>/, 'menu is open without scripts');
-  assert.match(nav, /<span class="studio-menu-current">Brand kit<\/span>/);
+test('the static studio frame lists every tool with its icon and marks the current page', () => {
+  const frame = renderStudioFrame('brand-kit');
+  const nav = frame.slice(frame.indexOf('<nav id="studio-nav"'));
+  assert.match(nav, /^<nav id="studio-nav" class="gf-shell__nav" aria-label="Studio workspace">/);
+  assert.match(frame, /<a class="studio-brand" href="\/admin"><img src="\/assets\/gemsforge-crest\.webp" alt=""/);
   assert.equal((nav.match(/aria-current="page"/g) || []).length, 1);
-  assert.match(nav, /<a class="studio-nav-link" href="\/admin\/brand-kit" aria-current="page">/);
+  assert.match(nav, /<a href="\/admin\/brand-kit" class="gf-nav-link" aria-current="page">/);
   assert.equal((nav.match(/studio-chip-planned">.*?<\/svg>Planned</g) || []).length, PLANNED_STUDIO_TOOLS.length);
-  assert.match(nav, /<p class="studio-nav-heading" id="studio-nav-available">Available tools<\/p>/);
-  assert.doesNotMatch(nav, /studio-nav-planned/, 'no empty Planned group when nothing is planned');
+  assert.match(nav, /<p class="gf-shell__heading" id="studio-nav-g1">Available tools<\/p>/);
+  assert.doesNotMatch(nav, />Planned<\/p>/, 'no empty Planned group when nothing is planned');
   for (const tool of STUDIO_TOOLS) assert.ok(nav.includes(`href="${tool.href.replace('&', '&amp;')}"`), `${tool.label} is in the nav`);
   // The asset manager's panel switch relies on these attributes.
-  const assets = renderStudioNav('wiki-uploader');
-  assert.match(assets, /href="\/admin\/assets\/" data-workspace-step="project-assets"/);
-  assert.match(assets, /href="\/admin\/assets\/\?step=wiki-uploader" aria-current="page" data-workspace-step="wiki-uploader"/);
-  assert.doesNotMatch(assets, /Walkthrough uploader|href="\/knowledge\/"/, 'no dead or public-only links');
-  assert.match(renderStudioNav('home'), /href="\/admin" aria-current="page"><svg class="studio-icon"[^>]*aria-hidden="true"[^>]*>.*?<\/svg><span class="studio-nav-label">Studio home/);
+  const assets = renderStudioFrame('wiki-uploader');
+  assert.match(assets, /href="\/admin\/assets\/" class="gf-nav-link" data-workspace-step="project-assets"/);
+  assert.match(assets, /href="\/admin\/assets\/\?step=wiki-uploader" class="gf-nav-link" aria-current="page" data-workspace-step="wiki-uploader"/);
+  assert.doesNotMatch(assets, /Walkthrough uploader/, 'no dead links');
+  assert.match(renderStudioFrame('home'), /href="\/admin" class="gf-nav-link" aria-current="page"><span class="gf-shell__icon" aria-hidden="true">.*?<\/svg><\/span><\/span><span>Studio home/);
   assert.equal(studioNavCurrentLabel('unknown'), 'Studio home');
 });
 
@@ -246,14 +245,13 @@ test('studio pages label planned tools and every owner surface links back to the
     read('../components/knowledge-directory.tsx'),
     read('../build/sites-worker.ts'),
   ]);
-  assert.match(workspace, /aria-label="Studio workspace"/);
-  assert.match(workspace, /renderStudioNavInner\(activeId\)/);
+  assert.match(workspace, /<StudioFrame activeId=\{activeId\}>/);
   assert.doesNotMatch(workspace, /PlannedStudioToolPage/, 'the unused planned-tool placeholder page was removed (#160)');
   assert.doesNotMatch(workspace, /<form\b|fetch\(/, 'planned pages must not edit or publish anything');
-  assert.match(manager, /<!--STUDIO_NAV-->/);
-  assert.match(manager, /<!--STUDIO_NAV_STYLES-->/);
+  assert.match(manager, /<!--STUDIO_FRAME-->/);
+  assert.match(manager, /<!--STUDIO_FRAME_STYLES-->/);
   assert.doesNotMatch(manager, /data-workspace-step="walkthrough-uploader"|class="ws-side"/);
-  assert.match(worker, /renderStudioNav\("wiki-uploader"\)/);
+  assert.match(worker, /renderStudioFrame\("wiki-uploader"\)/);
   // Owner wiki views sit in the studio frame (#235), whose nav and crumbs lead home, so the old in-page links are gone.
   assert.doesNotMatch(directory, /<a href="\/admin">Studio home<\/a>/);
   assert.doesNotMatch(directory, /href=\{?["`]\/admin\/\?step=/, 'wiki links point at the asset manager directly');
@@ -261,29 +259,26 @@ test('studio pages label planned tools and every owner surface links back to the
 });
 
 test('every studio page shares the GemsForge Studio top bar with the portfolio links (#235)', async () => {
-  const [workspace, manager, worker, theme] = await Promise.all([
-    readFile(new URL('../components/studio-workspace.tsx', import.meta.url), 'utf8'),
+  const [frame, manager, worker, theme] = await Promise.all([
+    readFile(new URL('../components/studio-frame.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../lib/image-manager.html', import.meta.url), 'utf8'),
     readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8'),
     readFile(new URL('../static-source/assets/theme.js', import.meta.url), 'utf8'),
   ]);
-  const { renderStudioTopbar } = await import('../lib/studio-nav.ts');
   const { SITE_NAV_LINKS, DEV_WIKI_LINK } = await import('../lib/site-nav.ts');
-  const bar = renderStudioTopbar('project-assets');
+  const bar = renderStudioFrame('project-assets');
   assert.match(bar, /<span>GemsForge Studio<\/span>/);
-  assert.match(bar, /<li aria-current="page">Project assets<\/li>/);
+  assert.match(bar, /<span class="gf-breadcrumb__text" aria-current="page">Project assets<\/span>/);
   for (const [href, label] of [...SITE_NAV_LINKS, DEV_WIKI_LINK]) assert.ok(bar.includes(`<a href="${href}">${label}</a>`), label);
   assert.match(bar, /data-theme-toggle-slot/);
   assert.match(theme, /document\.querySelector\("\[data-theme-toggle-slot\]"\)/);
   // The React top bar renders the same brand and links.
-  assert.match(workspace, /<span>GemsForge Studio<\/span>/);
-  assert.match(workspace, /\[\.\.\.SITE_NAV_LINKS, DEV_WIKI_LINK\]\.map/);
-  assert.match(workspace, /import "@\/components\/studio-shell\.css";/);
+  assert.match(frame, /<span>GemsForge Studio<\/span>/);
+  assert.match(frame, /STUDIO_SITE_LINKS\.map/);
   // Manage Project Assets uses the studio app frame instead of the site header, card and footer.
-  assert.match(manager, /<div class="studio-page studio-app">\s*<!--STUDIO_TOPBAR-->\s*<div class="studio-body">/);
+  assert.match(manager, /<div class="gf-shell gf-shell--sections studio-page studio-app" data-menu="closed">\s*<!--STUDIO_FRAME-->/);
   assert.doesNotMatch(manager, /class="site-header"|class="site-footer|class="page-wrap"/);
-  assert.match(worker, /\$\{studioNavCss\}\\n\$\{studioShellCss\}/);
-  assert.match(worker, /renderStudioTopbar\("project-assets"\)/);
+  assert.match(worker, /renderStudioFrame\("project-assets"\)/);
 });
 
 test('the studio home keeps waiting work on the Today page; tools live in the side menu (#235, #459)', async () => {
@@ -293,17 +288,11 @@ test('the studio home keeps waiting work on the Today page; tools live in the si
 });
 
 test('studio pages drop the public site section spacing without overriding panel padding (#235)', async () => {
-  const shell = await readFile(new URL('../components/studio-shell.css', import.meta.url), 'utf8');
+  const shell = await readFile(new URL('../components/studio-frame.css', import.meta.url), 'utf8');
   // :where() keeps the reset at class specificity, so .dash-panel, .promo-card and similar keep their own padding.
-  assert.match(shell, /\.studio-main :where\(section\)\{padding-block:0\}/);
+  assert.match(shell, /\.gf-shell__main :where\(section\)\{padding-block:0\}/);
   const script = await readFile(new URL('../public/assets/manage-project-assets.js', import.meta.url), 'utf8');
-  assert.match(script, /\.studio-crumbs \[aria-current\]/, 'switching Project assets panels renames the breadcrumb');
-});
-
-test('stacked studio pages start right under the menu, even when short (#251)', async () => {
-  const shell = await readFile(new URL('../components/studio-shell.css', import.meta.url), 'utf8');
-  // Without align-content:start the stacked grid shares spare height between the menu row and the page, so a short page's heading drops mid-screen.
-  assert.match(shell, /@media \(max-width:900px\)\{[^}]*\.studio-body\{grid-template-columns:1fr;align-content:start\}/);
+  assert.match(script, /\.gf-breadcrumb \[aria-current\]/, 'switching Project assets panels renames the breadcrumb');
 });
 
 test('the Dev Wiki library uses the GemsForge Studio frame and panel layout (#235)', async () => {
@@ -322,7 +311,7 @@ test('the Dev Wiki library uses the GemsForge Studio frame and panel layout (#23
   }
   assert.match(publicPage, /<KnowledgeDirectory publicMode \/>/);
   const ownerView = directory.split('if (!publicMode) {')[1]?.split('\n  return (\n    <>')[0] ?? '';
-  assert.match(ownerView, /createPortal\(actions, actionsSlot\)/);
+  assert.match(ownerView, /<StudioActions>\{actions\}<\/StudioActions>/);
   assert.match(ownerView, /className="ws-grid ws-pane-grid wiki-studio-grid"/);
   assert.match(ownerView, /className="ws-grid ws-grid-aside wiki-module-grid"/);
   assert.match(ownerView, /aria-label="Wiki modules"/);
@@ -342,7 +331,7 @@ test('the handbook reader uses the GemsForge Studio frame and panel layout for t
   assert.match(moduleRoute, /<StudioShell activeId="dev-wiki">\s*<KnowledgeReader id=\{id\} \/>/);
   assert.match(publicReader, /<KnowledgeReader id=\{id\} publicMode \/>/);
   const ownerView = reader.split('if (studio) {')[1]?.split('\n  return <>')[0] ?? '';
-  assert.match(ownerView, /createPortal\(actions, actionsSlot\)/);
+  assert.match(ownerView, /<StudioActions>\{actions\}<\/StudioActions>/);
   assert.match(ownerView, /className="ws-grid ws-pane-grid reader-studio-grid"/);
   assert.match(ownerView, /<nav className="reader-pages"/);
   assert.match(ownerView, /<aside className="ws-aside reader-contents" aria-label="Handbook navigation">/);
@@ -373,15 +362,13 @@ test('the old standalone uploader URL opens the Wiki uploader step inside the St
 });
 
 test('phones get readable top-bar labels and the portfolio links inside the Studio menu (#284)', async () => {
-  const nav = renderStudioNav('site-content');
-  const group = nav.match(/<ul class="studio-nav-list studio-nav-portfolio" aria-labelledby="studio-nav-portfolio">(.*?)<\/ul>/)?.[1] ?? '';
-  for (const label of ['Home', 'Projects', 'About', 'Contact', 'Dev Wiki']) assert.match(group, new RegExp(`>${label}</span></a>`), label);
-  assert.ok(nav.indexOf('studio-nav-portfolio') > nav.indexOf('<details class="studio-menu" open>'), 'the group sits inside the phone menu');
-  const shell = await readFile(new URL('../components/studio-shell.css', import.meta.url), 'utf8');
-  const phone = shell.slice(shell.lastIndexOf('@media (max-width:700px)'));
-  assert.match(phone, /\.studio-topbar \.studio-site-links\{display:none\}/);
-  assert.match(phone, /\.studio-topbar-brand span\{position:absolute;width:1px/);
-  assert.match(phone, /\.studio-topbar-actions:empty\{display:none\}/);
-  const menuCss = await readFile(new URL('../components/studio-nav.css', import.meta.url), 'utf8');
-  assert.match(menuCss, /\.studio-nav \.studio-nav-portfolio\{display:none\}/, 'hidden on wider screens, where the top bar shows the links');
+  const group = studioNavGroups('site-content').find(({ label }) => label === 'Portfolio site');
+  assert.deepEqual(group.items.map(({ label }) => label), ['Home', 'Projects', 'About', 'Résumé', 'Contact', 'Dev Wiki']);
+  const css = await readFile(new URL('../components/studio-frame.css', import.meta.url), 'utf8');
+  // One place at a time: the bar from 1280px (1600px beside page actions), otherwise the menu group.
+  assert.match(css, /@media \(min-width:1280px\)\{\.studio-app:has\(\.gf-shell__page-actions:empty\) \.gf-shell__group:has\(\.studio-icon-site\)\{display:none\}\}/);
+  assert.match(css, /@media \(max-width:1599px\)\{\.studio-app:has\(\.gf-shell__page-actions:not\(:empty\)\) \.studio-site-links\{display:none\}\}/);
+  assert.match(css, /@media \(max-width:1279px\)\{\.studio-site-links\{display:none\}\}/);
+  const phone = css.slice(css.indexOf('@media (max-width:700px)'));
+  assert.match(phone, /\.studio-brand span\{position:absolute;width:1px/);
 });

@@ -183,7 +183,7 @@ test('the Templates tool is available, owner-gated, and never sends or stores an
 
 test('the templates editor uses the panel layout and routes errors to their section (#235)', async () => {
   const component = await readFile(new URL('../components/email-template-generator.tsx', import.meta.url), 'utf8');
-  assert.match(component, /actionsSlot \? createPortal\(actions, actionsSlot\) : actions/);
+  assert.match(component, /<AppShellActions>\{actions\}<\/AppShellActions>/);
   assert.match(component, /type="submit" form=\{FORM_ID\}/);
   assert.match(component, /<WorkspaceOutline label="Email sections"/);
   // A blocked export opens the first problem's section; summary links open their field's section before focusing it.

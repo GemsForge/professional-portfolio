@@ -1,9 +1,9 @@
 import pages from "../lib/static-pages.json";
 import { LEGACY_REDIRECTS, renderSitemap } from "../scripts/site-metadata.mjs";
 import manager from "../lib/image-manager.html?raw";
-import studioNavCss from "../components/studio-nav.css?raw";
-import studioShellCss from "../components/studio-shell.css?raw";
-import { renderStudioNav, renderStudioTopbar } from "../lib/studio-nav";
+import libraryCss from "../design/gemsforge-ui.css?inline";
+import studioFrameCss from "../components/studio-frame.css?inline";
+import { renderStudioFrame } from "../lib/studio-nav";
 import {adminPageRequest,mediaRequest,ownerPageGate} from "../lib/media-server";
 import {knowledgeRequest,publicKnowledgeRequest} from "../lib/knowledge-server";
 import { SITE_CONTENT_API, publishedHomepage, siteContentRequest } from "../lib/site-content-server";
@@ -41,20 +41,18 @@ const WALKTHROUGH_STEPS_JSON = JSON.stringify(walkthroughSteps).replace(/</g, "\
 const managerPage = manager
   .replace("<!--PROJECT_OPTIONS-->", PROJECT_OPTIONS_HTML)
   .replace("<!--WALKTHROUGH_STEPS-->", `<script id="walkthrough-steps" type="application/json">${WALKTHROUGH_STEPS_JSON}</script>`)
-  .replace("<!--STUDIO_NAV_STYLES-->", () => `<style>${studioNavCss}\n${studioShellCss}</style>`);
+  .replace("<!--STUDIO_FRAME_STYLES-->", () => `<style>${libraryCss}\n${studioFrameCss}</style>`);
 
 /**
- * Manage Project Assets in the studio app shell: the shared top bar and
- * navigation (lib/studio-nav.ts), marking the requested step as the current
+ * Manage Project Assets in the studio frame: the same top bar and menu as the
+ * React pages' `AppShell` (`renderStudioFrame` in lib/studio-nav.ts, #539), marking the requested step as the current
  * page. Both variants are built once.
  */
 const managerPages = {
   "project-assets": managerPage
-    .replace("<!--STUDIO_TOPBAR-->", () => renderStudioTopbar("project-assets"))
-    .replace("<!--STUDIO_NAV-->", () => renderStudioNav("project-assets")),
+    .replace("<!--STUDIO_FRAME-->", () => renderStudioFrame("project-assets")),
   "wiki-uploader": managerPage
-    .replace("<!--STUDIO_TOPBAR-->", () => renderStudioTopbar("wiki-uploader"))
-    .replace("<!--STUDIO_NAV-->", () => renderStudioNav("wiki-uploader")),
+    .replace("<!--STUDIO_FRAME-->", () => renderStudioFrame("wiki-uploader")),
 };
 
 /** Prevents owner-only HTML from being cached or indexed after the identity gate. */

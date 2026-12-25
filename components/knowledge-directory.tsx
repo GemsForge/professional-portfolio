@@ -2,6 +2,7 @@
 
 // Intentional: use browser navigation because client-side route transitions are failing.
 /* eslint-disable @next/next/no-html-link-for-pages */
+import { StudioActions } from "@/components/studio-actions";
 import {
   useCallback,
   useEffect,
@@ -9,7 +10,6 @@ import {
   useState,
 } from "react";
 import { EmptyState, Loading } from "@/components/ui-states";
-import { createPortal } from "react-dom";
 import {
   siDotnet,
   siGithub,
@@ -21,7 +21,6 @@ import {
 } from "simple-icons";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
-import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import type { KnowledgeResource } from "@/lib/knowledge-types";
 
 type LibraryFolder = {
@@ -325,8 +324,6 @@ export function KnowledgeDirectory({
   const [message, setMessage] = useState("");
   const [isError, setIsError] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  // The studio top bar's actions slot (owner views); null until hydrated, so the tools render in place until then.
-  const actionsSlot = useStudioActionsSlot();
 
   const loadResources = useCallback(async () => {
     const response = await fetch(
@@ -639,7 +636,7 @@ export function KnowledgeDirectory({
     );
     return (
       <div className="knowledge-page knowledge-studio">
-        {actionsSlot ? createPortal(actions, actionsSlot) : actions}
+        <StudioActions>{actions}</StudioActions>
         <div className="studio-intro studio-intro-compact">
           <h1>{title}</h1>
           <p className="lead">{lead}</p>

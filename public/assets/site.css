@@ -631,7 +631,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var
  * 64px, sticky, on the page surface with a 1px line; the handle pairs the
  * 36px ringed avatar with the name in the heading face; links are 15px ink,
  * underlined on hover, bold for the current page. Studio's top bar is the
- * band version (components/studio-shell.css) at the same height.
+ * band version (components/studio-frame.css) at the same height.
  * One footer: the full variant on React pages and the home, the compact one
  * (`.site-footer-compact`, smaller mark and padding) on static pages.
  */

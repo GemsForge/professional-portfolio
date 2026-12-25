@@ -107,7 +107,7 @@
   document.addEventListener("DOMContentLoaded", function () {
     addSiteThemePicker();
     if (document.querySelector(".sp-theme-toggle")) return;
-    // Studio top bar (lib/studio-nav.ts renderStudioTopbar) gives the toggle its own slot; site headers use their link row.
+    // Studio top bar (lib/studio-nav.ts renderStudioFrame) gives the toggle its own slot; site headers use their link row.
     // Checked one at a time: a selector list would return the outer <nav> first, since it comes before the link row in the document.
     var links = document.querySelector("[data-theme-toggle-slot]") || document.querySelector("header .site-header-links") || document.querySelector("header nav .links") || document.querySelector("header nav");
     if (!links) return;

@@ -208,10 +208,10 @@ function themeRules(theme: SiteTheme, root: string, includeStudio: boolean): str
   const siteBand = `--band:${theme.band};--on-band:${theme.onBand};--on-band-muted:${theme.onBandMuted};--gold:${theme.gold}`;
   const band = `--rd-forest:${theme.band};--rd-on-forest:${theme.onBand};--rd-on-forest-muted:${theme.onBandMuted};--rd-gold:${theme.gold}`;
   const darkSite = `${siteTokens(dark)};color-scheme:dark`;
-  // GemsForge Studio's top bar and nav (components/studio-nav.css) take the theme's band colors.
+  // GemsForge Studio's top bar and menu (components/studio-frame.css) take the theme's band colors.
   const studio = `--studio-forest:${theme.band};--studio-forest-2:${brand.forest};--studio-on:${theme.onBand};--studio-on-muted:${theme.onBandMuted};--studio-gold:${theme.gold}`;
   return [
-    ...(includeStudio ? [`${root} :is(.studio-nav,.studio-page){${studio}}`] : []),
+    ...(includeStudio ? [`${root} .studio-page{${studio}}`] : []),
     `${root}:root{${siteTokens(light)};--forest:${brand.forest};--green:${brand.green};--mint:${brand.mint};${siteBand}}`,
     `${root} body.rd{${redesignTokens(light)};${band}}`,
     `@media (prefers-color-scheme:dark){${root}:root:not([data-theme="light"]){${darkSite}}${root}:root:not([data-theme="light"]) body.rd{${redesignTokens(dark)}}}`,

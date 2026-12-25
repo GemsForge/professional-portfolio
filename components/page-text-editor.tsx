@@ -1,10 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Button } from "@gemsforge/ui";
+import { AppShellActions, Button } from "@gemsforge/ui";
 import { Loading } from "@/components/ui-states";
-import { createPortal } from "react-dom";
-import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { blankItem, isPlainList, pageApi, usePageTextEditor } from "@/hooks/use-page-text-editor";
 import {
   EDITABLE_ATTRIBUTE,
@@ -415,7 +413,6 @@ function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (na
   const { page, text, draft, published, versions, created, library, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, updateCards, updateImage } = editor;
   const frameRef = useRef<HTMLIFrameElement>(null);
   const historyRef = useRef<HTMLDialogElement>(null);
-  const actionsSlot = useStudioActionsSlot();
   /** Keys of fields and lists shown (visible) on the page; null until the preview has loaded. */
   const [onPage, setOnPage] = useState<Set<string> | null>(null);
   const [selected, setSelected] = useState<Target | null>(null);
@@ -683,7 +680,7 @@ function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (na
 
   return (
     <div className="home-editor ws-editor">
-      {actionsSlot ? createPortal(actions, actionsSlot) : actions}
+      <AppShellActions>{actions}</AppShellActions>
 
       <div className="ws-status-row">
         <dl className="home-state">
