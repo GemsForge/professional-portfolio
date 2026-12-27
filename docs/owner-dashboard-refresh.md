@@ -487,9 +487,9 @@ The last five "Not connected" picks needed an owner decision on access. The owne
 
 ## GemLife projects, goals and services (PORT-337)
 
-- **Status:** built against a stubbed GemLife and **switched off**. The GemLife routes come from GemsForge/GemsForgeAPI#580, which had not shipped on 19 Dec 2026 (owner decision that day: build with stubs). Until the three secrets below are set, the dashboard reads Notion exactly as before.
-- **What it does:** on the Notion tick, the Worker reads projects, goals and services from hosted GemLife and uses them for Projects by stage, Goals and a new Services panel. The Goals panel gets an "Add a goal…" button that saves a goal to GemLife.
-- **Budget:** 3 requests per Notion tick (one per list), sent before the Notion reads so the 45-request limit never cuts them. A save is 1 request, outside the cron.
+- **Status:** built and **switched off**. GemLife's routes shipped in GemsForge/GemsForgeAPI#797 (26 Dec 2026), but no server hosts them yet (GemsForge/GemsForgeAPI#581), so nothing has been read or saved through the Tunnel. Tests use a stub; the contract was also checked against the real API on a temporary database copy (27 Dec 2026). Until the four secrets below are set, the dashboard reads Notion exactly as before.
+- **What it does:** on the Notion tick, the Worker reads projects, goals and services from hosted GemLife and uses them for Projects by stage, Goals and a new Services panel. The Goals panel gets "Add a goal…" and "Edit a goal…" (PORT-541) buttons that save to GemLife.
+- **Budget:** 3 requests per Notion tick (one per list), sent before the Notion reads so the 45-request limit never cuts them. A save or an edit is 1 request, outside the cron.
 
 | Section | Tick | Requests | Source |
 | --- | --- | --- | --- |
@@ -505,8 +505,8 @@ The last five "Not connected" picks needed an owner decision on access. The owne
 %% caption: The Worker is the only thing that talks to GemLife; the page only ever reads the snapshot.
 flowchart LR
   cron["<b>Notion tick</b><br/>every 25 minutes"] --> worker["<b>Portfolio Worker</b><br/>refresh and goals route"]:::key
-  form["<b>Add a goal form</b><br/>Owner Dashboard"] --> worker
-  worker -- "Access service token" --> life["<b>GemLife API</b><br/>behind Access and the Tunnel"]
+  form["<b>Add or edit a goal</b><br/>Owner Dashboard"] --> worker
+  worker -- "Access and client tokens" --> life["<b>GemLife API</b><br/>behind Access and the Tunnel"]
   worker --> state["<b>Last good copy</b><br/>R2 state"]
   state --> snapshot["<b>Dashboard snapshot</b><br/>R2"]
   snapshot --> page["<b>Owner Dashboard</b><br/>Projects, Goals, Services"]
@@ -518,18 +518,22 @@ flowchart LR
 
 **Caption:** the Worker is the only thing that talks to GemLife; the page only ever reads the snapshot.
 
-- **Assumed contract:** `GET /api/dashboard/projects`, `/goals` and `/services`, and `POST /api/dashboard/goals`. Replies may be a bare list or `{ projects | goals | services: [...] }`; rows use camelCase (`id`, `name`, `status`, `updatedAt`, `url`, and for goals `projectId`, `scope`, `nextStep`, `githubRepo`, `milestoneNumber`). Every assumption is in `lib/owner-dashboard-gemlife.ts`, so a different route or field in #580 is a change to that one file.
+- **Contract:** `GET /api/dashboard/projects`, `/goals` and `/services`, `POST /api/dashboard/goals` and `PATCH /api/dashboard/goals/{id}`, as described in `docs/Owner-Dashboard-API.md` in GemsForge/GemsForgeAPI. Rows use camelCase (`id`, `name`, `status`, `updatedAt`, and for goals `projectId`, `scope`, `nextStep`, `githubRepo`, `milestoneNumber`). Everything that depends on it is in `lib/owner-dashboard-gemlife.ts`.
+- **Two locks:** Cloudflare Access checks the service token, then GemLife checks its own client token, which reaches the dashboard routes only. The error says which one refused: "GemLife refused the dashboard's Access token." or "… client token."
 - **Joining repositories:** a project or goal that still carries the `notionPageId` the Notion import kept (#578) uses it as its id, so the configuration Sheet's Projects tab and the project pages keep matching without edits.
 - **Last good copy:** each list fails on its own. A failed read keeps the last copy in R2 and the panel reads "Couldn’t refresh … Last good data: Dec 19, 10:00 AM." The rest of the tick still runs, and the progress tick leaves the date alone.
 - **Before the first good read:** a list GemLife has never delivered has no copy to keep, so Projects and Goals stay on the Notion rows and only Services shows the GemLife error. **Example:** the secrets are set while GemLife is down: Goals still lists the Notion goals, and Services reads "GemLife returned HTTP 503". With the secrets removed, the Services panel leaves the page.
 - **Matching Notion:** while both are read, Notion is only compared (names and statuses). The Goals panel's last line reads "GemLife has matched Notion since Dec 19" or "GemLife differs from Notion: 2 goals". That line is the evidence for removing the Notion projects and goals reads and `NOTION_TOKEN` after a week, which needs the owner's yes and its own change.
 - **Privacy:** no GemLife address or token is saved, shown or logged. Errors name the problem without the address, redirects from Access are never followed, and links that point at GemLife are dropped from every row.
 - **Saving a goal:** owner-only, same-origin `POST /api/owner-dashboard/goals`. The Worker checks the fields, checks the project is one GemLife listed, then sends one request to GemLife's validated route. Nothing writes SQL. A refused or unreachable save says so and keeps what was typed.
-- **Not yet:** goal progress and next step are not written back to GemLife (the Notion write-back keeps running while Notion is read), and a GemLife goal without a milestone shows no progress.
+- **Editing a goal (PORT-541):** owner-only, same-origin `PATCH /api/owner-dashboard/goals` with the goal's id and the changed fields. Only those fields are sent, so an older copy here never overwrites a newer value in GemLife. An emptied optional field is cleared. **Example:** changing a goal from Next to In progress sends `{"status":"In progress"}` and nothing else.
+- **Edits and the matching week:** changing a goal's name or status here makes GemLife differ from Notion, which restarts the week above until Notion has the same value.
+- **Not yet:** goal progress and next step from GitHub are not written back to GemLife (the Notion write-back keeps running while Notion is read), and a GemLife goal without a milestone shows no progress.
 
-**Secrets (owner step, once #580 and #581 are live):** set these three Worker secrets on staging first, then production. All three must be set for GemLife to switch on.
+**Secrets (owner step, once GemsForge/GemsForgeAPI#581 is live):** set these four Worker secrets on staging first, then production. All four must be set for GemLife to switch on.
 
 - `GEMLIFE_API_URL`: the https address of the GemLife Tunnel hostname.
 - `GEMLIFE_ACCESS_CLIENT_ID` and `GEMLIFE_ACCESS_CLIENT_SECRET`: the Cloudflare Access service token for the dashboard.
+- `GEMLIFE_CLIENT_TOKEN`: the client token GemLife issues (`gfc_…`), with the `dashboard:read` and `dashboard:write` scopes and no others.
 
 **Example:** with the secrets set, a tick reads 2 projects, 2 goals and 2 services from GemLife. The next tick finds GemLife stopped: Goals still lists "Launch the Studio" with "Couldn’t refresh GemLife goals. Showing the last saved data. Last good data: Dec 7, 10:00 AM.", while Tasks due and Notion pages show the new time.

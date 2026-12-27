@@ -28,7 +28,7 @@
  *   preview, dispatch and run status (see `owner-dashboard-release.ts`). The
  *   repositories are the ones the saved Release gap section tracks.
  * - `/api/owner-dashboard/goals` (PORT-337): owner-only; lists the GemLife projects a
- *   new goal can belong to and saves one goal to GemLife (see `owner-dashboard-goals.ts`).
+ *   goal can belong to and the goals that can be edited, and saves or edits one goal in GemLife (see `owner-dashboard-goals.ts`).
  * - `/api/owner-dashboard/footers` (PORT-312): owner-only AI footer cleanup
  *   status and "Clean up now" (see `owner-dashboard-footers.ts`).
  */

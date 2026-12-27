@@ -49,7 +49,7 @@ import { docHealthTodayItem, docHealthView, limitsTodayItem, limitsView, ownerWa
 import { requestJson } from "@/lib/homepage-content";
 import { forProject, readActivity, readAppsScript, readDriveCleanup, readInboxThreads, readMail, readMailLabels, readCalendar, readDocuments, readGoals, readHosted, readHours, readBooking, readNotebooks, readProjectFolders, readProjects, readPrsOpened, readRawSecrets, readRecaps, readRenewals, RENEWAL_DAYS, readRecentDrive, readRecentPages, readRulesProof, readSection, readServices, readMailVolume, readScriptProperties, readAgentSchedules, readThreads, readSharedSkills, readSites, readTasks, readUiComponents } from "@/lib/dashboard-sources/snapshot";
 import { ReleaseButton } from "@/components/owner-dashboard-release";
-import { GoalButton } from "@/components/owner-dashboard-goal";
+import { GoalButtons } from "@/components/owner-dashboard-goal";
 import { IntegrationRegisterPanel } from "@/components/integration-register";
 import { ownerReleaseActions, projectDashboard, projectDashboardHref, projectLogo, type ProjectDashboardConfig } from "@/lib/owner-dashboard-projects";
 import {
@@ -1596,8 +1596,8 @@ export function OwnerDashboard() {
           <Panel id="dash-goals" title="Goals" summaryHint={`Goals ${lifeGoals ? "in GemLife" : "on the Notion goals board"} whose Status is In progress; stalled means no edit for 14 days.`} summary={summaryFor(goals, countText(goalsData.activeCount, "in progress") + (stalled ? ` · ${stalled} stalled` : ""))} summaryTone={goals.error || stalled ? "warn" : undefined}
             part={goals} name={lifeGoals ? "GemLife goals" : "The Notion goals board"} stale={staleFor("goals")} source={{ href: safeUrl(goalsData.sourceUrl), label: "Open the goals board" }}>
             {goalsData.writeNote ? <p className="dash-note dash-note-stale">{goalsData.writeNote}</p> : null}
-            {/* Add a goal (PORT-337): shown once GemLife feeds this panel; the goal saves to GemLife. */}
-            {lifeGoals ? <GoalButton onSaved={() => void fetchView().then(show)} /> : null}
+            {/* Add or edit a goal (PORT-337, PORT-541): shown once GemLife feeds this panel; the goal saves to GemLife. */}
+            {lifeGoals ? <GoalButtons onSaved={() => void fetchView().then(show)} /> : null}
             <CappedList max={2} label="Goals, scrollable">
             <ul className="dash-list">
               {goalRows.length ? goalRows.map((goal, index) => {

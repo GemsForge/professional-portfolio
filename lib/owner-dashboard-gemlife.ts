@@ -1,18 +1,18 @@
 /**
- * GemLife readers and the Goal save for the owner dashboard (PORT-337).
+ * GemLife readers and the Goal saves for the owner dashboard (PORT-337, PORT-541).
  *
  * GemLife is the owner's hosted database, behind a Cloudflare Tunnel and
- * Access. The Worker reaches it with an Access service token, the way
- * dev-wiki's proxy reaches its API. Three Worker secrets switch it on:
- * `GEMLIFE_API_URL`, `GEMLIFE_ACCESS_CLIENT_ID` and
- * `GEMLIFE_ACCESS_CLIENT_SECRET`. Until all three are set nothing here runs
+ * Access. The Worker passes two locks: Cloudflare Access with a service token,
+ * and GemLife itself with a client token (`Authorization: Bearer`) that reaches
+ * the dashboard routes only. Four Worker secrets switch it on:
+ * `GEMLIFE_API_URL`, `GEMLIFE_ACCESS_CLIENT_ID`, `GEMLIFE_ACCESS_CLIENT_SECRET`
+ * and `GEMLIFE_CLIENT_TOKEN`. Until all four are set nothing here runs
  * and the dashboard reads Notion exactly as before.
  *
- * **Assumed contract.** The GemLife routes are built in
- * GemsForge/GemsForgeAPI#580, which had not shipped when this was written
- * (owner decision, 19 Dec 2026: build against a stub). Every assumption
- * about the routes lives in this file, so a different route or field name
- * there is a change here only:
+ * **Contract.** The routes shipped in GemsForge/GemsForgeAPI#797
+ * (`docs/Owner-Dashboard-API.md` there). Everything that depends on them
+ * lives in this file, so a different route or field name there is a change
+ * here only:
  *
  * | Call                               | Reply                                   |
  * | ---------------------------------- | --------------------------------------- |
@@ -20,6 +20,7 @@
  * | `GET  /api/dashboard/goals`        | `{ goals: [...] }` or a bare list       |
  * | `GET  /api/dashboard/services`     | `{ services: [...] }` or a bare list    |
  * | `POST /api/dashboard/goals`        | the saved goal, bare or as `{ goal }`   |
+ * | `PATCH /api/dashboard/goals/{id}`  | the whole goal after the change         |
  *
  * Row fields are camelCase: `id`, `name`, `status`, `updatedAt`, `url`; a
  * project or goal may carry `notionPageId` (kept by the Notion import, #578);
@@ -34,20 +35,22 @@ import { newest, type Budget, type Fetcher, type NotionProject } from "./owner-d
 import type { GoalRow } from "./owner-dashboard-status.ts";
 
 /** The Worker secrets that switch GemLife on. */
-export interface GemLifeEnv { GEMLIFE_API_URL?: string; GEMLIFE_ACCESS_CLIENT_ID?: string; GEMLIFE_ACCESS_CLIENT_SECRET?: string }
+export interface GemLifeEnv { GEMLIFE_API_URL?: string; GEMLIFE_ACCESS_CLIENT_ID?: string; GEMLIFE_ACCESS_CLIENT_SECRET?: string; GEMLIFE_CLIENT_TOKEN?: string }
 
-/** The assumed GemLife routes (see the file comment). */
+/** The GemLife routes (see the file comment). */
 export const GEMLIFE_ROUTES = { projects: "/api/dashboard/projects", goals: "/api/dashboard/goals", services: "/api/dashboard/services" } as const;
 
 /** Shown when the Tunnel, Access or GemLife itself does not answer. */
 export const GEMLIFE_UNREACHABLE = "GemLife could not be reached.";
-/** Shown when Access turns the service token away (a redirect to its sign-in page, or 401/403). */
+/** Shown when Cloudflare Access turns the service token away (a redirect to its sign-in page, or its own 401/403 page). */
 export const GEMLIFE_REFUSED = "GemLife refused the dashboard's Access token.";
+/** Shown when GemLife itself turns the client token away: unknown, revoked, or without the scope for this call. */
+export const GEMLIFE_TOKEN_REFUSED = "GemLife refused the dashboard's client token.";
 /** Shown when the reply is not the JSON the dashboard expects. */
 export const GEMLIFE_UNREADABLE = "GemLife sent a reply the dashboard could not read.";
 
-/** True when all three GemLife secrets are set; otherwise the dashboard stays on Notion. */
-export const gemlifeOn = (env: GemLifeEnv): boolean => Boolean(env.GEMLIFE_API_URL?.trim() && env.GEMLIFE_ACCESS_CLIENT_ID && env.GEMLIFE_ACCESS_CLIENT_SECRET);
+/** True when all four GemLife secrets are set; otherwise the dashboard stays on Notion. */
+export const gemlifeOn = (env: GemLifeEnv): boolean => Boolean(env.GEMLIFE_API_URL?.trim() && env.GEMLIFE_ACCESS_CLIENT_ID && env.GEMLIFE_ACCESS_CLIENT_SECRET && env.GEMLIFE_CLIENT_TOKEN?.trim());
 
 /** GemLife answered and turned the request down (a validation failure); `reason` is safe to show the owner. */
 export class GemLifeRejected extends Error {
@@ -83,13 +86,12 @@ const safeReason = (value: unknown) => text(value, 200)
   .replace(/\s+/g, " ").trim();
 
 /**
- * One request to GemLife with the Access service token, counted against the
- * run's budget. Redirects are not followed: Access answers an unknown token
+ * One request to GemLife with both tokens, counted against the run's budget. Redirects are not followed: Access answers an unknown token
  * with a redirect to its sign-in page, which must never be read as data.
- * Throws {@link GemLifeRejected} for a 400, 409 or 422 and a plain error
- * (without the address) for everything else.
+ * Throws {@link GemLifeRejected} for a 400, 409 or 422, and for a 404 to an
+ * edit (the goal is gone); a plain error (without the address) for everything else.
  */
-export async function gemlifeRequest(fetcher: Fetcher, budget: Budget, env: GemLifeEnv, path: string, init: { method?: "GET" | "POST"; body?: unknown } = {}): Promise<unknown> {
+export async function gemlifeRequest(fetcher: Fetcher, budget: Budget, env: GemLifeEnv, path: string, init: { method?: "GET" | "POST" | "PATCH"; body?: unknown } = {}): Promise<unknown> {
   const root = apiRoot(env);
   budget.take();
   let response: Response;
@@ -99,6 +101,7 @@ export async function gemlifeRequest(fetcher: Fetcher, budget: Budget, env: GemL
       headers: {
         Accept: "application/json", "User-Agent": "GemsForge-Owner-Dashboard",
         "CF-Access-Client-Id": env.GEMLIFE_ACCESS_CLIENT_ID ?? "", "CF-Access-Client-Secret": env.GEMLIFE_ACCESS_CLIENT_SECRET ?? "",
+        Authorization: `Bearer ${(env.GEMLIFE_CLIENT_TOKEN ?? "").trim()}`,
         ...(init.body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
@@ -107,7 +110,13 @@ export async function gemlifeRequest(fetcher: Fetcher, budget: Budget, env: GemL
   } catch {
     throw new Error(GEMLIFE_UNREACHABLE);
   }
-  if ((response.status >= 300 && response.status < 400) || response.status === 401 || response.status === 403) throw new Error(GEMLIFE_REFUSED);
+  if (response.status >= 300 && response.status < 400) throw new Error(GEMLIFE_REFUSED);
+  if (response.status === 401 || response.status === 403) {
+    // GemLife explains a refusal as JSON with a `reason`; Access answers with a page of its own.
+    const body = await response.json().catch(() => null);
+    throw new Error(isRecord(body) && typeof body.reason === "string" ? GEMLIFE_TOKEN_REFUSED : GEMLIFE_REFUSED);
+  }
+  if (response.status === 404 && init.method === "PATCH") throw new GemLifeRejected("It could not find that goal. Refresh the dashboard, then try again.");
   if (response.status === 400 || response.status === 409 || response.status === 422) {
     const body = await response.json().catch(() => null);
     throw new GemLifeRejected(safeReason(isRecord(body) ? body.reason ?? body.error : "") || "Check the fields and try again.");
@@ -134,8 +143,10 @@ export interface LifeProject extends NotionProject { gemlifeId: string }
  * A GemLife goal: the Goals panel's row plus the project it belongs to. Like a
  * project, `id` is the Notion page id while the imported row carries one (the
  * project pages find their goal by it), else the GemLife id in `gemlifeId`.
+ * `githubRepo` and `milestoneNumber` are what the edit form shows; the panel uses
+ * the `milestone` link. A copy saved before PORT-541 has neither.
  */
-export interface LifeGoal extends GoalRow { gemlifeId: string; projectId: string }
+export interface LifeGoal extends GoalRow { gemlifeId: string; projectId: string; githubRepo?: string; milestoneNumber?: number | null }
 /** A GemLife service (a client offering) as the Services panel shows it. */
 export interface LifeService { id: string; name: string; status: string; category: string; url: string; editedAt: string }
 
@@ -153,11 +164,13 @@ function milestoneLink(row: Record<string, unknown>): string {
   return /^[\w.-]+\/[\w.-]+$/.test(repo) && Number.isInteger(number) && number > 0 ? `https://github.com/${repo}/milestone/${number}` : "";
 }
 
+/** One goal row. Text keeps GemLife's own length limits, so the edit form never starts from a cut value; `goalView` shortens it for the panel. */
 const goalFrom = (row: Record<string, unknown>, env: GemLifeEnv): LifeGoal => ({
-  id: text(row.notionPageId, 64) || text(row.id, 64), gemlifeId: text(row.id, 64), name: text(row.name), status: text(row.status, 60), scope: text(row.scope, 60), url: publicLink(row.url, env),
+  id: text(row.notionPageId, 64) || text(row.id, 64), gemlifeId: text(row.id, 64), name: text(row.name, 500), status: text(row.status, 200), scope: text(row.scope, 200), url: publicLink(row.url, env),
   editedAt: text(row.updatedAt, 40), milestone: milestoneLink(row),
   progress: typeof row.progress === "number" && Number.isFinite(row.progress) ? row.progress : null,
-  nextStep: text(row.nextStep), checklist: null, projectId: text(row.projectId, 64),
+  nextStep: text(row.nextStep, 2000), checklist: null, projectId: text(row.projectId, 64),
+  githubRepo: text(row.githubRepo, 200), milestoneNumber: Number.isInteger(row.milestoneNumber) ? row.milestoneNumber as number : null,
 });
 
 /** Every project in GemLife (one request; named rows only). */
@@ -226,34 +239,40 @@ export function nextMatch(prior: SourceMatch | undefined, diff: { projects: numb
 /** The statuses a new goal can start in; they are the ones the Goals panel counts. */
 export const GOAL_STATUSES = ["Next", "In progress", "Blocked"] as const;
 
-/** A new goal as the dashboard form sends it. */
-export interface GoalInput { name: string; projectId: string; status: (typeof GOAL_STATUSES)[number]; scope: string; nextStep: string; githubRepo: string; milestoneNumber: number | null }
+/** A goal's fields as the dashboard form sends them. */
+export interface GoalInput { name: string; projectId: string; status: string; scope: string; nextStep: string; githubRepo: string; milestoneNumber: number | null }
 /** One problem with one field, in the shape the Studio forms already show. */
 export interface GoalFieldError { field: keyof GoalInput; message: string }
 
-/**
- * Checks a new goal before anything is sent. GemLife validates again on its
- * side; this only gives the owner the problem next to the field. A goal needs
- * a name and a project (no goal is left without a project, #578).
- */
-export function validateGoal(raw: unknown): { ok: true; goal: GoalInput } | { ok: false; errors: GoalFieldError[] } {
+/** Reads a goal's fields and lists every problem; `goal` is usable only for the fields no error names. */
+function readGoal(raw: unknown, statuses: readonly string[]): { goal: GoalInput; errors: GoalFieldError[] } {
   const value = isRecord(raw) ? raw : {};
   const errors: GoalFieldError[] = [];
   const name = text(value.name, 500), projectId = text(value.projectId, 64), scope = text(value.scope, 500), nextStep = text(value.nextStep, 1000), githubRepo = text(value.githubRepo, 500);
-  const status = GOAL_STATUSES.find((option) => option === value.status);
+  const status = statuses.find((option) => option === value.status);
   const rawNumber = value.milestoneNumber === "" || value.milestoneNumber === undefined ? null : value.milestoneNumber;
   const milestoneNumber = rawNumber === null ? null : Number(rawNumber);
   if (!name) errors.push({ field: "name", message: "Give the goal a name." });
   else if (name.length > 120) errors.push({ field: "name", message: "Keep the name to 120 characters or fewer." });
   if (!projectId) errors.push({ field: "projectId", message: "Choose the project this goal belongs to." });
-  if (!status) errors.push({ field: "status", message: `Choose a status: ${GOAL_STATUSES.join(", ")}.` });
+  if (!status) errors.push({ field: "status", message: `Choose a status: ${statuses.join(", ")}.` });
   if (scope.length > 60) errors.push({ field: "scope", message: "Keep the scope to 60 characters or fewer." });
   if (nextStep.length > 300) errors.push({ field: "nextStep", message: "Keep the next step to 300 characters or fewer." });
   if (githubRepo && !/^[\w.-]+\/[\w.-]+$/.test(githubRepo)) errors.push({ field: "githubRepo", message: "Write the repository as owner/name." });
   if (milestoneNumber !== null && (!Number.isInteger(milestoneNumber) || milestoneNumber < 1)) errors.push({ field: "milestoneNumber", message: "The milestone number is a whole number, 1 or more." });
   else if (milestoneNumber !== null && !githubRepo) errors.push({ field: "githubRepo", message: "Name the repository the milestone is in." });
-  if (errors.length || !status) return { ok: false, errors };
-  return { ok: true, goal: { name, projectId, status, scope, nextStep, githubRepo, milestoneNumber } };
+  return { goal: { name, projectId, status: status ?? "", scope, nextStep, githubRepo, milestoneNumber }, errors };
+}
+
+/**
+ * Checks a new goal before anything is sent. GemLife validates again on its
+ * side; this only gives the owner the problem next to the field. A goal needs
+ * a name and a project (no goal is left without a project, #578). `statuses`
+ * are the ones the form offered.
+ */
+export function validateGoal(raw: unknown, statuses: readonly string[] = GOAL_STATUSES): { ok: true; goal: GoalInput } | { ok: false; errors: GoalFieldError[] } {
+  const { goal, errors } = readGoal(raw, statuses);
+  return errors.length ? { ok: false, errors } : { ok: true, goal };
 }
 
 /** An id as GemLife sent it: a number only when turning it into one loses nothing ("007" and ids past 2^53 stay text). */
@@ -276,4 +295,54 @@ export async function saveLifeGoal(fetcher: Fetcher, budget: Budget, env: GemLif
   const sent = { ...body, projectId: goal.projectId, updatedAt: now.toISOString() };
   const row = goalFrom({ ...sent, ...saved }, env);
   return row.name ? row : goalFrom(sent, env);
+}
+
+/* ---------- Editing a Goal (PORT-541) ---------- */
+
+/** A saved goal's fields as the edit form starts with them; `id` is the GemLife id. */
+export interface EditableGoal extends GoalInput { id: string }
+
+/** The form's view of a goal in the saved GemLife copy. */
+export const editableGoal = (goal: LifeGoal): EditableGoal => ({
+  id: goal.gemlifeId, name: goal.name, projectId: goal.projectId, status: goal.status, scope: goal.scope,
+  nextStep: goal.nextStep, githubRepo: goal.githubRepo ?? "", milestoneNumber: goal.milestoneNumber ?? null,
+});
+
+/** The statuses an edit can choose: the starting ones, Done, and any other that a goal in GemLife already has. */
+export const editStatuses = (goals: LifeGoal[]): string[] => [...new Set([...GOAL_STATUSES, "Done", ...goals.map((goal) => goal.status).filter(Boolean)])];
+
+const GOAL_FIELDS: readonly (keyof GoalInput)[] = ["name", "projectId", "status", "scope", "nextStep", "githubRepo", "milestoneNumber"];
+
+/**
+ * Checks an edit: `raw` holds only the fields the owner changed. Untouched
+ * fields are not judged, so a goal whose name is longer than the form allows
+ * can still change status. The milestone rule needs both of its fields, so it
+ * uses `goal` for the one that did not change. `error` is a problem no field owns.
+ */
+export function validateGoalEdit(raw: unknown, goal: EditableGoal, statuses: readonly string[]): { ok: true; changes: Partial<GoalInput> } | { ok: false; error?: string; errors: GoalFieldError[] } {
+  const sent = isRecord(raw) ? raw : {};
+  const changed = GOAL_FIELDS.filter((field) => Object.hasOwn(sent, field));
+  // Anything but plain text or a number would read as empty and clear the field.
+  if (Object.keys(sent).length !== changed.length || changed.some((field) => sent[field] !== null && typeof sent[field] !== "string" && typeof sent[field] !== "number")) {
+    return { ok: false, error: "The change has a field the dashboard does not know.", errors: [] };
+  }
+  if (!changed.length) return { ok: false, error: "Nothing has changed yet.", errors: [] };
+  const milestone = changed.includes("githubRepo") || changed.includes("milestoneNumber");
+  const read = readGoal({ ...goal, ...sent }, statuses);
+  const errors = read.errors.filter((error) => changed.includes(error.field) || (milestone && error.field === "githubRepo"));
+  if (errors.length) return { ok: false, errors };
+  return { ok: true, changes: Object.fromEntries(changed.map((field) => [field, read.goal[field]])) };
+}
+
+/**
+ * Saves an edit through GemLife's validated route (one request) with only the
+ * changed fields, so an older copy here never overwrites a newer value there.
+ * An emptied field is sent as null, which clears it. Returns the goal as
+ * GemLife saved it, or null when the reply carries no goal.
+ */
+export async function editLifeGoal(fetcher: Fetcher, budget: Budget, env: GemLifeEnv, id: string, changes: Partial<GoalInput>): Promise<LifeGoal | null> {
+  const body = Object.fromEntries(Object.entries(changes).map(([field, value]) => [field, value === "" ? null : field === "projectId" ? wireId(String(value)) : value]));
+  const reply = await gemlifeRequest(fetcher, budget, env, `${GEMLIFE_ROUTES.goals}/${encodeURIComponent(id)}`, { method: "PATCH", body });
+  const saved = goalFrom(isRecord(reply) && isRecord(reply.goal) ? reply.goal : isRecord(reply) ? reply : {}, env);
+  return saved.name && saved.gemlifeId === id ? saved : null;
 }
