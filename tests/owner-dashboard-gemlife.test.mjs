@@ -4,7 +4,7 @@ import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY } from '../lib/owner-dashboard-keys
 import { refreshGroup } from '../lib/owner-dashboard-refresh.ts';
 import { ownerDashboardRequest } from '../lib/owner-dashboard-server.ts';
 import { OWNER_DASHBOARD_GOALS_API } from '../lib/owner-dashboard-goals.ts';
-import { GEMLIFE_REFUSED, GEMLIFE_ROUTES, GEMLIFE_UNREACHABLE, gemlifeOn, nextMatch, sourceDiff, validateGoal } from '../lib/owner-dashboard-gemlife.ts';
+import { GEMLIFE_REFUSED, GEMLIFE_ROUTES, GEMLIFE_TOKEN_REFUSED, GEMLIFE_UNREACHABLE, gemlifeOn, nextMatch, sourceDiff, validateGoal } from '../lib/owner-dashboard-gemlife.ts';
 import { notionMatchText, sourceStatuses } from '../lib/owner-dashboard.ts';
 import { readGoals, readProjects, readServices } from '../lib/dashboard-sources/snapshot.ts';
 
@@ -21,7 +21,7 @@ const owner = { 'oai-authenticated-user-id': 'owner', 'oai-authenticated-user-em
 const NOW = new Date('2026-12-07T15:00:00Z');
 const LATER = new Date('2026-12-07T15:25:00Z');
 const LIFE_HOST = 'gemlife.example.test';
-const life = { GEMLIFE_API_URL: `https://${LIFE_HOST}/`, GEMLIFE_ACCESS_CLIENT_ID: 'access-id-test', GEMLIFE_ACCESS_CLIENT_SECRET: 'access-secret-test' };
+const life = { GEMLIFE_API_URL: `https://${LIFE_HOST}/`, GEMLIFE_ACCESS_CLIENT_ID: 'access-id-test', GEMLIFE_ACCESS_CLIENT_SECRET: 'access-secret-test', GEMLIFE_CLIENT_TOKEN: 'gfc_client-token-test' };
 const PROJECTS_DS = '11111111-2222-3333-4444-555555555555';
 const GOALS_DS = '44e4b010-fc9d-4cd0-870f-469f0b92afde';
 const LANTERN_PAGE = 'aaaaaaaa-0000-0000-0000-000000000001';
@@ -68,6 +68,7 @@ function upstream({ down = null, goals = lifeGoals, save = null, projects = life
     if (url.startsWith(`https://${LIFE_HOST}`)) {
       if (down === 'network') throw new Error(`connect ECONNREFUSED ${LIFE_HOST}:443`);
       if (down === 'access') return new Response('', { status: 302, headers: { Location: 'https://access.example.test/login' } });
+      if (down === 'token') return Response.json({ error: true, reason: 'The bearer session is invalid.' }, { status: 401 });
       if (down) return new Response('{}', { status: down });
       if (downRoute && init.method !== 'POST' && url.endsWith(downRoute)) return new Response('{}', { status: 503 });
       if (init.method === 'POST' && url.endsWith(GEMLIFE_ROUTES.goals)) return save ? save(JSON.parse(init.body)) : Response.json({ goal: { id: 23, ...JSON.parse(init.body), updatedAt: NOW.toISOString() } }, { status: 201 });
@@ -109,12 +110,12 @@ const lifeCalls = (calls) => calls.filter((call) => call.url.startsWith(`https:/
 const snapshotOf = (env) => env.BUCKET.json(SNAPSHOT_KEY);
 /** Nothing that names GemLife's address or its token may be saved or sent to the page. */
 const assertNoSecrets = (text, where) => {
-  for (const secret of [LIFE_HOST, life.GEMLIFE_ACCESS_CLIENT_ID, life.GEMLIFE_ACCESS_CLIENT_SECRET]) assert.ok(!text.includes(secret), `${where} must not contain ${secret}`);
+  for (const secret of [LIFE_HOST, life.GEMLIFE_ACCESS_CLIENT_ID, life.GEMLIFE_ACCESS_CLIENT_SECRET, life.GEMLIFE_CLIENT_TOKEN]) assert.ok(!text.includes(secret), `${where} must not contain ${secret}`);
 };
 
-test('GemLife stays off until all three secrets are set, and the Notion refresh is unchanged', async () => {
+test('GemLife stays off until all four secrets are set, and the Notion refresh is unchanged', async () => {
   assert.equal(gemlifeOn({}), false);
-  assert.equal(gemlifeOn({ ...life, GEMLIFE_ACCESS_CLIENT_SECRET: '' }), false);
+  for (const name of Object.keys(life)) assert.equal(gemlifeOn({ ...life, [name]: '' }), false, `${name} is needed`);
   assert.equal(gemlifeOn(life), true);
   const env = envWith();
   const { fetcher, calls } = upstream();
@@ -137,6 +138,7 @@ test('with the secrets set, projects, goals and services come from GemLife in th
   for (const call of sent) {
     assert.equal(call.init.headers['CF-Access-Client-Id'], life.GEMLIFE_ACCESS_CLIENT_ID);
     assert.equal(call.init.headers['CF-Access-Client-Secret'], life.GEMLIFE_ACCESS_CLIENT_SECRET);
+    assert.equal(call.init.headers.Authorization, `Bearer ${life.GEMLIFE_CLIENT_TOKEN}`);
     assert.equal(call.init.redirect, 'manual', 'an Access sign-in redirect is never followed');
     assert.equal(call.init.method, 'GET');
   }
@@ -188,7 +190,7 @@ test('sourceDiff and nextMatch: names match without case or spacing; an unread l
   assert.deepEqual(nextMatch(undefined, { projects: 0, goals: null }, 'y'), { projects: 0, goals: null, checkedAt: 'y', since: null }, 'no match is claimed before both lists were compared');
 });
 
-for (const [how, reason] of [[503, 'GemLife returned HTTP 503'], ['network', GEMLIFE_UNREACHABLE], ['access', GEMLIFE_REFUSED]]) {
+for (const [how, reason] of [[503, 'GemLife returned HTTP 503'], ['network', GEMLIFE_UNREACHABLE], ['access', GEMLIFE_REFUSED], [403, GEMLIFE_REFUSED], ['token', GEMLIFE_TOKEN_REFUSED]]) {
   test(`with GemLife stopped (${how}), the panels keep the last copy with its date and the rest of the refresh runs`, async () => {
     const env = envWith(life);
     await refreshGroup('notion', env, { ...upstream(), now: NOW });

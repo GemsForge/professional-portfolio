@@ -3,9 +3,9 @@
  *
  * GemLife is the owner's hosted database, behind a Cloudflare Tunnel and
  * Access. The Worker reaches it with an Access service token, the way
- * dev-wiki's proxy reaches its API. Three Worker secrets switch it on:
- * `GEMLIFE_API_URL`, `GEMLIFE_ACCESS_CLIENT_ID` and
- * `GEMLIFE_ACCESS_CLIENT_SECRET`. Until all three are set nothing here runs
+ * dev-wiki's proxy reaches its API, and with GemLife's own client token. Four
+ * Worker secrets switch it on: `GEMLIFE_API_URL`, `GEMLIFE_ACCESS_CLIENT_ID`,
+ * `GEMLIFE_ACCESS_CLIENT_SECRET` and `GEMLIFE_CLIENT_TOKEN`. Until all four are set nothing here runs
  * and the dashboard reads Notion exactly as before.
  *
  * **Assumed contract.** The GemLife routes are built in
@@ -34,20 +34,22 @@ import { newest, type Budget, type Fetcher, type NotionProject } from "./owner-d
 import type { GoalRow } from "./owner-dashboard-status.ts";
 
 /** The Worker secrets that switch GemLife on. */
-export interface GemLifeEnv { GEMLIFE_API_URL?: string; GEMLIFE_ACCESS_CLIENT_ID?: string; GEMLIFE_ACCESS_CLIENT_SECRET?: string }
+export interface GemLifeEnv { GEMLIFE_API_URL?: string; GEMLIFE_ACCESS_CLIENT_ID?: string; GEMLIFE_ACCESS_CLIENT_SECRET?: string; GEMLIFE_CLIENT_TOKEN?: string }
 
 /** The assumed GemLife routes (see the file comment). */
 export const GEMLIFE_ROUTES = { projects: "/api/dashboard/projects", goals: "/api/dashboard/goals", services: "/api/dashboard/services" } as const;
 
 /** Shown when the Tunnel, Access or GemLife itself does not answer. */
 export const GEMLIFE_UNREACHABLE = "GemLife could not be reached.";
-/** Shown when Access turns the service token away (a redirect to its sign-in page, or 401/403). */
+/** Shown when Cloudflare Access turns the service token away (a redirect to its sign-in page, or its own 401/403 page). */
 export const GEMLIFE_REFUSED = "GemLife refused the dashboard's Access token.";
+/** Shown when GemLife itself turns the client token away: unknown, revoked, or without the scope for this call. */
+export const GEMLIFE_TOKEN_REFUSED = "GemLife refused the dashboard's client token.";
 /** Shown when the reply is not the JSON the dashboard expects. */
 export const GEMLIFE_UNREADABLE = "GemLife sent a reply the dashboard could not read.";
 
-/** True when all three GemLife secrets are set; otherwise the dashboard stays on Notion. */
-export const gemlifeOn = (env: GemLifeEnv): boolean => Boolean(env.GEMLIFE_API_URL?.trim() && env.GEMLIFE_ACCESS_CLIENT_ID && env.GEMLIFE_ACCESS_CLIENT_SECRET);
+/** True when all four GemLife secrets are set; otherwise the dashboard stays on Notion. */
+export const gemlifeOn = (env: GemLifeEnv): boolean => Boolean(env.GEMLIFE_API_URL?.trim() && env.GEMLIFE_ACCESS_CLIENT_ID && env.GEMLIFE_ACCESS_CLIENT_SECRET && env.GEMLIFE_CLIENT_TOKEN?.trim());
 
 /** GemLife answered and turned the request down (a validation failure); `reason` is safe to show the owner. */
 export class GemLifeRejected extends Error {
@@ -99,6 +101,7 @@ export async function gemlifeRequest(fetcher: Fetcher, budget: Budget, env: GemL
       headers: {
         Accept: "application/json", "User-Agent": "GemsForge-Owner-Dashboard",
         "CF-Access-Client-Id": env.GEMLIFE_ACCESS_CLIENT_ID ?? "", "CF-Access-Client-Secret": env.GEMLIFE_ACCESS_CLIENT_SECRET ?? "",
+        Authorization: `Bearer ${(env.GEMLIFE_CLIENT_TOKEN ?? "").trim()}`,
         ...(init.body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
@@ -107,7 +110,12 @@ export async function gemlifeRequest(fetcher: Fetcher, budget: Budget, env: GemL
   } catch {
     throw new Error(GEMLIFE_UNREACHABLE);
   }
-  if ((response.status >= 300 && response.status < 400) || response.status === 401 || response.status === 403) throw new Error(GEMLIFE_REFUSED);
+  if (response.status >= 300 && response.status < 400) throw new Error(GEMLIFE_REFUSED);
+  if (response.status === 401 || response.status === 403) {
+    // GemLife explains a refusal as JSON with a `reason`; Access answers with a page of its own.
+    const body = await response.json().catch(() => null);
+    throw new Error(isRecord(body) && typeof body.reason === "string" ? GEMLIFE_TOKEN_REFUSED : GEMLIFE_REFUSED);
+  }
   if (response.status === 400 || response.status === 409 || response.status === 422) {
     const body = await response.json().catch(() => null);
     throw new GemLifeRejected(safeReason(isRecord(body) ? body.reason ?? body.error : "") || "Check the fields and try again.");
