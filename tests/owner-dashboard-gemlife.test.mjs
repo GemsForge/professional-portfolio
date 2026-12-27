@@ -4,14 +4,14 @@ import { CONFIG_KEY, SNAPSHOT_KEY, STATE_KEY } from '../lib/owner-dashboard-keys
 import { refreshGroup } from '../lib/owner-dashboard-refresh.ts';
 import { ownerDashboardRequest } from '../lib/owner-dashboard-server.ts';
 import { OWNER_DASHBOARD_GOALS_API } from '../lib/owner-dashboard-goals.ts';
-import { GEMLIFE_REFUSED, GEMLIFE_ROUTES, GEMLIFE_TOKEN_REFUSED, GEMLIFE_UNREACHABLE, gemlifeOn, nextMatch, sourceDiff, validateGoal } from '../lib/owner-dashboard-gemlife.ts';
+import { GEMLIFE_REFUSED, GEMLIFE_ROUTES, GEMLIFE_TOKEN_REFUSED, GEMLIFE_UNREACHABLE, gemlifeOn, nextMatch, sourceDiff, validateGoal, validateGoalEdit } from '../lib/owner-dashboard-gemlife.ts';
 import { notionMatchText, sourceStatuses } from '../lib/owner-dashboard.ts';
 import { readGoals, readProjects, readServices } from '../lib/dashboard-sources/snapshot.ts';
 
 /**
  * GemLife as the dashboard's source for projects, goals and services (PORT-337),
- * against a stubbed GemLife: the routes are an assumed contract until
- * GemsForge/GemsForgeAPI#580 ships. Every host, id, name and token here is a
+ * and goal edits (PORT-541), against a stub of the routes GemsForge/GemsForgeAPI#797
+ * shipped. Every host, id, name and token here is a
  * fictional test value.
  */
 
@@ -61,7 +61,7 @@ const lifeServices = [
  * `goals` and `projects` replace GemLife's lists. Any
  * other request answers 404, so its own section fails alone. Calls are recorded.
  */
-function upstream({ down = null, goals = lifeGoals, save = null, projects = lifeProjects, downRoute = null } = {}) {
+function upstream({ down = null, goals = lifeGoals, save = null, edit = null, projects = lifeProjects, downRoute = null } = {}) {
   const calls = [];
   const fetcher = async (url, init = {}) => {
     calls.push({ url, init });
@@ -71,6 +71,13 @@ function upstream({ down = null, goals = lifeGoals, save = null, projects = life
       if (down === 'token') return Response.json({ error: true, reason: 'The bearer session is invalid.' }, { status: 401 });
       if (down) return new Response('{}', { status: down });
       if (downRoute && init.method !== 'POST' && url.endsWith(downRoute)) return new Response('{}', { status: 503 });
+      if (init.method === 'PATCH') {
+        if (edit) return edit(JSON.parse(init.body));
+        const goal = goals.find((row) => url.endsWith(`${GEMLIFE_ROUTES.goals}/${row.id}`));
+        // GemLife answers with the whole goal and leaves empty fields out.
+        const saved = Object.entries({ ...goal, ...JSON.parse(init.body), updatedAt: LATER.toISOString() }).filter(([, value]) => value !== null);
+        return goal ? Response.json(Object.fromEntries(saved)) : Response.json({ error: true, reason: 'No such record.' }, { status: 404 });
+      }
       if (init.method === 'POST' && url.endsWith(GEMLIFE_ROUTES.goals)) return save ? save(JSON.parse(init.body)) : Response.json({ goal: { id: 23, ...JSON.parse(init.body), updatedAt: NOW.toISOString() } }, { status: 201 });
       if (url.endsWith(GEMLIFE_ROUTES.projects)) return Response.json({ projects });
       if (url.endsWith(GEMLIFE_ROUTES.goals)) return Response.json({ goals });
@@ -312,11 +319,17 @@ test('the goals route is owner-only and same-origin, and lists the GemLife proje
   assert.equal((await ownerDashboardRequest(new Request(goalsUrl), env, NOW)).status, 401);
   const options = await ownerDashboardRequest(new Request(goalsUrl, { headers: owner }), env, NOW);
   assert.equal(options.headers.get('Cache-Control'), 'private, no-store');
-  assert.deepEqual(await options.json(), { enabled: true, projects: [{ id: '12', name: 'Harbor Newsletter' }, { id: '11', name: 'Lantern Booking App' }], statuses: ['Next', 'In progress', 'Blocked'] });
+  assert.deepEqual(await options.json(), { enabled: true, projects: [{ id: '12', name: 'Harbor Newsletter' }, { id: '11', name: 'Lantern Booking App' }], statuses: ['Next', 'In progress', 'Blocked'],
+    goals: [
+      { id: '21', name: 'Launch the Studio', projectId: '11', status: 'In progress', scope: 'Studio', nextStep: 'Ship the pricing page', githubRepo: 'example-org/lantern', milestoneNumber: 2 },
+      { id: '22', name: 'Write a book', projectId: '12', status: 'Next', scope: '', nextStep: '', githubRepo: '', milestoneNumber: null },
+    ],
+    editStatuses: ['Next', 'In progress', 'Blocked', 'Done'],
+  });
   assert.equal((await ownerDashboardRequest(post(newGoal, { ...owner, Origin: 'https://elsewhere.example.test' }), env, NOW)).status, 403);
   // Without the secrets the form is told so and nothing is sent.
   const off = envWith();
-  assert.deepEqual(await (await ownerDashboardRequest(new Request(goalsUrl, { headers: owner }), off, NOW)).json(), { enabled: false, projects: [], statuses: ['Next', 'In progress', 'Blocked'] });
+  assert.deepEqual(await (await ownerDashboardRequest(new Request(goalsUrl, { headers: owner }), off, NOW)).json(), { enabled: false, projects: [], statuses: ['Next', 'In progress', 'Blocked'], goals: [], editStatuses: ['Next', 'In progress', 'Blocked', 'Done'] });
   assert.equal((await ownerDashboardRequest(post(newGoal), off, NOW)).status, 503);
 });
 
@@ -384,4 +397,104 @@ test('a save GemLife turns down or cannot receive says so, saves nothing here an
     assertNoSecrets(text, `the ${how} reply`);
   }
   assert.equal(env.BUCKET.text(SNAPSHOT_KEY), before, 'the snapshot is untouched');
+});
+
+/* ---------- Editing a goal (PORT-541) ---------- */
+
+const patch = (body, headers = { ...owner, Origin: site }) => new Request(goalsUrl, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+/** An env whose last refresh read the stub's GemLife lists. */
+async function refreshed(options) {
+  const env = envWith(life);
+  await refreshGroup('notion', env, { ...upstream(options), now: NOW });
+  return env;
+}
+const send = (env, body, stub = upstream()) => withFetch(stub.fetcher, () => ownerDashboardRequest(patch(body), env, LATER));
+
+test('an edit is judged by the fields that changed', () => {
+  const saved = { id: '21', name: 'x'.repeat(200), projectId: '11', status: 'Parked', scope: 'Studio', nextStep: '', githubRepo: 'example-org/lantern', milestoneNumber: 2 };
+  const statuses = ['Next', 'Done'];
+  const check = (changes) => validateGoalEdit(changes, saved, statuses);
+  assert.deepEqual(check({ status: 'Done' }), { ok: true, changes: { status: 'Done' } }, 'an untouched long name or odd status is not a problem');
+  assert.deepEqual(check({ name: ' New ', scope: '', milestoneNumber: '3' }), { ok: true, changes: { name: 'New', scope: '', milestoneNumber: 3 } });
+  assert.deepEqual(check({ githubRepo: '', milestoneNumber: '' }), { ok: true, changes: { githubRepo: '', milestoneNumber: null } });
+  const fields = (changes) => check(changes).errors.map((error) => error.field);
+  assert.deepEqual(fields({ name: '' }), ['name']);
+  assert.deepEqual(fields({ projectId: '' }), ['projectId']);
+  assert.deepEqual(fields({ status: 'Lost' }), ['status']);
+  assert.deepEqual(fields({ githubRepo: '' }), ['githubRepo'], 'the saved milestone still needs its repository');
+  for (const bad of [{}, null, { progress: 1 }, { name: 'A', url: 'x' }, { nextStep: { a: 1 } }, { nextStep: true }]) {
+    assert.equal(check(bad).ok, false, JSON.stringify(bad));
+    assert.ok(check(bad).error);
+  }
+});
+
+test('an edit sends only what changed, clears with null, and shows in place without a refresh', async () => {
+  const env = await refreshed({ goals: [lifeGoals[0], { ...lifeGoals[1], status: 'In progress' }] });
+  const stub = upstream();
+  const response = await send(env, { id: '21', changes: { name: 'Open the Studio', projectId: '12', nextStep: '', milestoneNumber: '5' } }, stub);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body, { saved: true, shown: true, goal: { name: 'Open the Studio', status: 'In progress' } });
+  assert.equal(stub.calls.length, 1, 'one request, to GemLife');
+  const [{ url, init }] = stub.calls;
+  assert.deepEqual([init.method, new URL(url).pathname], ['PATCH', `${GEMLIFE_ROUTES.goals}/21`]);
+  assert.equal(init.headers.Authorization, `Bearer ${life.GEMLIFE_CLIENT_TOKEN}`);
+  assert.deepEqual(JSON.parse(init.body), { name: 'Open the Studio', projectId: 12, nextStep: null, milestoneNumber: 5 });
+  assert.deepEqual(snapshotOf(env).sections.goals.value.goals.map((row) => row.name), ['Open the Studio', 'Write a book'], 'the goal keeps its place');
+  assert.equal(snapshotOf(env).sections.goals.updatedAt, NOW.toISOString(), 'an edit is not a read, so the date stays');
+  assert.equal(env.BUCKET.json(STATE_KEY).gemlife.goals[0].milestone, 'https://github.com/example-org/lantern/milestone/5');
+  assertNoSecrets(JSON.stringify(body) + env.BUCKET.text(SNAPSHOT_KEY) + env.BUCKET.text(STATE_KEY), 'the reply and the saved copies');
+});
+
+test('a goal marked Done leaves the panel, and a Next goal can be started', async () => {
+  const env = await refreshed();
+  await send(env, { id: '21', changes: { status: 'Done' } });
+  await send(env, { id: '22', changes: { status: 'In progress' } });
+  const goals = readGoals(snapshotOf(env));
+  assert.deepEqual([goals.goals.map((row) => row.name), goals.nextCount], [['Write a book'], 0]);
+});
+
+test('long text from GemLife reaches the edit form whole and the panel shortened', async () => {
+  const nextStep = 'n'.repeat(900);
+  const env = await refreshed({ goals: [{ id: 21, name: 'Launch the Studio', status: 'In progress', projectId: 11, nextStep }] });
+  const options = await (await ownerDashboardRequest(new Request(goalsUrl, { headers: owner }), env, NOW)).json();
+  assert.equal(options.goals[0].nextStep, nextStep);
+  assert.equal(readGoals(snapshotOf(env)).goals[0].nextStep.length, 300);
+});
+
+test('the edit route refuses visitors, other sites, unknown goals and projects, and sends nothing', async () => {
+  const env = await refreshed();
+  const stub = upstream();
+  const change = { id: '21', changes: { status: 'Done' } };
+  await withFetch(stub.fetcher, async () => {
+    assert.equal((await ownerDashboardRequest(patch(change, { Origin: site }), env, LATER)).status, 401);
+    assert.equal((await ownerDashboardRequest(patch(change, { ...owner, Origin: 'https://elsewhere.example.test' }), env, LATER)).status, 403);
+    assert.equal((await ownerDashboardRequest(patch(change), envWith(), LATER)).status, 503);
+  });
+  for (const id of ['99', '../projects', '', null, 21]) assert.equal((await send(env, { id, changes: { status: 'Done' } }, stub)).status, 404, String(id));
+  assert.equal((await send(env, { id: '21', changes: {} }, stub)).status, 400);
+  const stranger = await send(env, { id: '21', changes: { projectId: '99' } }, stub);
+  assert.deepEqual([stranger.status, (await stranger.json()).errors[0].field], [400, 'projectId']);
+  assert.equal(stub.calls.length, 0);
+});
+
+test('an edit GemLife refuses, cannot find or cannot receive says so and changes nothing here', async () => {
+  const env = await refreshed();
+  const before = env.BUCKET.text(SNAPSHOT_KEY);
+  const change = { id: '21', changes: { status: 'Done' } };
+  const refused = await send(env, change, upstream({ edit: () => Response.json({ error: true, reason: 'Done is not an option.' }, { status: 422 }) }));
+  assert.deepEqual([refused.status, (await refused.json()).error], [422, 'GemLife did not accept the change: Done is not an option.']);
+  const gone = await send(env, change, upstream({ goals: [] }));
+  assert.equal(gone.status, 422);
+  assert.match((await gone.json()).error, /could not find that goal/);
+  for (const [how, reason] of [['network', GEMLIFE_UNREACHABLE], ['access', GEMLIFE_REFUSED], ['token', GEMLIFE_TOKEN_REFUSED]]) {
+    const response = await send(env, change, upstream({ down: how }));
+    const text = await response.text();
+    assert.deepEqual([response.status, JSON.parse(text).error], [502, `${reason} The change may not have been saved.`]);
+    assertNoSecrets(text, `the ${how} reply`);
+  }
+  assert.equal(env.BUCKET.text(SNAPSHOT_KEY), before, 'the snapshot is untouched');
+  // A reply without the goal is still a save; the panel catches up on the next refresh.
+  const bare = await send(env, change, upstream({ edit: () => Response.json({}) }));
+  assert.deepEqual(await bare.json(), { saved: true, shown: false, goal: { name: 'Launch the Studio', status: 'Done' } });
 });

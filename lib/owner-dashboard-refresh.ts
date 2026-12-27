@@ -590,7 +590,7 @@ export async function refreshGroup(group: RefreshGroup, env: RefreshEnv, options
 }
 
 /**
- * Adds a goal just saved to GemLife (PORT-337) to the saved copy and to the Goals section, so it
+ * Puts a goal just saved to GemLife (PORT-337; an edited one keeps its place, PORT-541) in the saved copy and the Goals section, so it
  * shows without waiting for the next tick. The section keeps its date and error: this is not a read.
  * Makes no outside request. Returns false when there is no GemLife copy to add it to, or the
  * saved state or the snapshot kept changing; the goal then appears after the next Notion-slot refresh.
@@ -606,7 +606,8 @@ export async function addSavedGoal(bucket: R2Bucket, goal: LifeGoal, now: Date):
     const object = await bucket.get(STATE_KEY);
     const read = object ? await object.json<WorkerState>().catch(() => null) : null;
     if (!object || !read?.gemlife?.goals) return false;
-    read.gemlife.goals = [...read.gemlife.goals.filter((row) => row.gemlifeId !== goal.gemlifeId || !goal.gemlifeId), goal];
+    const rows = read.gemlife.goals, at = goal.gemlifeId ? rows.findIndex((row) => row.gemlifeId === goal.gemlifeId) : -1;
+    read.gemlife.goals = at < 0 ? [...rows, goal] : rows.map((row, index) => (index === at ? goal : row));
     if (await bucket.put(STATE_KEY, JSON.stringify(read), { onlyIf: { etagMatches: object.etag }, httpMetadata: { contentType: "application/json" } })) state = read;
   }
   if (!state) return false;

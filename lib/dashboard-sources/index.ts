@@ -8,7 +8,7 @@
  * | Notion     | `notion.ts`     | projects, tasks, goals, recent pages, doc health                        | `setGoalProgress` |
  * | Cloudflare | `cloudflare.ts` | sites, hosted projects, cron usage                                      | none              |
  * | Google     | `google.ts`     | token, configuration Sheet, calendar, documents, recent Drive, mail, recaps, Time Log, Apps Script, raw secrets, Drive cleanup, mail labels, inbox threads, mail volume (#511); the Sheet's renewals, booking, notebooks (#510) and Script property names (#511) lists | none |
- * | GemLife    | `gemlife.ts`    | projects, goals, services (PORT-337; replaces the Notion ones once its secrets are set) | `setGoal`         |
+ * | GemLife    | `gemlife.ts`    | projects, goals, services (PORT-337; replaces the Notion ones once its secrets are set) | `setGoal`, `changeGoal` |
  * | Access     | `access.ts`     | token expiry and rate limits                                            | none              |
  * | Devices    | `devices.ts`    | device sync report, with Claude Code and Codex session counts (#511)    | ingest route      |
  *
@@ -42,7 +42,7 @@ export interface DataSource {
 export const DATA_SOURCES: readonly DataSource[] = [
   { id: "github", label: "GitHub", sections: ["projects", "goals", "devtime", "ownerWaits", "releaseGap", "sharedRules", "projectDelivery", "activity", "prsOpened", "rulesProof", "sharedSkills", "uiComponents", "agentSchedules"], writes: ["Start a release"] },
   { id: "notion", label: "Notion", sections: ["projects", "tasks", "goals", "notionPages", "docHealth"], writes: ["Goal progress and next step"] },
-  { id: "gemlife", label: "GemLife", sections: ["projects", "goals", "services"], writes: ["New goals"] },
+  { id: "gemlife", label: "GemLife", sections: ["projects", "goals", "services"], writes: ["New and edited goals"] },
   { id: "cloudflare", label: "Cloudflare", sections: ["cloudflare", "hosted"], writes: [] },
   { id: "google", label: "Google", sections: ["calendar", "documents", "drive", "mail", "recaps", "devtime", "timeLog", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads", "renewals", "booking", "notebooks", "mailVolume", "scriptProperties"], writes: [] },
   { id: "access", label: "Access", sections: ["limits"], writes: [] },
