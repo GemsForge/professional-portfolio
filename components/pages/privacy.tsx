@@ -23,7 +23,7 @@ export function PrivacyPage({ content }: SitePageProps<PrivacyContent>) {
         <div className="wrap">
           <h2>{summary.heading}</h2>
           <p>{summary.text}</p>
-          <SafetyPoints points={summary.points} heading="h3" />
+          <SafetyPoints points={summary.points} />
           <h2>{uses.heading}</h2>
           <ul className="privacy-uses">
             {uses.items.map((item, index) => (
