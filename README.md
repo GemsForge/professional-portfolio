@@ -6,7 +6,7 @@ Manage Project Assets: https://www.gemsforge.com/admin/assets/
 
 ## Source
 
-- `content/pages/`: the words on the home, Projects index, About, Contact, Updates, and career (`/work/`) pages, one typed file per page (#255). Edit page text here.
+- `content/pages/`: the words on the home, Projects index, About, Contact, Updates, Privacy, and career (`/work/`) pages, one typed file per page (#255). Edit page text here.
 - `components/pages/`: React/TypeScript layouts for those pages, built from a shared document shell (`page-document.tsx`); `index.ts` maps each route to its component.
 - `static-source/assets/`: shared CSS, scripts, and brand assets, copied to `public/assets/` at build time.
 - `content/case-studies/`: the words on each case study page (`/portfolio/projects/<slug>/`), one typed file per project. Edit text here; see "Editing case study content" below.
