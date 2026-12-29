@@ -168,9 +168,11 @@ test('the shape scale and Georgia headings come from shared variables (#280)', a
   const css = await readFile(new URL('../static-source/assets/site.css', import.meta.url), 'utf8');
   const redesign = await readFile(new URL('../static-source/assets/redesign.css', import.meta.url), 'utf8');
   for (const token of ['--radius-ctl:8px', '--radius-card:20px', '--radius-pill:999px']) assert.ok(css.includes(token), token);
-  // Only headings switch to Georgia (--heading); --serif stays the body face, so lead text, number tiles and labels keep Avenir.
-  assert.match(css, /--serif:var\(--font\);--heading:Georgia/);
-  for (const h of ['h1', 'h2', 'h3']) assert.match(css, new RegExp(`(^|[}\\s])${h}\\{font-family:var\\(--heading\\)`), `${h} uses the heading face`);
+  // Only headings switch to Georgia (--heading-font); --serif stays the body face, so lead text, number tiles and labels keep Avenir.
+  assert.match(css, /--serif:var\(--font\);--heading-font:Georgia/);
+  // The shared tokens use --heading for a color. A font under that name makes their titles and labels lose it (#547).
+  assert.doesNotMatch(css, /--heading\s*:|var\(--heading\)/);
+  for (const h of ['h1', 'h2', 'h3']) assert.match(css, new RegExp(`(^|[}\\s])${h}\\{font-family:var\\(--heading-font\\)`), `${h} uses the heading face`);
   assert.match(css, /\.post-lead\{[^}]*var\(--serif\)/, 'the post lead keeps the body face');
   assert.match(redesign, /--rd-display:"Avenir Next"/, 'case-study numbers, counts and labels keep Avenir');
   assert.match(redesign, /--rd-heading:Georgia/);

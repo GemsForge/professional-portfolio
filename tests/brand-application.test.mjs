@@ -79,7 +79,8 @@ test("owner API protects reads and writes, validates and persists settings", asy
   assert.deepEqual(state.settings.enabled, next.enabled);
   assert.ok(state.emailPalette);
   assert.match(await brandApplicationCss(env, true), /--bg:/);
-  assert.match(await brandApplicationCss(env, false), /--heading:/);
+  assert.match(await brandApplicationCss(env, false), /--heading-font:/);
+  assert.doesNotMatch(await brandApplicationCss(env, false), /--heading:/, "--heading is a color in the shared tokens (#547)");
   const palette = await brandEmailPalette(env);
   assert.ok(renderEmailHtml(DEFAULT_EMAIL_FIELDS, palette).includes(palette.header));
   assert.equal(renderEmailHtml(DEFAULT_EMAIL_FIELDS), renderEmailHtml(DEFAULT_EMAIL_FIELDS, EMAIL_COLORS));
