@@ -207,13 +207,12 @@ export const aiWorkspaceContent: ProductUpdateContent = {
   },
   changes: {
     heading: "What’s new",
-    image: { src: "/assets/updates/ai-workspace-check.jpg", alt: "A sample answer to “Check my setup”: the guard and boundary are on, and the kit version is 1.7.2.", width: 726, height: 379, loading: "lazy" },
+    image: { src: "/assets/updates/ai-workspace-check.jpg", alt: "A sample answer to “Check my setup”: the guard and boundary are on, and the kit version is 1.7.2.", width: 716, height: 379, loading: "lazy" },
     items: [
       { title: "A guard for your files", text: "It stops Codex before it deletes or sends something, or opens a client’s file you didn’t name." },
       { title: "A boundary", text: "Codex asks before it works outside your workspace." },
       { title: "Skills of your own", text: "Say “Make this a skill” to save a job you repeat." },
-      { title: "A guide that keeps track", text: "Start Here shows what’s done and what’s next." },
-      { title: "A clearer website chapter", text: "It now says it’s only for clients whose website GemsForge built." },
+      { title: "A guide that keeps track", text: "Start Here shows what’s done, what’s next and what you can skip." },
     ],
     older: "On an older version? You also get everything added since yours.",
   },
