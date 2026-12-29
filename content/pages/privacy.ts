@@ -10,7 +10,7 @@ import type { SafetyPoint } from "./updates.ts";
  */
 export interface PrivacyContent {
   meta: PageMeta;
-  hero: { logo: ImageContent; heading: string; lead: string };
+  hero: { logo: ImageContent; heading: string; lead: string; all: LinkContent };
   summary: { heading: string; text: string; points: SafetyPoint[] };
   uses: { heading: string; items: TitledText[] };
   /** Longer answers, one heading each. Links sit outside `text`, because Site content edits it as plain text. */
@@ -28,6 +28,7 @@ export const privacyContent: PrivacyContent = {
     logo: { src: "/assets/gemsforge-logo.png", alt: "", width: 52, height: 52 },
     heading: "GemsForge Updates privacy",
     lead: "Last updated 29 December 2026",
+    all: { label: "All updates", href: "/updates/" },
   },
   summary: {
     heading: "The short version",
