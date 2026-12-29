@@ -165,7 +165,7 @@ export const budgetTrackerContent: ProductUpdateContent = {
  * The client AI kit (GemsForge/platform, clients/kit). `version` is the kit's
  * VERSION file on `master`; `step-kit-check.png` and `changes.image` show it too.
  * Its installers are in public/downloads/ai-workspace/<version>/, taken from a
- * "Client kit installers" run in that repository whose jobs all passed.
+ * "Client kit installers" run in that repository.
  */
 export const aiWorkspaceContent: ProductUpdateContent = {
   meta: {

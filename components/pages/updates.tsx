@@ -93,7 +93,7 @@ export function ProductUpdatePage({ content }: SitePageProps<ProductUpdateConten
           <div className="updates-top">
             <div>
               <Version release={release} />
-              <div className="updates-action">
+              <div className={installer.downloads?.length ? "updates-action updates-downloads" : "updates-action"}>
                 {installer.downloads?.length ? (
                   <>
                     {installer.downloads.map((file) => <a key={file.href} className="button" href={file.href} download>{file.label}</a>)}
