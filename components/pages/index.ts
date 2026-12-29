@@ -5,7 +5,7 @@ import { homeContent } from "../../content/pages/home.ts";
 import { privacyContent } from "../../content/pages/privacy.ts";
 import { projectsContent } from "../../content/pages/projects.ts";
 import { textPageBlueprint } from "../../content/pages/text.ts";
-import { updatesContent } from "../../content/pages/updates.ts";
+import { budgetTrackerContent, updatesContent } from "../../content/pages/updates.ts";
 import { workDetailBlueprint, workDetailContent, workIndexContent } from "../../content/pages/work.ts";
 import { AboutPage } from "./about.tsx";
 import { CaseStudyLayoutPage } from "./case-study.tsx";
@@ -15,7 +15,7 @@ import { sitePage, type SitePageEntry } from "./page-document.tsx";
 import { PrivacyPage } from "./privacy.tsx";
 import { ProjectsPage } from "./projects.tsx";
 import { TextPage } from "./text.tsx";
-import { UpdatesPage } from "./updates.tsx";
+import { ProductUpdatePage, UpdatesPage } from "./updates.tsx";
 import { WorkDetailPage, WorkIndexPage } from "./work.tsx";
 
 /**
@@ -32,6 +32,7 @@ export const SITE_PAGES: Record<string, SitePageEntry> = {
   "/portfolio/projects/": sitePage(projectsContent, ProjectsPage),
   "/privacy/": sitePage(privacyContent, PrivacyPage),
   "/updates/": sitePage(updatesContent, UpdatesPage),
+  "/updates/budget-tracker/": sitePage(budgetTrackerContent, ProductUpdatePage),
   "/work/": sitePage(workIndexContent, WorkIndexPage),
   ...Object.fromEntries(Object.entries(workDetailContent).map(([route, content]) => [route, sitePage(content, WorkDetailPage)])),
 };
