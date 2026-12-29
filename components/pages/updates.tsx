@@ -140,11 +140,11 @@ export function ProductUpdatePage({ content }: SitePageProps<ProductUpdateConten
 
 /**
  * Layout for `/updates/`, the landing page for every product's updates (#559):
- * a card for each product, then the latest versions across all of them. All
- * text comes from content/pages/updates.ts.
+ * a card for each product, the latest versions across all of them, then why the
+ * installer asks for Google access. All text comes from content/pages/updates.ts.
  */
 export function UpdatesPage({ content }: SitePageProps<UpdatesContent>) {
-  const { hero, products, latest, help } = content;
+  const { hero, products, latest, access, help } = content;
   return (
     <PageDocument meta={content.meta}>
       <div className="wrap pagehero updates-hero">
@@ -180,6 +180,12 @@ export function UpdatesPage({ content }: SitePageProps<UpdatesContent>) {
               </li>
             ))}
           </ul>
+          <div className="updates-access">
+            <h2>{access.heading}</h2>
+            <p>{access.text}</p>
+            <SafetyPoints points={access.points} />
+            <a href={access.link.href}>{access.link.label}</a>
+          </div>
         </div>
       </section>
       <Help help={help} />

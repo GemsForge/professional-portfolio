@@ -31,6 +31,16 @@ test("the landing page gives every product a card that opens its page, and lists
   assert.equal(updatesContent.latest.items[0].version, `Budget Tracker ${tracker.release.version}`);
 });
 
+test("the landing page says why the installer asks for Google access, and links to the privacy policy", async () => {
+  const html = await siteSource("/updates/");
+  const { heading, text, points, link } = updatesContent.access;
+  // Google looks for the app's name and its reason on this page.
+  assert.match(text, /GemsForge Updates/);
+  for (const words of [heading, text, ...points.flatMap((point) => [point.title, point.text])]) assert.ok(html.includes(words), words);
+  assert.equal(link.href, "/privacy/");
+  assert.ok(html.includes(`<a href="${link.href}">${link.label}</a>`));
+});
+
 test("the tracker's page shows its version, steps and changes, and links back", async () => {
   const html = await siteSource("/updates/budget-tracker/");
   assert.ok(html.includes(`<strong>${tracker.release.version}</strong>`));
