@@ -33,6 +33,7 @@ Everything the Messenger sends uses your Gmail draft **Reply - Simple w/ Signatu
 - **Change it:** edit that draft in Gmail; no deploy. Put `[MESSAGE]` in the draft to choose exactly where the text goes. The Worker variable `MESSENGER_REPLY_TEMPLATE` names another draft.
 - **If the draft is missing:** mail goes out without the design.
 - **In previews:** the logo and icons show as empty boxes, because they travel inside the email. They arrive normally.
+- **Where Gmail isn't connected, such as staging:** a template's Preview shows only your words, and says "Your Reply design isn’t connected here".
 
 ## Automatic replies
 
