@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -67,7 +67,7 @@ test("the AI Workspace page shows its version, steps and changes, without the tr
   assert.ok(html.includes(`<strong>${workspace.release.version}</strong>`));
   assert.equal(html.match(/class="updates-step-picture"/g).length, workspace.steps.items.length);
   assert.ok(html.includes(workspace.steps.extra.text));
-  assert.ok(html.includes(workspace.installer.closed));
+  assert.ok(!html.includes(workspace.installer.closed) && !html.includes(workspace.steps.closed));
   // The step that tells clients which version to look for must match the newest one.
   assert.ok(workspace.steps.items.at(-1).text.includes(workspace.release.version));
   const images = [workspace.image, workspace.changes.image, ...workspace.steps.items.map((step) => step.image)];
@@ -76,6 +76,21 @@ test("the AI Workspace page shows its version, steps and changes, without the tr
   // The privacy policy covers only the tracker's installer, so this page must not present it as its own.
   assert.ok(!html.includes('href="/privacy/"'));
   assert.ok(!html.includes('class="updates-setup"'));
+});
+
+test("the AI Workspace downloads are the installers of the version on the page", async () => {
+  const html = await siteSource("/updates/ai-workspace/");
+  const { downloads } = workspace.installer;
+  // How each kind of installer starts: a Windows program and a Mac package.
+  const starts = { ".exe": "MZ", ".pkg": "xar!" };
+  assert.deepEqual(downloads.map(({ href }) => path.extname(href)).sort(), Object.keys(starts).sort());
+  for (const { label, href } of downloads) {
+    assert.ok(href.startsWith(`/downloads/ai-workspace/${workspace.release.version}/`), href);
+    assert.match(html, new RegExp(`<a class="button" href="${href}" download="">${label}</a>`));
+    const file = readFileSync(new URL(`../public${href}`, import.meta.url));
+    assert.ok(file.toString("latin1").startsWith(starts[path.extname(href)]), href);
+    assert.ok(file.length < 25 * 1024 * 1024, "Cloudflare serves files up to 25 MiB");
+  }
 });
 
 test("the update button appears only with an installer link", async () => {

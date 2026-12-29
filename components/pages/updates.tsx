@@ -77,6 +77,7 @@ function Help({ help }: { help: UpdatesHelp }) {
 /** Layout for `/updates/<product>/`: its newest version, the update button, the steps, and what changed (#549, #559). */
 export function ProductUpdatePage({ content }: SitePageProps<ProductUpdateContent>) {
   const { hero, image, release, installer, steps, changes, safety, help } = content;
+  const open = Boolean(installer.href || installer.downloads?.length);
   return (
     <PageDocument meta={content.meta}>
       <div className="wrap pagehero updates-hero">
@@ -93,7 +94,12 @@ export function ProductUpdatePage({ content }: SitePageProps<ProductUpdateConten
             <div>
               <Version release={release} />
               <div className="updates-action">
-                {installer.href ? (
+                {installer.downloads?.length ? (
+                  <>
+                    {installer.downloads.map((file) => <a key={file.href} className="button" href={file.href} download>{file.label}</a>)}
+                    <span>{installer.note}</span>
+                  </>
+                ) : installer.href ? (
                   <>
                     <a className="button" href={installer.href} target="_blank" rel="noopener">{installer.label}</a>
                     <span>{installer.note}</span>
@@ -109,7 +115,7 @@ export function ProductUpdatePage({ content }: SitePageProps<ProductUpdateConten
             <div className="updates-shot"><Picture image={image} /></div>
           </div>
           <h2>{steps.heading}</h2>
-          {installer.href ? null : (
+          {open ? null : (
             <p className="updates-closed">{steps.closed} <a href={installer.contact.href}>{installer.contact.label}</a></p>
           )}
           <p className="updates-tip"><strong>{steps.tip.title}</strong> {steps.tip.text}</p>

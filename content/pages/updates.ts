@@ -30,14 +30,22 @@ export interface ProductUpdateContent {
   /** The newest release. Change it with every release, together with `changes` and `step-install.png`, which shows the version too. */
   release: { label: string; version: string; date: string };
   /**
-   * The update button. While `href` is null the update isn't open to clients,
+   * The update button. With `href` null and no `downloads`, the update isn't open to clients,
    * so the page shows `closed` and a contact link instead of a button that
    * leads to a page they can't open.
    */
-  installer: { label: string; href: string | null; note: string; closed: string; contact: LinkContent };
+  installer: {
+    label: string;
+    href: string | null;
+    /** Files to download instead of opening `href`, one per kind of computer. */
+    downloads?: LinkContent[];
+    note: string;
+    closed: string;
+    contact: LinkContent;
+  };
   steps: {
     heading: string;
-    /** Shown above the steps only while `installer.href` is null; the `installer.contact` link follows it. */
+    /** Shown above the steps only while the update isn't open; the `installer.contact` link follows it. */
     closed: string;
     /** Read before anything else, such as what to do when several Google accounts are signed in. */
     tip: TitledText;
@@ -156,6 +164,8 @@ export const budgetTrackerContent: ProductUpdateContent = {
 /**
  * The client AI kit (GemsForge/platform, clients/kit). `version` is the kit's
  * VERSION file on `master`; `step-kit-check.png` and `changes.image` show it too.
+ * Its installers are in public/downloads/ai-workspace/<version>/, taken from a
+ * "Client kit installers" run in that repository whose jobs all passed.
  */
 export const aiWorkspaceContent: ProductUpdateContent = {
   meta: {
@@ -173,6 +183,10 @@ export const aiWorkspaceContent: ProductUpdateContent = {
   installer: {
     label: "Update my workspace",
     href: null,
+    downloads: [
+      { label: "Download for Windows", href: "/downloads/ai-workspace/1.7.1/GemsForge-My-AI-Kit-Setup.exe" },
+      { label: "Download for Mac", href: "/downloads/ai-workspace/1.7.1/GemsForge-My-AI-Kit.pkg" },
+    ],
     note: "Use the computer your workspace is on.",
     closed: "Ask us for the newest installer, and say if you use Windows or a Mac.",
     contact: { label: "Contact GemsForge", href: "/contact/" },
@@ -182,10 +196,10 @@ export const aiWorkspaceContent: ProductUpdateContent = {
     closed: "You need the newest installer first. Don’t have it?",
     tip: {
       title: "Did your computer stop the installer?",
-      text: "If GemsForge sent you the file, you can open it. On Windows, choose More info, then Run anyway. On a Mac, choose Done, open Privacy & Security in System Settings, then choose Open Anyway.",
+      text: "If you downloaded it from this page, you can open it. On Windows, choose More info, then Run anyway. On a Mac, choose Done, open Privacy & Security in System Settings, then choose Open Anyway.",
     },
     items: [
-      { image: { src: "/assets/updates/step-kit-run.png", alt: "", width: 300, height: 88 }, title: "Run the installer", text: "Open the file and follow the screens. It finds your workspace and updates it." },
+      { image: { src: "/assets/updates/step-kit-run.png", alt: "", width: 300, height: 88 }, title: "Run the installer", text: "Open the file you downloaded and follow the screens. It finds your workspace and updates it." },
       { image: { src: "/assets/updates/step-kit-guard.png", alt: "", width: 300, height: 88 }, title: "Trust your guard", text: "In Codex, open Settings, then Hooks. Trust the two My AI Kit guard hooks." },
       { image: { src: "/assets/updates/step-kit-check.png", alt: "", width: 300, height: 88 }, title: "Check your setup", text: "In a new chat, send “Check my setup”. Look for version 1.7.1 and “Your guard is on”." },
     ],
