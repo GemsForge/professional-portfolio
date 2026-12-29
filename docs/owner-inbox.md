@@ -5,7 +5,7 @@
 ## Using it
 
 - **One conversation per person.** Messages from the same address are one conversation, latest activity first. The list is on the left and the open conversation on the right; on a phone you see one at a time.
-- **Find someone.** Search reads every message. Filters cover status, topic, source (Contact form or Email) and dates. Spam stays hidden unless you choose it.
+- **Find someone.** Search reads the newest 2,000 messages. Filters cover status, topic, source (Contact form or Email) and dates. Spam stays hidden unless you choose it.
 - **Statuses set themselves**, so you can scan the list:
 
   | Status | When |
@@ -19,9 +19,9 @@
 - **Reply.** Type and press **Send**. It goes from forgekeeper@ through your Gmail, so it is also in your Sent mail, and joins their Gmail thread. A Contact-form conversation has no thread until the first email starts one; later replies stay in it.
 - **Save draft** puts the reply in your Gmail drafts instead, in the same thread, to finish in Gmail. A draft never changes the status; the sent reply does.
 - **Quick replies** ("Message received", "Reply today", "Reviewing now") show the email first, then send it. They don't change the status, because you still owe a real reply.
-- **Private notes and the next action** stay with the conversation and are never sent.
+- **Private notes and the next action** stay with the conversation and are never sent. The next action is the newest one you wrote for that person, also after they write again.
 - **Your own templates (#543).** Write them under **Templates**. A new one is off until you turn it on, and **Send a test to me** sends only to your reply address. Details such as `{{first_name}}` fill themselves in.
-- **Trash (#543).** Deleting moves a message or a whole conversation to the trash, where you can restore it for 30 days. After that the daily clean-up deletes it for good. Gmail keeps its own copy, and the sync won't bring it back.
+- **Trash (#543).** Deleting moves a message or a whole conversation to the trash, where you can restore it for 30 days. If someone writes after you trashed their whole conversation, your next email to them starts a new thread. After that the daily clean-up deletes it for good. Gmail keeps its own copy, and the sync won't bring it back.
 - **"What I need from you."** After you open a conversation, the link above the Messenger opens Templates with that person's first name, project and address filled in. **Save as Gmail draft** there puts the formatted email in your Gmail drafts.
 
 **Example:** Ada sends the Contact form. Her conversation is New. You open it (Needs reply), press **Send** (Replied), and her answer by email makes it New again, in the same conversation.
@@ -46,7 +46,7 @@ The **Automatic replies** checkbox above the Messenger turns both on or off. It 
 | **If the Reply design can't be read** | Sent without it | Waits for the next sync |
 
 - **Safe with a wrong address:** the confirmation never repeats their message, and uses the first name only when it looks like a name (otherwise "Hi there").
-- **Never twice:** each one is recorded with the conversation. One that was sent but not recorded is found in Sent mail by the next sync.
+- **Not sent again:** each one is recorded with the conversation. One that was sent but not recorded is found in Sent mail by the next sync.
 - **Only Messenger conversations** are ever answered, never the rest of your Gmail.
 
 ## How it connects
