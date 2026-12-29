@@ -97,6 +97,14 @@ export function ProductUpdatePage({ content }: SitePageProps<ProductUpdateConten
             <div className="updates-shot"><Picture image={image} /></div>
           </div>
           <h2>{steps.heading}</h2>
+          <div className="updates-setup">
+            <div className="updates-step-picture"><Picture image={steps.setup.image} /></div>
+            <div>
+              <h3><span>{steps.setup.label}</span>{steps.setup.title}</h3>
+              <p><RichText text={steps.setup.text} /></p>
+              <a href={steps.setup.link.href} target="_blank" rel="noopener">{steps.setup.link.label}</a>
+            </div>
+          </div>
           <ol className="updates-steps">
             {steps.items.map((step, index) => (
               <li key={index}>

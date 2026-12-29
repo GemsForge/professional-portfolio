@@ -35,8 +35,13 @@ test("the tracker's page shows its version, steps and changes, and links back", 
   const html = await siteSource("/updates/budget-tracker/");
   assert.ok(html.includes(`<strong>${tracker.release.version}</strong>`));
   assert.match(html, /href="\/updates\/">All updates</);
-  assert.equal(html.match(/class="updates-step-picture"/g).length, tracker.steps.items.length);
-  const images = [tracker.image, tracker.changes.image, ...tracker.steps.items.map((step) => step.image)];
+  assert.equal(html.match(/class="updates-step-picture"/g).length, tracker.steps.items.length + 1);
+  // The installer fails until this setting is on, so it comes before the steps.
+  const { setup } = tracker.steps;
+  const link = html.indexOf(`<a href="${setup.link.href}" target="_blank" rel="noopener">`);
+  assert.ok(link > 0 && link < html.indexOf('class="updates-steps"'));
+  assert.ok(html.includes(setup.label));
+  const images = [tracker.image, tracker.changes.image, tracker.steps.setup.image, ...tracker.steps.items.map((step) => step.image)];
   for (const { src } of images) assert.ok(existsSync(new URL(`../static-source${src}`, import.meta.url)), src);
   for (const { title } of tracker.changes.items) assert.ok(html.includes(title), title);
 });
