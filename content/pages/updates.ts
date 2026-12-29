@@ -72,6 +72,11 @@ export interface UpdatesContent {
   products: ProductCard[];
   /** Newest first, across all products. Only versions clients can get. */
   latest: { heading: string; items: LatestUpdate[] };
+  /**
+   * What the installer does and why it asks for a Google Account. Google checks
+   * this against `/privacy/` and the installer, so change all three together.
+   */
+  access: { heading: string; text: string; points: SafetyPoint[]; link: LinkContent };
   help: UpdatesHelp;
 }
 
@@ -164,6 +169,16 @@ export const updatesContent: UpdatesContent = {
       { icon: "palette", version: "Budget Tracker 1.14.0", date: "23 December 2026", title: "Ten more color palettes", text: "Each one comes in light and dark." },
       { icon: "book", version: "Budget Tracker 1.13.0", date: "22 December 2026", title: "Setup guide link", text: "Open the setup guide from Settings." },
     ],
+  },
+  access: {
+    heading: "Why the installer asks for Google access",
+    text: "The GemsForge Updates installer puts a new version into the product you already have. Google asks you to allow two things: changing Apps Script projects, and connecting to a service, which is only Google’s own Apps Script service.",
+    points: [
+      { icon: "code", title: "To install the update", text: "It checks your version, saves a restore point and replaces the code." },
+      { icon: "lock", title: "Not your entries", text: "It has no permission to open your spreadsheet." },
+      { icon: "shield", title: "Only the one you choose", text: "Google’s permission covers all your Apps Script projects, but the installer opens only the code of the tracker you choose." },
+    ],
+    link: { label: "Read the privacy policy", href: "/privacy/" },
   },
   help,
 };
