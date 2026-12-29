@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import type { ImageContent, LinkContent } from "../../content/pages/types.ts";
-import type { ProductUpdateContent, SafetyPoint, UpdateIcon, UpdatesContent, UpdatesHelp } from "../../content/pages/updates.ts";
+import type { LatestUpdate, ProductUpdateContent, SafetyPoint, UpdateIcon, UpdatesContent, UpdatesHelp } from "../../content/pages/updates.ts";
 import { RichText } from "../case-studies/content-blocks.tsx";
 import { PageDocument, type SitePageProps } from "./page-document.tsx";
 
@@ -69,7 +69,7 @@ function Help({ help }: { help: UpdatesHelp }) {
   return (
     <div className="wrap updates-help">
       <p>{help.text} <a href={help.action.href}>{help.action.label}</a></p>
-      <p><a href={help.privacy.href}>{help.privacy.label}</a></p>
+      {help.privacy ? <p><a href={help.privacy.href}>{help.privacy.label}</a></p> : null}
     </div>
   );
 }
@@ -77,6 +77,7 @@ function Help({ help }: { help: UpdatesHelp }) {
 /** Layout for `/updates/<product>/`: its newest version, the update button, the steps, and what changed (#549, #559). */
 export function ProductUpdatePage({ content }: SitePageProps<ProductUpdateContent>) {
   const { hero, image, release, installer, steps, changes, safety, help } = content;
+  const open = Boolean(installer.href || installer.downloads?.length);
   return (
     <PageDocument meta={content.meta}>
       <div className="wrap pagehero updates-hero">
@@ -92,8 +93,13 @@ export function ProductUpdatePage({ content }: SitePageProps<ProductUpdateConten
           <div className="updates-top">
             <div>
               <Version release={release} />
-              <div className="updates-action">
-                {installer.href ? (
+              <div className={installer.downloads?.length ? "updates-action updates-downloads" : "updates-action"}>
+                {installer.downloads?.length ? (
+                  <>
+                    {installer.downloads.map((file) => <a key={file.href} className="button" href={file.href} download>{file.label}</a>)}
+                    <span>{installer.note}</span>
+                  </>
+                ) : installer.href ? (
                   <>
                     <a className="button" href={installer.href} target="_blank" rel="noopener">{installer.label}</a>
                     <span>{installer.note}</span>
@@ -109,18 +115,20 @@ export function ProductUpdatePage({ content }: SitePageProps<ProductUpdateConten
             <div className="updates-shot"><Picture image={image} /></div>
           </div>
           <h2>{steps.heading}</h2>
-          {installer.href ? null : (
+          {open ? null : (
             <p className="updates-closed">{steps.closed} <a href={installer.contact.href}>{installer.contact.label}</a></p>
           )}
-          <p className="updates-tip"><strong>{steps.accounts.title}</strong> {steps.accounts.text}</p>
-          <div className="updates-setup">
-            <div className="updates-step-picture"><Picture image={steps.setup.image} /></div>
-            <div>
-              <h3><span>{steps.setup.label}</span>{steps.setup.title}</h3>
-              <p><RichText text={steps.setup.text} /></p>
-              <a href={steps.setup.link.href} target="_blank" rel="noopener">{steps.setup.link.label}</a>
+          <p className="updates-tip"><strong>{steps.tip.title}</strong> {steps.tip.text}</p>
+          {steps.setup ? (
+            <div className="updates-setup">
+              <div className="updates-step-picture"><Picture image={steps.setup.image} /></div>
+              <div>
+                <h3><span>{steps.setup.label}</span>{steps.setup.title}</h3>
+                <p><RichText text={steps.setup.text} /></p>
+                <a href={steps.setup.link.href} target="_blank" rel="noopener">{steps.setup.link.label}</a>
+              </div>
             </div>
-          </div>
+          ) : null}
           <ol className="updates-steps">
             {steps.items.map((step, index) => (
               <li key={index}>
@@ -130,6 +138,7 @@ export function ProductUpdatePage({ content }: SitePageProps<ProductUpdateConten
               </li>
             ))}
           </ol>
+          {steps.extra ? <p className="updates-extra"><strong>{steps.extra.title}</strong> {steps.extra.text}</p> : null}
           <h2>{changes.heading}</h2>
           <div className="updates-changes">
             <div className="updates-shot"><Picture image={changes.image} /></div>
@@ -151,6 +160,26 @@ export function ProductUpdatePage({ content }: SitePageProps<ProductUpdateConten
       </section>
       <Help help={help} />
     </PageDocument>
+  );
+}
+
+/** How many of the latest updates show before the visitor asks for older ones. */
+const NEWEST = 5;
+
+function LatestUpdates({ items }: { items: LatestUpdate[] }) {
+  return (
+    <ul className="updates-latest">
+      {items.map((item, index) => (
+        <li key={index}>
+          <Icon name={item.icon} />
+          <div>
+            <h3>{item.title}</h3>
+            <p>{item.text}</p>
+          </div>
+          <p className="updates-when"><b>{item.version}</b><br />{item.date}</p>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -184,18 +213,13 @@ export function UpdatesPage({ content }: SitePageProps<UpdatesContent>) {
             </article>
           ))}
           <h2>{latest.heading}</h2>
-          <ul className="updates-latest">
-            {latest.items.map((item, index) => (
-              <li key={index}>
-                <Icon name={item.icon} />
-                <div>
-                  <h3>{item.title}</h3>
-                  <p>{item.text}</p>
-                </div>
-                <p className="updates-when"><b>{item.version}</b><br />{item.date}</p>
-              </li>
-            ))}
-          </ul>
+          <LatestUpdates items={latest.items.slice(0, NEWEST)} />
+          {latest.items.length > NEWEST ? (
+            <details className="updates-older">
+              <summary><span>{latest.more}</span><span>{latest.less}</span></summary>
+              <LatestUpdates items={latest.items.slice(NEWEST)} />
+            </details>
+          ) : null}
           <div className="updates-access">
             <h2>{access.heading}</h2>
             <p>{access.text}</p>
