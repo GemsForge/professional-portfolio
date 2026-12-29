@@ -54,6 +54,9 @@ test("the tracker's page shows its version, steps and changes, and links back", 
   const link = html.indexOf(`<a href="${setup.link.href}" target="_blank" rel="noopener">`);
   assert.ok(link > 0 && link < html.indexOf('class="updates-steps"'));
   assert.ok(html.includes(setup.label));
+  // With several accounts signed in, the installer can open as the wrong one, so this is read first.
+  const tip = html.indexOf(tracker.steps.accounts.text);
+  assert.ok(tip > 0 && tip < html.indexOf(setup.label));
   const images = [tracker.image, tracker.changes.image, tracker.steps.setup.image, ...tracker.steps.items.map((step) => step.image)];
   for (const { src } of images) assert.ok(existsSync(new URL(`../static-source${src}`, import.meta.url)), src);
   for (const { title } of tracker.changes.items) assert.ok(html.includes(title), title);
@@ -64,7 +67,11 @@ test("the update button appears only with an installer link", async () => {
   const closed = await renderWith("ProductUpdatePage", withLink(null));
   assert.ok(!closed.includes(tracker.installer.label));
   assert.ok(closed.includes(tracker.installer.closed));
+  // Without the installer the steps can't be followed yet, so the page says so before the first one.
+  const note = closed.indexOf(tracker.steps.closed);
+  assert.ok(note > closed.indexOf(tracker.steps.heading) && note < closed.indexOf(tracker.steps.setup.label));
   const open = await renderWith("ProductUpdatePage", withLink("https://example.com/install"));
   assert.match(open, /<a class="button" href="https:\/\/example\.com\/install" target="_blank" rel="noopener">Update my tracker<\/a>/);
   assert.ok(!open.includes(tracker.installer.closed));
+  assert.ok(!open.includes(tracker.steps.closed));
 });

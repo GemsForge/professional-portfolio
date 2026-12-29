@@ -109,6 +109,10 @@ export function ProductUpdatePage({ content }: SitePageProps<ProductUpdateConten
             <div className="updates-shot"><Picture image={image} /></div>
           </div>
           <h2>{steps.heading}</h2>
+          {installer.href ? null : (
+            <p className="updates-closed">{steps.closed} <a href={installer.contact.href}>{installer.contact.label}</a></p>
+          )}
+          <p className="updates-tip"><strong>{steps.accounts.title}</strong> {steps.accounts.text}</p>
           <div className="updates-setup">
             <div className="updates-step-picture"><Picture image={steps.setup.image} /></div>
             <div>
