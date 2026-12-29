@@ -117,7 +117,7 @@ export const budgetTrackerContent: ProductUpdateContent = {
     all: { label: "All updates", href: "/updates/" },
   },
   image: { src: "/assets/updates/tracker-dashboard.jpg", alt: "The tracker’s dashboard with sample data: four totals and two charts.", width: 672, height: 344 },
-  release: { label: "Newest version", version: "1.22.0", date: "29 December 2026" },
+  release: { label: "Newest version", version: "1.22.1", date: "29 December 2026" },
   installer: {
     label: "Update my tracker",
     href: null,
@@ -148,7 +148,7 @@ export const budgetTrackerContent: ProductUpdateContent = {
     items: [
       { title: "Services on one bill", text: "Streaming on your phone plan? Choose the bill that includes it, so it counts once." },
       { title: "Update an account", text: "Correct its last four digits, links or notes from the tracker sidebar." },
-      { title: "Your version, easy to find", text: "See it in Settings, or choose Check for updates in the GemsForge menu." },
+      { title: "Your version, easy to find", text: "Settings shows your version and its date, with a link to this page." },
       { title: "Clearer empty cards", text: "More cards say Not recorded instead of $0 when a number is missing." },
     ],
     older: "On an older version? You also get everything added since yours.",
@@ -260,7 +260,7 @@ export const updatesContent: UpdatesContent = {
     less: "Hide older updates",
     items: [
       { icon: "book", version: "AI Workspace 1.7.2", date: "29 December 2026", title: "A clearer website chapter", text: "Start Here now says which clients it’s for." },
-      { icon: "receipt", version: "Budget Tracker 1.22.0", date: "29 December 2026", title: "Services on one bill", text: "Count a bundled service once, update an account, and see your version in Settings." },
+      { icon: "receipt", version: "Budget Tracker 1.22.1", date: "29 December 2026", title: "Services on one bill", text: "Count a bundled service once, update an account, and see your version in Settings." },
       { icon: "receipt", version: "Budget Tracker 1.20.0", date: "28 December 2026", title: "Taxes in one tab", text: "Tax Profile, form icons, your own logo, and the Pink and Patriot palettes." },
       { icon: "book", version: "Budget Tracker 1.14.1", date: "24 December 2026", title: "Shorter help", text: "How to use this template is shorter and links to the setup guide." },
       { icon: "palette", version: "Budget Tracker 1.14.0", date: "23 December 2026", title: "Ten more color palettes", text: "Each one comes in light and dark." },
