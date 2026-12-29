@@ -9,6 +9,7 @@
  */
 /* The GemsForge UI library styles, layered so every rule below still wins (#429). */
 @import "../../design/gemsforge-ui.css";
+@import "@gemsforge/messenger/styles.css";
 
 /* Main content */
 /* Page titles are workspace labels, not marketing headlines: keep them small so work content starts high. */
@@ -321,93 +322,12 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .email-reply-to .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* Booking link (#168): the show/hide toggle in the editor form. */
-/* Messenger (#251), laid out like the Capital Tax Pros Messages inbox: a toolbar of status views and search, then one column of conversation cards that open in place to a chat thread and a composer. Colors use the studio theme tokens, so light and dark follow the site's theme switch. Status colors always sit beside status text, so color is never the only cue. Since #281 they come from the site theme tokens (gold ink, info, success, muted, danger), so every Studio theme and mode recolors them; tests/site-theme.test.mjs checks each pair meets 4.5:1. */
-.messenger{--st-new:var(--gold-ink);--st-new-bg:color-mix(in srgb,var(--gold-ink) 10%,var(--surface));--st-triaged:var(--info);--st-triaged-bg:color-mix(in srgb,var(--info) 10%,var(--surface));--st-replied:var(--success);--st-replied-bg:color-mix(in srgb,var(--success) 10%,var(--surface));--st-closed:var(--muted);--st-closed-bg:var(--surface-2);--st-spam:var(--danger);--st-spam-bg:color-mix(in srgb,var(--danger) 10%,var(--surface));display:grid;gap:14px}
-.messenger .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.messenger :is(button,select,input,textarea,a):focus-visible{outline:3px solid var(--focus);outline-offset:2px}
-.msgr-ico{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px}
-.msgr-st-new{--st:var(--st-new);--st-bg:var(--st-new-bg)}.msgr-st-triaged{--st:var(--st-triaged);--st-bg:var(--st-triaged-bg)}.msgr-st-replied{--st:var(--st-replied);--st-bg:var(--st-replied-bg)}.msgr-st-closed{--st:var(--st-closed);--st-bg:var(--st-closed-bg)}.msgr-st-spam{--st:var(--st-spam);--st-bg:var(--st-spam-bg)}
-/* Toolbar: status views as pills, then search and the channel filter. */
-.msgr-bar{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center;justify-content:space-between}
-.msgr-views{display:flex;flex-wrap:wrap;gap:4px;padding:4px;border:1px solid var(--line);border-radius:calc(var(--radius-ctl) + 4px);background:var(--surface)}
-.msgr-views button{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:0;border-radius:var(--radius-ctl);background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
-.msgr-views button:hover{background:var(--surface-2);color:var(--ink)}
-.msgr-views button[aria-pressed="true"]{background:var(--surface-3);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line-strong)}
-.msgr-views button:not([data-view="open"])::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--muted)}
-.msgr-views [data-view="new"]::before{background:var(--st-new)!important}.msgr-views [data-view="triaged"]::before{background:var(--st-triaged)!important}.msgr-views [data-view="replied"]::before{background:var(--st-replied)!important}.msgr-views [data-view="closed"]::before{background:var(--st-closed)!important}.msgr-views [data-view="spam"]::before{background:var(--st-spam)!important}
-.msgr-vcount{font-size:12px;color:var(--st-new)}
-.msgr-find{display:flex;gap:8px;flex:1 1 320px;max-width:520px}
-.msgr-search{position:relative;flex:1;min-width:0;margin:0}
-.msgr-search .msgr-ico{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}
-.msgr-search input{padding-left:36px}
-.msgr-tabs{margin:0 0 12px}
-.msgr-find select{width:auto;flex:0 0 auto}
-/* Conversation cards: the left edge carries the status color. */
-.msgr-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}
-/* Conversation cards use the shared card shadow and a left accent edge (.card-edge-left, #290) in the status colour. */
-.msgr-conv{--card-edge:var(--st,var(--line));background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card);box-shadow:var(--shadow-card);overflow:hidden;transition:box-shadow .15s,border-color .15s}
-.msgr-conv.is-open{border-color:var(--line-strong);border-left-color:var(--st,var(--line-strong));box-shadow:var(--shadow-lift)}
-.msgr-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:12px;align-items:center;width:100%;min-height:44px;padding:12px 14px;background:none;border:0;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
-.messenger .msgr-head:focus-visible{outline-offset:-3px}
-.msgr-head:hover{background:var(--surface-2)}
-/* Size and ring come from .avatar-36.avatar-ring (#290), tinted by the status colour. */
-.msgr-avatar{--avatar-ring-gap:var(--surface);--avatar-ring:color-mix(in srgb,var(--st,var(--line)) 45%,transparent);background:var(--st-bg,var(--surface-3));color:var(--st,var(--ink));font-weight:700}
-.msgr-main{display:grid;gap:2px;min-width:0}
-.msgr-top{display:flex;align-items:center;gap:8px;min-width:0}
-.msgr-top b{font-size:15px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.msgr-st-new .msgr-top b{font-weight:800}
-.msgr-count{flex:none;padding:0 7px;border:1px solid var(--line);border-radius:var(--radius-pill);background:var(--surface-2);color:var(--muted);font-size:12px;line-height:18px}
-.msgr-badge{flex:none;padding:1px 9px;border-radius:999px;background:var(--st-bg);color:var(--st);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--st) 45%,transparent);font-size:12px;font-weight:700;white-space:nowrap}
-.msgr-sub{color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.msgr-topic{color:var(--ink);font-weight:600}
-.msgr-meta{display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--muted);font-size:12px}
-.msgr-meta span{display:inline-flex;align-items:center;gap:4px}
-.msgr-head time{color:var(--muted);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
-.msgr-chev{color:var(--muted);transition:transform .2s}
-.msgr-head[aria-expanded="true"] .msgr-chev{transform:rotate(180deg)}
-.msgr-more{justify-self:center}
-/* Open card: contact bar, thread, composer. */
-.msgr-body{border-top:1px solid var(--line)}
-.msgr-pad{margin:12px 16px}
-.msgr-cbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:10px 16px;border-bottom:1px solid var(--line)}
-.msgr-contact{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--muted);font-size:13px;min-width:0}
-.msgr-contact span{display:inline-flex;align-items:center;gap:6px;overflow-wrap:anywhere}
-.msgr-status{display:inline-flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;font-weight:600}
-/* The per-message status select is a compact field (36px, shared rules in site.css #289). */
-.msgr-status select{min-height:36px;padding:4px 10px;font-size:14px}
-.msgr-thread{display:grid;gap:12px;margin:0;padding:16px;max-height:480px;overflow-y:auto;list-style:none;background:var(--bg)}
-.msgr-bubble{max-width:min(620px,88%);padding:10px 14px;border:1px solid var(--line-strong);border-radius:12px;background:var(--surface);font-size:15px;line-height:1.5}
-.msgr-bubble header{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;color:var(--muted);font-size:12px}
-.msgr-bubble header b{display:inline-flex;align-items:center;gap:5px;color:var(--ink);font-size:13px}
-.msgr-bubble header time{margin-left:auto}
-.msgr-text{margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
-.msgr-in{justify-self:start;border-top-left-radius:4px;background:var(--surface-2)}
-.msgr-out{justify-self:end;border-top-right-radius:4px;border-right:3px solid var(--accent-text);padding:8px 12px}
-.msgr-out header b{color:var(--accent-text)}
-.msgr-note{justify-self:center;max-width:min(560px,92%);border-style:dashed}
-.msgr-sys{justify-self:center;display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:12px;text-align:center}
-.msgr-ibtn{display:inline-grid;place-items:center;width:30px;height:30px;padding:0;border:1px solid transparent;border-radius:var(--radius-pill);background:none;color:var(--muted);cursor:pointer}
-.msgr-ibtn:hover{border-color:color-mix(in srgb,var(--st-spam) 40%,transparent);background:var(--st-spam-bg);color:var(--st-spam)}
-.msgr-composer{padding:0 16px 14px;border-top:1px solid var(--line)}
-.msgr-pane{overflow:hidden;border:1px solid var(--line-strong);border-radius:var(--radius-card);background:var(--surface)}
-.msgr-pane:focus-within{border-color:var(--accent-text);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent-text) 18%,transparent)}
-.msgr-pane-note{border-style:dashed}
-.msgr-to,.msgr-subj{display:flex;align-items:center;gap:0;margin:0;padding:8px 14px;border-bottom:1px solid var(--line);color:var(--ink);font-size:14px;overflow-wrap:anywhere}
-.msgr-to span,.msgr-subj span{flex:none;width:76px;color:var(--muted);font-size:13px;font-weight:500}
-.msgr-to b{margin-right:4px}
-.messenger .msgr-subj input{flex:1;min-width:0;min-height:28px;padding:0;border:0;background:transparent;color:var(--ink);font:inherit;font-weight:600}
-.messenger .msgr-subj input:focus-visible,.messenger .msgr-pane textarea:focus-visible{outline:none}
-.msgr-pane textarea{display:block;width:100%;min-height:140px;margin:0;padding:12px 14px;border:0;background:var(--surface);color:var(--ink);font:inherit;font-size:15px;line-height:1.55;resize:vertical}
-.msgr-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px 8px 14px;border-top:1px solid var(--line);background:var(--surface-2)}
-.msgr-actions .home-hint{display:inline-flex;align-items:center;gap:6px;margin:0;font-size:13px}
-.msgr-actions .gf-btn{align-self:center}
-@media (max-width:600px){
-  .msgr-head{grid-template-columns:auto minmax(0,1fr) auto}
-  .msgr-head time{display:none}
-  .msgr-find{flex-basis:100%;max-width:none}
-  .msgr-bubble{max-width:100%}
-  .msgr-actions .gf-btn{width:100%}
-}
+/* Messenger (#251): what this site adds above the shared screen (#543), whose own styles are in @gemsforge/messenger/styles.css. */
+.messenger{--msgr-height:calc(100dvh - 11rem)}
+.messenger .home-status:not(:empty){margin-bottom:12px}
+.messenger-tools{margin-bottom:12px;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;justify-content:space-between;color:var(--muted);font-size:.9rem}
+.messenger-tools input{flex:none}
+.messenger-tools a{color:var(--accent-text);font-weight:600;overflow-wrap:anywhere}
 
 /* Owner dashboard (#209). Status colors are only ever paired with text (chips
    and Today items say what they mean), so color is never the only cue. The
@@ -850,16 +770,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .brand-font-platforms{display:flex;flex-wrap:wrap;gap:4px 14px;min-width:0;margin:0;padding:0;border:0}
 .brand-font-platforms legend{padding:0;margin-bottom:4px;font-size:14px;font-weight:600}
 .brand-font-platforms .gf-error{flex-basis:100%;margin:0}
-/* Quick replies (#251): one-click acknowledgments above the reply form; acknowledgments read lighter in the thread. */
-.msgr-quick{display:flex;flex-wrap:wrap;gap:6px}
-.msgr-chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 12px;border:1px solid var(--line-strong);border-radius:999px;background:var(--surface);color:var(--ink);font:inherit;font-size:.85rem;cursor:pointer}
-.msgr-chip:hover{background:var(--surface-2)}
-.msgr-chip:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.msgr-chip:disabled{opacity:.6;cursor:default}
-.msgr-ack{opacity:.85;border-style:dashed}
-/* Automatic acknowledgment switch under the Messenger toolbar (#251). */
-.msgr-auto{font-size:.9rem;color:var(--muted)}
-.msgr-auto input{flex:none}
 
 /* Site content tool switch and page picker (#257). */
 .site-content-tools{margin:0 0 16px}

@@ -176,7 +176,6 @@ test('the shape scale and Georgia headings come from shared variables (#280)', a
   assert.match(redesign, /--rd-heading:Georgia/);
   assert.match(redesign, /body\.rd h1,body\.rd h2,body\.rd h3\{font-family:var\(--rd-heading\)/);
   const studio = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
-  assert.match(studio, /\.msgr-views\{[^}]*border-radius:calc\(var\(--radius-ctl\) \+ 4px\)/, 'the view switcher wraps its 8px buttons concentrically');
   assert.match(css, /\.code\{[^}]*border-radius:4px/, 'code blocks keep their small radius');
   // QA-PP follow-up: the dashboard week buttons (#300), the brand-kit image box and the walkthrough screenshot frame.
   assert.match(studio, /\.dash-week-button\{[^}]*border-radius:var\(--radius-pill\)/, 'calendar Previous/Next are pills');
