@@ -33,6 +33,17 @@ test("the landing page gives every product a card that opens its page, and lists
   }
 });
 
+test("the landing page shows the newest five updates and keeps older ones behind a button", async () => {
+  const { latest } = updatesContent;
+  const [item] = latest.items;
+  const withItems = (count) => renderWith("UpdatesPage", { ...updatesContent, latest: { ...latest, items: Array.from({ length: count }, (_, n) => ({ ...item, title: `Update ${n + 1}.` })) } });
+  const [shown, older] = (await withItems(7)).split('<details class="updates-older">');
+  assert.ok(shown.includes("Update 5.") && !shown.includes("Update 6."));
+  assert.ok(older.includes(`<summary><span>${latest.more}</span><span>${latest.less}</span></summary>`));
+  assert.ok(older.includes("Update 6.") && older.includes("Update 7."));
+  assert.ok(!(await withItems(5)).includes("<details"));
+});
+
 test("the landing page says why the installer asks for Google access, and links to the privacy policy", async () => {
   const html = await siteSource("/updates/");
   const { heading, text, points, link } = updatesContent.access;

@@ -84,8 +84,11 @@ export interface UpdatesContent {
   meta: PageMeta;
   hero: { logo: ImageContent; heading: string; lead: string };
   products: ProductCard[];
-  /** Newest first, across all products. Only versions clients can get. */
-  latest: { heading: string; items: LatestUpdate[] };
+  /**
+   * Newest first, across all products. Only versions clients can get.
+   * The first five show; `more` opens the rest and `less` closes them again (#588).
+   */
+  latest: { heading: string; more: string; less: string; items: LatestUpdate[] };
   /**
    * What the installer does and why it asks for a Google Account. Google checks
    * this against `/privacy/` and the installer, so change all three together.
@@ -253,6 +256,8 @@ export const updatesContent: UpdatesContent = {
   ],
   latest: {
     heading: "Latest updates",
+    more: "Show older updates",
+    less: "Hide older updates",
     items: [
       { icon: "book", version: "AI Workspace 1.7.2", date: "29 December 2026", title: "A clearer website chapter", text: "Start Here now says which clients it’s for." },
       { icon: "receipt", version: "Budget Tracker 1.22.0", date: "29 December 2026", title: "Services on one bill", text: "Count a bundled service once, update an account, and see your version in Settings." },

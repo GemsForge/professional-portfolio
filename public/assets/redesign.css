@@ -319,6 +319,8 @@ body.rd .updates-card h2{margin:0 0 6px;font-size:28px}
 .updates-latest li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 0;border-bottom:1px solid var(--rd-line)}
 .updates-latest .updates-when{text-align:right;font-size:14px}
 .updates-latest b{color:var(--rd-ink)}
+.updates-older summary{width:fit-content;padding:12px 0;font-size:15px;font-weight:700;color:var(--rd-ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.updates-older[open] summary span:first-child,.updates-older:not([open]) summary span+span{display:none}
 .updates-safety li{display:flex;gap:12px}
 .updates-safety svg,.updates-latest svg{flex:none;box-sizing:content-box;padding:8px;border-radius:50%;background:var(--rd-sage-soft)}
 .updates-product .updates-access .updates-safety{margin:16px 0 8px}
