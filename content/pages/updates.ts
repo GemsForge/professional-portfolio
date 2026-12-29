@@ -6,7 +6,12 @@ export interface UpdateStep extends TitledText {
 }
 
 /** The icon beside a safety point; the drawings live in components/pages/updates.tsx. */
-export type SafetyIcon = "code" | "back" | "shield";
+export type SafetyIcon = "code" | "back" | "shield" | "lock" | "copy";
+
+/** One short promise with its icon; `/privacy/` uses them too. */
+export interface SafetyPoint extends TitledText {
+  icon: SafetyIcon;
+}
 
 /** One product with updates: its newest release, how to get it, and what changed. */
 export interface ProductUpdate {
@@ -26,7 +31,7 @@ export interface ProductUpdate {
   installer: { label: string; href: string | null; note: string; closed: string; contact: LinkContent };
   steps: { heading: string; items: UpdateStep[] };
   changes: { heading: string; image: ImageContent; items: TitledText[]; older: string };
-  safety: { heading: string; points: (TitledText & { icon: SafetyIcon })[] };
+  safety: { heading: string; points: SafetyPoint[] };
 }
 
 /** Text for `/updates/`; layout lives in components/pages/updates.tsx. Add a product to `products` to give it a section. */
@@ -35,6 +40,8 @@ export interface UpdatesContent {
   hero: { logo: ImageContent; heading: string; lead: string };
   products: ProductUpdate[];
   help: { text: string; action: LinkContent };
+  /** The installer's privacy policy. Google requires this link on the page that describes the installer. */
+  privacy: LinkContent;
 }
 
 export const updatesContent: UpdatesContent = {
@@ -92,4 +99,5 @@ export const updatesContent: UpdatesContent = {
     },
   ],
   help: { text: "Stuck on an update?", action: { label: "Contact GemsForge", href: "/contact/" } },
+  privacy: { label: "Privacy", href: "/privacy/" },
 };
