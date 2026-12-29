@@ -48,7 +48,7 @@ const q = (value) => (value === null ? "NULL" : `'${String(value).replaceAll("'"
 /**
  * Sample conversations: every status, both channels, a multi-message thread
  * with a note and sent replies, and one long-waiting new sender. Statuses
- * follow the automatic rules in lib/messenger-status.ts.
+ * follow the automatic rules in lib/messenger-store.ts.
  * Each message is `[hoursAgo, channel, topic, text, status, nextAction]`;
  * each event is `[messageIndex, hoursAgo, kind, detail]`; each sent reply is
  * `[messageIndex, hoursAgo, subject, body, kind?]` (kind defaults to `reply`).

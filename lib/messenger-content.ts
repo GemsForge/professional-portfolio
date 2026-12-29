@@ -1,19 +1,14 @@
 /**
- * Messenger rules (#251), shared by the Worker (`lib/messenger-server.ts`) and
- * the owner Messenger page. Pure and isomorphic.
+ * This site's own Messenger wording and limits (#251), shared by the Worker
+ * and the Studio pages. How conversations, statuses, replies, templates and
+ * the trash work is in `@gemsforge/messenger` (#543).
  *
- * Messenger is the #167 owner inbox grown into one place for every message
- * people send the owner, modeled on the Tax Client Platform inbox
- * (`worker/inbox.js`):
- * - Messages from the same address form one conversation.
- * - Two channels feed it: the Contact form (`site-contact`) and email the
- *   owner's Gmail labels for the Messenger (`email`), read by a Worker cron
- *   through the Messenger's own Google grant (`lib/messenger-gmail.ts`).
- * - Replies stay a handoff (owner decision on #167): a plain Gmail compose
- *   link, or the "What I need from you" template saved as a Gmail draft.
- *   Nothing is sent from here.
+ * Two channels feed the Messenger: the Contact form (`site-contact`) and
+ * email the owner's Gmail labels for it (`email`), read by a Worker cron
+ * (`lib/messenger-jobs.ts`).
  */
-import { CONTROL_CHARS, EMAIL_PATTERN, LIMITS, type InquiryStatus, type InquiryTopic } from "./inquiry-content.ts";
+import { CONTROL_CHARS, EMAIL_PATTERN, LIMITS, type InquiryTopic } from "./inquiry-content.ts";
+import { safeFirstName } from "@gemsforge/messenger";
 import { SIGNATURE_BOOKING_URL } from "./booking-content.ts";
 
 /** Owner-only Messenger API (conversations, one thread, thread changes). */
@@ -24,8 +19,6 @@ export const CHANNEL_LABELS: Record<string, string> = {
   "site-contact": "Contact form",
   email: "Email",
 };
-export const CHANNELS = ["site-contact", "email"] as const;
-export type Channel = (typeof CHANNELS)[number];
 
 /** Emails stored per sender address in 24 hours; the rest stay in Gmail, just not in the Messenger. */
 export const EMAIL_RATE_LIMIT = { max: 20, windowHours: 24 } as const;
@@ -46,108 +39,19 @@ export const GMAIL_SYNC_BATCH = 20;
 export const SUBJECT_LIMIT = 200;
 /** Stored as `consent_version` for email: the sender chose to write, so no form consent applies. */
 export const EMAIL_CONSENT = "email";
-/** Conversations per Messenger page. */
-export const CONVERSATION_PAGE_SIZE = 100;
-
-/** One conversation row in the Messenger list. */
-export interface Conversation {
-  /** Sender address; the conversation key. */
-  email: string;
-  /** Name on the latest message. */
-  name: string;
-  /** `new` while any message is new, otherwise the latest message's status. */
-  status: InquiryStatus;
-  /** Subject or topic of the latest message. */
-  topic: string;
-  /** Start of the latest message, at most 160 characters. */
-  preview: string;
-  lastAt: string;
-  /** Oldest new message, so the owner can see who has waited longest. */
-  waitingSince: string | null;
-  messageCount: number;
-  newCount: number;
-  channels: Channel[];
-  nextAction: string;
-  /** Id of the latest message; the paging cursor uses it. */
-  latestId: string;
-}
-
-/** A message as the timeline shows it. */
-export interface TimelineMessage {
-  id: string;
-  createdAt: string;
-  channel: string;
-  topic: string;
-  message: string;
-  status: InquiryStatus;
-}
-
-/** An audit event with the message it belongs to. */
-export interface TimelineEvent {
-  id: number;
-  inquiryId: string;
-  at: string;
-  kind: string;
-  detail: string;
-}
-
-/** A reply you sent (Messenger Send button or Gmail Sent mail, #251). */
-export interface TimelineReply {
-  id: number;
-  inquiryId: string;
-  at: string;
-  subject: string;
-  body: string;
-  /** `reply`, `ack` (quick reply), or `auto-ack` (sent by the sync). */
-  kind: string;
-}
-
-export type TimelineItem =
-  | { type: "message"; at: string; key: string; message: TimelineMessage }
-  | { type: "reply"; at: string; key: string; reply: TimelineReply }
-  | { type: "event"; at: string; key: string; event: TimelineEvent };
-
-/**
- * Merges messages, your sent replies, and audit events into one timeline,
- * oldest first. `received` events are left out because the message itself
- * shows that. Ties keep messages, then replies, before the events recorded at
- * the same moment.
- */
-export function buildTimeline(messages: TimelineMessage[], events: TimelineEvent[], replies: TimelineReply[] = []): TimelineItem[] {
-  const rank = { message: 0, reply: 1, event: 2 } as const;
-  const items: TimelineItem[] = [
-    ...messages.map((message) => ({ type: "message" as const, at: message.createdAt, key: `m:${message.id}`, message })),
-    ...replies.map((reply) => ({ type: "reply" as const, at: reply.at, key: `r:${reply.id}`, reply })),
-    ...events.filter((event) => event.kind !== "received").map((event) => ({ type: "event" as const, at: event.at, key: `e:${event.id}`, event })),
-  ];
-  return items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : rank[a.type] - rank[b.type]));
-}
-
-/** First name for greetings; "there" when unknown. */
-/**
- * A first name that is safe to put in mail sent automatically. The name is
- * typed by the visitor (or taken from an email's From line), so only a word
- * that looks like a name is used, never a link or other text; otherwise "".
- */
-export const safeFirstName = (name: string) => {
-  const first = name.trim().split(/\s+/)[0] ?? "";
-  return /^\p{L}[\p{L}\p{M}'’-]{0,29}$/u.test(first) ? first : "";
-};
-/** First name for a greeting ("Hi Ada,"), or "there" when the name isn't a plain name. */
-export const firstNameOf = (name: string) => safeFirstName(name) || "there";
-/** Reply subject for a conversation topic: "Re: <topic>". */
-export const replySubjectFor = (topic: string) => (/^re:/i.test(topic) ? topic : `Re: ${topic || "your message"}`);
+/** "Hi Ada,", then the text. The shared messenger fills in the name, or "there" when it isn't a plain first name. */
+export const greeting = (text: string) => `Hi {{first_name}},\n\n${text}`;
 
 /**
  * Short acknowledgments (#251). Quick replies send one in a click; the sync
  * sends {@link AUTO_ACK} to a new conversation left unopened for
  * `ACK_TIMING.afterMinutes`. Neither changes the status: you still owe a
- * real reply. Each is sent as "Hi <first name>,\n\n<text>" in the reply design.
+ * real reply. Each is sent after a {@link greeting}, in the reply design.
  */
 export const QUICK_REPLIES = [
-  { label: "Message received", text: "Thank you for your message. I’ve received it and will respond within one business day." },
-  { label: "Reply today", text: "Thank you for your message. I’ll respond by the end of the day." },
-  { label: "Reviewing now", text: "Thank you for sending this. I’m reviewing it now and will follow up with next steps shortly." },
+  { id: "received", label: "Message received", text: "Thank you for your message. I’ve received it and will respond within one business day." },
+  { id: "today", label: "Reply today", text: "Thank you for your message. I’ll respond by the end of the day." },
+  { id: "reviewing", label: "Reviewing now", text: "Thank you for sending this. I’m reviewing it now and will follow up with next steps shortly." },
 ] as const;
 /** The automatic acknowledgment's text. */
 export const AUTO_ACK = QUICK_REPLIES[0].text;
@@ -172,9 +76,6 @@ export const FORM_CONFIRMATIONS: Record<InquiryTopic, string> = {
 /** Limits on Contact-form confirmations: one per address per day, and a daily total, so the form can't be used to mail lists of strangers. */
 export const FORM_CONFIRMATION_LIMITS = { perAddressHours: 24, perDay: 50 } as const;
 
-/** The full acknowledgment text for a person. */
-export const ackText = (name: string, line: string) => `Hi ${firstNameOf(name)},\n\n${line}`;
-
 /**
  * Subject of the Contact-form confirmation. It is the first email they get,
  * so not "Re:"; modelled on the Capital Tax Pros confirmation subject
@@ -185,44 +86,11 @@ export function formConfirmationSubject(name: string): string {
   return first ? `Thanks for reaching out, ${first} — GemsForge` : "Thanks for reaching out — GemsForge";
 }
 
-/** What each status means, for the view buttons' tooltips and the docs (#251). */
-export const STATUS_HINTS: Record<InquiryStatus, string> = {
-  new: "They wrote and you haven’t opened it yet",
-  triaged: "You opened it; they wrote last",
-  replied: "You wrote last",
-  closed: "Done. A new message from them reopens it",
-  spam: "Hidden, and their later messages stay here",
-};
-
-/** Conversation status rule from the reference inbox: any new message keeps it new. */
-export function conversationStatus(statuses: InquiryStatus[]): InquiryStatus {
-  return statuses.includes("new") ? "new" : statuses[statuses.length - 1] ?? "new";
-}
-
-/** Normalizes a conversation key from a query string; null when it is not a valid address. */
-export function conversationKey(value: string | null): string | null {
+/** An address in the form it is stored, or null when it is not a valid one. */
+export function contactAddress(value: string | null): string | null {
   const email = (value ?? "").trim().toLowerCase();
   return email && email.length <= LIMITS.email && EMAIL_PATTERN.test(email) ? email : null;
 }
-
-/** Owner-facing event wording for the timeline. */
-export function describeEvent(event: Pick<TimelineEvent, "kind" | "detail">): string {
-  switch (event.kind) {
-    case "status": return `Status: ${event.detail}`;
-    case "next-action": return `Next action: ${event.detail}`;
-    case "note": return event.detail;
-    case "reply-opened": return event.detail || "Reply draft opened";
-    default: return event.detail ? `${event.kind}: ${event.detail}` : event.kind;
-  }
-}
-
-/** Kinds of reply handoff the Messenger records. */
-export const REPLY_KINDS = {
-  plain: "Reply draft opened in Gmail",
-  template: "Template reply started: What I need from you",
-  draft: "Template saved as a Gmail draft: What I need from you",
-} as const;
-export type ReplyKind = keyof typeof REPLY_KINDS;
 
 /**
  * Templates link that pre-fills the "What I need from you" email for a
@@ -240,7 +108,7 @@ export function templateReplyUrl(contact: { email: string; name: string; topic: 
 export function templatePrefill(search: string): { to: string | null; firstName: string; project: string } {
   const params = new URLSearchParams(search);
   const clean = (value: string | null, limit: number) => (value ?? "").replace(CONTROL_CHARS, "").replace(/\s+/g, " ").trim().slice(0, limit);
-  return { to: conversationKey(params.get("to")), firstName: clean(params.get("firstName"), 60), project: clean(params.get("project"), 160) };
+  return { to: contactAddress(params.get("to")), firstName: clean(params.get("firstName"), 60), project: clean(params.get("project"), 160) };
 }
 
 /** Parsed email fields the Messenger reads; matches `postal-mime`'s result shape. */
@@ -248,7 +116,6 @@ export interface ParsedEmail {
   headers?: { key: string; value: string }[];
   from?: { address?: string; name?: string } | null;
   subject?: string;
-  messageId?: string;
   text?: string;
   html?: string;
   attachments?: unknown[];
@@ -256,7 +123,7 @@ export interface ParsedEmail {
 
 /** A stored email message, or why it was not stored. */
 export type InboundEmail =
-  | { ok: true; record: { name: string; email: string; topic: string; message: string; sourceRef: string | null } }
+  | { ok: true; record: { name: string; email: string; topic: string; message: string } }
   | { ok: false; reason: "automated" | "no-sender" };
 
 const NO_REPLY = /^(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounces?)([+._-].*)?@/i;
@@ -283,13 +150,13 @@ export function htmlToText(html: string): string {
 
 /**
  * Turns a parsed inbound email into a Messenger message. The sender is the
- * `From` address, falling back to the envelope sender. Text is plain text
+ * `From` address. Text is plain text
  * only, control characters are removed, and the body is capped at
  * `LIMITS.message` with a note that the full email is in the mailbox.
  * Attachments are never stored; the message says how many there were.
  */
-export function inboundEmailRecord(email: ParsedEmail, envelopeFrom: string): InboundEmail {
-  const sender = (email.from?.address || envelopeFrom || "").trim().toLowerCase();
+export function inboundEmailRecord(email: ParsedEmail): InboundEmail {
+  const sender = (email.from?.address ?? "").trim().toLowerCase();
   if (!sender || sender.length > LIMITS.email || !EMAIL_PATTERN.test(sender)) return { ok: false, reason: "no-sender" };
   if (isAutomatedEmail(email, sender)) return { ok: false, reason: "automated" };
   const oneLine = (value: string, limit: number) => value.replace(CONTROL_CHARS, "").replace(/\s+/g, " ").trim().slice(0, limit);
@@ -308,6 +175,5 @@ export function inboundEmailRecord(email: ParsedEmail, envelopeFrom: string): In
   }
   if (!body) body = "(This email has no text. Open it in your mailbox.)";
   const message = [body, ...notes].join("\n\n");
-  const id = oneLine(email.messageId ?? "", 300);
-  return { ok: true, record: { name, email: sender, topic, message, sourceRef: id ? `email:${id}` : null } };
+  return { ok: true, record: { name, email: sender, topic, message } };
 }

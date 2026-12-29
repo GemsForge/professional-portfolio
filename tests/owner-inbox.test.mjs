@@ -1,46 +1,21 @@
 /**
- * Owner inbox (#167): authorization, validation, spam and abuse controls,
+ * Owner inbox (#167): validation, spam and abuse controls,
  * persistence, retention, and that the public API never returns stored data.
+ * Reading and answering messages is in tests/messenger.test.mjs.
  * D1 is stood in for by Node's built-in SQLite running the real migrations in order.
  */
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
-import { DatabaseSync } from 'node:sqlite';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { CONSENT_VERSION, REPLY_FROM, applyInquiryForm, monthsBefore, replyComposeUrl, validateSubmission } from '../lib/inquiry-content.ts';
+import { CONSENT_VERSION, applyInquiryForm, monthsBefore, validateSubmission } from '../lib/inquiry-content.ts';
 import { inquiryConfigFor } from '../scripts/deploy-target.mjs';
-import { contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries } from '../lib/inquiry-server.ts';
+import { contactPageWithInquiryForm, inquiryPublicRequest, purgeExpiredInquiries } from '../lib/inquiry-server.ts';
 import { STUDIO_TOOLS } from '../lib/studio-tools.ts';
 import { isStudioAppRoute } from '../lib/studio-routes.ts';
+import { fakeD1 } from './fake-d1.mjs';
 import { siteSource } from "./site-page-source.mjs";
 
 const site = 'https://www.gemsforge.com';
-const migrationsDir = new URL('../migrations/', import.meta.url);
-const migrations = await Promise.all((await readdir(migrationsDir)).filter((name) => name.endsWith('.sql')).sort().map((name) => readFile(new URL(name, migrationsDir), 'utf8')));
-const owner = { 'oai-authenticated-user-id': 'owner', 'oai-authenticated-user-email': 'diamondbrown79@gmail.com', Origin: site };
-const other = { 'oai-authenticated-user-id': 'other', 'oai-authenticated-user-email': 'other@example.com', Origin: site };
-
-/** Minimal D1 surface (prepare/bind/first/all/run/batch) over node:sqlite. */
-function fakeD1() {
-  const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec('PRAGMA foreign_keys = ON;');
-  for (const sql of migrations) sqlite.exec(sql);
-  const statement = (sql, args = []) => ({
-    bind: (...values) => statement(sql, values),
-    first: async () => sqlite.prepare(sql).get(...args) ?? null,
-    all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
-    run: async () => { const info = sqlite.prepare(sql).run(...args); return { meta: { changes: Number(info.changes) } }; },
-  });
-  return {
-    sqlite,
-    prepare: (sql) => statement(sql),
-    batch: async (statements) => {
-      sqlite.exec('BEGIN');
-      try { const out = []; for (const s of statements) out.push(await s.run()); sqlite.exec('COMMIT'); return out; }
-      catch (error) { sqlite.exec('ROLLBACK'); throw error; }
-    },
-  };
-}
 
 const configured = (db = fakeD1()) => ({ INQUIRIES_DB: db, TURNSTILE_SITE_KEY: '0x4AAAAAAAtestkey', TURNSTILE_SECRET_KEY: 'test-secret', INQUIRY_HASH_SALT: 'test-salt' });
 const turnstile = (success) => async () => Response.json({ success });
@@ -49,10 +24,6 @@ const valid = { name: 'Ada Client', email: 'Ada@Example.com', topic: 'A client p
 function submit(env, body = valid, { headers = { Origin: site }, ip = '203.0.113.9', now, verify = turnstile(true) } = {}) {
   const request = new Request(`${site}/api/inquiries`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip, ...headers }, body: JSON.stringify(body) });
   return inquiryPublicRequest(request, env, now, verify);
-}
-function ownerCall(env, path = '', { method = 'GET', body, headers = owner, now } = {}) {
-  const request = new Request(`${site}/api/owner/inquiries${path}`, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
-  return inquiryOwnerRequest(request, env, now);
 }
 
 test('validation trims, caps, and names every invalid field; the honeypot is detected', () => {
@@ -76,7 +47,6 @@ test('the feature stays off until every setting exists', async () => {
   const page = '<p>x</p><!--inquiry--><!--/inquiry-->';
   assert.equal(contactPageWithInquiryForm({}, page), page);
   assert.match(contactPageWithInquiryForm(configured(), page), /data-inquiry-form/);
-  assert.equal((await ownerCall({})).status, 503);
 });
 
 test('a valid submission is stored with consent and an audit event, and the reply contains no stored data', async () => {
@@ -113,54 +83,6 @@ test('cross-origin, failed Turnstile, honeypot, and over-limit submissions store
   assert.equal(count(), 6);
 });
 
-test('only the owner can read or change inquiries', async () => {
-  const env = configured();
-  await submit(env);
-  const id = env.INQUIRIES_DB.sqlite.prepare('SELECT id FROM inquiries').get().id;
-  for (const [path, method] of [['', 'GET'], [`/${id}`, 'GET'], [`/${id}`, 'PATCH'], [`/${id}`, 'DELETE'], [`/${id}/reply-opened`, 'POST']]) {
-    const anonymous = await ownerCall(env, path, { method, headers: { Origin: site }, body: method === 'GET' ? undefined : { status: 'spam' } });
-    assert.equal(anonymous.status, 401, `${method} ${path} anonymous`);
-    const stranger = await ownerCall(env, path, { method, headers: other, body: method === 'GET' ? undefined : { status: 'spam' } });
-    assert.equal(stranger.status, 403, `${method} ${path} other user`);
-    assert.ok(!(await stranger.text()).includes('Ada'), 'no content leaks in the refusal');
-  }
-  assert.equal((await ownerCall(env, `/${id}`, { method: 'PATCH', body: { status: 'triaged' }, headers: { ...owner, Origin: 'https://evil.example' } })).status, 403);
-  const list = await ownerCall(env);
-  assert.equal(list.status, 200);
-  assert.equal(list.headers.get('Cache-Control'), 'private, no-store');
-  assert.equal((await list.json()).inquiries[0].name, 'Ada Client');
-});
-
-test('the owner triages: status, next action, notes, reply handoff, search, filters, and delete', async () => {
-  const env = configured();
-  await submit(env);
-  await submit(env, { ...valid, name: 'Spam Bot', email: 'bot@example.com', message: 'Buy followers now please' }, { ip: '198.51.100.7' });
-  const { inquiries } = await (await ownerCall(env)).json();
-  const ada = inquiries.find((i) => i.name === 'Ada Client');
-  const bot = inquiries.find((i) => i.name === 'Spam Bot');
-
-  const patched = await (await ownerCall(env, `/${ada.id}`, { method: 'PATCH', body: { status: 'triaged', nextAction: 'Send a quote by Friday', note: 'Referred by a past client' } })).json();
-  assert.equal(patched.inquiry.status, 'triaged');
-  assert.equal(patched.inquiry.nextAction, 'Send a quote by Friday');
-  assert.equal((await ownerCall(env, `/${ada.id}`, { method: 'PATCH', body: { status: 'lost' } })).status, 422);
-  assert.equal((await ownerCall(env, `/${ada.id}/reply-opened`, { method: 'POST', body: {} })).status, 200);
-  const detail = await (await ownerCall(env, `/${ada.id}`)).json();
-  assert.deepEqual(detail.events.map((e) => e.kind), ['received', 'status', 'next-action', 'note', 'reply-opened']);
-
-  await ownerCall(env, `/${bot.id}`, { method: 'PATCH', body: { status: 'spam' } });
-  const open = await (await ownerCall(env)).json();
-  assert.deepEqual(open.inquiries.map((i) => i.name), ['Ada Client'], 'spam is hidden by default');
-  assert.equal(open.counts.spam, 1);
-  assert.deepEqual((await (await ownerCall(env, '?status=spam')).json()).inquiries.map((i) => i.name), ['Spam Bot']);
-  assert.deepEqual((await (await ownerCall(env, '?status=all&q=quote')).json()).inquiries.map((i) => i.name), ['Ada Client']);
-  assert.equal((await (await ownerCall(env, '?status=all&q=100%25')).json()).inquiries.length, 0, 'LIKE wildcards are literal');
-
-  assert.equal((await ownerCall(env, `/${bot.id}`, { method: 'DELETE', body: {} })).status, 200);
-  assert.equal((await ownerCall(env, `/${bot.id}`)).status, 404);
-  assert.equal(env.INQUIRIES_DB.sqlite.prepare('SELECT COUNT(*) AS n FROM inquiry_events WHERE inquiry_id = ?').get(bot.id).n, 0);
-  assert.equal((await ownerCall(env, '/not-an-id')).status, 404);
-});
-
 test('retention removes spam after 30 days, closed after 24 months, and rate hashes after a day', async () => {
   const env = configured();
   const day = 86_400_000;
@@ -168,12 +90,11 @@ test('retention removes spam after 30 days, closed after 24 months, and rate has
   for (const [i, name] of ['Old spam', 'New spam', 'Old closed', 'Recent closed', 'Open'].entries()) {
     await submit(env, { ...valid, name }, { ip: `192.0.2.${i}`, now: start });
   }
-  const id = (name) => env.INQUIRIES_DB.sqlite.prepare('SELECT id FROM inquiries WHERE name = ?').get(name).id;
-  const mark = (name, status, at) => ownerCall(env, `/${id(name)}`, { method: 'PATCH', body: { status }, now: at });
-  await mark('Old spam', 'spam', start);
-  await mark('New spam', 'spam', new Date(start.getTime() + 20 * day));
-  await mark('Old closed', 'closed', start);
-  await mark('Recent closed', 'closed', new Date(start.getTime() + 400 * day));
+  const mark = (name, status, at) => env.INQUIRIES_DB.sqlite.prepare('UPDATE inquiries SET status = ?, status_changed_at = ? WHERE name = ?').run(status, at.toISOString(), name);
+  mark('Old spam', 'spam', start);
+  mark('New spam', 'spam', new Date(start.getTime() + 20 * day));
+  mark('Old closed', 'closed', start);
+  mark('Recent closed', 'closed', new Date(start.getTime() + 400 * day));
   const names = () => env.INQUIRIES_DB.sqlite.prepare('SELECT name FROM inquiries ORDER BY name').all().map((r) => r.name);
   // Day 40: only spam marked more than 30 days ago is gone.
   assert.equal((await purgeExpiredInquiries(env.INQUIRIES_DB, new Date(start.getTime() + 40 * day))).deleted, 1);
@@ -202,16 +123,6 @@ test('deploy config binds the inbox database and site key only when both are set
   assert.throws(() => inquiryConfigFor({ TURNSTILE_SITE_KEY: 'bad key!' }), /TURNSTILE_SITE_KEY/);
 });
 
-test('the reply handoff writes from the GemsForge address and sends nothing', () => {
-  const url = new URL(replyComposeUrl({ email: 'ada@example.com', topic: 'A client project', name: 'Ada Client' }));
-  assert.equal(url.origin, 'https://mail.google.com');
-  assert.equal(url.searchParams.get('authuser'), REPLY_FROM);
-  assert.equal(REPLY_FROM, 'forgekeeper@gemsforge.com');
-  assert.equal(url.searchParams.get('to'), 'ada@example.com');
-  assert.equal(url.searchParams.get('su'), 'Re: A client project');
-  assert.equal(url.searchParams.get('view'), 'cm', 'opens a compose draft only');
-});
-
 test('the form is accessible, escaped, and sits after the Email Diamond link', async () => {
   const contact = await siteSource('/contact/');
   assert.ok(contact.indexOf('<!--inquiry-->') > contact.indexOf('Email Diamond'), 'email stays the first, fallback option');
@@ -236,9 +147,9 @@ test('the inbox is an owner studio tool with a private route', () => {
 test('the worker routes the inbox APIs before public pages and runs retention on a cron', async () => {
   const worker = await readFile(new URL('../build/sites-worker.ts', import.meta.url), 'utf8');
   assert.ok(worker.indexOf('url.pathname === INQUIRY_API') < worker.indexOf("const builtPage = (pages"));
-  assert.ok(worker.indexOf('OWNER_INQUIRY_API') < worker.indexOf("const builtPage = (pages"));
+  assert.ok(worker.indexOf('url.pathname === OWNER_MESSENGER_API') < worker.indexOf("const builtPage = (pages"));
   assert.match(worker, /route==='\/contact\/'\) return new Response\(contactPageWithInquiryForm\(env,await publishedContactPage\(env,page\)\)/);
-  assert.match(worker, /async scheduled\([\s\S]*purgeExpiredInquiries/);
+  assert.match(worker, /async scheduled\([\s\S]*cleanUpInbox\(env\)/);
   const vite = await readFile(new URL('../vite.config.ts', import.meta.url), 'utf8');
   // Crons come from cronsFor (#211). Production has the daily retention cron; staging runs it from one Messenger tick (#327).
   assert.match(vite, /triggers: \{ crons: cronsFor\(resolvedTarget\.target\) \}/);
@@ -280,37 +191,15 @@ test('oversized bodies are refused even without a Content-Length header (#208 re
   assert.equal((await submit(env)).status, 200, 'a normal body still reads');
 });
 
-test('the owner list pages through every inquiry, 50 at a time (#208 review)', async () => {
-  const env = configured();
-  const start = Date.parse('2026-12-01T00:00:00Z');
-  for (let i = 0; i < 120; i += 1) {
-    await submit(env, { ...valid, name: `Client ${i}` }, { ip: `198.51.100.${i}`, now: new Date(start + (i % 60) * 60_000) });
-  }
-  const seen = [];
-  let cursor = null;
-  let pages = 0;
-  do {
-    const body = await (await ownerCall(env, cursor ? `?before=${encodeURIComponent(cursor)}` : '')).json();
-    seen.push(...body.inquiries.map((i) => i.name));
-    cursor = body.nextCursor;
-    pages += 1;
-  } while (cursor && pages < 10);
-  assert.equal(pages, 3);
-  assert.equal(seen.length, 120);
-  assert.equal(new Set(seen).size, 120, 'no inquiry is skipped or repeated, even with equal timestamps');
-  assert.equal((await (await ownerCall(env, '?before=junk')).json()).inquiries.length, 50, 'a malformed cursor reads the first page');
-});
-
-test('the Messenger is one column of cards that open in place, like the Capital Tax Pros inbox (#251)', async () => {
-  const component = await readFile(new URL('../components/owner-messenger.tsx', import.meta.url), 'utf8');
-  const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
-  assert.match(component, /className="msgr-list"/);
-  assert.match(component, /className="msgr-head" aria-expanded=\{open\} aria-controls=\{bodyId\}/, 'each card head says whether it is open');
-  assert.match(component, /className="tabs msgr-tabs" role="group"/);
-  assert.match(component, /aria-pressed=\{mode === value\}/, 'composer tabs report which one is chosen');
-  assert.doesNotMatch(component, /ws-grid-inbox|ws-inspector/, 'no three-column layout');
-  assert.doesNotMatch(css, /ws-grid-inbox|\.inbox-item/, 'old inbox styles are gone');
-  // Dark colors are set for both the system preference and the theme switch.
-  // #290: cards take the shared --shadow-card (dark-aware in site.css) and a .card-edge-left status edge.
-  assert.match(css, /\.msgr-conv\{--card-edge:var\(--st,var\(--line\)\);[^}]*box-shadow:var\(--shadow-card\)/);
+test('the Messenger page is the shared screen, with this site’s own switch and Templates link (#543)', async () => {
+  const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
+  const [component, css, site] = await Promise.all(['../components/owner-messenger.tsx', '../app/admin/studio.css', '../static-source/assets/site.css'].map(read));
+  assert.match(component, /import \{ Messenger \} from "@gemsforge\/messenger\/react";/);
+  assert.match(component, /<Messenger basePath=\{OWNER_MESSENGER_API\}/);
+  assert.match(component, /<StudioCheck checked=\{autoAck\}/);
+  assert.match(component, /href=\{templateReplyUrl\(contact\)\}/);
+  assert.match(css, /@import "@gemsforge\/messenger\/styles\.css";/);
+  // The shared screen uses the same class names, so any old rule left here would restyle it.
+  for (const file of [css, site]) assert.doesNotMatch(file, /\.msgr-/, 'the old Messenger styles are gone');
+  await assert.rejects(read('../lib/messenger-status.ts'), 'the old Messenger code is gone');
 });
