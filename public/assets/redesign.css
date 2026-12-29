@@ -274,7 +274,9 @@ body.rd .updates-hero{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18
 .updates-hero img{width:52px;height:52px}
 body.rd .updates-hero h1{margin:0;font-size:28px;line-height:1.15;letter-spacing:-.01em}
 .updates-hero p{margin:2px 0 0;font-size:16px;color:var(--rd-on-forest-muted)}
-.updates-hero .updates-all{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;text-decoration:none}
+/* The way back has a row of its own above the logo and heading. */
+.updates-hero .updates-back{flex:0 0 100%;margin:-8px 0 -4px;line-height:1}
+.updates-back a{display:inline-flex;align-items:center;gap:8px;min-height:44px;color:var(--rd-on-forest);font-size:15px;font-weight:700;text-underline-offset:4px}
 body.rd .updates-product{padding:32px 0 0}
 body.rd .updates-hero>div{flex:1 1 200px}
 body.rd .updates-product h2{margin:32px 0 14px;font-size:21px;line-height:1.2}

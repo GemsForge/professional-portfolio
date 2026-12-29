@@ -47,7 +47,7 @@ test("the landing page says why the installer asks for Google access, and links 
 test("the tracker's page shows its version, steps and changes, and links back", async () => {
   const html = await siteSource("/updates/budget-tracker/");
   assert.ok(html.includes(`<strong>${tracker.release.version}</strong>`));
-  assert.match(html, /href="\/updates\/">All updates</);
+  assert.match(html, /<a href="\/updates\/"><svg.*?<\/svg>All updates<\/a>/);
   assert.equal(html.match(/class="updates-step-picture"/g).length, tracker.steps.items.length + 1);
   // The installer fails until this setting is on, so it comes before the steps.
   const { setup } = tracker.steps;

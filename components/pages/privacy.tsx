@@ -1,7 +1,7 @@
 import type { PrivacyContent } from "../../content/pages/privacy.ts";
 import { RichText } from "../case-studies/content-blocks.tsx";
 import { PageDocument, type SitePageProps } from "./page-document.tsx";
-import { Picture, SafetyPoints } from "./updates.tsx";
+import { BackLink, Picture, SafetyPoints } from "./updates.tsx";
 
 /**
  * Layout for `/privacy/`, the GemsForge Updates privacy policy (#554). It
@@ -13,6 +13,7 @@ export function PrivacyPage({ content }: SitePageProps<PrivacyContent>) {
   return (
     <PageDocument meta={content.meta}>
       <div className="wrap pagehero updates-hero">
+        <BackLink link={hero.all} />
         <Picture image={hero.logo} />
         <div>
           <h1>{hero.heading}</h1>
