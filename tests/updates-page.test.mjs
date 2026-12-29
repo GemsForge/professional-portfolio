@@ -67,7 +67,11 @@ test("the update button appears only with an installer link", async () => {
   const closed = await renderWith("ProductUpdatePage", withLink(null));
   assert.ok(!closed.includes(tracker.installer.label));
   assert.ok(closed.includes(tracker.installer.closed));
+  // Without the installer the steps can't be followed yet, so the page says so before the first one.
+  const note = closed.indexOf(tracker.steps.closed);
+  assert.ok(note > closed.indexOf(tracker.steps.heading) && note < closed.indexOf(tracker.steps.setup.label));
   const open = await renderWith("ProductUpdatePage", withLink("https://example.com/install"));
   assert.match(open, /<a class="button" href="https:\/\/example\.com\/install" target="_blank" rel="noopener">Update my tracker<\/a>/);
   assert.ok(!open.includes(tracker.installer.closed));
+  assert.ok(!open.includes(tracker.steps.closed));
 });
