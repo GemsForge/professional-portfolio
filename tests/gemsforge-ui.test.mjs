@@ -11,7 +11,7 @@ const studio = await readFile("app/admin/studio.css", "utf8");
 
 test("the GemsForge UI packages are installed from the vendored tarballs", () => {
   for (const name of ["@gemsforge/tokens", "@gemsforge/ui"]) {
-    assert.match(pkg.dependencies[name], /^file:vendor\/gemsforge\/gemsforge-[a-z]+-\d+\.\d+\.\d+(-test\.\d+)?\.tgz$/);
+    assert.match(pkg.dependencies[name], /^file:vendor\/gemsforge\/gemsforge-[a-z]+-\d+\.\d+\.\d+\.tgz$/);
   }
 });
 

@@ -752,7 +752,7 @@ test('new messenger versions arrive as pull requests, and a library update keeps
   assert.match(workflow, /package: "@gemsforge\/messenger"\n\s+base-branch: staging/);
   assert.match(workflow, /schedule:/);
   const { dependencies } = JSON.parse(await read('../package.json'));
-  assert.match(dependencies['@gemsforge/messenger'], /^file:vendor\/gemsforge\/gemsforge-messenger-\d+\.\d+\.\d+(-test\.\d+)?\.tgz$/, 'the workflow updates this file');
+  assert.match(dependencies['@gemsforge/messenger'], /^file:vendor\/gemsforge\/gemsforge-messenger-\d+\.\d+\.\d+\.tgz$/, 'the workflow updates this file');
   assert.deepEqual(['gemsforge-ui-0.8.0.tgz', 'gemsforge-tokens-0.10.0.tgz', 'gemsforge-messenger-0.1.0.tgz'].map(isOwnTarball), [true, true, false]);
 });
 
