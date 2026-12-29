@@ -17,8 +17,8 @@ export interface SafetyPoint extends TitledText {
 export interface UpdatesHelp {
   text: string;
   action: LinkContent;
-  /** The installer's privacy policy. Google requires this link on the page that describes the installer. */
-  privacy: LinkContent;
+  /** The privacy policy of the installer that asks for Google access. Google requires this link on the pages that describe that installer; others leave it out. */
+  privacy?: LinkContent;
 }
 
 /** Text for one product's page, `/updates/<product>/`: its newest release, how to get it, and what changed. */
@@ -39,11 +39,13 @@ export interface ProductUpdateContent {
     heading: string;
     /** Shown above the steps only while `installer.href` is null; the `installer.contact` link follows it. */
     closed: string;
-    /** Google doesn't support the installer with several accounts signed in, so this comes before anything else. */
-    accounts: TitledText;
+    /** Read before anything else, such as what to do when several Google accounts are signed in. */
+    tip: TitledText;
     /** A setting the client turns on once, before their first update. It sits above the steps, which repeat every time. */
-    setup: UpdateStep & { label: string; link: LinkContent };
+    setup?: UpdateStep & { label: string; link: LinkContent };
     items: UpdateStep[];
+    /** An add-on that updates another way, below the steps. */
+    extra?: TitledText;
   };
   changes: { heading: string; image: ImageContent; items: TitledText[]; older: string };
   safety: { heading: string; points: SafetyPoint[] };
@@ -115,7 +117,7 @@ export const budgetTrackerContent: ProductUpdateContent = {
   steps: {
     heading: "How to update",
     closed: "These steps are for when the installer opens. Need the update now?",
-    accounts: { title: "More than one Google account?", text: "Open this page in a private window. Sign in only to the account that has your tracker." },
+    tip: { title: "More than one Google account?", text: "Open this page in a private window. Sign in only to the account that has your tracker." },
     setup: {
       label: "First time only",
       image: { src: "/assets/updates/step-setting.png", alt: "", width: 260, height: 88 },
@@ -151,6 +153,66 @@ export const budgetTrackerContent: ProductUpdateContent = {
   help,
 };
 
+/**
+ * The client AI kit (GemsForge/platform, clients/kit). `version` is the kit's
+ * VERSION file on `master`; `step-kit-check.png` and `changes.image` show it too.
+ */
+export const aiWorkspaceContent: ProductUpdateContent = {
+  meta: {
+    title: "AI Workspace updates · GemsForge",
+    description: "The newest version of the GemsForge AI Workspace, what changed, and how to update the one you already have.",
+  },
+  hero: {
+    logo,
+    heading: "AI Workspace updates",
+    lead: "New skills and protections, added to the workspace you already have. Your files stay.",
+    all: { label: "All updates", href: "/updates/" },
+  },
+  image: { src: "/assets/updates/ai-workspace-start.jpg", alt: "The Start Here guide’s checklist, with the first four setup steps done.", width: 672, height: 344 },
+  release: { label: "Newest version", version: "1.7.1", date: "23 December 2026" },
+  installer: {
+    label: "Update my workspace",
+    href: null,
+    note: "Use the computer your workspace is on.",
+    closed: "Ask us for the newest installer, and say if you use Windows or a Mac.",
+    contact: { label: "Contact GemsForge", href: "/contact/" },
+  },
+  steps: {
+    heading: "How to update",
+    closed: "You need the newest installer first. Don’t have it?",
+    tip: {
+      title: "Did your computer stop the installer?",
+      text: "If GemsForge sent you the file, you can open it. On Windows, choose More info, then Run anyway. On a Mac, choose Done, open Privacy & Security in System Settings, then choose Open Anyway.",
+    },
+    items: [
+      { image: { src: "/assets/updates/step-kit-run.png", alt: "", width: 300, height: 88 }, title: "Run the installer", text: "Open the file and follow the screens. It finds your workspace and updates it." },
+      { image: { src: "/assets/updates/step-kit-guard.png", alt: "", width: 300, height: 88 }, title: "Trust your guard", text: "In Codex, open Settings, then Hooks. Trust the two My AI Kit guard hooks." },
+      { image: { src: "/assets/updates/step-kit-check.png", alt: "", width: 300, height: 88 }, title: "Check your setup", text: "In a new chat, send “Check my setup”. Look for version 1.7.1 and “Your guard is on”." },
+    ],
+    extra: { title: "Added My AI Kit extras?", text: "They update in the ChatGPT app. Open Settings, then Plugins, then Marketplace, and choose Upgrade." },
+  },
+  changes: {
+    heading: "What’s new",
+    image: { src: "/assets/updates/ai-workspace-check.jpg", alt: "A sample answer to “Check my setup”: the guard and boundary are on, and the kit version is 1.7.1.", width: 726, height: 379, loading: "lazy" },
+    items: [
+      { title: "A guard for your files", text: "It stops Codex before it deletes or sends something, or opens a client’s file you didn’t name." },
+      { title: "A boundary", text: "Codex asks before it works outside your workspace." },
+      { title: "Skills of your own", text: "Say “Make this a skill” to save a job you repeat." },
+      { title: "A guide that keeps track", text: "Start Here shows what’s done and what’s next." },
+    ],
+    older: "On an older version? You also get everything added since yours.",
+  },
+  safety: {
+    heading: "What an update leaves alone",
+    points: [
+      { icon: "lock", title: "Your files", text: "It never deletes or moves them." },
+      { icon: "back", title: "A way back", text: "It keeps a copy of any file it replaces." },
+      { icon: "book", title: "Your own skills", text: "The ones you made stay as they are." },
+    ],
+  },
+  help: { text: help.text, action: help.action },
+};
+
 export const updatesContent: UpdatesContent = {
   meta: {
     title: "Updates · GemsForge",
@@ -166,6 +228,14 @@ export const updatesContent: UpdatesContent = {
       release: budgetTrackerContent.release,
       link: { label: "See what’s new and update", href: "/updates/budget-tracker/" },
     },
+    {
+      id: "ai-workspace",
+      name: "AI Workspace",
+      lead: "Codex in the ChatGPT app, set up with your rules, folders and job skills.",
+      image: aiWorkspaceContent.image,
+      release: aiWorkspaceContent.release,
+      link: { label: "See what’s new and update", href: "/updates/ai-workspace/" },
+    },
   ],
   latest: {
     heading: "Latest updates",
@@ -173,11 +243,13 @@ export const updatesContent: UpdatesContent = {
       { icon: "receipt", version: "Budget Tracker 1.20.0", date: "28 December 2026", title: "Taxes in one tab", text: "Tax Profile, form icons, your own logo, and the Pink and Patriot palettes." },
       { icon: "book", version: "Budget Tracker 1.14.1", date: "24 December 2026", title: "Shorter help", text: "How to use this template is shorter and links to the setup guide." },
       { icon: "palette", version: "Budget Tracker 1.14.0", date: "23 December 2026", title: "Ten more color palettes", text: "Each one comes in light and dark." },
+      { icon: "shield", version: "AI Workspace 1.7.0", date: "22 December 2026", title: "A guard for your files", text: "Stops Codex before it deletes or sends something." },
       { icon: "book", version: "Budget Tracker 1.13.0", date: "22 December 2026", title: "Setup guide link", text: "Open the setup guide from Settings." },
+      { icon: "book", version: "AI Workspace 1.6.0", date: "21 December 2026", title: "A guide that keeps track", text: "Skills of your own, and a Start Here checklist." },
     ],
   },
   access: {
-    heading: "Why the installer asks for Google access",
+    heading: "Why the Budget Tracker installer asks for Google access",
     text: "The GemsForge Updates installer puts a new version into the product you already have. Google asks you to allow two things: changing Apps Script projects, and connecting to a service, which is only Google’s own Apps Script service.",
     points: [
       { icon: "code", title: "To install the update", text: "It checks your version, saves a restore point and replaces the code." },

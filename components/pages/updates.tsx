@@ -69,7 +69,7 @@ function Help({ help }: { help: UpdatesHelp }) {
   return (
     <div className="wrap updates-help">
       <p>{help.text} <a href={help.action.href}>{help.action.label}</a></p>
-      <p><a href={help.privacy.href}>{help.privacy.label}</a></p>
+      {help.privacy ? <p><a href={help.privacy.href}>{help.privacy.label}</a></p> : null}
     </div>
   );
 }
@@ -112,15 +112,17 @@ export function ProductUpdatePage({ content }: SitePageProps<ProductUpdateConten
           {installer.href ? null : (
             <p className="updates-closed">{steps.closed} <a href={installer.contact.href}>{installer.contact.label}</a></p>
           )}
-          <p className="updates-tip"><strong>{steps.accounts.title}</strong> {steps.accounts.text}</p>
-          <div className="updates-setup">
-            <div className="updates-step-picture"><Picture image={steps.setup.image} /></div>
-            <div>
-              <h3><span>{steps.setup.label}</span>{steps.setup.title}</h3>
-              <p><RichText text={steps.setup.text} /></p>
-              <a href={steps.setup.link.href} target="_blank" rel="noopener">{steps.setup.link.label}</a>
+          <p className="updates-tip"><strong>{steps.tip.title}</strong> {steps.tip.text}</p>
+          {steps.setup ? (
+            <div className="updates-setup">
+              <div className="updates-step-picture"><Picture image={steps.setup.image} /></div>
+              <div>
+                <h3><span>{steps.setup.label}</span>{steps.setup.title}</h3>
+                <p><RichText text={steps.setup.text} /></p>
+                <a href={steps.setup.link.href} target="_blank" rel="noopener">{steps.setup.link.label}</a>
+              </div>
             </div>
-          </div>
+          ) : null}
           <ol className="updates-steps">
             {steps.items.map((step, index) => (
               <li key={index}>
@@ -130,6 +132,7 @@ export function ProductUpdatePage({ content }: SitePageProps<ProductUpdateConten
               </li>
             ))}
           </ol>
+          {steps.extra ? <p className="updates-extra"><strong>{steps.extra.title}</strong> {steps.extra.text}</p> : null}
           <h2>{changes.heading}</h2>
           <div className="updates-changes">
             <div className="updates-shot"><Picture image={changes.image} /></div>

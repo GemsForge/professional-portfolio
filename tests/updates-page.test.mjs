@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { budgetTrackerContent as tracker, updatesContent } from "../content/pages/updates.ts";
+import { aiWorkspaceContent as workspace, budgetTrackerContent as tracker, updatesContent } from "../content/pages/updates.ts";
 import { SITE_PAGE_DIRS, caseStudySourceFiles, compileCaseStudies, withRenderDir } from "../scripts/render-case-studies.mjs";
 import { siteSource } from "./site-page-source.mjs";
 
@@ -55,11 +55,27 @@ test("the tracker's page shows its version, steps and changes, and links back", 
   assert.ok(link > 0 && link < html.indexOf('class="updates-steps"'));
   assert.ok(html.includes(setup.label));
   // With several accounts signed in, the installer can open as the wrong one, so this is read first.
-  const tip = html.indexOf(tracker.steps.accounts.text);
+  const tip = html.indexOf(tracker.steps.tip.text);
   assert.ok(tip > 0 && tip < html.indexOf(setup.label));
   const images = [tracker.image, tracker.changes.image, tracker.steps.setup.image, ...tracker.steps.items.map((step) => step.image)];
   for (const { src } of images) assert.ok(existsSync(new URL(`../static-source${src}`, import.meta.url)), src);
   for (const { title } of tracker.changes.items) assert.ok(html.includes(title), title);
+});
+
+test("the AI Workspace page shows its version, steps and changes, without the tracker's Google parts", async () => {
+  const html = await siteSource("/updates/ai-workspace/");
+  assert.ok(html.includes(`<strong>${workspace.release.version}</strong>`));
+  assert.equal(html.match(/class="updates-step-picture"/g).length, workspace.steps.items.length);
+  assert.ok(html.includes(workspace.steps.extra.text));
+  assert.ok(html.includes(workspace.installer.closed));
+  // The step that tells clients which version to look for must match the newest one.
+  assert.ok(workspace.steps.items.at(-1).text.includes(workspace.release.version));
+  const images = [workspace.image, workspace.changes.image, ...workspace.steps.items.map((step) => step.image)];
+  for (const { src } of images) assert.ok(existsSync(new URL(`../static-source${src}`, import.meta.url)), src);
+  for (const { title } of workspace.changes.items) assert.ok(html.includes(title), title);
+  // The privacy policy covers only the tracker's installer, so this page must not present it as its own.
+  assert.ok(!html.includes('href="/privacy/"'));
+  assert.ok(!html.includes('class="updates-setup"'));
 });
 
 test("the update button appears only with an installer link", async () => {
