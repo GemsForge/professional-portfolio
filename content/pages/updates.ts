@@ -35,7 +35,12 @@ export interface ProductUpdateContent {
    * leads to a page they can't open.
    */
   installer: { label: string; href: string | null; note: string; closed: string; contact: LinkContent };
-  steps: { heading: string; items: UpdateStep[] };
+  steps: {
+    heading: string;
+    /** A setting the client turns on once, before their first update. It sits above the steps, which repeat every time. */
+    setup: UpdateStep & { label: string; link: LinkContent };
+    items: UpdateStep[];
+  };
   changes: { heading: string; image: ImageContent; items: TitledText[]; older: string };
   safety: { heading: string; points: SafetyPoint[] };
   help: UpdatesHelp;
@@ -100,6 +105,13 @@ export const budgetTrackerContent: ProductUpdateContent = {
   },
   steps: {
     heading: "How to update",
+    setup: {
+      label: "First time only",
+      image: { src: "/assets/updates/step-setting.png", alt: "", width: 260, height: 88 },
+      title: "Turn on one Google setting",
+      text: "Open your Apps Script settings with the Google account you use for your tracker. Choose Google Apps Script API, then turn it on.",
+      link: { label: "Open Apps Script settings", href: "https://script.google.com/home/usersettings" },
+    },
     items: [
       { image: { src: "/assets/updates/step-apps-script.png", alt: "", width: 284, height: 88 }, title: "Copy the address", text: "In your tracker, open Extensions, then Apps Script. Copy the new tab’s address." },
       { image: { src: "/assets/updates/step-install.png", alt: "", width: 346, height: 86 }, title: "Paste and install", text: "Paste it into the installer, check your version, then choose Install." },
