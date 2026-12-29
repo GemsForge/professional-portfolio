@@ -179,13 +179,13 @@ export const aiWorkspaceContent: ProductUpdateContent = {
     all: { label: "All updates", href: "/updates/" },
   },
   image: { src: "/assets/updates/ai-workspace-start.jpg", alt: "The Start Here guide’s checklist, with the first four setup steps done.", width: 672, height: 344 },
-  release: { label: "Newest version", version: "1.7.1", date: "23 December 2026" },
+  release: { label: "Newest version", version: "1.7.2", date: "29 December 2026" },
   installer: {
     label: "Update my workspace",
     href: null,
     downloads: [
-      { label: "Download for Windows", href: "/downloads/ai-workspace/1.7.1/GemsForge-My-AI-Kit-Setup.exe" },
-      { label: "Download for Mac", href: "/downloads/ai-workspace/1.7.1/GemsForge-My-AI-Kit.pkg" },
+      { label: "Download for Windows", href: "/downloads/ai-workspace/1.7.2/GemsForge-My-AI-Kit-Setup.exe" },
+      { label: "Download for Mac", href: "/downloads/ai-workspace/1.7.2/GemsForge-My-AI-Kit.pkg" },
     ],
     note: "Use the computer your workspace is on.",
     closed: "Ask us for the newest installer, and say if you use Windows or a Mac.",
@@ -201,18 +201,19 @@ export const aiWorkspaceContent: ProductUpdateContent = {
     items: [
       { image: { src: "/assets/updates/step-kit-run.png", alt: "", width: 300, height: 88 }, title: "Run the installer", text: "Open the file you downloaded and follow the screens. It finds your workspace and updates it." },
       { image: { src: "/assets/updates/step-kit-guard.png", alt: "", width: 300, height: 88 }, title: "Trust your guard", text: "In Codex, open Settings, then Hooks. Trust the two My AI Kit guard hooks." },
-      { image: { src: "/assets/updates/step-kit-check.png", alt: "", width: 300, height: 88 }, title: "Check your setup", text: "In a new chat, send “Check my setup”. Look for version 1.7.1 and “Your guard is on”." },
+      { image: { src: "/assets/updates/step-kit-check.png", alt: "", width: 300, height: 88 }, title: "Check your setup", text: "In a new chat, send “Check my setup”. Look for version 1.7.2 and “Your guard is on”." },
     ],
     extra: { title: "Added My AI Kit extras?", text: "They update in the ChatGPT app. Open Settings, then Plugins, then Marketplace, and choose Upgrade." },
   },
   changes: {
     heading: "What’s new",
-    image: { src: "/assets/updates/ai-workspace-check.jpg", alt: "A sample answer to “Check my setup”: the guard and boundary are on, and the kit version is 1.7.1.", width: 726, height: 379, loading: "lazy" },
+    image: { src: "/assets/updates/ai-workspace-check.jpg", alt: "A sample answer to “Check my setup”: the guard and boundary are on, and the kit version is 1.7.2.", width: 726, height: 379, loading: "lazy" },
     items: [
       { title: "A guard for your files", text: "It stops Codex before it deletes or sends something, or opens a client’s file you didn’t name." },
       { title: "A boundary", text: "Codex asks before it works outside your workspace." },
       { title: "Skills of your own", text: "Say “Make this a skill” to save a job you repeat." },
       { title: "A guide that keeps track", text: "Start Here shows what’s done and what’s next." },
+      { title: "A clearer website chapter", text: "It now says it’s only for clients whose website GemsForge built." },
     ],
     older: "On an older version? You also get everything added since yours.",
   },
@@ -254,6 +255,7 @@ export const updatesContent: UpdatesContent = {
   latest: {
     heading: "Latest updates",
     items: [
+      { icon: "book", version: "AI Workspace 1.7.2", date: "29 December 2026", title: "A clearer website chapter", text: "Start Here now says which clients it’s for." },
       { icon: "receipt", version: "Budget Tracker 1.20.0", date: "28 December 2026", title: "Taxes in one tab", text: "Tax Profile, form icons, your own logo, and the Pink and Patriot palettes." },
       { icon: "book", version: "Budget Tracker 1.14.1", date: "24 December 2026", title: "Shorter help", text: "How to use this template is shorter and links to the setup guide." },
       { icon: "palette", version: "Budget Tracker 1.14.0", date: "23 December 2026", title: "Ten more color palettes", text: "Each one comes in light and dark." },
