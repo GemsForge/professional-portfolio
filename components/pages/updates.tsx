@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import type { ImageContent } from "../../content/pages/types.ts";
+import type { ImageContent, LinkContent } from "../../content/pages/types.ts";
 import type { ProductUpdateContent, SafetyPoint, UpdateIcon, UpdatesContent, UpdatesHelp } from "../../content/pages/updates.ts";
 import { RichText } from "../case-studies/content-blocks.tsx";
 import { PageDocument, type SitePageProps } from "./page-document.tsx";
@@ -24,6 +24,18 @@ function Icon({ name }: { name: UpdateIcon }) {
 /** One picture from the content file. */
 export function Picture({ image }: { image: ImageContent }) {
   return <img src={image.src} alt={image.alt} width={image.width} height={image.height} loading={image.loading} decoding="async" />;
+}
+
+/** The way back to `/updates/`, first in the header of every page under it. */
+export function BackLink({ link }: { link: LinkContent }) {
+  return (
+    <p className="updates-back">
+      <a href={link.href}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5" /><path d="m11 6-6 6 6 6" /></svg>
+        {link.label}
+      </a>
+    </p>
+  );
 }
 
 /** Short promises with icons, side by side. */
@@ -68,12 +80,12 @@ export function ProductUpdatePage({ content }: SitePageProps<ProductUpdateConten
   return (
     <PageDocument meta={content.meta}>
       <div className="wrap pagehero updates-hero">
+        <BackLink link={hero.all} />
         <Picture image={hero.logo} />
         <div>
           <h1>{hero.heading}</h1>
           <p>{hero.lead}</p>
         </div>
-        <a className="rd-chip updates-all" href={hero.all.href}>{hero.all.label}</a>
       </div>
       <section className="updates-product">
         <div className="wrap">
@@ -140,11 +152,11 @@ export function ProductUpdatePage({ content }: SitePageProps<ProductUpdateConten
 
 /**
  * Layout for `/updates/`, the landing page for every product's updates (#559):
- * a card for each product, then the latest versions across all of them. All
- * text comes from content/pages/updates.ts.
+ * a card for each product, the latest versions across all of them, then why the
+ * installer asks for Google access. All text comes from content/pages/updates.ts.
  */
 export function UpdatesPage({ content }: SitePageProps<UpdatesContent>) {
-  const { hero, products, latest, help } = content;
+  const { hero, products, latest, access, help } = content;
   return (
     <PageDocument meta={content.meta}>
       <div className="wrap pagehero updates-hero">
@@ -180,6 +192,12 @@ export function UpdatesPage({ content }: SitePageProps<UpdatesContent>) {
               </li>
             ))}
           </ul>
+          <div className="updates-access">
+            <h2>{access.heading}</h2>
+            <p>{access.text}</p>
+            <SafetyPoints points={access.points} />
+            <a href={access.link.href}>{access.link.label}</a>
+          </div>
         </div>
       </section>
       <Help help={help} />
