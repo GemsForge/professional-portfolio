@@ -11,7 +11,7 @@ const studio = await readFile("app/admin/studio.css", "utf8");
 
 test("the GemsForge UI packages are installed from the vendored tarballs", () => {
   for (const name of ["@gemsforge/tokens", "@gemsforge/ui"]) {
-    assert.match(pkg.dependencies[name], /^file:vendor\/gemsforge\/gemsforge-[a-z]+-\d+\.\d+\.\d+\.tgz$/);
+    assert.match(pkg.dependencies[name], /^file:vendor\/gemsforge\/gemsforge-[a-z]+-\d+\.\d+\.\d+(-test\.\d+)?\.tgz$/);
   }
 });
 
@@ -123,9 +123,8 @@ test("the release dialog, Content promotion, appearance choice and Messenger act
   assert.doesNotMatch(promotion, /<button\b/);
   assert.match(settings, /<FieldGroup legend="Appearance on this device" className="settings-radios">/);
   assert.doesNotMatch(settings, /name="appearance" value=\{value\} checked=\{appearance === value\} onChange=\{\(\) => applyAppearance\(value\)\} \/>/, "the appearance radios are StudioRadio");
-  // Messenger's submit, link and load buttons are library Buttons; its compact fields and own widgets are named exceptions.
-  assert.doesNotMatch(messenger, /className="studio-button/);
-  assert.match(messenger, /<Button type="submit" disabled=\{busy \|\| !body\.trim\(\)/);
+  // The Messenger is the shared screen (#543); the page adds one StudioCheck and a link.
+  assert.doesNotMatch(messenger, /<(button|input|select|textarea)\b/);
   assert.doesNotMatch(css, /\.dash-release[^{]*\.studio-button|\.msgr-actions \.studio-button/);
   for (const source of [release, promotion, settings, messenger]) assert.doesNotMatch(source, /@gemsforge\/ui\/forms/);
 });
