@@ -133,7 +133,7 @@ export const updatesContent: UpdatesContent = {
     title: "Updates · GemsForge",
     description: "Every GemsForge product update in one place: the newest versions, what changed, and how to get them.",
   },
-  hero: { logo, heading: "GemsForge Updates", lead: "Everything new, in one place. Pick your product to update it." },
+  hero: { logo, heading: "GemsForge Updates", lead: "Everything new, in one place. Pick your product to see what’s new." },
   products: [
     {
       id: "budget-tracker",
@@ -148,9 +148,9 @@ export const updatesContent: UpdatesContent = {
     heading: "Latest updates",
     items: [
       { icon: "receipt", version: "Budget Tracker 1.20.0", date: "28 December 2026", title: "Taxes in one tab", text: "Tax Profile, form icons, your own logo, and the Pink and Patriot palettes." },
-      { icon: "book", version: "Budget Tracker 1.14.1", date: "24 December 2026", title: "Shorter help", text: "How to use this template now opens the setup guide." },
+      { icon: "book", version: "Budget Tracker 1.14.1", date: "24 December 2026", title: "Shorter help", text: "How to use this template is shorter and links to the setup guide." },
       { icon: "palette", version: "Budget Tracker 1.14.0", date: "23 December 2026", title: "Ten more color palettes", text: "Each one comes in light and dark." },
-      { icon: "phone", version: "Budget Tracker 1.12.0", date: "21 December 2026", title: "Mobile dashboard link", text: "Open the phone page from Settings." },
+      { icon: "book", version: "Budget Tracker 1.13.0", date: "22 December 2026", title: "Setup guide link", text: "Open the setup guide from Settings." },
     ],
   },
   help,
