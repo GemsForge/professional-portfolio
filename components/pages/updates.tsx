@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import type { ImageContent, LinkContent } from "../../content/pages/types.ts";
-import type { ProductUpdateContent, SafetyPoint, UpdateIcon, UpdatesContent, UpdatesHelp } from "../../content/pages/updates.ts";
+import type { LatestUpdate, ProductUpdateContent, SafetyPoint, UpdateIcon, UpdatesContent, UpdatesHelp } from "../../content/pages/updates.ts";
 import { RichText } from "../case-studies/content-blocks.tsx";
 import { PageDocument, type SitePageProps } from "./page-document.tsx";
 
@@ -163,6 +163,26 @@ export function ProductUpdatePage({ content }: SitePageProps<ProductUpdateConten
   );
 }
 
+/** How many of the latest updates show before the visitor asks for older ones. */
+const NEWEST = 5;
+
+function LatestUpdates({ items }: { items: LatestUpdate[] }) {
+  return (
+    <ul className="updates-latest">
+      {items.map((item, index) => (
+        <li key={index}>
+          <Icon name={item.icon} />
+          <div>
+            <h3>{item.title}</h3>
+            <p>{item.text}</p>
+          </div>
+          <p className="updates-when"><b>{item.version}</b><br />{item.date}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
  * Layout for `/updates/`, the landing page for every product's updates (#559):
  * a card for each product, the latest versions across all of them, then why the
@@ -193,18 +213,13 @@ export function UpdatesPage({ content }: SitePageProps<UpdatesContent>) {
             </article>
           ))}
           <h2>{latest.heading}</h2>
-          <ul className="updates-latest">
-            {latest.items.map((item, index) => (
-              <li key={index}>
-                <Icon name={item.icon} />
-                <div>
-                  <h3>{item.title}</h3>
-                  <p>{item.text}</p>
-                </div>
-                <p className="updates-when"><b>{item.version}</b><br />{item.date}</p>
-              </li>
-            ))}
-          </ul>
+          <LatestUpdates items={latest.items.slice(0, NEWEST)} />
+          {latest.items.length > NEWEST ? (
+            <details className="updates-older">
+              <summary><span>{latest.more}</span><span>{latest.less}</span></summary>
+              <LatestUpdates items={latest.items.slice(NEWEST)} />
+            </details>
+          ) : null}
           <div className="updates-access">
             <h2>{access.heading}</h2>
             <p>{access.text}</p>
