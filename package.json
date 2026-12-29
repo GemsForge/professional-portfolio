@@ -29,10 +29,10 @@
     "@gemsforge/tokens": "file:vendor/gemsforge/gemsforge-tokens-0.11.0.tgz",
     "@gemsforge/ui": "file:vendor/gemsforge/gemsforge-ui-0.9.0.tgz",
     "drizzle-orm": "0.45.2",
-    "next": "16.3.4",
+    "next": "16.4.6",
     "postal-mime": "4.2.1",
-    "react": "19.2.6",
-    "react-dom": "19.2.6",
+    "react": "19.2.9",
+    "react-dom": "19.2.9",
     "simple-icons": "^16.36.0",
     "zod": "^3.25.76"
   },
@@ -46,19 +46,19 @@
     "@vitejs/plugin-rsc": "0.5.26",
     "drizzle-kit": "0.31.10",
     "eslint": "9.39.4",
-    "eslint-config-next": "16.3.4",
+    "eslint-config-next": "16.4.6",
     "json-rpc-2.0": "1.7.1",
     "raw-body": "3.0.2",
-    "react-server-dom-webpack": "19.2.6",
+    "react-server-dom-webpack": "19.2.9",
     "typescript": "5.9.3",
     "vinext": "1.0.0-beta.5",
-    "vite": "8.0.13",
+    "vite": "8.1.7",
     "wrangler": "4.92.0"
   },
   "type": "module",
   "overrides": {
     "miniflare": {
-      "sharp": "0.35.4"
+      "sharp": "0.35.6"
     },
     "@gemsforge/ui": {
       "zod": "$zod"
