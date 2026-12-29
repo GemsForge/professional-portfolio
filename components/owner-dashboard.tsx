@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import { BarList, Button, DayTimeline, ProcessMap, SectionHeading, SectionNav, StageBoard, StatTile, StatusCard, StatusKey as KitStatusKey, StatusPill, TimeBadge, type DashStatus } from "@gemsforge/ui";
 import { Loading } from "@/components/ui-states";
 import { StudioSelect } from "@/components/studio-form";
-import { createPortal } from "react-dom";
 import {
   DASHBOARD_TIME_ZONE,
   OWNER_DASHBOARD_API,
@@ -24,6 +23,7 @@ import {
   leadsSection,
   list,
   notSetUp,
+  notionMatchText,
   num,
   projectFilters,
   recentActivity,
@@ -47,16 +47,15 @@ import { devicesStale, type DeviceReport } from "@/lib/owner-dashboard-devices";
 import { splitDue, timeLogTone, type TimeLogValue } from "@/lib/owner-dashboard-status";
 import { docHealthTodayItem, docHealthView, limitsTodayItem, limitsView, ownerWaitGroups, ownerWaitsTodayItem, releaseGapRows, sourceAges, staleText, staleTodayItem } from "@/lib/owner-dashboard-workspace";
 import { requestJson } from "@/lib/homepage-content";
-import { forProject, readActivity, readMail, readCalendar, readDocuments, readGoals, readHosted, readHours, readProjects, readPrsOpened, readRecaps, readRecentDrive, readRecentPages, readRulesProof, readSection, readSharedSkills, readSites, readTasks, readUiComponents } from "@/lib/dashboard-sources/snapshot";
+import { forProject, readActivity, readAppsScript, readDriveCleanup, readInboxThreads, readMail, readMailLabels, readCalendar, readDocuments, readGoals, readHosted, readHours, readBooking, readNotebooks, readProjectFolders, readProjects, readPrsOpened, readRawSecrets, readRecaps, readRenewals, RENEWAL_DAYS, readRecentDrive, readRecentPages, readRulesProof, readSection, readServices, readMailVolume, readScriptProperties, readAgentSchedules, readThreads, readSharedSkills, readSites, readTasks, readUiComponents } from "@/lib/dashboard-sources/snapshot";
 import { ReleaseButton } from "@/components/owner-dashboard-release";
+import { GoalButtons } from "@/components/owner-dashboard-goal";
 import { IntegrationRegisterPanel } from "@/components/integration-register";
-import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
-import { useDashboardFullScreen } from "@/hooks/use-dashboard-full-screen";
 import { ownerReleaseActions, projectDashboard, projectDashboardHref, projectLogo, type ProjectDashboardConfig } from "@/lib/owner-dashboard-projects";
 import {
-  DASHBOARD_PICKER, MISSING_SOURCES, STALE_STORY_DAYS, chainBreaks, daysOld, deliveryStories, googleSites, inProgressStories, mergedSince, mergesPerDay, openPulls, plannedStories,
+  DASHBOARD_PICKER, STALE_STORY_DAYS, chainBreaks, daysOld, deliveryStories, googleSites, inProgressStories, mergedSince, mergesPerDay, openPulls, plannedStories,
   projectSections, projectShortAnswer, projectToday, releasesWaiting, rulesCoverage, savedDelivery, staleWork, storiesComplete, unreadRepos, urgentFirst,
-  type ChainBreak, type MissingSource, type PickerOption, type RepoStory,
+  type ChainBreak, type PickerOption, type RepoStory,
 } from "@/lib/owner-dashboard-pages";
 import { boardRows, todayLanes } from "@/lib/studio-today";
 
@@ -121,17 +120,18 @@ const PANEL_ICON: Record<string, string> = {
   "shared-rules": '<path d="M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4zM20 4h-6a3 3 0 0 0-3 3"/><path d="M20 4v14h-7"/>',
   "ui-library": '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   sources: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
-  missing: '<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/>',
 };
 
 /** Main-view icon for each project page panel (#470). */
-const PROJECT_PANEL_ICON: Record<string, string> = { today: "today", lanes: "release-gap", hours: "devtime", planned: "goals", pulls: "pulls", folders: "folders", "google-sites": "hosted" };
+const PROJECT_PANEL_ICON: Record<string, string> = { today: "today", lanes: "release-gap", hours: "devtime", planned: "goals", pulls: "pulls", folders: "folders", "google-sites": "hosted", "apps-script": "docs", "raw-secrets": "limits", booking: "calendar", notebooks: "docs" };
+/** Icons for the #509 Google picks and the #510 renewals list, borrowed from the panel each one sits beside. */
+const PICK_PANEL_ICON: Record<string, string> = { "mail-labels": "recaps", unanswered: "recaps", "drive-cleanup": "drive", renewals: "calendar" };
 
 /** Icon square for a panel heading (#373). Unknown ids fall back to the project icon. */
 function PanelIcon({ id }: { id: string }) {
   // A project page panel uses the matching main-view icon where there is one (#470), otherwise the project icon.
-  const key = id.replace(/^dash-/, "").replace(/^project-(.*)/, (_, name: string) => PROJECT_PANEL_ICON[name] ?? "project").replace(/^missing-.*/, "missing");
-  return <span className="dash-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: PANEL_ICON[key] ?? PANEL_ICON.project }} /></span>;
+  const key = id.replace(/^dash-/, "").replace(/^project-(.*)/, (_, name: string) => PROJECT_PANEL_ICON[name] ?? "project");
+  return <span className="dash-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: PANEL_ICON[PICK_PANEL_ICON[key] ?? key] ?? PANEL_ICON.project }} /></span>;
 }
 
 /**
@@ -520,7 +520,7 @@ function DashboardPicker({ value, onPick }: { value: string; onPick: (option: Pi
 }
 
 /** One extra number tile (#470) beside the KPI cards; a pick with no source shows a dash, "Not connected" and what it needs. */
-interface ExtraTile { id: string; label: string; value: ReactNode | null; note?: string; tone?: "neutral" | DashStatus; chip?: { text: string; tone: Tone }; href?: string | null; missing?: MissingSource }
+interface ExtraTile { id: string; label: string; value: ReactNode | null; note?: string; tone?: "neutral" | DashStatus; chip?: { text: string; tone: Tone }; href?: string | null }
 
 /** A KPI card in the band (#300, #339, #430): the library StatTile, its status chip, a stale note and, for tasks, the tasks it counted. */
 function KpiTile({ kpi }: { kpi: KpiCard }) {
@@ -559,15 +559,13 @@ function KpiTile({ kpi }: { kpi: KpiCard }) {
   );
 }
 
-/** An extra tile (#470): a number from a saved source, or "Not connected" with the source it needs. */
+/** An extra tile (#470): a number from a saved source, or "Not set up" before its first read. Every pick has a source since #511. */
 function ExtraTileItem({ tile }: { tile: ExtraTile }) {
-  const missing = tile.missing ? MISSING_SOURCES[tile.missing] : null;
   const label = tile.href ? <a className="dash-kpi-link" href={tile.href} {...(tile.href.startsWith("#") ? {} : { target: "_blank", rel: "noopener noreferrer" })}>{tile.label}<span className="dash-title-arrow" aria-hidden="true">{tile.href.startsWith("#") ? "↓" : "↗"}</span>{tile.href.startsWith("#") ? null : <span className="visually-hidden"> (opens in a new tab)</span>}</a> : tile.label;
   return (
-    <li className={`dash-kpi ${missing ? "dash-kpi-missing" : "dash-kpi-healthy"}`}>
-      <StatTile variant="plain" tone={missing ? "neutral" : tile.tone ?? "neutral"} value={missing ? <Hint text={missing.need}>—</Hint> : tile.value ?? "—"} label={label}
-        note={missing ? `Needs ${missing.source}` : tile.note} />
-      {missing ? <ToneChip tone="quiet">Not connected</ToneChip> : tile.chip ? <ToneChip tone={tile.chip.tone}>{tile.chip.text}</ToneChip> : tile.value === null ? <ToneChip tone="quiet">Not set up</ToneChip> : null}
+    <li className="dash-kpi dash-kpi-healthy">
+      <StatTile variant="plain" tone={tile.tone ?? "neutral"} value={tile.value ?? "—"} label={label} note={tile.note} />
+      {tile.chip ? <ToneChip tone={tile.chip.tone}>{tile.chip.text}</ToneChip> : tile.value === null ? <ToneChip tone="quiet">Not set up</ToneChip> : null}
     </li>
   );
 }
@@ -653,16 +651,6 @@ function ChainBreaks({ breaks, snapshot, scope }: { breaks: ChainBreak[]; snapsh
   );
 }
 
-/** A pick with no data source yet (#470): the card the owner chose, saying "Not set up" and what it needs. Never sample data. */
-function MissingPanel({ id, wide }: { id: MissingSource; wide?: boolean }) {
-  const item = MISSING_SOURCES[id];
-  return (
-    <Panel id={`dash-missing-${id}`} title={item.title} summary="Not set up" part={{ value: null, updatedAt: null, error: null }} name={item.title} wide={wide}>
-      <p className="dash-empty">{item.need}</p>
-    </Panel>
-  );
-}
-
 /**
  * Proof the rules are used (#508): merged story PRs of the last 7 days scanned for their Rules used
  * line, the skills they name, and the newest PRs without one. Unknown counts never show as 0.
@@ -709,11 +697,412 @@ function UiComponentsLine({ snapshot }: { snapshot: DashboardSnapshot | null }) 
   );
 }
 
+/** A count as the cards show it (#522): "1,234", or "1,234+" when the read stopped early, so the count is a floor. */
+const countFloor = (count: number, complete: boolean) => `${count.toLocaleString("en-US")}${complete ? "" : "+"}`;
+/** A count from a sample (#522): "3 of 50", or "3 of 50 sampled" when the sample isn't the whole set. */
+const sampledOf = (count: number, sampled: number, whole: boolean) => `${count} of ${sampled}${whole ? "" : " sampled"}`;
+
+/** The friendly stale note for a #509 Google pick, with its last count's date when there is one. */
+const pickNote = (part: Section, name: string, known: boolean) =>
+  `${friendlyError(part.error ?? "", name)}${known && part.updatedAt ? ` Last count ${dateText(part.updatedAt)}.` : ""}`;
+
+/**
+ * A #509 Google pick as a band tile: its count ("N+" when Drive had more than one page), "—" and
+ * "Not read yet" before the first read, and the last count marked Stale when a read failed.
+ */
+function googlePickTile({ id, label, part, count, complete, name, note, hint, href, watch }: {
+  id: string; label: string; part: Section; count: number | null; complete: boolean; name: string; note: string; hint: string; href?: string | null; watch?: boolean;
+}): ExtraTile {
+  const failed = Boolean(part.error) && !notSetUp(part);
+  return {
+    id, label, value: count === null ? null : <Hint text={hint}>{countFloor(count, complete)}</Hint>, tone: failed || watch ? "watch" : "neutral",
+    note: notSetUp(part) ? "Not read yet" : part.error ? pickNote(part, name, count !== null) : note,
+    chip: failed ? { text: count === null ? "Unavailable" : "Stale", tone: "warn" } : watch ? { text: "Needs you", tone: "warn" } : undefined, href,
+  };
+}
+
+/**
+ * One row of a {@link LinkList} (#522): its title (a link when `url` is given, which
+ * {@link ItemTitle} checks; plain or bold text when it isn't), muted notes after it, and a
+ * warning chip.
+ */
+interface LinkRow { key: string; title: string; url?: string | null; strong?: boolean; notes?: (string | null | false | undefined)[]; chip?: string | null }
+
+/** A list of linked items with short notes (#522): Drive files, stories and the Sheet lists. `empty` shows when there are no rows. */
+function LinkList({ rows, empty, limit }: { rows: LinkRow[]; empty: ReactNode; limit?: number }) {
+  return rows.length ? <ul className="dash-files">{rows.slice(0, limit).map((row) =>
+    <li key={row.key}>
+      {row.url !== undefined ? <ItemTitle title={row.title} url={safeUrl(row.url)} /> : row.strong ? <strong>{row.title}</strong> : row.title}
+      {(row.notes ?? []).filter(Boolean).map((note, index) => <span key={index} className="dash-muted"> · {note}</span>)}
+      {row.chip ? <> <span className="dash-chip dash-chip-warn">{row.chip}</span></> : null}
+    </li>)}</ul>
+    : <p className="dash-muted">{empty}</p>;
+}
+
+/** Drive files as a linked list (names and links only), newest first. */
+const driveRows = (rows: { name: string; url: string; modifiedAt: string }[]): LinkRow[] =>
+  rows.map((row, index) => ({ key: `${row.name}-${index}`, title: row.name, url: row.url, notes: [row.modifiedAt && `changed ${dateText(row.modifiedAt)}`] }));
+
+/** Labels in use (#509): Gmail user labels with threads, busiest first, from the label counts. */
+function MailLabelsPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const mail = readMailLabels(snapshot);
+  const { part } = mail;
+  const known = mail.inUse !== null && mail.total !== null;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  return (
+    <Panel id="dash-mail-labels" title="Labels in use" summary={panelSummary(part, known ? `${countFloor(mail.inUse!, mail.counted === null || mail.counted >= mail.total!)} in use` : "Not read yet")} summaryTone={failed ? "warn" : undefined}
+      summaryHint="Your Gmail labels that hold at least one thread, with their thread counts. Label names and counts only, never messages."
+      part={part} name="Gmail labels" source={{ href: safeUrl(mail.sourceUrl), label: "Open Gmail labels" }}>
+      {known ? <>
+        <p>{mail.counted !== null && mail.counted < mail.total! ? `At least ${mail.inUse} of ${mail.total} labels hold threads. Counts read for ${mail.counted} of ${mail.total} labels.` : `${mail.inUse} of ${mail.total} labels hold threads.`}</p>
+        {mail.labels.length ? <BarList label="Threads per Gmail label" rows={mail.labels.map((row) => ({ label: row.name, value: row.threads }))} /> : <p className="dash-muted">No label holds a thread.</p>}
+      </> : <p className="dash-empty">{failed ? "No label counts saved yet." : "Appears after the next Notion refresh, which reads Gmail labels."}</p>}
+    </Panel>
+  );
+}
+
+/** What the inbox sample covers: the whole inbox, or the newest N of a known or unknown total. */
+const sampleScope = (inbox: ReturnType<typeof readInboxThreads>) => inbox.exact ? "That is the whole inbox."
+  : inbox.inboxTotal !== null ? `A sample: the newest ${inbox.sampled} of ${inbox.inboxTotal.toLocaleString("en-US")} inbox threads. Gmail’s read-only grant can’t search, so the rest aren’t counted.`
+  : `A sample of the newest ${inbox.sampled} inbox threads; the inbox total wasn’t read.`;
+
+/** Threads that look unanswered (#509): from the newest inbox threads, never message content. */
+function UnansweredPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const inbox = readInboxThreads(snapshot);
+  const { part } = inbox;
+  const known = inbox.sampled !== null && inbox.unanswered !== null;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  return (
+    <Panel id="dash-unanswered" title="Threads that look unanswered" summary={panelSummary(part, known ? sampledOf(inbox.unanswered!, inbox.sampled!, inbox.exact) : "Not read yet")}
+      summaryTone={failed ? "warn" : undefined} part={part} name="Gmail inbox sample" source={{ href: safeUrl(inbox.sourceUrl), label: "Open the inbox" }}
+      summaryHint="A thread looks unanswered when its last message is in your inbox and isn’t one you sent. Counted from the newest 50 inbox threads.">
+      {known ? <>
+        <p>{inbox.unanswered} of the newest {inbox.sampled} inbox threads look unanswered: the last message is in your inbox and isn’t one you sent.</p>
+        <p className="dash-muted">{sampleScope(inbox)} Mail to answer counts threads labelled for follow-up.</p>
+      </> : <p className="dash-empty">{failed ? "No inbox sample saved yet." : "Appears after the next Notion refresh, which reads the newest inbox threads."}</p>}
+    </Panel>
+  );
+}
+
+/** Drive cleanup (#509): files and folders in the My Drive root against the DriveRootTarget setting. */
+function DriveCleanupPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const root = readDriveCleanup(snapshot);
+  const { part, count, target } = root;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  const shown = count === null ? "" : countFloor(count, root.complete);
+  const over = count !== null && target !== null && count > target;
+  return (
+    <Panel id="dash-drive-cleanup" title="Drive cleanup status" summary={panelSummary(part, count === null ? "Not read yet" : target === null ? `${shown} in root` : `${shown} of ${target}`)}
+      summaryTone={failed || over ? "warn" : undefined} part={part} name="My Drive root" source={{ href: safeUrl(root.sourceUrl), label: "Open My Drive" }}
+      summaryHint="Files and folders sitting directly in My Drive, against the DriveRootTarget value on the configuration Sheet's Settings tab.">
+      {count !== null ? <>
+        <p>{shown} files and folders sit directly in My Drive.{root.complete ? "" : " Drive had more than two pages, so this is a floor."}</p>
+        <p className={over ? undefined : "dash-muted"}>{target === null ? <>No target set: <SetupHint add="row" name="DriveRootTarget" />.</>
+          : over ? `${(count - target).toLocaleString("en-US")} over your target of ${target}.` : `Within your target of ${target}.`}</p>
+      </> : <p className="dash-empty">{failed ? "No count saved yet." : "Appears after the next Notion refresh, which reads the My Drive root."}</p>}
+    </Panel>
+  );
+}
+
+/** Apps Script projects (#509, Google Workspace page): the count and the newest projects, from Drive. */
+function AppsScriptPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const scripts = readAppsScript(snapshot);
+  const { part } = scripts;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  return (
+    <Panel id="project-apps-script" title="Apps Script projects" summary={panelSummary(part, scripts.count === null ? "Not read yet" : `${countFloor(scripts.count, scripts.complete)} projects`)}
+      summaryTone={failed ? "warn" : undefined} part={part} name="Drive Apps Script projects" source={{ href: safeUrl(scripts.sourceUrl), label: "Open Apps Script" }}
+      summaryHint="Standalone Apps Script files you can see in Drive, newest first. Scripts bound to a Sheet or Doc aren’t Drive files, so they aren’t counted. Names and links only.">
+      {scripts.count !== null ? <>
+        <LinkList rows={driveRows(scripts.projects)} empty="No Apps Script project in Drive." />
+        {scripts.count > scripts.projects.length ? <p className="dash-muted">Showing the newest {scripts.projects.length} of {countFloor(scripts.count, scripts.complete)}.</p> : null}
+      </> : <p className="dash-empty">{failed ? "No list saved yet." : "Appears after the next Notion refresh, which reads Drive."}</p>}
+    </Panel>
+  );
+}
+
+/**
+ * What to add to the configuration Sheet for a card to fill (#522), in one wording: a tab with its
+ * columns, a Settings row (Key, Value), or a column on another tab. The name is bold.
+ */
+function SetupHint({ add, name, columns = [], on = "" }: { add: "tab" | "row" | "column"; name: string; columns?: readonly string[]; on?: string }) {
+  if (add === "tab") return <>add a <strong>{name}</strong> tab to the configuration Sheet with the columns {columns.join(", ")}</>;
+  if (add === "row") return <>add a <strong>{name}</strong> row (Key, Value) to the Settings tab of the configuration Sheet</>;
+  return <>add a <strong>{name}</strong> column to the {on} tab of the configuration Sheet</>;
+}
+
+/**
+ * What a #510 Sheet list card shows instead of rows: what to add when its tab is missing, or when
+ * it appears when it was never read. Never sample rows.
+ */
+function SheetListEmpty({ list, part, what }: { list: { present: boolean | null; tab: string; columns: string[] }; part: Section; what: string }) {
+  if (list.present === false) return <p className="dash-empty">Not set up: <SetupHint add="tab" name={list.tab} columns={list.columns} />, one row per {what}.</p>;
+  return <p className="dash-empty">{part.error && !notSetUp(part) ? "No list saved yet." : "Appears after the next Cloudflare refresh, which reads the configuration Sheet."}</p>;
+}
+
+/** Days until a renewal, as the card says it. */
+const renewalWhen = (days: number) => days < 0 ? `passed ${-days} ${days === -1 ? "day" : "days"} ago` : days === 0 ? "today" : `in ${days} ${days === 1 ? "day" : "days"}`;
+
+/**
+ * Agents on their newest prompt, as the tile and card say it (#511): "2 of 3", "1 of 2 known" when
+ * some versions couldn't be read, or null when none is known, so an unread version never reads as 0.
+ */
+const agentsOnNewestText = (agents: ReturnType<typeof readAgentSchedules>) =>
+  !agents.present || agents.onNewest === null ? null : agents.unknown ? `${agents.onNewest} of ${agents.known} known` : `${agents.onNewest} of ${agents.agents.length}`;
+
+/** Scheduled agents on the newest rules (#511) as a band tile: agents on their newest prompt, of those listed in the platform schedule file. */
+function agentsTile(agents: ReturnType<typeof readAgentSchedules>): ExtraTile {
+  const { part } = agents;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  const behind = agents.agents.filter((agent) => agent.onNewest === false).length;
+  return {
+    id: "agents", label: "Scheduled agents on the newest rules", value: agentsOnNewestText(agents),
+    tone: failed || behind || (agents.present && agents.unknown) ? "watch" : agents.present ? "ok" : "neutral",
+    note: notSetUp(part) ? "Not read yet" : agents.present === false ? "Needs agents/automations/schedules.json in platform" : part.error ? pickNote(part, "GitHub agent schedules", agents.present === true)
+      : behind ? `${behind} behind its prompt file` : agents.unknown ? `${agents.unknown} not known yet` : "Each runs its newest prompt",
+    chip: failed ? { text: agents.present === null ? "Unavailable" : "Stale", tone: "warn" } : behind ? { text: "Needs you", tone: "warn" }
+      : agents.present === false ? { text: "Not set up", tone: "quiet" } : agents.present && agents.unknown ? { text: "Not known yet", tone: "quiet" } : undefined,
+    href: "#dash-agent-schedules-title",
+  };
+}
+
+/** Gemini notebooks made (#510) as a band tile: made of planned, what to add when the tab is missing, and stale on a failed Sheet read. */
+function notebooksTile(notebooks: ReturnType<typeof readNotebooks>): ExtraTile {
+  const { part } = notebooks;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  return {
+    id: "notebooks", label: "Gemini notebooks made", value: notebooks.present && notebooks.made !== null ? `${notebooks.made} of ${notebooks.planned}` : null, tone: failed ? "watch" : "neutral",
+    note: notSetUp(part) ? "Not read yet" : notebooks.present === false ? "Add a Notebooks tab (Name, Link)" : part.error ? pickNote(part, "Sheet notebooks list", notebooks.made !== null) : notebooks.planned ? "A row with a link counts as made" : "The Notebooks tab has no rows yet",
+    chip: failed ? { text: notebooks.made === null ? "Unavailable" : "Stale", tone: "warn" } : notebooks.present === false ? { text: "Not set up", tone: "quiet" } : undefined,
+    href: "#project-notebooks-title",
+  };
+}
+
+/** Subscription renewals (#510): the Renewals tab of the configuration Sheet, soonest first; within 30 days is flagged. */
+function RenewalsPanel({ snapshot, now }: { snapshot: DashboardSnapshot | null; now: Date }) {
+  const renewals = readRenewals(snapshot, now);
+  const { part } = renewals;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  const summary = renewals.present === false ? "Not set up" : renewals.soonCount === null ? "Not read yet"
+    : renewals.soonCount ? `${renewals.soonCount} due soon or past` : `${renewals.rows.length} listed`;
+  return (
+    <Panel id="dash-renewals" title="Subscription renewals" summary={panelSummary(part, summary)} summaryTone={failed || renewals.soonCount ? "warn" : undefined}
+      summaryHint={`Rows on the Renewals tab of the configuration Sheet. Renewals within ${RENEWAL_DAYS} days, or already past, are flagged.`}
+      part={part} name="Sheet renewals list" source={renewals.sourceUrl ? { href: renewals.sourceUrl, label: "Open the configuration Sheet" } : undefined}>
+      {renewals.present ? <LinkList empty="The Renewals tab has no rows yet." rows={renewals.rows.map((row, index) => ({
+        key: `${row.service}-${index}`, title: row.service, strong: true, chip: row.soon ? row.days !== null && row.days < 0 ? "Check renewal" : "Due soon" : null,
+        notes: [row.plan, row.days === null ? `date unknown${row.dateText ? ` (“${row.dateText}”)` : ""}` : `${row.days < 0 ? "renewal date" : "renews"} ${dateText(row.date)}${row.date.slice(0, 4) === dayKey(now).slice(0, 4) ? "" : ` ${row.date.slice(0, 4)}`}, ${renewalWhen(row.days)}`],
+      }))} />
+        : <SheetListEmpty list={renewals} part={part} what="subscription" />}
+    </Panel>
+  );
+}
+
+/** Booking (#510, Google Workspace page): booking pages from the Sheet's Booking tab, with their next bookings from the saved calendar week. */
+function BookingPanel({ snapshot, now }: { snapshot: DashboardSnapshot | null; now: Date }) {
+  const booking = readBooking(snapshot, now);
+  const { part } = booking;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  // One event can match two pages whose EventTitles overlap ("Call", "Call with"); count it once.
+  const upcoming = new Set(booking.pages.flatMap((page) => (page.next ?? []).map((event) => `${event.at}|${event.title}`))).size;
+  const summary = booking.present === false ? "Not set up" : !part.value ? "Not read yet" : `${booking.pages.length} ${booking.pages.length === 1 ? "page" : "pages"}${booking.calendarRead ? ` · ${upcoming} booked` : ""}`;
+  return (
+    <Panel id="project-booking" title="Booking" summary={panelSummary(part, summary)} summaryTone={failed ? "warn" : undefined}
+      summaryHint="Rows on the Booking tab of the configuration Sheet. Next bookings are events in the saved calendar week whose title starts with the row's EventTitle."
+      part={part} name="Sheet booking pages" source={booking.sourceUrl ? { href: booking.sourceUrl, label: "Open the configuration Sheet" } : undefined}>
+      {booking.present ? <LinkList empty="The Booking tab has no rows yet." rows={booking.pages.map((page, index) => ({
+        key: `${page.page}-${index}`, title: page.page, url: page.url,
+        notes: [!page.eventTitle ? "no EventTitle, so bookings aren’t matched" : page.next === null ? "calendar week not read yet"
+          : page.next.length ? `next: ${page.next.slice(0, 3).map((event) => dateText(event.at)).join(", ")}${page.next.length > 3 ? ` and ${page.next.length - 3} more` : ""}` : "no booking in the saved calendar week"],
+      }))} />
+        : <SheetListEmpty list={booking} part={part} what="booking page" />}
+      {booking.present && booking.calendarStale ? <p className="dash-muted dash-note-stale">The calendar couldn’t be refreshed, so bookings come from the week saved {booking.calendarAt ? dateText(booking.calendarAt) : "earlier"}.</p> : null}
+    </Panel>
+  );
+}
+
+/** Gemini notebooks (#510, Google Workspace page): the planned notebooks from the Sheet's Notebooks tab; one with a link counts as made. */
+function NotebooksPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const notebooks = readNotebooks(snapshot);
+  const { part } = notebooks;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  const summary = notebooks.present === false ? "Not set up" : notebooks.made === null ? "Not read yet" : `${notebooks.made} of ${notebooks.planned} made`;
+  return (
+    <Panel id="project-notebooks" title="Gemini notebooks" summary={panelSummary(part, summary)} summaryTone={failed ? "warn" : undefined}
+      summaryHint="Rows on the Notebooks tab of the configuration Sheet. A notebook counts as made when its row has a link; no Google API confirms it."
+      part={part} name="Sheet notebooks list" source={notebooks.sourceUrl ? { href: notebooks.sourceUrl, label: "Open the configuration Sheet" } : undefined}>
+      {notebooks.present ? <LinkList empty="The Notebooks tab has no rows yet." rows={notebooks.notebooks.map((row, index) => ({
+        key: `${row.name}-${index}`, title: row.name, url: row.url || undefined, notes: [!row.url && "planned, no link yet"],
+      }))} />
+        : <SheetListEmpty list={notebooks} part={part} what="notebook" />}
+    </Panel>
+  );
+}
+
+/* ---------- Picks that needed the owner's decision (#511) ---------- */
+
+/** A day key (YYYY-MM-DD) as a short weekday and date, read at noon UTC so it never shifts a day. */
+const shortDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+
+/**
+ * Mail volume (#511): mail received per day for the last 7 days, from a sample of the newest 500
+ * inbox messages (Gmail's read-only metadata grant can't search by date). Days the sample doesn't cover
+ * in full are listed as not counted, never shown as 0.
+ */
+function MailVolumePanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const volume = readMailVolume(snapshot);
+  const { part } = volume;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  const counted = volume.days.filter((row) => row.received !== null);
+  const missed = volume.days.filter((row) => row.received === null);
+  const summary = !volume.days.length ? "Not read yet" : volume.total === null ? "Not counted" : `${volume.total.toLocaleString("en-US")} in ${volume.countedDays} ${volume.countedDays === 1 ? "day" : "days"}`;
+  return (
+    <Panel id="dash-mail-volume" title="Mail volume" summary={panelSummary(part, summary)} summaryTone={failed ? "warn" : undefined}
+      summaryHint="Mail received per day, from the newest 500 messages in the Gmail inbox; mail you already archived isn't counted. Dates and labels only, never messages."
+      part={part} name="Gmail mail volume" source={{ href: safeUrl(volume.sourceUrl), label: "Open the Gmail inbox" }}>
+      {volume.days.length ? <>
+        {counted.length ? <BarList label="Mail received per day" rows={counted.map((row) => ({ label: shortDay(row.day), value: row.received! }))} /> : null}
+        {missed.length ? <p className="dash-muted">Not counted: {missed.map((row) => shortDay(row.day)).join(", ")}. The newest {volume.sampled ?? 0} messages don’t reach back that far, and the read-only grant can’t search by date.</p>
+          : <p className="dash-muted">{volume.complete ? "Every message in the last 7 days was counted." : `Counted from the newest ${volume.sampled ?? 0} messages.`}</p>}
+      </> : <p className="dash-empty">{failed ? "No counts saved yet." : "Appears after the next Notion refresh, which reads Gmail."}</p>}
+    </Panel>
+  );
+}
+
+/**
+ * Script property names (#511, Google Workspace page): what each Apps Script project keeps in its
+ * Script properties, by name. The project writes the names to the ScriptProperties tab itself;
+ * values are never written, read or shown.
+ */
+function ScriptPropertiesPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const props = readScriptProperties(snapshot);
+  const { part } = props;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  const summary = props.present === false ? "Not set up" : props.count === null ? "Not read yet" : `${props.count} ${props.count === 1 ? "name" : "names"}`;
+  return (
+    <Panel id="project-script-properties" title="Secrets: Script property names" summary={panelSummary(part, summary)} summaryTone={failed ? "warn" : undefined}
+      summaryHint="Names an Apps Script project keeps in its Script properties, written to the ScriptProperties tab of the configuration Sheet by the project itself. Values are never written, read or shown."
+      part={part} name="Sheet Script property names" source={props.sourceUrl ? { href: props.sourceUrl, label: "Open the configuration Sheet" } : undefined}>
+      {props.present ? props.projects.length ? <ul className="dash-files">{props.projects.map((row) =>
+        <li key={row.project}><strong>{row.project}</strong><span className="dash-muted"> · {row.names.join(", ") || "no properties"}</span></li>)}</ul>
+        : <p className="dash-muted">The ScriptProperties tab has no names yet.</p>
+        : props.present === false ? <p className="dash-empty">Not set up: the Apps Script project writes a <strong>ScriptProperties</strong> tab (Project, Property) to the configuration Sheet, names only.</p>
+        : <SheetListEmpty list={props} part={part} what="property" />}
+    </Panel>
+  );
+}
+
+/** A run time (HH:MM) as the card says it: "8:39 AM". */
+const clockText = (time: string) => { const [hour, minute] = time.split(":").map(Number); return `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`; };
+type AgentRow = ReturnType<typeof readAgentSchedules>["agents"][number];
+/** An agent's schedule in words: "8:39 AM, 5:39 PM daily" or "every 2h, 8:00 AM to 10:00 PM, weekdays", with its time zone when it isn't the dashboard's. */
+const scheduleText = (agent: AgentRow) => [
+  agent.every ? `every ${agent.every}${agent.between.length === 2 ? `, ${clockText(agent.between[0])} to ${clockText(agent.between[1])}` : ""}` : agent.times.map(clockText).join(", ") || "no run times",
+  agent.days || "days not given", agent.timeZone && agent.timeZone !== DASHBOARD_TIME_ZONE ? agent.timeZone : "",
+].filter(Boolean).join(" · ");
+/** True when an agent runs on `now`'s weekday in the dashboard's time zone. */
+const runsToday = (agent: AgentRow, now: Date) => {
+  const weekday = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: DASHBOARD_TIME_ZONE }).format(now).toLowerCase();
+  return agent.days === "daily" || (agent.days === "weekdays" && !["sat", "sun"].includes(weekday)) || agent.days.split(", ").includes(weekday);
+};
+
+/** The scheduled agents lane line (#511) under Your day: which agents run today and when. */
+function AgentsTodayLine({ snapshot, now }: { snapshot: DashboardSnapshot | null; now: Date }) {
+  const agents = readAgentSchedules(snapshot);
+  if (agents.present !== true) return <p className="dash-muted"><ToneChip tone="quiet">{agents.present === false ? "Not set up" : "Not read yet"}</ToneChip> Scheduled agents lane: {agents.present === false ? "appears once GemsForge/platform has agents/automations/schedules.json (PLAT-282)." : "appears after the next Notion refresh."}</p>;
+  const today = agents.agents.filter((agent) => runsToday(agent, now));
+  return <p className="dash-muted"><strong>Scheduled agents today:</strong> {today.length ? today.map((agent) => `${agent.name} ${agent.every ? `every ${agent.every}` : agent.times.map(clockText).join(", ")}${agent.timeZone !== DASHBOARD_TIME_ZONE ? ` (${agent.timeZone})` : ""}`).join(" · ") : "none."}</p>;
+}
+
+/**
+ * Scheduled agents (#511, Dev engine): every agent in the GemsForge/platform schedule file, where
+ * and when it runs, and whether it runs its newest prompt version (the prompt file's last commit).
+ */
+function AgentSchedulesPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const agents = readAgentSchedules(snapshot);
+  const { part } = agents;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  const behind = agents.agents.filter((agent) => agent.onNewest === false).length;
+  const newest = agentsOnNewestText(agents);
+  const summary = agents.present === false ? "Not set up" : agents.present === null ? "Not read yet" : newest ? `${newest} on the newest prompt` : "Prompt versions not known";
+  return (
+    <Panel id="dash-agent-schedules" title="Scheduled agents" summary={panelSummary(part, summary)} summaryTone={failed || behind || agents.unknown ? "warn" : undefined}
+      summaryHint="Agents in agents/automations/schedules.json on GemsForge/platform staging. An agent is on the newest prompt when it reads its prompt file on each run, or when its applied commit is the file's last commit."
+      part={part} name="GitHub agent schedules" source={agents.sourceUrl ? { href: agents.sourceUrl, label: "Open the schedule file" } : undefined}>
+      {agents.present ? <LinkList empty="The schedule file lists no agents." rows={agents.agents.map((agent, index) => ({
+        key: `${index}-${agent.name}`, title: agent.name, strong: true,
+        notes: [scheduleText(agent), agent.runsOn && `${agent.runsOn}${agent.where ? ` (${agent.where === "mac" ? "the Mac" : "cloud"})` : ""}`,
+          agent.readsLive ? "reads its prompt on each run" : agent.version ? `prompt ${agent.version.slice(0, 7)}${agent.versionAt ? ` of ${dateText(agent.versionAt)}` : ""}` : "prompt version not read"],
+        chip: agent.onNewest === false ? "Behind its prompt" : null,
+      }))} />
+        : <p className="dash-empty">{agents.present === false ? "Not set up: add agents/automations/schedules.json to GemsForge/platform (PLAT-282)."
+          : failed ? "No schedule saved yet." : "Appears after the next Notion refresh, which reads GemsForge/platform."}</p>}
+      {agents.present && !agents.versionsRead && agents.agents.some((agent) => !agent.readsLive) ? <p className="dash-muted dash-note-stale">Prompt versions couldn’t be read, so agents that don’t read their prompt live show as unknown.</p> : null}
+    </Panel>
+  );
+}
+
+/**
+ * Claude threads (#511, project pages): Claude Code and Codex sessions started in this project's
+ * repositories in the last 7 days, shown separately, from the Mac's device report. Counts only;
+ * claude.ai chats have no API, so they aren't counted.
+ */
+function ThreadsPanel({ devices, repos, now }: { devices: Section | null; repos: readonly string[]; now: Date }) {
+  const threads = readThreads(devices, repos);
+  const part = devices ?? { value: null, updatedAt: null, error: "Not set up" };
+  // The Mac reporter stopped sending: its counts are an old window, not the last 7 days.
+  const stale = threads.read && repos.length && devicesStale(part, now) ? `The Mac's last report is from ${dateText(part.updatedAt ?? "")}, so these counts may be out of date.` : undefined;
+  const summary = !repos.length ? "Not set up" : threads.claudeCode === null ? "Not set up" : `${threads.claudeCode} Claude Code · ${threads.codex} Codex`;
+  return (
+    <Panel id="project-threads" title="Claude threads" summary={summary}
+      summaryHint={`Claude Code and Codex sessions started in this project's repositories in the last ${threads.days} days, counted on the Mac by the device sync reporter. Counts only, never titles or text. claude.ai chats aren't counted: they have no API.`}
+      part={threads.read && repos.length ? part : { value: null, updatedAt: null, error: null }} name="Mac device report" stale={stale}>
+      {!repos.length ? <p className="dash-empty">This project has no repository mapped.</p>
+        : threads.read ? <>
+          {threads.rows.length ? <ul className="dash-files">{threads.rows.map((row) => <li key={row.repo}><strong>{row.repo}</strong><span className="dash-muted"> · {row.claudeCode} Claude Code · {row.codex} Codex</span></li>)}</ul>
+            : <p className="dash-muted">No Claude Code or Codex session started in these repositories in the last {threads.days} days.</p>}
+          <p className="dash-muted">claude.ai chats aren’t counted: they have no API.</p>
+        </> : <p className="dash-empty">Not set up: run the device sync reporter on the Mac (scripts/device-sync-reporter.mjs, #511 or later) to send session counts.</p>}
+    </Panel>
+  );
+}
+
+/** One project's Drive folders (#510): DriveFolders rows whose Project column names this page. */
+function ProjectFoldersPanel({ snapshot, project }: { snapshot: DashboardSnapshot | null; project: ProjectDashboardConfig }) {
+  const mine = readProjectFolders(snapshot, project.slug, project.aliases ?? []);
+  const { part } = mine;
+  return (
+    <Panel id="project-folders" title="Drive folder hierarchy" summary={panelSummary(part, mine.tagged ? `${mine.folders.length} ${mine.folders.length === 1 ? "folder" : "folders"}` : "Not set up")} part={part} name="Drive work folders"
+      summaryHint={`Enabled rows on the DriveFolders tab whose Project column is ${project.slug}.`} source={{ href: safeUrl(mine.sourceUrl), label: "Open Drive" }}>
+      {mine.folders.length ? <WorkFolders folders={mine.folders} />
+        : <p className="dash-empty">{!part.value ? "Appears after the next Cloudflare refresh, which reads the work folders."
+          : mine.tagged ? `No folder has ${project.slug} in its Project column yet: put it on this project's DriveFolders rows (Enabled yes).`
+          : <>No folder for this project yet: <SetupHint add="column" name="Project" on="DriveFolders" /> and put {project.slug} on this project&apos;s folder rows (Enabled yes).</>}</p>}
+    </Panel>
+  );
+}
+
+/** Raw secret files (#509, Google Workspace page): owned files whose names look like secrets; names and links only. */
+function RawSecretsPanel({ snapshot }: { snapshot: DashboardSnapshot | null }) {
+  const secrets = readRawSecrets(snapshot);
+  const { part } = secrets;
+  const failed = Boolean(part.error) && !notSetUp(part);
+  return (
+    <Panel id="project-raw-secrets" title="Raw secret files in Drive" summary={panelSummary(part, secrets.count === null ? "Not read yet" : secrets.count ? `${countFloor(secrets.count, secrets.complete)} found` : "None found")}
+      summaryTone={failed || secrets.count ? "warn" : undefined} part={part} name="Drive secrets scan" source={{ href: safeUrl(secrets.sourceUrl), label: "Open My Drive" }}
+      summaryHint="Files you own whose names look like secrets. Names and links only: the dashboard never opens or saves a file's contents.">
+      {secrets.count !== null ? <>
+        <LinkList rows={driveRows(secrets.files)} empty="No file you own is named like a secret." />
+        {secrets.count ? <p>Move each secret into a password manager or Worker secret, then delete the file.</p> : null}
+        {secrets.patterns.length ? <p className="dash-muted">Names checked for: {secrets.patterns.join(", ")}. Drive matches the start of words, so “mysecret” is not found.</p> : null}
+      </> : <p className="dash-empty">{failed ? "No scan saved yet." : "Appears after the next Notion refresh, which scans Drive file names."}</p>}
+    </Panel>
+  );
+}
+
 /** A linked list of stories or pull requests, with a short note each; at most twelve. */
 function ProjectItems({ rows, empty }: { rows: { title: string; url: string; note?: string }[]; empty: string }) {
-  return rows.length ? <ul className="dash-files">{rows.slice(0, 12).map((row) =>
-    <li key={row.url}><ItemTitle title={row.title} url={safeUrl(row.url)} />{row.note ? <span className="dash-muted"> · {row.note}</span> : null}</li>)}</ul>
-    : <p className="dash-muted">{empty}</p>;
+  return <LinkList rows={rows.map((row) => ({ key: row.url, title: row.title, url: row.url, notes: [row.note] }))} empty={empty} limit={12} />;
 }
 
 /** Story rows with the repository (when several) and how long ago each was updated. */
@@ -857,9 +1246,6 @@ export function OwnerDashboard() {
   const [now, setNow] = useState<Date | null>(null);
   const [pick, setPick] = useState("");
   const [showAll, setShowAll] = useState(false);
-  const actionsSlot = useStudioActionsSlot();
-  // Full screen mode (#385): hides the Studio menu so the dashboard fills the screen.
-  const [fullScreen, toggleFullScreen] = useDashboardFullScreen();
 
   /** Shows a loaded view. The first failure shows the error page; later ones keep the data and add a note. */
   const show = useCallback(({ data, error }: Awaited<ReturnType<typeof fetchView>>) => {
@@ -951,24 +1337,13 @@ export function OwnerDashboard() {
   const status = refreshStatus(snapshot, now);
   const stamp = !snapshot ? "No snapshot saved yet · the dashboard fills in after the first refresh" : reloadError ? `${status.text} · couldn’t reload just now, showing the view loaded earlier` : status.text;
   const stampWarn = Boolean(status.failures || status.overdue || reloadError);
-  // The Studio top bar keeps Full screen (#385); the refresh status and Refresh now moved into the band (#470).
-  const barActions = (
-    <div className="ws-actions">
-      {/* Full screen (#385): the side menu and portfolio links step aside; Esc or the same button restores them. */}
-      <Button className="ws-bar-button dash-full-toggle" onPress={toggleFullScreen}>
-        {/* The label sits in its own span so phones can hide it visually (#498) and keep it as the accessible name. */}
-        <span aria-hidden="true">{fullScreen ? "⤡ " : "⤢ "}</span><span className="dash-full-label">{fullScreen ? "Exit full screen" : "Full screen"}</span>
-      </Button>
-    </div>
-  );
   const project = projectDashboard(activeProject);
   // Worked out from the view on screen (QA on #470), so Back and Forward never leave an old "Showing …" note.
   const pickNote = picked ? `Showing ${project?.name ?? "Overview (all projects)"}.` : "";
   const band = { now, stamp, stampWarn, refreshing, onRefresh: () => void refreshNow(), refreshNote, pickNote, onPick: choose };
   if (project) return (
     <div className="dash ws-editor">
-      {actionsSlot ? createPortal(barActions, actionsSlot) : barActions}
-      <ProjectPage project={project} snapshot={snapshot} now={now} band={band} />
+      <ProjectPage project={project} snapshot={snapshot} devices={devicesData} now={now} band={band} />
     </div>
   );
 
@@ -1009,6 +1384,10 @@ export function OwnerDashboard() {
   const activity = activityData.part;
   // Status panels (#300).
   const goalsData = readGoals(snapshot), devtimeData = readHours(snapshot), hostedData = readHosted(snapshot);
+  // GemLife (PORT-337): once its secrets are set it feeds Projects, Goals and Services, and the panels say so.
+  const lifeGoals = goalsData.source === "GemLife", lifeProjects = readProjects(snapshot).source === "GemLife";
+  const servicesData = readServices(snapshot);
+  const match = goalsData.notionMatch;
   const driveData = readRecentDrive(snapshot), notionPagesData = readRecentPages(snapshot), recapsData = readRecaps(snapshot);
   const goals = goalsData.part;
   const devtime = devtimeData.part;
@@ -1064,17 +1443,25 @@ export function OwnerDashboard() {
     // A partial count reads as a floor ("at least"), and names its gap apart from the merges' "not counted" (#508).
     : `${opened.unread.length ? "at least " : ""}${opened.count} opened since ${dateText(opened.since)}${opened.unread.length ? ` (${opened.unread.length} ${opened.unread.length === 1 ? "repo" : "repos"} unread)` : ""}${opened.part.error && !opened.unread.length ? ", last good count" : ""}`;
 
+  const scripts = readAppsScript(snapshot);
+  const secrets = readRawSecrets(snapshot);
+  const agents = readAgentSchedules(snapshot);
+
   // The Overview's extra tiles (#470): Gmail, Apps Script, secrets, skills, agents, PRs and releases.
   const tiles: ExtraTile[] = [
     { id: "gmail", label: "Gmail connected", value: !snapshot?.sections.mail || notSetUp(mail) ? "—" : mail.error ? "No" : "Yes", tone: mail.error ? "watch" : snapshot?.sections.mail && !notSetUp(mail) ? "ok" : "neutral",
       note: mail.error ? friendlyError(mail.error, "Gmail") : mail.updatedAt ? `Read ${dateText(mail.updatedAt)}` : "Not read yet", chip: mail.error ? { text: "Needs you", tone: "warn" } : snapshot?.sections.mail && !notSetUp(mail) ? { text: "Fine", tone: "ok" } : { text: "Not connected", tone: "quiet" } },
-    { id: "apps-script", label: "Apps Script projects", value: null, missing: "appsScript" },
-    { id: "secrets", label: "Raw secret files in Drive", value: null, missing: "rawSecrets" },
+    // Google Workspace picks (#509): Drive counts with the existing read-only grant; names only, never contents.
+    googlePickTile({ id: "apps-script", label: "Apps Script projects", part: scripts.part, count: scripts.count, complete: scripts.complete, name: "Drive Apps Script projects",
+      note: "Standalone Apps Script files in Drive", hint: scripts.projects.map((row) => row.name).join(", ") || "No Apps Script project", href: safeUrl(scripts.sourceUrl) }),
+    googlePickTile({ id: "secrets", label: "Raw secret files in Drive", part: secrets.part, count: secrets.count, complete: secrets.complete, name: "Drive secrets scan",
+      note: secrets.count ? "Names that look like secrets; move them out" : "No file named like a secret", hint: secrets.files.map((row) => row.name).join(", ") || "None found by name",
+      href: safeUrl(secrets.sourceUrl), watch: Boolean(secrets.count) }),
     // A failed read keeps the last count, marked; a count never read is "—", never 0 (#508).
     { id: "skills", label: "Shared skills in platform", value: skills.count === null ? null : <Hint text={skills.skills.join(", ") || "No skill folders"}>{skills.count}</Hint>, tone: skills.part.error && !notSetUp(skills.part) ? "watch" : "neutral",
       note: notSetUp(skills.part) ? "Not read yet" : skills.part.error ? `${friendlyError(skills.part.error, "Platform skills")}${skills.count !== null && skills.part.updatedAt ? ` Last count ${dateText(skills.part.updatedAt)}.` : ""}` : "Skill folders on platform staging",
       chip: skills.part.error && !notSetUp(skills.part) ? { text: skills.count === null ? "Unavailable" : "Stale", tone: "warn" } : undefined, href: safeUrl(skills.sourceUrl) },
-    { id: "agents", label: "Scheduled agents on the newest rules", value: null, missing: "agentRules" },
+    agentsTile(agents),
     { id: "prs", label: since?.since ? `PRs merged since ${dateText(since.since)}` : "PRs merged", value: since ? since.count : null,
       // PRs opened (#508) comes from a GitHub search count; repositories it could not read are named, never counted as 0.
       note: [since?.missing.length ? `${since.missing.length} ${since.missing.length === 1 ? "repo" : "repos"} not counted` : null, openedNote].filter(Boolean).join(" · "),
@@ -1085,7 +1472,6 @@ export function OwnerDashboard() {
 
   return (
     <div className="dash ws-editor">
-      {actionsSlot ? createPortal(barActions, actionsSlot) : barActions}
       {/* Layout (#470, owner's picks 17 Dec 2026): the band first (title, short answer, date, latest refresh, Refresh now,
           the project picker, the numbers and the colour key), the section links, then Today, This week, Projects,
           Dev engine, Mail and Drive, and Health. */}
@@ -1113,7 +1499,7 @@ export function OwnerDashboard() {
             {day.lanes.length ? <DayTimeline label="Today's calendar, with a now line" lanes={day.lanes} timeZone={DASHBOARD_TIME_ZONE} />
               : <p className="dash-muted">{calendar.error ? "No calendar data." : "Nothing with a time today."}</p>}
             {day.allDay.length ? <p className="dash-muted"><strong>All day:</strong> {day.allDay.join(" · ")}</p> : null}
-            <p className="dash-muted"><ToneChip tone="quiet">Not connected</ToneChip> Scheduled agents lane: {MISSING_SOURCES.scheduledAgents.need}</p>
+            <AgentsTodayLine snapshot={snapshot} now={now} />
           </Panel>
           <Panel id="dash-calendar" title="Next up" summaryHint="Calendar events and Notion tasks due in the week shown." summary={summaryFor(calendar, `${weekCount} this week`)} summaryTone={calendar.error || tasks.error ? "warn" : undefined}
             part={calendar} name="Calendar" stale={staleFor("calendar")} source={{ href: safeUrl(calendarData.sourceUrl), label: "Open calendar" }}>
@@ -1155,8 +1541,8 @@ export function OwnerDashboard() {
 
       <KitSection icon="map" title="Projects" sub="Stories at each stage, what is waiting to release, and what moved.">
         <Panel id="dash-projects" title="Projects by stage" wide summary={summaryFor(readSection(snapshot, "projects"), `${boardRowsNow.length} active`)} summaryTone={readSection(snapshot, "projects").error ? "warn" : undefined}
-          summaryHint="Each active Notion project with its GitHub board stages. Amber waits on you; red is stuck."
-          part={readSection(snapshot, "projects")} name="The Notion project list">
+          summaryHint={`Each active ${lifeProjects ? "GemLife" : "Notion"} project with its GitHub board stages. Amber waits on you; red is stuck.`}
+          part={readSection(snapshot, "projects")} name={lifeProjects ? "GemLife projects" : "The Notion project list"}>
           <StageBoard label="Active projects by stage" rows={boardRowsNow} empty="No active projects in the saved data." />
         </Panel>
         <div className="dash-sec-grid dash-sec-grid-2">
@@ -1175,7 +1561,7 @@ export function OwnerDashboard() {
                     <li key={row.repo}>
                       <span className="dash-meta">
                         <span className="dash-item-title"><a href={row.compareUrl} target="_blank" rel="noopener noreferrer">{row.repo.split("/")[1]}<span className="visually-hidden">: compare staging with {row.production} on GitHub (opens in a new tab)</span></a></span>
-                        <span className={row.ahead ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-ok"}>{row.ahead ? `${row.ahead} commit${row.ahead === 1 ? "" : "s"} · ${row.stories.length}${row.stories.length >= 10 ? "+" : ""} stor${row.stories.length === 1 ? "y" : "ies"} waiting` : "Nothing waiting"}</span>
+                        <span className={row.ahead ? "dash-chip dash-chip-warn" : "dash-chip dash-chip-ok"}>{row.ahead ? `${row.ahead} commit${row.ahead === 1 ? "" : "s"} · ${countFloor(row.stories.length, row.stories.length < 10)} stor${row.stories.length === 1 ? "y" : "ies"} waiting` : "Nothing waiting"}</span>
                         {release ? <a className="dash-tag" href={release.url} target="_blank" rel="noopener noreferrer">Release PR #{release.number}<span className="visually-hidden"> (opens in a new tab)</span></a> : null}
                       </span>
                       {row.stories.length ? (
@@ -1207,9 +1593,11 @@ export function OwnerDashboard() {
             <h3 className="dash-subhead">Not started</h3>
             <ProjectItems rows={storyRows(staleStories.notStarted, now, true)} empty="None in the loaded stories." />
           </Panel>
-          <Panel id="dash-goals" title="Goals" summaryHint="Goals on the Notion goals board whose Status is In progress; stalled means no edit for 14 days." summary={summaryFor(goals, countText(goalsData.activeCount, "in progress") + (stalled ? ` · ${stalled} stalled` : ""))} summaryTone={goals.error || stalled ? "warn" : undefined}
-            part={goals} name="The Notion goals board" stale={staleFor("goals")} source={{ href: safeUrl(goalsData.sourceUrl), label: "Open the goals board" }}>
+          <Panel id="dash-goals" title="Goals" summaryHint={`Goals ${lifeGoals ? "in GemLife" : "on the Notion goals board"} whose Status is In progress; stalled means no edit for 14 days.`} summary={summaryFor(goals, countText(goalsData.activeCount, "in progress") + (stalled ? ` · ${stalled} stalled` : ""))} summaryTone={goals.error || stalled ? "warn" : undefined}
+            part={goals} name={lifeGoals ? "GemLife goals" : "The Notion goals board"} stale={staleFor("goals")} source={{ href: safeUrl(goalsData.sourceUrl), label: "Open the goals board" }}>
             {goalsData.writeNote ? <p className="dash-note dash-note-stale">{goalsData.writeNote}</p> : null}
+            {/* Add or edit a goal (PORT-337, PORT-541): shown once GemLife feeds this panel; the goal saves to GemLife. */}
+            {lifeGoals ? <GoalButtons onSaved={() => void fetchView().then(show)} /> : null}
             <CappedList max={2} label="Goals, scrollable">
             <ul className="dash-list">
               {goalRows.length ? goalRows.map((goal, index) => {
@@ -1238,7 +1626,28 @@ export function OwnerDashboard() {
                 Up next: {goalsData.nextCount ?? 0} · Blocked: {goalsData.blockedCount ?? 0}
               </p>
             ) : null}
+            {/* Matching Notion (PORT-337): the evidence for removing the Notion reads after a week of matching data. */}
+            {lifeGoals ? <p className="dash-muted">{notionMatchText(match)}</p> : null}
           </Panel>
+          {/* Services (PORT-337): read from GemLife; the panel appears once GemLife is connected. */}
+          {notSetUp(servicesData.part) ? null : (
+            <Panel id="dash-services" title="Services" summaryHint="The services you offer, as listed in GemLife." summary={summaryFor(servicesData.part, countText(servicesData.count, "listed"))} summaryTone={servicesData.part.error ? "warn" : undefined}
+              part={servicesData.part} name="GemLife services">
+              <CappedList max={4} label="Services, scrollable">
+                <ul className="dash-list">
+                  {servicesData.services.length ? servicesData.services.map((service, index) => (
+                    <li key={str(service.id) || index}>
+                      <ItemTitle title={str(service.name)} url={safeUrl(service.url)} />
+                      <span className="dash-meta">
+                        {str(service.status) ? <span className="dash-chip">{str(service.status)}</span> : null}
+                        {str(service.category) ? <span>{str(service.category)}</span> : null}
+                      </span>
+                    </li>
+                  )) : <li className="dash-empty">{servicesData.part.error ? "No service data." : "No services are listed in GemLife."}</li>}
+                </ul>
+              </CappedList>
+            </Panel>
+          )}
           <Panel id="dash-recent" title="Recent progress" summaryHint="Merged pull requests, completed tasks, milestones and highlights in the last 14 days." summary={summaryFor(activity, `${recentCount} recent ${recentCount === 1 ? "item" : "items"}`)} summaryTone={activity.error || partial ? "warn" : undefined}
             part={activity} name="Activity" stale={staleFor("activity")}>
             <p className="dash-muted">Last 14 days{partial ? " · some sources could not be read, so counts may be incomplete" : ""}</p>
@@ -1347,7 +1756,8 @@ export function OwnerDashboard() {
             </>}
           </Panel>
           <RulesProofPanel snapshot={snapshot} />
-          <MissingPanel id="renewals" />
+          <AgentSchedulesPanel snapshot={snapshot} />
+          <RenewalsPanel snapshot={snapshot} now={now} />
           <Panel id="dash-ui-library" title="UI library and components" summary={!libraryRows.length ? "Not set up" : `${libraryRows.reduce((sum, row) => sum + row.closedIssues, 0)} stories closed`}
             summaryHint="Closed and open stories in GemsForge/ui. Components built are component contracts, each with a catalog story, not closed stories." part={deliveryPart} name="GitHub"
             source={library ? { href: projectDashboardHref(library.slug), label: `open the ${library.name} page`, sameTab: true } : undefined}>
@@ -1360,10 +1770,10 @@ export function OwnerDashboard() {
 
       <KitSection icon="send" title="Mail and Drive" sub="Mail, labels and Drive at a glance; the Google Workspace page has the detail.">
         <div className="dash-sec-grid dash-sec-grid-2">
-          <MissingPanel id="mailVolume" />
-          <MissingPanel id="mailLabels" />
-          <MissingPanel id="unanswered" />
-          <MissingPanel id="driveCleanup" />
+          <MailVolumePanel snapshot={snapshot} />
+          <MailLabelsPanel snapshot={snapshot} />
+          <UnansweredPanel snapshot={snapshot} />
+          <DriveCleanupPanel snapshot={snapshot} />
         </div>
         <div className="dash-sec-grid">
           <Panel id="dash-folders" title="Work folders" wide summaryHint="Enabled rows on the DriveFolders tab. One row per folder with its newest file; open a folder for its other recent files."
@@ -1607,7 +2017,7 @@ type BandProps = Omit<Parameters<typeof DashBand>[0], "title" | "logo" | "answer
  * Releases and hours, Planned next, Threads and PRs, Files and, on the Google Workspace page,
  * Google. Every number is this project's own, read with the filters the Overview uses (#468).
  */
-function ProjectPage({ project, snapshot, now, band }: { project: ProjectDashboardConfig; snapshot: DashboardSnapshot | null; now: Date; band: BandProps }) {
+function ProjectPage({ project, snapshot, devices, now, band }: { project: ProjectDashboardConfig; snapshot: DashboardSnapshot | null; devices: Section | null; now: Date; band: BandProps }) {
   const saved = savedDelivery(snapshot);
   const part = readSection(snapshot, "projectDelivery");
   const repos = project.githubRepos;
@@ -1638,10 +2048,17 @@ function ProjectPage({ project, snapshot, now, band }: { project: ProjectDashboa
   const siteErrors = project.cloudflareProjects?.length && errorCounts.length && errorCounts.every((count) => count !== null) ? errorCounts.reduce<number>((sum, count) => sum + (count ?? 0), 0) : null;
   const hourRows = time ? [{ label: "This week", value: num(time.week), status: "ok" as const }, { label: "Last 30 days", value: num(time.month) }].flatMap((row) => row.value === null ? [] : [{ ...row, value: row.value }]) : [];
 
+  const inbox = readInboxThreads(snapshot);
+  const root = readDriveCleanup(snapshot);
   const tiles: ExtraTile[] = project.googleWorkspace ? [
-    { id: "unlabelled", label: "Inbox mail with no label", value: null, missing: "unlabelled" },
-    { id: "loose", label: "Loose files in My Drive root", value: null, missing: "driveCleanup" },
-    { id: "notebooks", label: "Gemini notebooks made", value: null, missing: "notebooks" },
+    // Google Workspace picks (#509): the inbox sample and the My Drive root.
+    googlePickTile({ id: "unlabelled", label: "Inbox mail with no label", part: inbox.part, count: inbox.unlabelled, complete: true, name: "Gmail inbox sample",
+      note: inbox.sampled === null ? "" : inbox.exact ? "Inbox threads with no label" : `In the newest ${inbox.sampled} inbox threads`, hint: inbox.sampled === null ? "" : sampleScope(inbox), href: safeUrl(inbox.sourceUrl) }),
+    googlePickTile({ id: "loose", label: "Loose files in My Drive root", part: root.part, count: root.count, complete: root.complete, name: "My Drive root",
+      note: root.target === null ? "No target set" : `Target ${root.target}`, hint: "Files and folders directly in My Drive", href: safeUrl(root.sourceUrl),
+      watch: root.count !== null && root.target !== null && root.count > root.target }),
+    // Gemini notebooks (#510): made of planned, from the Sheet's Notebooks tab.
+    notebooksTile(readNotebooks(snapshot)),
     { id: "sites", label: "Google Sites", value: google, note: google === null ? "Not read yet" : "From Hosted projects; use not measured" },
     mailTile(snapshot),
   ] : [
@@ -1731,7 +2148,7 @@ function ProjectPage({ project, snapshot, now, band }: { project: ProjectDashboa
               {merged.known && merged.missing.length ? <p className="dash-muted">Merges not fully read for {merged.missing.join(", ")}.</p> : null}
             </> : noRepo}
           </Panel>
-          <MissingPanel id="claudeThreads" />
+          <ThreadsPanel devices={devices} repos={project.githubRepos} now={now} />
         </div>
       </KitSection>
 
@@ -1741,19 +2158,20 @@ function ProjectPage({ project, snapshot, now, band }: { project: ProjectDashboa
             source={{ href: safeUrl(readDocuments(snapshot).sourceUrl), label: "Open Drive" }}>
             <WorkFolders folders={readDocuments(snapshot).folders} />
           </Panel>
-        ) : <MissingPanel id="driveFolders" />}
+        ) : <ProjectFoldersPanel snapshot={snapshot} project={project} />}
       </KitSection>
 
       {project.googleWorkspace ? (
         <KitSection icon="gear" title="Google" sub="Apps Script, secrets, booking, notebooks and Sites.">
           <div className="dash-sec-grid dash-sec-grid-2">
-            <MissingPanel id="appsScript" />
-            <MissingPanel id="secrets" />
-            <MissingPanel id="booking" />
-            <MissingPanel id="notebooks" />
+            <AppsScriptPanel snapshot={snapshot} />
+            <RawSecretsPanel snapshot={snapshot} />
+            <ScriptPropertiesPanel snapshot={snapshot} />
+            <BookingPanel snapshot={snapshot} now={now} />
+            <NotebooksPanel snapshot={snapshot} />
             <Panel id="project-google-sites" title="Google Sites" summary={google === null ? "Not set up" : `${google} hosted`} summaryHint="Hosted projects whose host is Google Sites." part={readHosted(snapshot).part} name="Cloudflare and hosting">
-              {google ? <ul className="dash-files">{readHosted(snapshot).projects.filter((row) => str(row.host) === "google-sites").map((row) => <li key={str(row.name)}><ItemTitle title={str(row.name)} url={safeUrl(row.url)} /></li>)}</ul>
-                : <p className="dash-muted">{google === null ? "Appears after the next hosting refresh." : "No Google Sites among the hosted projects."}</p>}
+              <LinkList rows={google ? readHosted(snapshot).projects.filter((row) => str(row.host) === "google-sites").map((row) => ({ key: str(row.name), title: str(row.name), url: str(row.url) })) : []}
+                empty={google === null ? "Appears after the next hosting refresh." : "No Google Sites among the hosted projects."} />
               <p className="dash-muted">Whether each site is in use is not measured yet.</p>
             </Panel>
           </div>

@@ -192,7 +192,7 @@ test('the worker routes the Brand kit API before static pages, and the editor ke
     readFile(new URL('../app/admin/brand-kit/page.tsx', import.meta.url), 'utf8'),
   ]);
   assert.ok(worker.indexOf('BRAND_KIT_API') < worker.indexOf('isStudioPath(url.pathname)'));
-  assert.match(editor, /createPortal\(actions, actionsSlot\)/);
+  assert.match(editor, /<AppShellActions>\{actions\}<\/AppShellActions>/);
   assert.match(editor, /type="submit" form=\{FORM_ID\}/);
   assert.match(editor, /flushSync\(\(\) => setSection\(brandSectionOf\(error\.field\)\)\)/);
   assert.match(editor, /href=\{`\$\{BRAND_KIT_API\}\/book`\} download/);

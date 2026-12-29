@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { budgetTrackerContent as tracker, updatesContent } from "../content/pages/updates.ts";
+import { SITE_PAGE_DIRS, caseStudySourceFiles, compileCaseStudies, withRenderDir } from "../scripts/render-case-studies.mjs";
+import { siteSource } from "./site-page-source.mjs";
+
+/** Renders a page with other content, for states the published text isn't in. */
+const renderWith = (component, content) => withRenderDir("updates-test", async (outDir) => {
+  compileCaseStudies(await caseStudySourceFiles(SITE_PAGE_DIRS), outDir);
+  const pages = await import(pathToFileURL(path.join(outDir, "components/pages/updates.js")).href);
+  return renderToStaticMarkup(createElement(pages[component], { content, projects: {} }));
+});
+
+test("the landing page gives every product a card that opens its page, and lists the latest versions", async () => {
+  const html = await siteSource("/updates/");
+  // Trackers link to #budget-tracker from their menu, so the id must stay.
+  assert.match(html, /<article id="budget-tracker"/);
+  for (const { release, link } of updatesContent.products) {
+    assert.ok(html.includes(`<strong>${release.version}</strong>`));
+    assert.ok(html.includes(`<a class="button" href="${link.href}">`));
+    assert.ok(await siteSource(link.href), link.href);
+  }
+  for (const { title, version } of updatesContent.latest.items) assert.ok(html.includes(title) && html.includes(version), title);
+  const dates = updatesContent.latest.items.map(({ date }) => Date.parse(date));
+  assert.deepEqual(dates, [...dates].sort((a, b) => b - a), "newest first");
+  assert.equal(updatesContent.latest.items[0].version, `Budget Tracker ${tracker.release.version}`);
+});
+
+test("the tracker's page shows its version, steps and changes, and links back", async () => {
+  const html = await siteSource("/updates/budget-tracker/");
+  assert.ok(html.includes(`<strong>${tracker.release.version}</strong>`));
+  assert.match(html, /href="\/updates\/">All updates</);
+  assert.equal(html.match(/class="updates-step-picture"/g).length, tracker.steps.items.length + 1);
+  // The installer fails until this setting is on, so it comes before the steps.
+  const { setup } = tracker.steps;
+  const link = html.indexOf(`<a href="${setup.link.href}" target="_blank" rel="noopener">`);
+  assert.ok(link > 0 && link < html.indexOf('class="updates-steps"'));
+  assert.ok(html.includes(setup.label));
+  const images = [tracker.image, tracker.changes.image, tracker.steps.setup.image, ...tracker.steps.items.map((step) => step.image)];
+  for (const { src } of images) assert.ok(existsSync(new URL(`../static-source${src}`, import.meta.url)), src);
+  for (const { title } of tracker.changes.items) assert.ok(html.includes(title), title);
+});
+
+test("the update button appears only with an installer link", async () => {
+  const withLink = (href) => ({ ...tracker, installer: { ...tracker.installer, href } });
+  const closed = await renderWith("ProductUpdatePage", withLink(null));
+  assert.ok(!closed.includes(tracker.installer.label));
+  assert.ok(closed.includes(tracker.installer.closed));
+  const open = await renderWith("ProductUpdatePage", withLink("https://example.com/install"));
+  assert.match(open, /<a class="button" href="https:\/\/example\.com\/install" target="_blank" rel="noopener">Update my tracker<\/a>/);
+  assert.ok(!open.includes(tracker.installer.closed));
+});

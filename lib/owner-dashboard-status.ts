@@ -259,9 +259,9 @@ export function goalView(goal: GoalRow, milestones: Record<string, MilestoneProg
   const edited = Date.parse(goal.editedAt);
   const idleDays = Number.isNaN(edited) ? null : Math.max(0, Math.floor((now.getTime() - edited) / DAY_MS));
   return {
-    id: goal.id, name: goal.name, scope: goal.scope, url: goal.url,
+    id: goal.id, name: goal.name.slice(0, 300), scope: goal.scope.slice(0, 60), url: goal.url,
     progress: progress === null ? null : Math.round(progress * 100) / 100, progressSource,
-    nextStep: milestone ? milestone.next || (milestone.total ? "All issues closed" : "") : goal.nextStep,
+    nextStep: milestone ? milestone.next || (milestone.total ? "All issues closed" : "") : goal.nextStep.slice(0, 300),
     nextUrl: milestone?.nextUrl ?? "", idleDays, stalled: idleDays !== null && idleDays >= STALLED_DAYS,
     stories: milestone?.open ?? [],
   };

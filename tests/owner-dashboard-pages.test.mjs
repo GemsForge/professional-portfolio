@@ -24,7 +24,8 @@ test('#470 a pick with no source names what it needs and never carries a number'
     assert.ok(item.title && item.source && item.need.startsWith('Needs '), `${key} says what it needs`);
     assert.doesNotMatch(item.need, /\d+ (?:threads|files|messages)/, `${key} has no sample count`);
   }
-  assert.match(MISSING_SOURCES.secrets.need, /values are never read or shown/);
+  // #511 connected the last five picks, so the list is empty until a new pick is added.
+  assert.deepEqual(Object.keys(MISSING_SOURCES), []);
 });
 
 test('#470 stories: in progress, planned next and stale work come from the saved labels', () => {

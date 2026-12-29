@@ -1,104 +1,140 @@
 /**
- * The owner studio navigation, rendered once as HTML so the React studio pages
- * (`components/studio-workspace.tsx`) and the static Manage Project Assets page
- * (`lib/image-manager.html`, filled in by `build/sites-worker.ts`) show the
- * identical menu from the same tool registry (`lib/studio-tools.ts`).
+ * The owner studio's navigation and frame data, declared once for every studio page.
  *
- * Markup contract (styled by `components/studio-nav.css`, enhanced by
- * `public/assets/studio-nav.js`):
- * - `<details class="studio-menu" open>` wraps the lists. It is open by
- *   default, so without scripts every link is visible; the script collapses it
- *   on narrow screens and keeps it open on wide ones, where its summary is hidden.
- * - Available and planned tools are separate labelled lists; every planned link
- *   carries a visible "Planned" text chip.
- * - The current page's link has `aria-current="page"`.
- * - A "Portfolio site" group repeats the top bar's portfolio links; studio-nav.css shows it only
- *   under 700px, where the top bar drops its links row (#284).
- * - Links for steps of the asset manager carry `data-workspace-step` so that
- *   page can switch panels in place.
+ * - React studio pages (`components/studio-frame.tsx`) pass `studioNavGroups` to the
+ *   `@gemsforge/ui` `AppShell` (sections variant), which draws the frame (#539).
+ * - Manage Project Assets is a static page (`lib/image-manager.html`, filled in by
+ *   `build/sites-worker.ts`), so it can't mount React. `renderStudioFrame` writes the
+ *   same markup `AppShell` renders, with the library's own `gf-` classes, and
+ *   `public/assets/studio-frame.js` runs its Menu drawer. `tests/studio-frame.test.mjs`
+ *   renders the real `AppShell` and fails when the two differ, so check it after every
+ *   `@gemsforge/ui` upgrade.
+ *
+ * The Studio's colours for the frame are in `components/studio-frame.css`.
  */
-import { STUDIO_ACTIONS_SLOT_ID, STUDIO_HOME_PATH } from "./studio-routes.ts";
+import { STUDIO_HOME_PATH } from "./studio-routes.ts";
 import { DEV_WIKI_LINK, SITE_NAV_LINKS } from "./site-nav.ts";
 import { AVAILABLE_STUDIO_TOOLS, PLANNED_STUDIO_TOOLS, type StudioTool } from "./studio-tools.ts";
 import { studioIconSvg, type StudioIconName } from "./studio-icons.ts";
 
 /** Id used for the studio home in `activeId`. */
 export const STUDIO_HOME_ID = "home";
+/** Accessible name of the side menu (and phone drawer). */
+export const STUDIO_NAV_LABEL = "Studio workspace";
+/** Text of the skip link, the first focus stop on every studio page. */
+export const STUDIO_SKIP_LABEL = "Skip to content";
+/** Classes both frames add to the `AppShell` root: `studio-page` holds the Studio colours, `studio-app` the frame. */
+export const STUDIO_FRAME_CLASS = "studio-page studio-app";
+/** Portfolio links for the top bar and, where the bar has no room, the side menu. */
+export const STUDIO_SITE_LINKS = [...SITE_NAV_LINKS, DEV_WIKI_LINK] as const;
+
+/** One link in the studio menu. */
+export interface StudioNavItem {
+  href: string;
+  label: string;
+  icon: StudioIconName;
+  /** Extra class on the icon; `studio-icon-site` marks the group that only shows when the top bar has no room for these links. */
+  iconClass?: string;
+  /** The page being shown: gets `aria-current="page"`. */
+  current?: boolean;
+  /** Shows the visible "Planned" chip after the label. */
+  planned?: boolean;
+  /** Panel of Manage Project Assets this link opens in place (`data-workspace-step`). */
+  step?: StudioTool["workspaceStep"];
+}
+
+/** A heading in the studio menu and the links under it. */
+export interface StudioNavGroup {
+  label: string;
+  items: StudioNavItem[];
+}
 
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 
-/** Visible label of the current page, shown in the collapsed phone menu summary. */
+/** Visible name of the current page, the last item of the top bar's breadcrumb. */
 export function studioNavCurrentLabel(activeId: string): string {
   if (activeId === STUDIO_HOME_ID) return "Studio home";
   return [...AVAILABLE_STUDIO_TOOLS, ...PLANNED_STUDIO_TOOLS].find((tool) => tool.id === activeId)?.label ?? "Studio home";
 }
 
-function link(href: string, label: string, icon: StudioIconName, active: boolean, extra = "", step?: string) {
-  const current = active ? ' aria-current="page"' : "";
-  const stepAttr = step ? ` data-workspace-step="${escapeHtml(step)}"` : "";
-  return `<li><a class="studio-nav-link" href="${escapeHtml(href)}"${current}${stepAttr}>${studioIconSvg(icon)}<span class="studio-nav-label">${escapeHtml(label)}</span>${extra}</a></li>`;
+/** The top bar's breadcrumb trail: Home, then the current tool; on the home itself, only its name. */
+export function studioCrumbs(activeId: string): { label: string; href?: string }[] {
+  const current = { label: studioNavCurrentLabel(activeId) };
+  return activeId === STUDIO_HOME_ID ? [current] : [{ label: "Home", href: STUDIO_HOME_PATH }, current];
 }
 
-/** Visible "Planned" status chip with its clock icon; also used by the React pages. */
+/**
+ * The studio menu as `AppShell` groups, from the tool registry (`lib/studio-tools.ts`).
+ * The Planned group only appears while some tool is planned. "Portfolio site" repeats the top
+ * bar's portfolio links for widths where the bar has no room for them.
+ *
+ * @param activeId Tool id of the current page, or `"home"` for the studio home.
+ */
+export function studioNavGroups(activeId: string): StudioNavGroup[] {
+  const tool = (entry: StudioTool): StudioNavItem => ({
+    href: entry.href, label: entry.label, icon: entry.icon, current: entry.id === activeId,
+    planned: entry.status === "planned", step: entry.workspaceStep,
+  });
+  return [
+    { label: "Studio", items: [{ href: STUDIO_HOME_PATH, label: "Studio home", icon: "home", current: activeId === STUDIO_HOME_ID }] },
+    { label: "Available tools", items: AVAILABLE_STUDIO_TOOLS.map(tool) },
+    ...(PLANNED_STUDIO_TOOLS.length ? [{ label: "Planned", items: PLANNED_STUDIO_TOOLS.map(tool) }] : []),
+    { label: "Portfolio site", items: STUDIO_SITE_LINKS.map(([href, label]): StudioNavItem => ({ href, label, icon: "portfolio", iconClass: "studio-icon studio-icon-site" })) },
+    {
+      label: "Account",
+      items: [
+        { href: "/", label: "View portfolio", icon: "portfolio" },
+        { href: "/signout-with-chatgpt?return_to=%2F", label: "Sign out", icon: "signout" },
+      ],
+    },
+  ];
+}
+
+/** Visible "Planned" status chip with its clock icon, as used by both frames. */
 export const PLANNED_CHIP_HTML = `<span class="studio-chip studio-chip-planned">${studioIconSvg("planned", "studio-chip-icon")}Planned</span>`;
 
-const toolLink = (tool: StudioTool, activeId: string) =>
-  link(tool.href, tool.label, tool.icon, tool.id === activeId,
-    tool.status === "planned" ? ` ${PLANNED_CHIP_HTML}` : "",
-    tool.workspaceStep);
+/** `AppShell`'s own menu and close icons, copied so the static frame looks the same. */
+const shellIcon = (d: string) =>
+  `<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="${d}"></path></svg>`;
+
+const navLink = ({ href, label, icon, iconClass, current, planned, step }: StudioNavItem) => [
+  `<li><a href="${escapeHtml(href)}" class="gf-nav-link"${current ? ' aria-current="page"' : ""}${step ? ` data-workspace-step="${escapeHtml(step)}"` : ""}>`,
+  `<span class="gf-shell__icon" aria-hidden="true"><span class="studio-icon-wrap">${studioIconSvg(icon, iconClass)}</span></span>`,
+  `<span>${escapeHtml(label)}</span>${planned ? `<span class="studio-chip-wrap">${PLANNED_CHIP_HTML}</span>` : ""}</a></li>`,
+].join("");
 
 /**
- * Returns the inner HTML of the studio `<nav>`: brand link, phone menu
- * disclosure, and the tool lists. Every value is escaped.
+ * The studio frame up to `<main>` for static pages: skip link, top bar (Menu button, brand,
+ * breadcrumb, portfolio links and a slot where `theme.js` adds the theme toggle) and the
+ * grouped menu. Put it inside a `gf-shell gf-shell--sections` root, before
+ * `<main class="gf-shell__main">`. Every value is escaped.
  *
  * @param activeId Tool id of the current page, or `"home"` for the studio home.
  */
-export function renderStudioNavInner(activeId: string): string {
+export function renderStudioFrame(activeId: string): string {
+  const crumbs = studioCrumbs(activeId);
+  const crumbItems = crumbs.map(({ label, href }, i) => `<li class="gf-breadcrumb__item">${i < crumbs.length - 1 && href
+    ? `<a class="gf-breadcrumb__link" href="${escapeHtml(href)}">${escapeHtml(label)}</a>`
+    : `<span class="gf-breadcrumb__text" aria-current="page">${escapeHtml(label)}</span>`}</li>`).join("");
+  const groups = studioNavGroups(activeId).map((group, i) => [
+    `<div class="gf-shell__group" role="group" aria-labelledby="studio-nav-g${i}">`,
+    `<p class="gf-shell__heading" id="studio-nav-g${i}">${escapeHtml(group.label)}</p>`,
+    `<ul class="gf-nav">${group.items.map(navLink).join("")}</ul></div>`,
+  ].join("")).join("");
   return [
-    `<a class="studio-brand" href="${STUDIO_HOME_PATH}"><img src="/assets/gemsforge-crest.webp" alt="" width="32" height="32"><span>GemsForge Studio</span></a>`,
-    `<details class="studio-menu" open>`,
-    `<summary class="studio-menu-summary"><span class="studio-menu-label">Studio menu</span><span class="studio-menu-current">${escapeHtml(studioNavCurrentLabel(activeId))}</span></summary>`,
-    `<ul class="studio-nav-list">${link(STUDIO_HOME_PATH, "Studio home", "home", activeId === STUDIO_HOME_ID)}</ul>`,
-    `<p class="studio-nav-heading" id="studio-nav-available">Available tools</p>`,
-    `<ul class="studio-nav-list" aria-labelledby="studio-nav-available">${AVAILABLE_STUDIO_TOOLS.map((tool) => toolLink(tool, activeId)).join("")}</ul>`,
-    // The Planned group only appears while some tool is still planned.
-    PLANNED_STUDIO_TOOLS.length ? `<p class="studio-nav-heading" id="studio-nav-planned">Planned</p>` : "",
-    PLANNED_STUDIO_TOOLS.length ? `<ul class="studio-nav-list" aria-labelledby="studio-nav-planned">${PLANNED_STUDIO_TOOLS.map((tool) => toolLink(tool, activeId)).join("")}</ul>` : "",
-    // Phone copy of the top bar's portfolio links (#284): under 700px the top bar hides its links row, so they live here, two taps away.
-    `<p class="studio-nav-heading studio-nav-portfolio" id="studio-nav-portfolio">Portfolio site</p>`,
-    `<ul class="studio-nav-list studio-nav-portfolio" aria-labelledby="studio-nav-portfolio">${[...SITE_NAV_LINKS, DEV_WIKI_LINK].map(([href, label]) => `<li><a class="studio-nav-link" href="${escapeHtml(href)}"><span class="studio-nav-label">${escapeHtml(label)}</span></a></li>`).join("")}</ul>`,
-    `<ul class="studio-nav-list studio-nav-footer">${link("/", "View portfolio", "portfolio", false)}${link("/signout-with-chatgpt?return_to=%2F", "Sign out", "signout", false)}</ul>`,
-    `</details>`,
-  ].join("");
-}
-
-/**
- * Returns the studio top bar (#235) for static pages: skip link, studio brand,
- * breadcrumb, an empty page-actions slot, the portfolio links, and a slot
- * where `theme.js` adds the theme toggle. Mirrors `StudioTopbar` in components/studio-workspace.tsx;
- * styles are in components/studio-shell.css. Every value is escaped.
- *
- * @param activeId Tool id of the current page, or `"home"` for the studio home.
- */
-export function renderStudioTopbar(activeId: string): string {
-  const crumbs = [
-    activeId === STUDIO_HOME_ID ? "" : `<li><a href="${STUDIO_HOME_PATH}">Home</a></li>`,
-    `<li aria-current="page">${escapeHtml(studioNavCurrentLabel(activeId))}</li>`,
-  ].join("");
-  return [
-    `<header class="studio-topbar">`,
-    `<a class="skip" href="#main">Skip to content</a>`,
-    `<a class="studio-topbar-brand" href="${STUDIO_HOME_PATH}"><img src="/assets/gemsforge-crest.webp" alt="" width="28" height="28"><span>GemsForge Studio</span></a>`,
-    `<nav class="studio-crumbs" aria-label="Breadcrumb"><ol>${crumbs}</ol></nav>`,
-    `<div class="studio-topbar-actions" id="${STUDIO_ACTIONS_SLOT_ID}"></div>`,
-    `<nav class="studio-site-links" aria-label="Portfolio navigation"><ul>${[...SITE_NAV_LINKS, DEV_WIKI_LINK].map(([href, label]) => `<li><a href="${href}">${escapeHtml(label)}</a></li>`).join("")}</ul></nav>`,
-    `<div class="studio-topbar-theme" data-theme-toggle-slot></div>`,
+    `<a class="gf-skip" href="#main">${STUDIO_SKIP_LABEL}</a>`,
+    `<header class="gf-shell__header">`,
+    `<button type="button" class="gf-btn gf-btn--ghost gf-shell__menu" aria-expanded="false" aria-controls="studio-nav">${shellIcon("M3 5h14M3 10h14M3 15h14")}Menu</button>`,
+    `<div class="gf-shell__brand"><a class="studio-brand" href="${STUDIO_HOME_PATH}"><img src="/assets/gemsforge-crest.webp" alt="" width="28" height="28"/><span>GemsForge Studio</span></a>`,
+    `<nav class="gf-breadcrumb" aria-label="Breadcrumb"><ol class="gf-breadcrumb__list" role="list">${crumbItems}</ol></nav></div>`,
+    `<div class="gf-shell__page-actions"></div>`,
+    `<div class="gf-shell__actions"><nav class="studio-site-links" aria-label="Portfolio navigation"><ul>${STUDIO_SITE_LINKS.map(([href, label]) => `<li><a href="${escapeHtml(href)}">${escapeHtml(label)}</a></li>`).join("")}</ul></nav>`,
+    `<div class="studio-theme-slot" data-theme-toggle-slot></div></div>`,
     `</header>`,
+    `<nav id="studio-nav" class="gf-shell__nav" aria-label="${STUDIO_NAV_LABEL}">`,
+    `<button type="button" class="gf-btn gf-btn--ghost gf-shell__close" aria-label="Close menu">${shellIcon("M5 5l10 10M15 5L5 15")}</button>`,
+    groups,
+    `</nav>`,
   ].join("");
-}
-
-/** Returns the complete studio `<nav>` element for static pages. */
-export function renderStudioNav(activeId: string): string {
-  return `<nav class="studio-nav" aria-label="Studio workspace">${renderStudioNavInner(activeId)}</nav>`;
 }

@@ -58,7 +58,7 @@ function formatDiagnostics(diagnostics) {
  * Lists the `.ts`/`.tsx` files in the given folders as absolute paths.
  * @param {string[]} [dirs] Repo-relative folders; defaults to the case study folders.
  */
-async function caseStudySourceFiles(dirs = SOURCE_DIRS) {
+export async function caseStudySourceFiles(dirs = SOURCE_DIRS) {
   const files = [];
   for (const dir of dirs) {
     for (const name of await readdir(dir)) if (/\.tsx?$/.test(name)) files.push(path.resolve(dir, name));
@@ -146,7 +146,7 @@ export async function renderCaseStudyPages(projects) {
  * Folders compiled for the site pages (#255). The case study folders are
  * included because site pages reuse their `RichText` renderer and content types.
  */
-const SITE_PAGE_DIRS = [...SOURCE_DIRS, "components/pages", "content/pages"];
+export const SITE_PAGE_DIRS = [...SOURCE_DIRS, "components/pages", "content/pages"];
 
 /**
  * Turns the `<template data-comment="…">` placeholders that `HtmlComment`

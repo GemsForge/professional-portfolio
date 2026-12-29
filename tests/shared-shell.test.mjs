@@ -168,15 +168,16 @@ test('the shape scale and Georgia headings come from shared variables (#280)', a
   const css = await readFile(new URL('../static-source/assets/site.css', import.meta.url), 'utf8');
   const redesign = await readFile(new URL('../static-source/assets/redesign.css', import.meta.url), 'utf8');
   for (const token of ['--radius-ctl:8px', '--radius-card:20px', '--radius-pill:999px']) assert.ok(css.includes(token), token);
-  // Only headings switch to Georgia (--heading); --serif stays the body face, so lead text, number tiles and labels keep Avenir.
-  assert.match(css, /--serif:var\(--font\);--heading:Georgia/);
-  for (const h of ['h1', 'h2', 'h3']) assert.match(css, new RegExp(`(^|[}\\s])${h}\\{font-family:var\\(--heading\\)`), `${h} uses the heading face`);
+  // Only headings switch to Georgia (--heading-font); --serif stays the body face, so lead text, number tiles and labels keep Avenir.
+  assert.match(css, /--serif:var\(--font\);--heading-font:Georgia/);
+  // The shared tokens use --heading for a color. A font under that name makes their titles and labels lose it (#547).
+  assert.doesNotMatch(css, /--heading\s*:|var\(--heading\)/);
+  for (const h of ['h1', 'h2', 'h3']) assert.match(css, new RegExp(`(^|[}\\s])${h}\\{font-family:var\\(--heading-font\\)`), `${h} uses the heading face`);
   assert.match(css, /\.post-lead\{[^}]*var\(--serif\)/, 'the post lead keeps the body face');
   assert.match(redesign, /--rd-display:"Avenir Next"/, 'case-study numbers, counts and labels keep Avenir');
   assert.match(redesign, /--rd-heading:Georgia/);
   assert.match(redesign, /body\.rd h1,body\.rd h2,body\.rd h3\{font-family:var\(--rd-heading\)/);
   const studio = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
-  assert.match(studio, /\.msgr-views\{[^}]*border-radius:calc\(var\(--radius-ctl\) \+ 4px\)/, 'the view switcher wraps its 8px buttons concentrically');
   assert.match(css, /\.code\{[^}]*border-radius:4px/, 'code blocks keep their small radius');
   // QA-PP follow-up: the dashboard week buttons (#300), the brand-kit image box and the walkthrough screenshot frame.
   assert.match(studio, /\.dash-week-button\{[^}]*border-radius:var\(--radius-pill\)/, 'calendar Previous/Next are pills');

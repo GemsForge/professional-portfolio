@@ -105,7 +105,7 @@ test('a non-default theme covers the Studio, light, OS dark and chosen dark', ()
   assert.match(css, /(^|\n)html:root\{--bg:#eef3f5;/);
   assert.match(css, /@media \(prefers-color-scheme:dark\)\{html:root:not\(\[data-theme="light"\]\)\{--bg:#0f171c;/);
   assert.match(css, /html:root\[data-theme="dark"\]\{--bg:#0f171c;/);
-  assert.match(css, /html :is\(\.studio-nav,\.studio-page\)\{--studio-forest:#14232b;--studio-forest-2:#1d4e63;--studio-on:#eef3f5;/, 'the Studio top bar and nav use the band colors');
+  assert.match(css, /html \.studio-page\{--studio-forest:#14232b;--studio-forest-2:#1d4e63;--studio-on:#eef3f5;/, 'the Studio top bar and nav use the band colors');
 });
 
 test('the Studio theme API is owner-only and same-origin for writes', async () => {
@@ -257,9 +257,7 @@ function deltaE(a, b) {
   return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 }
 
-test('the five Messenger statuses stay distinguishable in every theme and mode (#281 review)', async () => {
-  const studio = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
-  assert.match(studio, /--st-triaged:var\(--info\)/, 'Triaged uses its own hue, not the accent');
+test('the five status colours stay distinguishable in every theme and mode (#281 review)', async () => {
   for (const theme of SITE_THEMES) {
     for (const mode of ['light', 'dark']) {
       const p = theme[mode];
@@ -303,7 +301,7 @@ test('the visitor theme stylesheet is generated from the catalog and both copies
 test('static pages link the visitor theme stylesheet and the React layout imports it (#287)', async () => {
   const prepare = await readFile(new URL('../scripts/prepare-pages.mjs', import.meta.url), 'utf8');
   assert.match(prepare, /<link rel="stylesheet" href="\/assets\/site-themes\.css">/);
-  assert.match(prepare, /writeFile\("static-source\/assets\/site-themes\.css", renderVisitorThemesCss\(\)\)/);
+  assert.match(prepare, /writeFileAtomic\("static-source\/assets\/site-themes\.css", renderVisitorThemesCss\(\)\)/);
   const layout = await readFile(new URL('../app/layout.tsx', import.meta.url), 'utf8');
   assert.match(layout, /import "\.\.\/static-source\/assets\/site-themes\.css"/);
   assert.match(layout, /renderThemeBootScript\(\)/);

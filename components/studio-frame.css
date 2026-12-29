@@ -1,0 +1,96 @@
+/*
+ * The Studio's look for the shared AppShell frame (#539), used by every studio page.
+ * React pages import this file; the worker inlines it, with the library styles, into the static
+ * Manage Project Assets page (lib/image-manager.html). The frame's layout, drawer, sticky top bar
+ * and full screen come from @gemsforge/ui (`.gf-shell`, design/gemsforge-components.css). This file
+ * only maps the library's tokens to the Studio's forest band, restates what site.css's element
+ * rules would otherwise win, and styles the portfolio links and status chips.
+ */
+.studio-page{
+  --studio-forest:#1e2823;--studio-forest-2:#2f4e39;--studio-on:#f4f2e8;--studio-on-muted:#c9d8c5;
+  --studio-gold:#e3c48a;--studio-planned-bg:#f3e8d2;--studio-planned-ink:#6f4f17}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .studio-page{--studio-planned-bg:#3a3020;--studio-planned-ink:#e3c48a}}
+:root[data-theme="dark"] .studio-page{--studio-planned-bg:#3a3020;--studio-planned-ink:#e3c48a}
+
+/* --studio-topbar-h is the top bar's one-row height (AppShell: 44px target, 2 × 12px, 1px line); sticky panels and the wiki reader's scrolling offset by it, so keep it a plain length. */
+.studio-app{--studio-topbar-h:69px}
+/* In-page jumps clear the sticky top bar plus a 16px gap (site.css sizes this for the taller public header).
+   The library adds a scroll margin to everything in main for the same reason; one of the two is enough. */
+html:has(.studio-app){scroll-padding-top:85px}
+:where(.studio-app .gf-shell__main *){scroll-margin-top:0}
+
+/* The top bar and menu are the Studio's forest band in light and dark: the library's own rules, on band colours. */
+.studio-app>:is(.gf-shell__header,.gf-shell__nav){
+  --surface:var(--studio-forest);--surface-2:color-mix(in srgb,var(--studio-on) 7%,transparent);--ink:var(--studio-on);--heading:var(--studio-on);--muted:var(--studio-on-muted);
+  --line:color-mix(in srgb,var(--studio-on-muted) 22%,transparent);--tint:var(--studio-forest-2);--tint-line:transparent;--accent-text:var(--studio-on);--focus:var(--studio-gold);
+  background:var(--studio-forest);color:var(--studio-on)}
+.studio-app>.gf-shell__header{backdrop-filter:none;-webkit-backdrop-filter:none;border-bottom-color:var(--line);padding-inline:16px 12px}
+/* site.css draws a wide light halo round every focused link and button; on the band the gold ring is enough. */
+.studio-app>:is(.gf-shell__header,.gf-shell__nav) :is(a,button):focus-visible{outline:3px solid var(--studio-gold);outline-offset:2px;box-shadow:none}
+.studio-app>:is(.gf-shell__header,.gf-shell__nav)>.gf-btn--ghost,.studio-app .gf-shell__full{font-size:15px;border-color:color-mix(in srgb,var(--studio-on-muted) 40%,transparent)}
+
+/* Top bar */
+.studio-brand{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--studio-on);font-size:16px;font-weight:700;text-decoration:none;white-space:nowrap}
+.studio-brand img{flex:none;border-radius:5px}
+.studio-app .gf-shell__brand{gap:12px}
+.studio-app .gf-breadcrumb{min-width:0;font-weight:400;font-size:14px}
+.studio-app .gf-breadcrumb__link{color:var(--studio-on)}
+.studio-app .gf-shell__page-actions{flex:1;min-width:0;justify-content:flex-end}
+.studio-app .sp-theme-toggle{margin-left:0;color:var(--studio-on);border-color:color-mix(in srgb,var(--studio-on-muted) 40%,transparent)}
+.studio-app .sp-theme-toggle:hover{background:color-mix(in srgb,var(--studio-on) 8%,transparent)}
+.studio-theme-slot{display:flex;align-items:center}
+/* Portfolio links (lib/site-nav.ts): the owner's way back to the public site. They sit in the top bar where it has
+   room on one row: from 1280px, or from 1600px on a page with its own actions (Save, Publish, History). Otherwise
+   the menu shows them as its "Portfolio site" group. */
+.studio-site-links ul{display:flex;align-items:center;gap:2px;margin:0;padding:0;list-style:none}
+.studio-site-links a{display:inline-flex;align-items:center;min-height:44px;padding:0 10px;border-radius:var(--radius-ctl);color:var(--studio-on);font-size:15px;font-weight:500;text-decoration:none;text-underline-offset:4px;white-space:nowrap}
+.studio-site-links a:hover{text-decoration:underline}
+@media (min-width:1600px){.studio-app .gf-shell__group:has(.studio-icon-site){display:none}}
+@media (min-width:1280px){.studio-app:has(.gf-shell__page-actions:empty) .gf-shell__group:has(.studio-icon-site){display:none}}
+@media (max-width:1599px){.studio-app:has(.gf-shell__page-actions:not(:empty)) .studio-site-links{display:none}}
+@media (max-width:1279px){.studio-site-links{display:none}}
+/* Full screen (#385): the portfolio links step aside with the menu; the top bar keeps its actions. */
+.gf-shell--full .studio-site-links{display:none}
+
+/* Menu */
+.studio-app .gf-nav-link{color:var(--studio-on-muted);font-size:15px;font-weight:400;line-height:1.3}
+.studio-app .gf-nav-link:hover{color:var(--studio-on)}
+.studio-app .gf-nav-link[aria-current="page"]{color:var(--studio-on);font-weight:700}
+.studio-app .gf-nav-link .studio-icon{width:18px;height:18px}
+.studio-app .gf-nav-link[aria-current="page"] .studio-icon{color:var(--studio-gold)}
+.studio-app .gf-shell__icon{flex:none;align-items:center}
+.studio-app .studio-icon-wrap{display:inline-flex}
+.studio-app .gf-nav-link .studio-chip{margin-left:auto;padding:2px 7px;font-size:11px;background:color-mix(in srgb,var(--studio-gold) 18%,transparent);color:var(--studio-gold)}
+.studio-app .studio-chip-wrap{display:contents}
+/* The band runs the full height beside the page, not only behind the links. */
+@media (min-width:900px){.studio-app .gf-shell__nav{height:calc(100dvh - var(--studio-topbar-h))}}
+
+/* Main */
+.studio-app .gf-shell__main{padding:clamp(16px,2vw,28px);background:var(--bg)}
+/* site.css gives every <section> 96px (70px on phones) of marketing spacing, which opened large gaps
+   around studio panels. :where() keeps this at class specificity, so a panel's own padding class still applies. */
+.gf-shell__main :where(section){padding-block:0}
+@media (max-width:600px){.studio-app .gf-shell__main{padding:16px 12px}}
+
+/* Below 900px the page's actions take their own rows of the top bar, so jumps clear them too. */
+@media (max-width:899px){
+  html:has(.studio-app){scroll-padding-top:160px}
+  .studio-app .gf-shell__brand{flex:1}
+  .studio-app .gf-shell__page-actions:not(:empty){order:3;flex-basis:100%}
+}
+/* Beside the full menu, a page's actions need the brand's room to stay on one row: the crest stands in for the name. */
+@media (min-width:900px) and (max-width:1099px){.studio-app:has(.gf-shell__page-actions:not(:empty)) .studio-brand span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
+/* Phones (#284): one readable row. The brand shows only its crest and full screen only its icon (both keep their
+   accessible names), and the breadcrumb only the current tool, because the crest already links home. */
+@media (max-width:700px){
+  .studio-app>.gf-shell__header{padding-inline:12px 8px;gap:8px}
+  .studio-brand span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .studio-app .gf-breadcrumb__item:not(:last-child),.studio-app .gf-breadcrumb__item+.gf-breadcrumb__item::before{display:none}
+  .studio-app .gf-shell__full{gap:0;font-size:0}
+}
+
+/* Status chips: text labels, never colour alone */
+.studio-chip{display:inline-flex;align-items:center;gap:4px;flex:none;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700;line-height:1.4;white-space:nowrap}
+.studio-chip-icon{flex:none;width:13px;height:13px;stroke-width:2.5}
+.studio-chip-live{background:var(--surface-3,#e4e8db);color:var(--accent-text,#2f4e39)}
+.studio-chip-planned{background:var(--studio-planned-bg);color:var(--studio-planned-ink)}

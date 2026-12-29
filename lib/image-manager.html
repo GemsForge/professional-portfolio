@@ -7,7 +7,7 @@
     <title>Manage Project Assets · GemsForge Studio</title>
     <link rel="stylesheet" href="/assets/site.css">
     <script src="/assets/theme.js"></script>
-    <!--STUDIO_NAV_STYLES-->
+    <!--STUDIO_FRAME_STYLES-->
     <style>
       /* ---- Design tokens (wireframe-exact set; fallback when site.css omits them) ---- */
       :root{
@@ -27,11 +27,9 @@
       body{background:var(--bg);color:var(--ink);font:15px/1.6 var(--body,system-ui);margin:0}
       a{color:inherit}
       h1,h2,h3{font-family:var(--display);letter-spacing:-.02em;margin:0}
-      .skip{position:absolute;left:-9999px;top:auto}
-      .skip:focus{position:static;display:block;padding:12px}
 
-      /* The top bar, the forest studio navigation and the page frame are styled by components/studio-nav.css
-         and components/studio-shell.css, which the worker inlines. */
+      /* The top bar, the menu and the page frame are styled by the GemsForge UI library and
+         components/studio-frame.css, which the worker inlines. */
 
       /* ---- Main workspace ---- */
       .ws-main{min-width:0;background:var(--bg)}
@@ -295,20 +293,16 @@
     </style>
   </head>
   <body>
-    <!-- Studio app shell (#235): the worker fills the top bar and navigation from lib/studio-nav.ts and inlines
-         components/studio-shell.css, so this page shares the React studio's frame. manage-project-assets.js
-         drives tab switching via [data-workspace-step] buttons and shows/hides [data-workspace-panel] sections. -->
-    <div class="studio-page studio-app">
-      <!--STUDIO_TOPBAR-->
-      <div class="studio-body">
-
-        <!-- Studio navigation: the worker replaces this marker with lib/studio-nav.ts output,
-             the same menu every studio page shows. Its Project assets and Wiki uploader links
-             carry data-workspace-step so manage-project-assets.js switches panels in place. -->
-        <!--STUDIO_NAV-->
+    <!-- Studio frame (#235, #539): the shared AppShell markup. The worker replaces the marker with the skip link,
+         top bar and grouped menu from renderStudioFrame (lib/studio-nav.ts) and inlines the library styles with
+         components/studio-frame.css; studio-frame.js runs the phone Menu drawer. The menu's Project assets and
+         Wiki uploader links carry data-workspace-step, so manage-project-assets.js switches the
+         [data-workspace-panel] sections in place. -->
+    <div class="gf-shell gf-shell--sections studio-page studio-app" data-menu="closed">
+      <!--STUDIO_FRAME-->
 
         <!-- ---- Main workspace ---- -->
-        <main id="main" class="studio-main ws-main">
+        <main id="main" class="gf-shell__main ws-main" tabindex="-1">
 
           <!-- ws-top: page header; the title is the page h1. -->
           <div class="ws-top">
@@ -361,7 +355,7 @@
                       <p id="alt-help" class="ws-help">Describe what the screenshot demonstrates. Do not include private information.</p>
                     </div>
                     <div class="ws-field full">
-                      <label for="caption">Caption <span style="font-weight:400;opacity:.75">· optional</span></label>
+                      <label for="caption">Caption <span style="font-weight:400">· optional</span></label>
                       <textarea id="caption" name="caption" maxlength="2000"></textarea>
                     </div>
                     <fieldset class="walkthrough-fields" data-walkthrough-fields>
@@ -408,7 +402,7 @@
                     <p>Drafts stay private until you publish them.</p>
                   </div>
                 </div>
-                <div id="image-list" role="list"
+                <div id="image-list" role="group"
                   aria-labelledby="attachments-heading"></div>
               </section>
 
@@ -524,7 +518,7 @@
                       </select>
                     </div>
                     <div class="ws-field full">
-                      <label for="wt-label">Step label <span style="font-weight:400;opacity:.75">· optional</span></label>
+                      <label for="wt-label">Step label <span style="font-weight:400">· optional</span></label>
                       <input id="wt-label" name="stepLabel" maxlength="120"
                         placeholder="e.g. Check-In Detail">
                     </div>
@@ -582,13 +576,12 @@
             </aside>
           </div>
         </main>
-      </div>
     </div>
 
     <!--WALKTHROUGH_STEPS-->
     <script type="module" src="/assets/image-manager.js"></script>
     <script type="module" src="/assets/manage-project-assets.js"></script>
-    <script src="/assets/studio-nav.js" defer></script>
+    <script src="/assets/studio-frame.js" defer></script>
 
     <!-- Augments each .managed-image article rendered by image-manager.js into the
          wireframe .ws-row grid:

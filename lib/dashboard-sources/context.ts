@@ -9,6 +9,7 @@
  */
 import { Budget, type Fetcher, type SourceEnv } from "../owner-dashboard-sources.ts";
 import type { GoogleEnv } from "../owner-dashboard-google.ts";
+import type { GemLifeEnv } from "../owner-dashboard-gemlife.ts";
 
 export { Budget, BudgetExceeded, type DashboardConfig, type Fetcher, type SourceEnv } from "../owner-dashboard-sources.ts";
 
@@ -18,14 +19,14 @@ export interface SourceContext {
   fetcher: Fetcher;
   /** Counts requests so one run stays under the subrequest limit. */
   budget: Budget;
-  /** Worker secrets: GitHub, Notion, Cloudflare and Google. */
-  env: SourceEnv & GoogleEnv;
+  /** Worker secrets: GitHub, Notion, Cloudflare, Google and GemLife. */
+  env: SourceEnv & GoogleEnv & GemLifeEnv;
   /** The run's clock. */
   now: Date;
 }
 
 /** Builds a context with a fresh budget; `fetcher` defaults to the global `fetch`. */
-export function sourceContext(env: SourceEnv & GoogleEnv, options: { fetcher?: Fetcher; now?: Date; budget?: Budget } = {}): SourceContext {
+export function sourceContext(env: SourceEnv & GoogleEnv & GemLifeEnv, options: { fetcher?: Fetcher; now?: Date; budget?: Budget } = {}): SourceContext {
   return {
     fetcher: options.fetcher ?? ((input, init) => fetch(input, init)),
     budget: options.budget ?? new Budget(),

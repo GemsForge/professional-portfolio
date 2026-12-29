@@ -233,7 +233,7 @@ test('the worker routes the promotion API before the public pages', async () => 
 
 test('content promotion reviews imports in the main column with actions in the top bar (#235)', async () => {
   const component = await readFile(new URL('../components/content-promotion.tsx', import.meta.url), 'utf8');
-  assert.match(component, /actionsSlot \? createPortal\(actions, actionsSlot\) : actions/);
+  assert.match(component, /<AppShellActions>\{actions\}<\/AppShellActions>/);
   assert.match(component, /className="ws-grid ws-grid-aside"/);
   assert.match(component, /<aside className="ws-aside promo-aside"/);
   // Import stays disabled until a checked package with changes is under review.

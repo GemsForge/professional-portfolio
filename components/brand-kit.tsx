@@ -3,14 +3,13 @@
 import { BRAND_APPLICATION_API, SURFACES, brandSurfaceProblem, type BrandApplication } from "@/lib/brand-application";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/ui-states";
-import { createPortal, flushSync } from "react-dom";
+import { flushSync } from "react-dom";
 import { BrandGuideLink } from "@/components/brand-drive-update";
 import { BrandRulesField } from "@/components/brand-rules-field";
 import { WorkspaceOutline } from "@/components/workspace-outline";
-import { Button, Field, FieldGroup } from "@gemsforge/ui";
+import { AppShellActions, Button, Field, FieldGroup } from "@gemsforge/ui";
 import { StudioCheck, StudioFileField, StudioTextArea, StudioTextField } from "@/components/studio-form";
 import { useSectionEdit, type SectionEdit } from "@/hooks/use-section-edit";
-import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import {
   BRAND_AUDIENCE_RULES,
   BRAND_AUDIENCE_TEST,
@@ -153,7 +152,6 @@ export function BrandKit() {
   const [busy, setBusy] = useState(true);
   const [uploading, setUploading] = useState<string | null>(null);
   const historyRef = useRef<HTMLDialogElement>(null);
-  const actionsSlot = useStudioActionsSlot();
 
   useEffect(() => {
     let active = true;
@@ -283,7 +281,7 @@ export function BrandKit() {
   );
 
   if (!content) {
-    return <div className="brand-kit ws-editor">{actionsSlot ? createPortal(actions, actionsSlot) : actions}<p className="home-status" role="status" aria-live="polite">{message || "Loading the Brand kit…"}</p></div>;
+    return <div className="brand-kit ws-editor"><AppShellActions>{actions}</AppShellActions><p className="home-status" role="status" aria-live="polite">{message || "Loading the Brand kit…"}</p></div>;
   }
 
   const pairs = approvedBrandPairs(content.colors);
@@ -380,7 +378,7 @@ export function BrandKit() {
       {brandWarnings.length ? <div role="status" className="home-error">Saving this kit leaves these surfaces on their built-in fallback.
         <ul>{brandWarnings.map(({ surface, problem }) => <li key={surface}>{surface}: {problem}</li>)}</ul>
       </div> : null}
-      {actionsSlot ? createPortal(actions, actionsSlot) : actions}
+      <AppShellActions>{actions}</AppShellActions>
       {fontFaces ? <style>{fontFaces}</style> : null}
       <p className="home-status" role="status" aria-live="polite">{message}</p>
       {errors.length ? (

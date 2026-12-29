@@ -358,17 +358,13 @@ test('the editor focuses the error summary and the row that replaces a removed o
 });
 
 test('the workspace editor keeps actions in the top bar and routes errors to their section (#235)', async () => {
-  const [editor, shell, routes, css] = await Promise.all([
+  const [editor, shell, css] = await Promise.all([
     readFile(new URL('../components/homepage-editor.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../components/studio-workspace.tsx', import.meta.url), 'utf8'),
-    readFile(new URL('../lib/studio-routes.ts', import.meta.url), 'utf8'),
     readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8'),
   ]);
-  assert.match(routes, /export const STUDIO_ACTIONS_SLOT_ID = "studio-topbar-actions";/);
-  assert.match(shell, /<div className="studio-topbar-actions" id=\{STUDIO_ACTIONS_SLOT_ID\} \/>/, 'the shell renders the actions slot');
   assert.doesNotMatch(shell, /<SiteHeader|<SiteFooter|className="wrap/, 'studio pages fill the window without the public header, footer or wrapper');
-  assert.match(shell, /<a className="skip" href="#main">Skip to content<\/a>/, 'the studio keeps a skip link');
-  assert.match(editor, /actionsSlot \? createPortal\(actions, actionsSlot\) : actions/, 'actions fall back to the page when the slot is missing');
+  assert.match(editor, /<AppShellActions>\{actions\}<\/AppShellActions>/, 'actions sit in the shared top bar (#539)');
   assert.match(editor, /<button type="submit" form=\{FORM_ID\}/, 'Save in the top bar still submits and validates the form');
   assert.match(editor, /if \(errors\.length\) setSection\(sectionOf\(errors\[0\]\.field\)\);/, 'a failed save opens the first error section');
   assert.match(editor, /flushSync\(\(\) => setSection\(sectionOf\(error\.field\)\)\);\s*document\.getElementById\(fieldId\(error\.field\)\)\?\.focus\(\);/, 'summary links open the section, then focus the field');

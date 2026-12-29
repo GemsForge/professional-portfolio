@@ -52,9 +52,9 @@ test('#468 every source module exports only get and set functions (plus helpers 
   assert.equal(typeof notion.setGoalProgress, 'function');
 });
 
-test('#468 the registry names real snapshot sections, and only GitHub and Notion take writes', () => {
+test('#468 the registry names real snapshot sections, and only GitHub, Notion and GemLife (PORT-337) take writes', () => {
   for (const source of DATA_SOURCES) for (const name of source.sections) assert.ok(SECTION_NAMES.includes(name), `${source.id}: ${name}`);
-  assert.deepEqual(DATA_SOURCES.filter((source) => source.writes.length).map((source) => source.id), ['github', 'notion']);
+  assert.deepEqual(DATA_SOURCES.filter((source) => source.writes.length).map((source) => source.id), ['github', 'notion', 'gemlife']);
 });
 
 test('#468 the refresh and the dashboard screen reach sources only through lib/dashboard-sources', async () => {
@@ -65,7 +65,7 @@ test('#468 the refresh and the dashboard screen reach sources only through lib/d
   assert.doesNotMatch(screen, /\bsection\(snapshot/);
   assert.doesNotMatch(screen, /field\((?!project,|leads\.value)[^)]*\.value,/);
   const files = (await readdir(new URL('../lib/dashboard-sources/', import.meta.url))).sort();
-  assert.deepEqual(files, ['access.ts', 'cloudflare.ts', 'context.ts', 'devices.ts', 'github.ts', 'google.ts', 'index.ts', 'notion.ts', 'snapshot.ts']);
+  assert.deepEqual(files, ['access.ts', 'cloudflare.ts', 'context.ts', 'devices.ts', 'gemlife.ts', 'github.ts', 'google.ts', 'index.ts', 'notion.ts', 'snapshot.ts']);
 });
 
 /* ---------- Typed section getters ---------- */

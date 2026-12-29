@@ -273,8 +273,8 @@ test('the Site errors card never reads a missing count as a healthy zero (#220 r
 
 test('the band holds the date, the latest refresh, Refresh now and the picker; sections follow the owner\'s picks (#235, #375, #470)', async () => {
   const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
-  // Full screen stays in the Studio top bar (#385); the status and Refresh now moved into the band (#470).
-  assert.match(component, /actionsSlot \? createPortal\(barActions, actionsSlot\) : barActions/);
+  // Full screen is the shared frame's own toggle (#385, #539); the status and Refresh now moved into the band (#470).
+  assert.doesNotMatch(component, /createPortal|requestFullscreen/);
   const band = component.slice(component.indexOf('function DashBand'), component.indexOf('/** Today\'s list (#470'));
   assert.match(band, /<h1>\{title\}<\/h1>[\s\S]*longDate\(now\)[\s\S]*<TimeBadge[\s\S]*className="dash-band-refresh"[\s\S]*<DashboardPicker/, 'title, date, latest refresh, Refresh now, then the picker');
   assert.match(band, /role="status"/, 'one live region announces the picker and the refresh');
@@ -450,13 +450,13 @@ test('#336 Cron Triggers sit on Hosted projects now that Site health is gone (#4
 test('#339 dashboard density: phones stay one column, targets keep their size, panel regions are named by the title alone', async () => {
   const css = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
   const density = css.slice(css.indexOf('/* Dashboard density (#339)'));
-  assert.match(density, /@media \(min-width:1280px\)\{\.studio-main \.ws-grid\.dash-layout\{grid-template-columns:minmax\(0,1fr\) minmax\(260px,320px\)\}\}/, 'the narrow side column only applies where the aside sits beside the main column');
+  assert.match(density, /@media \(min-width:1280px\)\{\.gf-shell__main \.ws-grid\.dash-layout\{grid-template-columns:minmax\(0,1fr\) minmax\(260px,320px\)\}\}/, 'the narrow side column only applies where the aside sits beside the main column');
   assert.doesNotMatch(density.replace(/@media \(min-width:1280px\)\{[^}]*\}\}/, ''), /dash-layout\{[^}]*grid-template-columns/, 'no unconditional two-column rule');
-  assert.match(density, /@media \(pointer:fine\)\{\.studio-main \.dash-filter\{min-height:36px\}\}/, 'the filter keeps its 36px mouse size');
-  assert.match(density, /\.studio-main \.dash-crons summary\{min-height:24px\}/);
+  assert.match(density, /@media \(pointer:fine\)\{\.gf-shell__main \.dash-filter\{min-height:36px\}\}/, 'the filter keeps its 36px mouse size');
+  assert.match(density, /\.gf-shell__main \.dash-crons summary\{min-height:24px\}/);
   assert.match(density, /\.dash-panel h2 \.dash-title-link\{display:inline-flex;align-items:center;min-height:24px\}/, 'title links are 24px targets');
-  assert.match(density, /\.studio-main \.dash-item-title\{font-size:13\.5px;line-height:24px\}/);
-  assert.match(density, /\.studio-main \.dash-meta\{gap:4px 8px;font-size:13px\}/, '13px floor for reading text');
+  assert.match(density, /\.gf-shell__main \.dash-item-title\{font-size:13\.5px;line-height:24px\}/);
+  assert.match(density, /\.gf-shell__main \.dash-meta\{gap:4px 8px;font-size:13px\}/, '13px floor for reading text');
   const component = await readFile(new URL('../components/owner-dashboard.tsx', import.meta.url), 'utf8');
   assert.match(component, /aria-labelledby=\{`\$\{id\}-title`\}/);
   assert.equal((component.match(/<span id=\{`\$\{id\}-title`\}>\{title\}<\/span>/g) ?? []).length, 2, 'linked and plain titles both carry the region name');

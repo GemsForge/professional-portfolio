@@ -1,7 +1,7 @@
 /*
  * Owner studio workspace (/admin/ and planned-tool pages).
- * Page layout and content styles; navigation and chips are in components/studio-nav.css,
- * and the app frame (top bar, sidebar, main area) is in components/studio-shell.css.
+ * Page layout and content styles; navigation, status chips
+ * and the app frame (top bar, menu, main area) are in components/studio-frame.css.
  * Reuses site.css tokens (--bg, --surface, --ink, --muted, --line, --accent-text,
  * --focus) and the forest sidebar treatment of Manage Project Assets
  * (lib/image-manager.html) so the two owner surfaces read as one workspace.
@@ -9,13 +9,14 @@
  */
 /* The GemsForge UI library styles, layered so every rule below still wins (#429). */
 @import "../../design/gemsforge-ui.css";
+@import "@gemsforge/messenger/styles.css";
 
 /* Main content */
 /* Page titles are workspace labels, not marketing headlines: keep them small so work content starts high. */
 /* Page titles open each studio page directly, with no eyebrow above them. */
-.studio-main h1{margin:0 0 6px;font-size:clamp(26px,2.6vw,32px);letter-spacing:-.6px;line-height:1.15}
-.studio-main h2{margin:0 0 12px;font-size:22px;letter-spacing:-.3px;line-height:1.25}
-.studio-main h3{margin:0;font-size:18px;letter-spacing:-.2px;line-height:1.3}
+.gf-shell__main h1{margin:0 0 6px;font-size:clamp(26px,2.6vw,32px);letter-spacing:-.6px;line-height:1.15}
+.gf-shell__main h2{margin:0 0 12px;font-size:22px;letter-spacing:-.3px;line-height:1.25}
+.gf-shell__main h3{margin:0;font-size:18px;letter-spacing:-.2px;line-height:1.3}
 .studio-intro{padding-bottom:14px;margin-bottom:18px;border-bottom:1px solid var(--line)}
 .studio-intro .lead{max-width:640px;margin:0;font-size:15px}
 .studio-section{margin-bottom:32px}
@@ -104,10 +105,10 @@
 .home-field input:focus-visible,.home-editor button:focus-visible,.home-image-option:focus-within{outline:3px solid var(--focus);outline-offset:2px}
 .home-hint{margin:0;color:var(--muted);font-size:14px}
 /* GemsForge UI form parts in the Studio (#434). The library spaces fields with a bottom margin; Studio forms are grids with their own gap, so the margin is dropped. The links group keeps the bordered box the old fieldset had. */
-.studio-main :is(.gf-field,.gf-fieldset,.gf-error-summary){margin:0}
-.studio-main .gf-form-actions{margin-top:0}
+.gf-shell__main :is(.gf-field,.gf-fieldset,.gf-error-summary){margin:0}
+.gf-shell__main .gf-form-actions{margin-top:0}
 /* The site's unlayered link colour outranks the library's layered button colour, so a solid link button restates it (#444). */
-.studio-main a.gf-btn:not(.gf-btn--outline,.gf-btn--secondary,.gf-btn--ghost,.gf-btn--outline-danger,.gf-btn--dark,.gf-btn--danger){color:var(--on-accent)}
+.gf-shell__main a.gf-btn:not(.gf-btn--outline,.gf-btn--secondary,.gf-btn--ghost,.gf-btn--outline-danger,.gf-btn--dark,.gf-btn--danger){color:var(--on-accent)}
 .studio-field-group{display:grid;gap:12px;padding:14px;border:1px solid var(--line);border-radius:var(--radius-card)}
 .studio-field-group > .gf-btn{justify-self:start}
 .home-error{margin:0;color:var(--danger);font-size:14px;font-weight:600}
@@ -207,7 +208,7 @@
   .ws-preview,.ws-aside{position:static}
   .ws-preview .home-frame iframe{height:640px;min-height:0}
 }
-/* Phones: equal-width top-bar buttons however many a tool has (one to three); the slot's own row is in components/studio-shell.css. */
+/* Phones: equal-width top-bar buttons however many a tool has (one to three); the slot's own row is in components/studio-frame.css. */
 @media (max-width:700px){
   .ws-actions{width:100%}
   .ws-draft-state{flex-basis:100%;margin:0;font-size:13px}
@@ -219,8 +220,8 @@
    the side panel moves under the main column below 1280px, where both need the width. */
 .ws-grid-aside{grid-template-columns:minmax(0,1fr) minmax(300px,380px);grid-template-areas:"preview inspector"}
 a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}
-/* Link buttons sit in .studio-topbar, whose `a{color:inherit}` would otherwise give the solid primary its own background colour as text. */
-.studio-topbar a.ws-bar-primary{color:var(--studio-forest)}
+/* Link buttons sit in the top bar, where site.css's `a{color:inherit}` would otherwise give the solid primary its own background colour as text. */
+.gf-shell__header a.ws-bar-primary{color:var(--studio-forest)}
 @media (max-width:1279px){.ws-grid-aside{grid-template-columns:minmax(0,1fr);grid-template-areas:"preview" "inspector"}}
 /* Studio home (#235): tool cards in the main column, Needs your attention in a sticky side panel.
    The narrow panel stacks each waiting item (count and text, then a full-width button). */
@@ -321,100 +322,19 @@ a.ws-bar-button{display:inline-flex;align-items:center;justify-content:center;te
 .email-reply-to .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* Booking link (#168): the show/hide toggle in the editor form. */
-/* Messenger (#251), laid out like the Capital Tax Pros Messages inbox: a toolbar of status views and search, then one column of conversation cards that open in place to a chat thread and a composer. Colors use the studio theme tokens, so light and dark follow the site's theme switch. Status colors always sit beside status text, so color is never the only cue. Since #281 they come from the site theme tokens (gold ink, info, success, muted, danger), so every Studio theme and mode recolors them; tests/site-theme.test.mjs checks each pair meets 4.5:1. */
-.messenger{--st-new:var(--gold-ink);--st-new-bg:color-mix(in srgb,var(--gold-ink) 10%,var(--surface));--st-triaged:var(--info);--st-triaged-bg:color-mix(in srgb,var(--info) 10%,var(--surface));--st-replied:var(--success);--st-replied-bg:color-mix(in srgb,var(--success) 10%,var(--surface));--st-closed:var(--muted);--st-closed-bg:var(--surface-2);--st-spam:var(--danger);--st-spam-bg:color-mix(in srgb,var(--danger) 10%,var(--surface));display:grid;gap:14px}
-.messenger .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.messenger :is(button,select,input,textarea,a):focus-visible{outline:3px solid var(--focus);outline-offset:2px}
-.msgr-ico{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px}
-.msgr-st-new{--st:var(--st-new);--st-bg:var(--st-new-bg)}.msgr-st-triaged{--st:var(--st-triaged);--st-bg:var(--st-triaged-bg)}.msgr-st-replied{--st:var(--st-replied);--st-bg:var(--st-replied-bg)}.msgr-st-closed{--st:var(--st-closed);--st-bg:var(--st-closed-bg)}.msgr-st-spam{--st:var(--st-spam);--st-bg:var(--st-spam-bg)}
-/* Toolbar: status views as pills, then search and the channel filter. */
-.msgr-bar{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center;justify-content:space-between}
-.msgr-views{display:flex;flex-wrap:wrap;gap:4px;padding:4px;border:1px solid var(--line);border-radius:calc(var(--radius-ctl) + 4px);background:var(--surface)}
-.msgr-views button{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:0;border-radius:var(--radius-ctl);background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
-.msgr-views button:hover{background:var(--surface-2);color:var(--ink)}
-.msgr-views button[aria-pressed="true"]{background:var(--surface-3);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line-strong)}
-.msgr-views button:not([data-view="open"])::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--muted)}
-.msgr-views [data-view="new"]::before{background:var(--st-new)!important}.msgr-views [data-view="triaged"]::before{background:var(--st-triaged)!important}.msgr-views [data-view="replied"]::before{background:var(--st-replied)!important}.msgr-views [data-view="closed"]::before{background:var(--st-closed)!important}.msgr-views [data-view="spam"]::before{background:var(--st-spam)!important}
-.msgr-vcount{font-size:12px;color:var(--st-new)}
-.msgr-find{display:flex;gap:8px;flex:1 1 320px;max-width:520px}
-.msgr-search{position:relative;flex:1;min-width:0;margin:0}
-.msgr-search .msgr-ico{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}
-.msgr-search input{padding-left:36px}
-.msgr-tabs{margin:0 0 12px}
-.msgr-find select{width:auto;flex:0 0 auto}
-/* Conversation cards: the left edge carries the status color. */
-.msgr-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}
-/* Conversation cards use the shared card shadow and a left accent edge (.card-edge-left, #290) in the status colour. */
-.msgr-conv{--card-edge:var(--st,var(--line));background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card);box-shadow:var(--shadow-card);overflow:hidden;transition:box-shadow .15s,border-color .15s}
-.msgr-conv.is-open{border-color:var(--line-strong);border-left-color:var(--st,var(--line-strong));box-shadow:var(--shadow-lift)}
-.msgr-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:12px;align-items:center;width:100%;min-height:44px;padding:12px 14px;background:none;border:0;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
-.messenger .msgr-head:focus-visible{outline-offset:-3px}
-.msgr-head:hover{background:var(--surface-2)}
-/* Size and ring come from .avatar-36.avatar-ring (#290), tinted by the status colour. */
-.msgr-avatar{--avatar-ring-gap:var(--surface);--avatar-ring:color-mix(in srgb,var(--st,var(--line)) 45%,transparent);background:var(--st-bg,var(--surface-3));color:var(--st,var(--ink));font-weight:700}
-.msgr-main{display:grid;gap:2px;min-width:0}
-.msgr-top{display:flex;align-items:center;gap:8px;min-width:0}
-.msgr-top b{font-size:15px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.msgr-st-new .msgr-top b{font-weight:800}
-.msgr-count{flex:none;padding:0 7px;border:1px solid var(--line);border-radius:var(--radius-pill);background:var(--surface-2);color:var(--muted);font-size:12px;line-height:18px}
-.msgr-badge{flex:none;padding:1px 9px;border-radius:999px;background:var(--st-bg);color:var(--st);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--st) 45%,transparent);font-size:12px;font-weight:700;white-space:nowrap}
-.msgr-sub{color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.msgr-topic{color:var(--ink);font-weight:600}
-.msgr-meta{display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--muted);font-size:12px}
-.msgr-meta span{display:inline-flex;align-items:center;gap:4px}
-.msgr-head time{color:var(--muted);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
-.msgr-chev{color:var(--muted);transition:transform .2s}
-.msgr-head[aria-expanded="true"] .msgr-chev{transform:rotate(180deg)}
-.msgr-more{justify-self:center}
-/* Open card: contact bar, thread, composer. */
-.msgr-body{border-top:1px solid var(--line)}
-.msgr-pad{margin:12px 16px}
-.msgr-cbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:10px 16px;border-bottom:1px solid var(--line)}
-.msgr-contact{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--muted);font-size:13px;min-width:0}
-.msgr-contact span{display:inline-flex;align-items:center;gap:6px;overflow-wrap:anywhere}
-.msgr-status{display:inline-flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;font-weight:600}
-/* The per-message status select is a compact field (36px, shared rules in site.css #289). */
-.msgr-status select{min-height:36px;padding:4px 10px;font-size:14px}
-.msgr-thread{display:grid;gap:12px;margin:0;padding:16px;max-height:480px;overflow-y:auto;list-style:none;background:var(--bg)}
-.msgr-bubble{max-width:min(620px,88%);padding:10px 14px;border:1px solid var(--line-strong);border-radius:12px;background:var(--surface);font-size:15px;line-height:1.5}
-.msgr-bubble header{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;color:var(--muted);font-size:12px}
-.msgr-bubble header b{display:inline-flex;align-items:center;gap:5px;color:var(--ink);font-size:13px}
-.msgr-bubble header time{margin-left:auto}
-.msgr-text{margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
-.msgr-in{justify-self:start;border-top-left-radius:4px;background:var(--surface-2)}
-.msgr-out{justify-self:end;border-top-right-radius:4px;border-right:3px solid var(--accent-text);padding:8px 12px}
-.msgr-out header b{color:var(--accent-text)}
-.msgr-note{justify-self:center;max-width:min(560px,92%);border-style:dashed}
-.msgr-sys{justify-self:center;display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:12px;text-align:center}
-.msgr-ibtn{display:inline-grid;place-items:center;width:30px;height:30px;padding:0;border:1px solid transparent;border-radius:var(--radius-pill);background:none;color:var(--muted);cursor:pointer}
-.msgr-ibtn:hover{border-color:color-mix(in srgb,var(--st-spam) 40%,transparent);background:var(--st-spam-bg);color:var(--st-spam)}
-.msgr-composer{padding:0 16px 14px;border-top:1px solid var(--line)}
-.msgr-pane{overflow:hidden;border:1px solid var(--line-strong);border-radius:var(--radius-card);background:var(--surface)}
-.msgr-pane:focus-within{border-color:var(--accent-text);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent-text) 18%,transparent)}
-.msgr-pane-note{border-style:dashed}
-.msgr-to,.msgr-subj{display:flex;align-items:center;gap:0;margin:0;padding:8px 14px;border-bottom:1px solid var(--line);color:var(--ink);font-size:14px;overflow-wrap:anywhere}
-.msgr-to span,.msgr-subj span{flex:none;width:76px;color:var(--muted);font-size:13px;font-weight:500}
-.msgr-to b{margin-right:4px}
-.messenger .msgr-subj input{flex:1;min-width:0;min-height:28px;padding:0;border:0;background:transparent;color:var(--ink);font:inherit;font-weight:600}
-.messenger .msgr-subj input:focus-visible,.messenger .msgr-pane textarea:focus-visible{outline:none}
-.msgr-pane textarea{display:block;width:100%;min-height:140px;margin:0;padding:12px 14px;border:0;background:var(--surface);color:var(--ink);font:inherit;font-size:15px;line-height:1.55;resize:vertical}
-.msgr-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px 8px 14px;border-top:1px solid var(--line);background:var(--surface-2)}
-.msgr-actions .home-hint{display:inline-flex;align-items:center;gap:6px;margin:0;font-size:13px}
-.msgr-actions .gf-btn{align-self:center}
-@media (max-width:600px){
-  .msgr-head{grid-template-columns:auto minmax(0,1fr) auto}
-  .msgr-head time{display:none}
-  .msgr-find{flex-basis:100%;max-width:none}
-  .msgr-bubble{max-width:100%}
-  .msgr-actions .gf-btn{width:100%}
-}
+/* Messenger (#251): what this site adds above the shared screen (#543), whose own styles are in @gemsforge/messenger/styles.css. */
+.messenger{--msgr-height:calc(100dvh - 11rem)}
+.messenger .home-status:not(:empty){margin-bottom:12px}
+.messenger-tools{margin-bottom:12px;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;justify-content:space-between;color:var(--muted);font-size:.9rem}
+.messenger-tools input{flex:none}
+.messenger-tools a{color:var(--accent-text);font-weight:600;overflow-wrap:anywhere}
 
 /* Owner dashboard (#209). Status colors are only ever paired with text (chips
    and Today items say what they mean), so color is never the only cue. The
    warn/bad pairs meet 4.5:1 in light and dark themes. */
 /* Dashboard intro is compact so the banner, KPI row, and first panels fit one laptop screen. */
 .studio-intro-compact{padding-bottom:14px;margin-bottom:18px}
-.studio-main .studio-intro-compact h1{margin:0 0 6px;font-size:clamp(26px,2.6vw,32px);letter-spacing:-.6px}
+.gf-shell__main .studio-intro-compact h1{margin:0 0 6px;font-size:clamp(26px,2.6vw,32px);letter-spacing:-.6px}
 .studio-intro-compact .lead{font-size:15px}
 .dash{--dash-warn:var(--gold-ink);--dash-warn-bg:color-mix(in srgb,var(--gold-ink) 10%,var(--surface));--dash-bad:var(--danger);--dash-bad-bg:color-mix(in srgb,var(--danger) 10%,var(--surface));--dash-quiet-bg:var(--surface-2);display:grid;gap:16px}
 .dash .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -652,7 +572,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
   .wiki-module-nav a[aria-current]{box-shadow:inset 0 -3px 0 var(--accent-text)}
 }
 @media (max-width:650px){.wiki-shelves .library-shelves{grid-template-columns:minmax(0,1fr)}}
-/* Handbook reader (#235): pages | the page | search and contents. Headings clear the studio top bar through the scroll-padding in components/studio-shell.css.
+/* Handbook reader (#235): pages | the page | search and contents. Headings clear the studio top bar through the scroll-padding in components/studio-frame.css.
    Below 1280px the page list becomes a wrapping row above the page, and search and contents move under it. */
 .knowledge-studio-reader{padding:0}
 @media (min-width:1280px){.reader-studio-grid{grid-template-columns:220px minmax(0,1fr) minmax(260px,300px)}}
@@ -755,40 +675,40 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
      screen readers).
    - Fields, labels, buttons, cards and side panels shrink. With a mouse, controls are 36px tall; on touch
      screens they stay 44px so they remain easy to tap (WCAG 2.5.8 needs 24px; 44px is the touch comfort size). */
-.studio-main h2{margin-bottom:8px;font-size:19px}
-.studio-main h3{font-size:16px}
-.studio-main .studio-intro{padding-bottom:10px;margin-bottom:12px}
-.studio-main :is(.home-editor,.ws-editor){gap:12px}
-.studio-main .home-status:empty{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.studio-main .home-field{gap:4px}
-.studio-main :is(.home-field label,.home-group legend){font-size:14px}
-.studio-main .home-hint{font-size:13px}
-.studio-main input[type=file]{font-size:13px}
-.studio-main .home-group{gap:10px;padding:10px;border-radius:var(--radius-card)}
-.studio-main .home-columns{gap:20px}
-.studio-main :is(.home-remove,.home-reset,.home-device button){padding:6px 10px;font-size:14px}
-.studio-main .studio-button{padding:6px 14px;font-size:14px}
-.studio-main .studio-card{padding:14px;border-radius:var(--radius-card)}
-.studio-main .studio-attention{margin-bottom:20px;padding:14px 16px}
-.studio-main .studio-notice{margin-bottom:16px;padding:10px 14px}
-.studio-main :is(.home-error-summary,.home-load-error){padding:10px 14px}
-.studio-main :is(.home-error-summary,.home-load-error) h2{font-size:17px}
-.studio-main .ws-grid{gap:16px}
-.studio-main .ws-outline button{padding:6px 10px;font-size:14px}
-.studio-main :is(.ws-inspector,.ws-aside){gap:8px;padding:14px}
-.studio-main :is(.ws-aside h2,.ws-inspector-body > h2,.ws-preview-head h2,.ws-history-head h2){font-size:16px}
-.studio-main .promo{gap:16px}
-.studio-main .promo-card{padding:14px 16px}
-.studio-main .promo-card h2{font-size:17px}
-.studio-main .dash-panel{padding:12px 14px}
-.studio-main .dash-panel h2{font-size:17px}
-.studio-main .wiki-shelves .library-shelves{gap:16px}
-.studio-main :is(.wiki-module-nav a,.reader-pages [role="tab"]){padding:6px 10px}
+.gf-shell__main h2{margin-bottom:8px;font-size:19px}
+.gf-shell__main h3{font-size:16px}
+.gf-shell__main .studio-intro{padding-bottom:10px;margin-bottom:12px}
+.gf-shell__main :is(.home-editor,.ws-editor){gap:12px}
+.gf-shell__main .home-status:empty{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.gf-shell__main .home-field{gap:4px}
+.gf-shell__main :is(.home-field label,.home-group legend){font-size:14px}
+.gf-shell__main .home-hint{font-size:13px}
+.gf-shell__main input[type=file]{font-size:13px}
+.gf-shell__main .home-group{gap:10px;padding:10px;border-radius:var(--radius-card)}
+.gf-shell__main .home-columns{gap:20px}
+.gf-shell__main :is(.home-remove,.home-reset,.home-device button){padding:6px 10px;font-size:14px}
+.gf-shell__main .studio-button{padding:6px 14px;font-size:14px}
+.gf-shell__main .studio-card{padding:14px;border-radius:var(--radius-card)}
+.gf-shell__main .studio-attention{margin-bottom:20px;padding:14px 16px}
+.gf-shell__main .studio-notice{margin-bottom:16px;padding:10px 14px}
+.gf-shell__main :is(.home-error-summary,.home-load-error){padding:10px 14px}
+.gf-shell__main :is(.home-error-summary,.home-load-error) h2{font-size:17px}
+.gf-shell__main .ws-grid{gap:16px}
+.gf-shell__main .ws-outline button{padding:6px 10px;font-size:14px}
+.gf-shell__main :is(.ws-inspector,.ws-aside){gap:8px;padding:14px}
+.gf-shell__main :is(.ws-aside h2,.ws-inspector-body > h2,.ws-preview-head h2,.ws-history-head h2){font-size:16px}
+.gf-shell__main .promo{gap:16px}
+.gf-shell__main .promo-card{padding:14px 16px}
+.gf-shell__main .promo-card h2{font-size:17px}
+.gf-shell__main .dash-panel{padding:12px 14px}
+.gf-shell__main .dash-panel h2{font-size:17px}
+.gf-shell__main .wiki-shelves .library-shelves{gap:16px}
+.gf-shell__main :is(.wiki-module-nav a,.reader-pages [role="tab"]){padding:6px 10px}
 @media (pointer:fine){
   /* Compact Field (36px) for Studio editors on pointer devices (#289). */
-  .studio-main .home-field :is(input[type=text],input[type=email],input[type=url],input[type=number],input[type=date],input[type=time],input:not([type]),select){min-height:36px;padding-block:6px}
-  .studio-main :is(.studio-button,.studio-card-link,.home-remove,.home-reset,.home-device button,.ws-outline button,.wiki-module-nav a,.reader-pages [role="tab"],.home-checks label,.email-check,.booking-toggle,.promo input[type=file]){min-height:36px}
-  .studio-main .brand-hex-inputs input[type=color]{width:36px;height:36px}
+  .gf-shell__main .home-field :is(input[type=text],input[type=email],input[type=url],input[type=number],input[type=date],input[type=time],input:not([type]),select){min-height:36px;padding-block:6px}
+  .gf-shell__main :is(.studio-button,.studio-card-link,.home-remove,.home-reset,.home-device button,.ws-outline button,.wiki-module-nav a,.reader-pages [role="tab"],.home-checks label,.email-check,.booking-toggle,.promo input[type=file]){min-height:36px}
+  .gf-shell__main .brand-hex-inputs input[type=color]{width:36px;height:36px}
 }
 /* Brand kit details on top of the studio scale: smaller image, color, contact and font cards. */
 .brand-kit .brand-image-field{grid-template-columns:minmax(96px,150px) minmax(0,1fr);gap:12px;padding:10px}
@@ -850,16 +770,6 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .brand-font-platforms{display:flex;flex-wrap:wrap;gap:4px 14px;min-width:0;margin:0;padding:0;border:0}
 .brand-font-platforms legend{padding:0;margin-bottom:4px;font-size:14px;font-weight:600}
 .brand-font-platforms .gf-error{flex-basis:100%;margin:0}
-/* Quick replies (#251): one-click acknowledgments above the reply form; acknowledgments read lighter in the thread. */
-.msgr-quick{display:flex;flex-wrap:wrap;gap:6px}
-.msgr-chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 12px;border:1px solid var(--line-strong);border-radius:999px;background:var(--surface);color:var(--ink);font:inherit;font-size:.85rem;cursor:pointer}
-.msgr-chip:hover{background:var(--surface-2)}
-.msgr-chip:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.msgr-chip:disabled{opacity:.6;cursor:default}
-.msgr-ack{opacity:.85;border-style:dashed}
-/* Automatic acknowledgment switch under the Messenger toolbar (#251). */
-.msgr-auto{font-size:.9rem;color:var(--muted)}
-.msgr-auto input{flex:none}
 
 /* Site content tool switch and page picker (#257). */
 .site-content-tools{margin:0 0 16px}
@@ -896,20 +806,20 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 @media (max-width:1100px){.page-text-layout{grid-template-columns:1fr}.page-text-side{position:static;max-height:none}}
 
 /* Compact dashboard (#300): tighter cards, spacing and agenda so more fits on one screen. */
-.studio-main .dash-grid,.studio-main .dash-aside{gap:12px}
-.studio-main .dash-panel{gap:6px;padding:10px 12px}
-.studio-main .dash-panel h2{font-size:16px}
-.studio-main .dash-list{gap:4px}
-.studio-main .dash-list>li{padding:6px 0}
-.studio-main .dash-list>li:first-child{padding-top:0}
-.studio-main .dash-cal-day{grid-template-columns:42px minmax(0,1fr);gap:10px;padding:6px 0}
-.studio-main .dash-cal-date{padding:4px 0;font-size:10px}
-.studio-main .dash-cal-date strong{font-size:18px}
-.studio-main .dash-cal-events ul{gap:4px}
-.studio-main .dash-cal-event{padding:2px 0 2px 8px}
+.gf-shell__main .dash-grid,.gf-shell__main .dash-aside{gap:12px}
+.gf-shell__main .dash-panel{gap:6px;padding:10px 12px}
+.gf-shell__main .dash-panel h2{font-size:16px}
+.gf-shell__main .dash-list{gap:4px}
+.gf-shell__main .dash-list>li{padding:6px 0}
+.gf-shell__main .dash-list>li:first-child{padding-top:0}
+.gf-shell__main .dash-cal-day{grid-template-columns:42px minmax(0,1fr);gap:10px;padding:6px 0}
+.gf-shell__main .dash-cal-date{padding:4px 0;font-size:10px}
+.gf-shell__main .dash-cal-date strong{font-size:18px}
+.gf-shell__main .dash-cal-events ul{gap:4px}
+.gf-shell__main .dash-cal-event{padding:2px 0 2px 8px}
 /* Card footers and status tags (#300): the routine "updated" note is small text at the card's base;
    event kinds and Notion statuses get distinct colours so they read apart at a glance. */
-.studio-main .dash-updated{margin-top:auto;padding-top:6px;font-size:11px}
+.gf-shell__main .dash-updated{margin-top:auto;padding-top:6px;font-size:11px}
 /* #370 kit time badges: "Updated …" notes and data age read as times, not prose. */
 .dash .dash-updated{width:fit-content;max-width:100%;white-space:normal;font-size:12px;font-weight:600}
 .dash .dash-kpi-stale-note::before{content:"◷ " / ""}
@@ -922,7 +832,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-status-active{background:var(--dash-warn-bg);color:var(--dash-warn)}
 .dash-status-todo{background:transparent;border-color:var(--line);color:var(--ink)}
 .dash-status-other{background:var(--dash-quiet-bg);color:var(--muted)}
-.studio-main .dash-panel{display:flex;flex-direction:column}
+.gf-shell__main .dash-panel{display:flex;flex-direction:column}
 /* Tasks due groups (#300): a goal or Notion list name above its stories or tasks. */
 .dash-task-group+.dash-task-group{margin-top:8px}
 .dash-task-group-name{margin:0 0 2px;font-size:12px;font-weight:700;color:var(--ink)}
@@ -951,16 +861,10 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 /* Value tooltips (#300): a help cursor shows the value has an explanation on hover. */
 .dash-kpi .gf-stat__value [title],.dash-chip[title],.dash-tag[title]{cursor:help}
 
-/* Top bar: on desktops the refresh status stays on one line beside its button (full text in its title), so the bar never wraps. */
-@media (min-width:701px){
-  .ws-actions:has(.dash-status){flex-wrap:nowrap;min-width:0}
-  .dash-status{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-  .ws-actions:has(.dash-status) .ws-bar-button{flex:none}
-}
 /* Dashboard intro: title and lead share a line on desktops. */
 @media (min-width:1100px){
-  .studio-main .dash-intro{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:16px;padding-bottom:10px;margin-bottom:12px}
-  .studio-main .dash-intro h1{margin:0;font-size:26px}
+  .gf-shell__main .dash-intro{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:16px;padding-bottom:10px;margin-bottom:12px}
+  .gf-shell__main .dash-intro h1{margin:0;font-size:26px}
   .dash-intro .lead{font-size:14px}
 }
 /* Summary cards: the number and its detail share a row, so each card is a line shorter. */
@@ -968,47 +872,47 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
    so this last layer shrinks the dashboard only: 13px body text, 15px panel titles, 22px key numbers, and
    tighter padding and gaps. 13px is the floor for reading text; 12px is used only for chips, labels and tags.
    Controls keep their 24px minimum (36px with a mouse comes from the compact studio scale above). */
-.studio-main .dash{gap:10px;font-size:13px;line-height:1.4}
-.studio-main .dash-intro{padding-bottom:6px;margin-bottom:8px}
-.studio-main .dash-intro h1{font-size:22px}
-.studio-main .dash-intro .lead{font-size:13px}
-.studio-main .dash-banner{padding:6px 12px}
-.studio-main .dash-today{gap:8px}
-.studio-main .dash-today-label{font-size:15px}
-.studio-main .dash-today ul{gap:6px}
-.studio-main .dash-today-item{min-height:26px;padding:2px 10px;font-size:13px}
-.studio-main .dash-kpis{gap:10px}
-.studio-main .dash-kpi{padding:6px 10px;gap:2px}
-.studio-main .dash-chip{padding:0 7px;font-size:12px;line-height:18px}
-.studio-main .ws-grid.dash-layout{gap:12px}
+.gf-shell__main .dash{gap:10px;font-size:13px;line-height:1.4}
+.gf-shell__main .dash-intro{padding-bottom:6px;margin-bottom:8px}
+.gf-shell__main .dash-intro h1{font-size:22px}
+.gf-shell__main .dash-intro .lead{font-size:13px}
+.gf-shell__main .dash-banner{padding:6px 12px}
+.gf-shell__main .dash-today{gap:8px}
+.gf-shell__main .dash-today-label{font-size:15px}
+.gf-shell__main .dash-today ul{gap:6px}
+.gf-shell__main .dash-today-item{min-height:26px;padding:2px 10px;font-size:13px}
+.gf-shell__main .dash-kpis{gap:10px}
+.gf-shell__main .dash-kpi{padding:6px 10px;gap:2px}
+.gf-shell__main .dash-chip{padding:0 7px;font-size:12px;line-height:18px}
+.gf-shell__main .ws-grid.dash-layout{gap:12px}
 /* The narrower side column applies only where the aside sits beside the main column (1280px and up, see .ws-grid-aside); below that the dashboard stays one column. */
-@media (min-width:1280px){.studio-main .ws-grid.dash-layout{grid-template-columns:minmax(0,1fr) minmax(260px,320px)}}
-.studio-main .dash-grid,.studio-main .dash-aside{gap:10px}
-.studio-main .dash-panel{gap:4px;padding:8px 10px}
-.studio-main .dash-panel h2{font-size:15px}
-.studio-main .dash-panel-head{gap:6px}
-.studio-main .dash-item-title{font-size:13.5px;line-height:24px}
-.studio-main .dash-list>li{gap:2px;padding:5px 0}
-.studio-main .dash-meta{gap:4px 8px;font-size:13px}
-.studio-main .dash-muted,.studio-main .dash-note,.studio-main .dash-files,.studio-main .dash-table{font-size:13px}
-.studio-main .dash-empty{font-size:13px}
-.studio-main .dash-table :is(th,td){padding-block:4px}
-.studio-main .dash-week-nav{flex-wrap:nowrap}
-.studio-main .dash-week-button{flex:none;min-height:26px;padding:0 8px;font-size:12px;white-space:nowrap}
-.studio-main .dash-week-label{min-width:0;font-size:12.5px;text-align:center}
-.studio-main .dash-cal-day{grid-template-columns:38px minmax(0,1fr);gap:8px;padding:4px 0}
-.studio-main .dash-cal-date strong{font-size:16px}
-.studio-main .dash-hours-cols li{grid-template-rows:34px auto}
-.studio-main .dash-hours-col{height:34px}
-.studio-main .dash-heat-days,.studio-main .dash-heat-week{grid-template-rows:repeat(7,11px);gap:2px}
-.studio-main .dash-heat-cell{width:11px;height:11px;border-radius:2px}
-.studio-main .dash-heat-days{font-size:10px;line-height:11px}
-.studio-main .dash-heat-grid{gap:2px}
-.studio-main .dash-filter{min-height:28px;padding:2px 10px;font-size:12.5px}
-.studio-main .dash-folders>li{padding:6px 8px}
+@media (min-width:1280px){.gf-shell__main .ws-grid.dash-layout{grid-template-columns:minmax(0,1fr) minmax(260px,320px)}}
+.gf-shell__main .dash-grid,.gf-shell__main .dash-aside{gap:10px}
+.gf-shell__main .dash-panel{gap:4px;padding:8px 10px}
+.gf-shell__main .dash-panel h2{font-size:15px}
+.gf-shell__main .dash-panel-head{gap:6px}
+.gf-shell__main .dash-item-title{font-size:13.5px;line-height:24px}
+.gf-shell__main .dash-list>li{gap:2px;padding:5px 0}
+.gf-shell__main .dash-meta{gap:4px 8px;font-size:13px}
+.gf-shell__main .dash-muted,.gf-shell__main .dash-note,.gf-shell__main .dash-files,.gf-shell__main .dash-table{font-size:13px}
+.gf-shell__main .dash-empty{font-size:13px}
+.gf-shell__main .dash-table :is(th,td){padding-block:4px}
+.gf-shell__main .dash-week-nav{flex-wrap:nowrap}
+.gf-shell__main .dash-week-button{flex:none;min-height:26px;padding:0 8px;font-size:12px;white-space:nowrap}
+.gf-shell__main .dash-week-label{min-width:0;font-size:12.5px;text-align:center}
+.gf-shell__main .dash-cal-day{grid-template-columns:38px minmax(0,1fr);gap:8px;padding:4px 0}
+.gf-shell__main .dash-cal-date strong{font-size:16px}
+.gf-shell__main .dash-hours-cols li{grid-template-rows:34px auto}
+.gf-shell__main .dash-hours-col{height:34px}
+.gf-shell__main .dash-heat-days,.gf-shell__main .dash-heat-week{grid-template-rows:repeat(7,11px);gap:2px}
+.gf-shell__main .dash-heat-cell{width:11px;height:11px;border-radius:2px}
+.gf-shell__main .dash-heat-days{font-size:10px;line-height:11px}
+.gf-shell__main .dash-heat-grid{gap:2px}
+.gf-shell__main .dash-filter{min-height:28px;padding:2px 10px;font-size:12.5px}
+.gf-shell__main .dash-folders>li{padding:6px 8px}
 /* Targets stay at least 24px; the "Show all" filter keeps the 36px mouse size of the compact studio scale (#339 acceptance criteria). */
-.studio-main .dash-crons summary{min-height:24px}
-@media (pointer:fine){.studio-main .dash-filter{min-height:36px}}
+.gf-shell__main .dash-crons summary{min-height:24px}
+@media (pointer:fine){.gf-shell__main .dash-filter{min-height:36px}}
 /* Titles are the links (#339). The owner found separate "Open source" links distracting, so a panel's title
    and a summary card's label open the source instead; a small arrow marks them (↗ new tab, → same tab).
    The summary card's label link stretches over the whole card; its task list sits above that layer. */
@@ -1040,9 +944,9 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 /* #373 AI Workspace style (owner, 13 Dec 2026: "Give it the style you've given my AI workspace dashboard").
    Forest hero band, icon-square section headings in Georgia, 20px white cards with 2px status borders.
    The Next up calendar and the Recent progress activity board keep their inner look. */
-.studio-main .dash :is(.dash-panel,.dash-kpi){border-radius:var(--radius-card)}
-.studio-main .dash .dash-panel{gap:10px;padding:14px 16px;border-width:2px;border-style:var(--bar-style);border-left-width:6px}
-.studio-main .dash .dash-kpi{border-width:2px;border-style:var(--bar-style);border-left-width:6px;padding:10px 14px}
+.gf-shell__main .dash :is(.dash-panel,.dash-kpi){border-radius:var(--radius-card)}
+.gf-shell__main .dash .dash-panel{gap:10px;padding:14px 16px;border-width:2px;border-style:var(--bar-style);border-left-width:6px}
+.gf-shell__main .dash .dash-kpi{border-width:2px;border-style:var(--bar-style);border-left-width:6px;padding:10px 14px}
 .dash .dash-panel-head{justify-content:flex-start;flex-wrap:wrap;gap:10px}
 .dash .dash-panel-head > :last-child:not(h2){margin-left:auto}
 /* Keep the status chip on the title row (#373 review): the title wraps instead, so a chip never sits alone on a second line. */
@@ -1051,7 +955,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-panel-icon{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:10px;background:var(--forest);color:var(--on-band)}
 .dash-panel-icon svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 /* Georgia named directly: the theme maps --serif to the body font in some themes. */
-.studio-main .dash .dash-panel h2{font-family:Georgia,"Times New Roman",serif;font-size:19px;font-weight:700;line-height:1.15}
+.gf-shell__main .dash .dash-panel h2{font-family:Georgia,"Times New Roman",serif;font-size:19px;font-weight:700;line-height:1.15}
 
 /* #375 Project status layout (owner, 13 Dec 2026: "I want my studio dashboard to look like your AI workspace jobs and roles
    artifact and the project status artifact" and "And the color, the lack of color"). Colour tokens copied from the
@@ -1077,7 +981,7 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-band-stamp{display:inline-flex;gap:6px;align-items:center;margin-top:10px;padding:4px 12px;border-radius:999px;background:var(--k-band-3);color:var(--k-band-mute);font-size:13px}
 .dash .dash-band-keytitle{margin:4px 0 -6px;font:700 18px Georgia,"Times New Roman",serif;color:var(--k-band-ink)}
 .dash .dash-band a{color:var(--k-band-ink)}
-.studio-main .dash .dash-band .dash-kpi{border:0;background:var(--k-band-3);color:var(--k-band-mute);box-shadow:none}
+.gf-shell__main .dash .dash-band .dash-kpi{border:0;background:var(--k-band-3);color:var(--k-band-mute);box-shadow:none}
 .dash .dash-band .dash-chip-ok{background:var(--k-band-ok-bg);color:var(--k-band-ok)}
 .dash .dash-band .dash-chip-warn{background:var(--k-band-watch-bg);color:var(--k-band-watch)}
 .dash .dash-band .dash-chip-bad{background:var(--k-band-broken-bg);color:var(--k-band-broken)}
@@ -1136,12 +1040,15 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash-release .dash-release-confirm .dash-files li{display:list-item;padding:0;border:0}
 .dash-release-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
 .dash-release-actions .gf-btn{align-self:auto}
+/* Add a goal (PORT-337): the form inside the dashboard dialog. */
+.dash-goal-form{display:grid;gap:14px;min-width:0}
+.dash-goal-form [tabindex="-1"]:focus{outline:none}
 
 /* Project lanes list each mapped repository and keep long names within the card (#233). */
 
 /* Library dashboard parts on the dashboard (#430). In the band, each key number is a library StatTile; its
    card replaces the old dark tile, so the wrapper only stacks the tile, its status pill and its task list. */
-.studio-main .dash .dash-band .dash-kpi{padding:0;border:0;background:none;gap:6px}
+.gf-shell__main .dash .dash-band .dash-kpi{padding:0;border:0;background:none;gap:6px}
 .dash .dash-kpi .gf-stat{flex:1}
 .dash .dash-kpi .gf-stat__label .dash-kpi-link{display:inline;color:inherit}
 .dash .dash-kpi .dash-title-arrow{margin-left:4px}
@@ -1166,66 +1073,54 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 /* Compact dashboard (#489, owner 18 Dec 2026: the dashboard "looks ridiculously large"). The last dashboard layer:
    it maps the library's display sizes to the smaller GemsForge type tokens inside the dashboard only, so StatTile,
    StatusCard, SectionHeading and StatusKey render at scanning size, and tightens padding and gaps with the space
-   tokens. Nothing is hidden; controls keep their 24px minimum. Scoped to .studio-main .dash, so other pages keep their sizes. */
-.studio-main .dash{--fs-h1:var(--fs-page);--fs-h2:var(--fs-card-title);--fs-card-title:var(--fs-small);--fs-small:var(--fs-caption);--fs-lead:var(--fs-small)}
-.studio-main .dash .dash-band{gap:var(--space-3);padding:var(--space-4) var(--space-4) var(--space-4)}
-.studio-main .dash .dash-band h1{font-size:var(--fs-page)}
-.studio-main .dash .dash-band-brand{gap:var(--space-3)}
-.studio-main .dash .dash-band-brand img{width:48px}
-.studio-main .dash .dash-band-answer{margin-top:var(--space-1)}
-.studio-main .dash .dash-band-stamp{margin-top:var(--space-2);padding:2px var(--space-2);font-size:var(--fs-meta)}
-.studio-main .dash .dash-kpis{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:var(--space-2)}
-.studio-main .dash .dash-kpi .gf-stat--plain{padding:var(--space-2) var(--space-3)}
-.studio-main .dash .dash-band-keytitle{margin:0;font-size:var(--fs-section)}
-.studio-main .dash .gf-status-key{grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:var(--space-2);margin:0}
-.studio-main .dash .gf-status-key__item{padding:var(--space-1) var(--space-2);gap:0}
-.studio-main .dash .gf-status-key__line{margin-top:var(--space-1)}
-.studio-main .dash .dash-key-quiet{margin-top:var(--space-1)}
-.studio-main .dash-sec{padding:var(--space-4) 0 var(--space-1)}
-.studio-main .dash .gf-section-heading__badge{width:32px;height:32px;border-radius:10px;font-size:var(--fs-section)}
-.studio-main .dash .gf-section-heading__title{font-size:var(--fs-card-title)}
-.studio-main .dash .gf-section-heading__sub{margin-top:var(--space-1);font-size:var(--fs-caption)}
-.studio-main .dash :is(.dash-sec-grid,.dash-sources,.dash-breaks){gap:var(--space-2)}
-.studio-main .dash .dash-sec-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
-.studio-main .dash .dash-sec-grid-3{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
-.studio-main .dash .dash-sources{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
-.studio-main .dash .gf-status-card{gap:var(--space-1);padding:var(--space-2) var(--space-3)}
-.studio-main .dash .dash-panel{gap:var(--space-1);padding:var(--space-2) var(--space-3)}
-.studio-main .dash .dash-panel h2{font-size:var(--fs-section)}
-.studio-main .dash .dash-panel-icon{width:28px;height:28px;border-radius:8px}
-.studio-main .dash .dash-panel-icon svg{width:16px;height:16px}
-.studio-main .dash .dash-other{padding:var(--space-1) var(--space-2)}
+   tokens. Nothing is hidden; controls keep their 24px minimum. Scoped to .gf-shell__main .dash, so other pages keep their sizes. */
+.gf-shell__main .dash{--fs-h1:var(--fs-page);--fs-h2:var(--fs-card-title);--fs-card-title:var(--fs-small);--fs-small:var(--fs-caption);--fs-lead:var(--fs-small)}
+.gf-shell__main .dash .dash-band{gap:var(--space-3);padding:var(--space-4) var(--space-4) var(--space-4)}
+.gf-shell__main .dash .dash-band h1{font-size:var(--fs-page)}
+.gf-shell__main .dash .dash-band-brand{gap:var(--space-3)}
+.gf-shell__main .dash .dash-band-brand img{width:48px}
+.gf-shell__main .dash .dash-band-answer{margin-top:var(--space-1)}
+.gf-shell__main .dash .dash-band-stamp{margin-top:var(--space-2);padding:2px var(--space-2);font-size:var(--fs-meta)}
+.gf-shell__main .dash .dash-kpis{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:var(--space-2)}
+.gf-shell__main .dash .dash-kpi .gf-stat--plain{padding:var(--space-2) var(--space-3)}
+.gf-shell__main .dash .dash-band-keytitle{margin:0;font-size:var(--fs-section)}
+.gf-shell__main .dash .gf-status-key{grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:var(--space-2);margin:0}
+.gf-shell__main .dash .gf-status-key__item{padding:var(--space-1) var(--space-2);gap:0}
+.gf-shell__main .dash .gf-status-key__line{margin-top:var(--space-1)}
+.gf-shell__main .dash .dash-key-quiet{margin-top:var(--space-1)}
+.gf-shell__main .dash-sec{padding:var(--space-4) 0 var(--space-1)}
+.gf-shell__main .dash .gf-section-heading__badge{width:32px;height:32px;border-radius:10px;font-size:var(--fs-section)}
+.gf-shell__main .dash .gf-section-heading__title{font-size:var(--fs-card-title)}
+.gf-shell__main .dash .gf-section-heading__sub{margin-top:var(--space-1);font-size:var(--fs-caption)}
+.gf-shell__main .dash :is(.dash-sec-grid,.dash-sources,.dash-breaks){gap:var(--space-2)}
+.gf-shell__main .dash .dash-sec-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
+.gf-shell__main .dash .dash-sec-grid-3{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.gf-shell__main .dash .dash-sources{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+.gf-shell__main .dash .gf-status-card{gap:var(--space-1);padding:var(--space-2) var(--space-3)}
+.gf-shell__main .dash .dash-panel{gap:var(--space-1);padding:var(--space-2) var(--space-3)}
+.gf-shell__main .dash .dash-panel h2{font-size:var(--fs-section)}
+.gf-shell__main .dash .dash-panel-icon{width:28px;height:28px;border-radius:8px}
+.gf-shell__main .dash .dash-panel-icon svg{width:16px;height:16px}
+.gf-shell__main .dash .dash-other{padding:var(--space-1) var(--space-2)}
 /* #489: two-panel sections flow as balanced columns, so one tall panel (Limits and access) no longer leaves a gap beside it.
    DOM order, and so keyboard order, is unchanged; a wide panel spans both columns. */
-.studio-main .dash .dash-sec-grid-2{display:block;columns:2 340px;column-gap:var(--space-2)}
-.studio-main .dash .dash-sec-grid-2>*{break-inside:avoid;margin-bottom:var(--space-2)}
-.studio-main .dash .dash-sec-grid-2>.dash-wide{column-span:all}
-.studio-main .dash .dash-sec-grid-3{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
+.gf-shell__main .dash .dash-sec-grid-2{display:block;columns:2 340px;column-gap:var(--space-2)}
+.gf-shell__main .dash .dash-sec-grid-2>*{break-inside:avoid;margin-bottom:var(--space-2)}
+.gf-shell__main .dash .dash-sec-grid-2>.dash-wide{column-span:all}
+.gf-shell__main .dash .dash-sec-grid-3{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
 /* #489: on phones the source cards and key numbers sit two to a row. */
 @media (max-width:700px){
-  .studio-main .dash .dash-sources{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .studio-main .dash .dash-sources .gf-status-card{padding:var(--space-2)}
-  .studio-main .dash .dash-sec{padding-top:var(--space-3)}
-}
-/* Phone dashboard (#498, owner 18 Dec 2026: "tighten the phone header and project cards").
-   Header: the refresh status, Refresh now and Full screen share one row; the status shortens with "…" (its
-   full text stays in the title tooltip and the role="status" message) and Full screen shows only its icon,
-   keeping its label as the accessible name. Buttons keep a 36px touch target.
-   Project cards: the name and repository share a line, and the stages flow as inline chips, not stacked boxes. */
-@media (max-width:700px){
-  .studio-topbar .ws-actions:has(.dash-status){flex-wrap:nowrap;gap:var(--space-1);width:100%}
-  .studio-topbar .ws-actions:has(.dash-status) .dash-status{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:var(--fs-meta)}
-  .studio-topbar .ws-actions:has(.dash-status) .ws-bar-button{flex:none;min-height:36px;padding:0 var(--space-2);font-size:var(--fs-meta)}
-  .studio-topbar .dash-full-toggle{min-width:36px}
-  .studio-topbar .dash-full-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .gf-shell__main .dash .dash-sources{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .gf-shell__main .dash .dash-sources .gf-status-card{padding:var(--space-2)}
+  .gf-shell__main .dash .dash-sec{padding-top:var(--space-3)}
 }
 /* Folding sections on phones (#502, owner 18 Dec 2026: "collapse the phone panels so the page is shorter").
    The heading and its one-line summary stay visible; Show / Hide opens the body. Wider screens get no button. */
-.studio-main .dash .dash-sec-top{display:flex;align-items:flex-start;gap:var(--space-2)}
-.studio-main .dash .dash-sec-top>:first-child{flex:1;min-width:0}
-.studio-main .dash .dash-sec-toggle{flex:none;margin-top:2px}
-.studio-main .dash .dash-sec-body[hidden]{display:none}
-.studio-main .dash .dash-sec-fold .dash-sec-body:not([hidden]){margin-top:var(--space-2)}
+.gf-shell__main .dash .dash-sec-top{display:flex;align-items:flex-start;gap:var(--space-2)}
+.gf-shell__main .dash .dash-sec-top>:first-child{flex:1;min-width:0}
+.gf-shell__main .dash .dash-sec-toggle{flex:none;margin-top:2px}
+.gf-shell__main .dash .dash-sec-body[hidden]{display:none}
+.gf-shell__main .dash .dash-sec-fold .dash-sec-body:not([hidden]){margin-top:var(--space-2)}
 
 /* Main dashboard and project pages from the owner's picks (#470, 17 Dec 2026). Semantic and kit tokens only.
    Band row: the date, the latest refresh, Refresh now and the project picker share one wrapping row on forest. */
@@ -1242,10 +1137,9 @@ a.dash-item-title{text-decoration:underline;text-decoration-color:var(--line-str
 .dash .dash-band-note:empty{display:block;min-height:0}
 .dash .dash-band-note-warn{color:var(--k-band-watch)}
 .dash .dash-band-logo .dash-plogo{width:64px;height:64px;margin:0}
-.studio-main .dash .dash-band-logo .dash-plogo{width:48px;height:48px}
+.gf-shell__main .dash .dash-band-logo .dash-plogo{width:48px;height:48px}
 /* A pick with no source yet: a faint ring and a dash, never a number; its chip keeps its own width like the status pills. */
 .dash .dash-kpi>.dash-chip{align-self:flex-start}
-.dash .dash-band .dash-kpi-missing .gf-stat__value{color:var(--k-band-mute)}
 /* Your day: room above the timeline for its "now" tag, so it never covers the panel's count chip. */
 .dash .dash-panel .gf-day{margin-top:var(--space-4)}
 /* Release lanes on a project page: one wrapping row per repository. */

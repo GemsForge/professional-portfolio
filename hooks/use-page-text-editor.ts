@@ -271,6 +271,28 @@ export function usePageTextEditor(route: string) {
     setMessage(result.data.warning ?? (result.data.unchanged ? "That text is already live. Nothing new was published." : "Published. Visitors now see this text."));
   }, [dirty, draft, load, route, save]);
 
+  /** Publishes or resets one group while leaving other saved draft edits private. */
+  const publishComponent = useCallback(async (group: string, mode: "publish" | "unpublish") => {
+    const saved = mode === "publish" && (dirty || !draft) ? await save() : draft;
+    if (mode === "publish" && !saved) return;
+    setStatus("publishing");
+    const result = await requestJson<{ published: PageVersion; warning?: string }>(pageApi(route, "component"), {
+      method: "POST", headers: JSON_HEADERS,
+      body: JSON.stringify({ group, mode, savedAt: saved?.savedAt, versionId: published?.versionId ?? null }),
+    });
+    if (!result.data) {
+      setStatus("ready");
+      setErrors(result.errors ?? []);
+      setMessage(result.error ?? "Could not update this component.");
+      return;
+    }
+    // Keep unsaved edits when resetting a live component.
+    if (mode === "unpublish" && dirty) setPublished(result.data.published);
+    else await load();
+    setStatus("ready");
+    setMessage(result.data.warning ?? (mode === "publish" ? "Component published." : "Component returned to built-in content."));
+  }, [dirty, draft, load, published, route, save]);
+
   /** Publishes an earlier version again and makes it the draft. */
   const restore = useCallback(async (versionId: string) => {
     setStatus("restoring");
@@ -319,5 +341,5 @@ export function usePageTextEditor(route: string) {
     setErrors([]);
   }, [baseline, page]);
 
-  return { page, text, draft, published, versions, created, library, updateImage, unpublish, remove, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, updateCards, save, publish, restore, discard, reload: load };
+  return { page, text, draft, published, versions, created, library, updateImage, unpublish, remove, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, updateCards, save, publish, publishComponent, restore, discard, reload: load };
 }

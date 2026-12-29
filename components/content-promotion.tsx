@@ -2,12 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { PROMOTION_API, type ContentDiffEntry, type Environment, type ImportRecord, type PackageSource } from "@/lib/content-package";
 import { SITE_CONTENT_API, requestJson, type HomepageDraft, type HomepageFieldError } from "@/lib/homepage-content";
-import { Button } from "@gemsforge/ui";
+import { AppShellActions, Button } from "@gemsforge/ui";
 import { StudioFileField } from "@/components/studio-form";
-import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 
 /** Result of comparing a chosen package with this environment's live homepage. */
 interface Comparison {
@@ -51,7 +49,6 @@ export function ContentPromotion() {
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const actionsSlot = useStudioActionsSlot();
 
   const load = useCallback(async () => {
     const [history, content] = await Promise.all([
@@ -128,7 +125,7 @@ export function ContentPromotion() {
 
   return (
     <div className="promo ws-editor">
-      {actionsSlot ? createPortal(actions, actionsSlot) : actions}
+      <AppShellActions>{actions}</AppShellActions>
       <p className="home-status" role="status" aria-live="polite">{message}</p>
 
       <div className="ws-grid ws-grid-aside">

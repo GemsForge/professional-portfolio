@@ -4,10 +4,8 @@
 /* eslint-disable @next/next/no-html-link-for-pages */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button } from "@gemsforge/ui";
-import { createPortal } from "react-dom";
+import { AppShellActions, Button } from "@gemsforge/ui";
 import { StudioCheck, StudioTextField } from "@/components/studio-form";
-import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { BOOKING_API, BOOKING_LABEL_MAX, DEFAULT_BOOKING_CONTENT, bookingPublishBlocker, validateBookingContent, type BookingContent, type BookingFieldError } from "@/lib/booking-content";
 import type { BookingDraft, BookingVersion } from "@/lib/booking-server";
 import { useOwnerProfile } from "@/hooks/use-owner-profile";
@@ -49,8 +47,6 @@ export function BookingEditor() {
   }
   const [previewKey, setPreviewKey] = useState(0);
   const historyRef = useRef<HTMLDialogElement>(null);
-  // The studio top bar's actions slot; null until hydrated, so actions render in place until then.
-  const actionsSlot = useStudioActionsSlot();
 
   const load = useCallback(async () => {
     const { data, error } = await requestJson<{ draft: BookingDraft | null; published: BookingVersion | null; versions: BookingVersion[] }>(BOOKING_API, { headers: { Accept: "application/json" }, cache: "no-store" });
@@ -139,7 +135,7 @@ export function BookingEditor() {
 
   return (
     <div className="home-editor ws-editor">
-      {actionsSlot ? createPortal(actions, actionsSlot) : actions}
+      <AppShellActions>{actions}</AppShellActions>
       <div className="ws-status-row">
         <dl className="home-state">
           <div><dt>Live now</dt><dd>{live.enabled ? `Shown: “${live.label}”` : "Hidden"}</dd></div>

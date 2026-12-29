@@ -1,9 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { AppShellActions, Button } from "@gemsforge/ui";
 import { Loading } from "@/components/ui-states";
-import { createPortal } from "react-dom";
-import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { blankItem, isPlainList, pageApi, usePageTextEditor } from "@/hooks/use-page-text-editor";
 import {
   EDITABLE_ATTRIBUTE,
@@ -18,6 +17,7 @@ import {
   cardArrangement,
   cardsHtml,
   fieldText,
+  pageComponentGroups,
   IMAGE_ATTRIBUTE,
   PAGE_IMAGE_ALT_MAX,
   fillImageForEditing,
@@ -413,10 +413,10 @@ function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (na
   const { page, text, draft, published, versions, created, library, status, message, errors, dirty, publishable, busy, update, updateList, updateItem, updateCards, updateImage } = editor;
   const frameRef = useRef<HTMLIFrameElement>(null);
   const historyRef = useRef<HTMLDialogElement>(null);
-  const actionsSlot = useStudioActionsSlot();
   /** Keys of fields and lists shown (visible) on the page; null until the preview has loaded. */
   const [onPage, setOnPage] = useState<Set<string> | null>(null);
   const [selected, setSelected] = useState<Target | null>(null);
+  const [componentId, setComponentId] = useState("");
   /**
    * List and card-set regions in the loaded preview, and what each currently
    * shows: a list's item count, or a card set's shown ids. A region is drawn
@@ -680,7 +680,7 @@ function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (na
 
   return (
     <div className="home-editor ws-editor">
-      {actionsSlot ? createPortal(actions, actionsSlot) : actions}
+      <AppShellActions>{actions}</AppShellActions>
 
       <div className="ws-status-row">
         <dl className="home-state">
@@ -689,6 +689,24 @@ function PageTextWorkspace({ route, onDeleted }: { route: string; onDeleted: (na
         </dl>
         <p className="home-status" role="status" aria-live="polite">{message}</p>
       </div>
+
+      <fieldset className="home-group" disabled={busy}>
+        <legend>Publish a component</legend>
+        <p className="home-hint">Publish one group from the draft while keeping other edits private. Created pages must be published in full first.</p>
+        <label className="home-field">
+          <span>Component group</span>
+          <select value={componentId} onChange={event => setComponentId(event.target.value)}>
+            <option value="">Choose a component</option>
+            {pageComponentGroups(page).map(group => <option key={group.id} value={group.id}>{group.label} · {group.id.startsWith("section:") ? "Section" : "Group"}</option>)}
+          </select>
+        </label>
+        <Button variant="outline" tone="neutral" disabled={!componentId || !!created && !published}
+          onPress={() => void editor.publishComponent(componentId, "publish")}>Publish selected component</Button>
+        {published && (!created || componentId.startsWith("section:")) ? <Button variant="outline" tone="neutral" disabled={!componentId}
+          onPress={() => { if (window.confirm("Unpublish this component?")) void editor.publishComponent(componentId, "unpublish"); }}>
+          Unpublish selected component
+        </Button> : null}
+      </fieldset>
 
       {created ? (
         <div className="page-text-created">

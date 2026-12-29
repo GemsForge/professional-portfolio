@@ -38,8 +38,19 @@ export interface TaskSourceRow {
 export interface HighlightRow { Date: string; Title: string; Category: string; URL: string; Pinned: string }
 /** One enabled Calendars tab row (read by the Worker from #212). */
 export interface CalendarRow { CalendarId: string; Label: string }
-/** One enabled DriveFolders tab row (read by the Worker from #212). */
-export interface FolderRow { FolderId: string; Label: string }
+/**
+ * One enabled DriveFolders tab row (read by the Worker from #212). `Project` (#510, optional column)
+ * is the project page slug the folder belongs to, such as `portfolio`; blank shows it on no project page.
+ */
+export interface FolderRow { FolderId: string; Label: string; Project: string }
+/** One optional Renewals tab row (#510): a subscription and when it renews, as the Sheet shows it. */
+export interface RenewalRow { Service: string; Plan: string; RenewalDate: string }
+/** One optional Booking tab row (#510): a booking page, its link and the start of its events' titles. */
+export interface BookingRow { Page: string; Link: string; EventTitle: string }
+/** One optional Notebooks tab row (#510): a planned Gemini notebook and, once made, its link. */
+export interface NotebookRow { Name: string; Link: string }
+/** One optional ScriptProperties tab row (#511): an Apps Script project's name and one of its Script property names, never a value. */
+export interface ScriptPropertyRow { Project: string; Property: string }
 
 /**
  * The mappings the Worker needs, read from the configuration Sheet by the
@@ -57,13 +68,20 @@ export interface DashboardConfig {
   calendars: CalendarRow[];
   folders: FolderRow[];
   /**
+   * Lists the owner keeps on optional tabs (#510). Null means the tab does not exist (the card
+   * says "Not set up" and names it); an empty list means the tab is there with no rows.
+   */
+  lists: { renewals: RenewalRow[] | null; booking: BookingRow[] | null; notebooks: NotebookRow[] | null; scriptProperties: ScriptPropertyRow[] | null };
+  /**
    * Status panels (#300), from the Sheet's Settings tab: the Goals data
    * source and board link (defaulting to "GemsForge Goals"), and the
    * "GemsForge Time Log" Sheet ID (empty: dev time is estimated from commits).
    */
   status: { goalsSource: string; goalsBoard: string; timeLogSheetId: string; cronLimit: number; staleDays: number; clientNames: string[];
     /** Doc health (#362): the Doc Catalog data source, its link, and the next audit day (YYYY-MM-DD, or empty when not scheduled). */
-    docCatalogSource: string; docCatalogLink: string; nextDocAudit: string };
+    docCatalogSource: string; docCatalogLink: string; nextDocAudit: string;
+    /** Drive cleanup (#509): the most files and folders the owner wants in the My Drive root, or null when not set. */
+    driveRootTarget: number | null };
 }
 
 const LIMITS = { rows: 200, text: 300 } as const;
@@ -88,6 +106,9 @@ function rowsOf<T>(raw: unknown, fields: readonly string[], name: string): T[] {
     return Object.fromEntries(fields.map((field) => [field, typeof row[field] === "string" ? (row[field] as string).trim().slice(0, LIMITS.text) : ""])) as T;
   });
 }
+
+/** Rows of an optional tab (#510): null when the tab (or a saved list) is absent, otherwise as {@link rowsOf}. */
+const optionalRows = <T>(raw: unknown, fields: readonly string[], name: string): T[] | null => (raw === undefined || raw === null ? null : rowsOf<T>(raw, fields, name));
 
 const safeLink = (value: unknown) => (typeof value === "string" && /^https:\/\//.test(value) ? value.slice(0, LIMITS.text) : "");
 
@@ -123,6 +144,8 @@ function statusSettings(raw: unknown): DashboardConfig["status"] {
   // Doc health (#362): catalog source, link and next audit day; a malformed value falls back.
   const catalog = text("docCatalogSource");
   const audit = auditDay(text("nextDocAudit"));
+  // Drive cleanup target (#509): a whole number from 0 to 100,000; anything else means no target.
+  const rootTarget = typeof value.driveRootTarget === "number" ? value.driveRootTarget : text("driveRootTarget") === "" ? NaN : Number(text("driveRootTarget"));
   return {
     goalsSource: /^[0-9a-f-]{32,36}$/i.test(goals) ? goals : "44e4b010-fc9d-4cd0-870f-469f0b92afde",
     goalsBoard: safeLink(value.goalsBoard) || "https://www.notion.so/11aaeadaba7780629e36f04e9043352c",
@@ -134,6 +157,7 @@ function statusSettings(raw: unknown): DashboardConfig["status"] {
     docCatalogSource: /^[0-9a-f-]{32,36}$/i.test(catalog) ? catalog : DOC_CATALOG_SOURCE,
     docCatalogLink: safeLink(value.docCatalogLink) || DOC_CATALOG_LINK,
     nextDocAudit: audit,
+    driveRootTarget: Number.isInteger(rootTarget) && rootTarget >= 0 && rootTarget <= 100_000 ? rootTarget : null,
   };
 }
 
@@ -153,7 +177,13 @@ export function validateConfig(raw: unknown): { ok: true; config: DashboardConfi
         taskSources: rowsOf<TaskSourceRow>(raw.taskSources, ["DataSourceId", "Label", "AssigneeProperty", "StatusProperty", "DueProperty", "TitleProperty", "DoneStatuses"], "taskSources"),
         highlights: rowsOf<HighlightRow>(raw.highlights, ["Date", "Title", "Category", "URL", "Pinned"], "highlights"),
         calendars: rowsOf<CalendarRow>(raw.calendars, ["CalendarId", "Label"], "calendars"),
-        folders: rowsOf<FolderRow>(raw.folders, ["FolderId", "Label"], "folders"),
+        folders: rowsOf<FolderRow>(raw.folders, ["FolderId", "Label", "Project"], "folders"),
+        lists: {
+          renewals: optionalRows<RenewalRow>(isRecord(raw.lists) ? raw.lists.renewals : undefined, ["Service", "Plan", "RenewalDate"], "renewals"),
+          booking: optionalRows<BookingRow>(isRecord(raw.lists) ? raw.lists.booking : undefined, ["Page", "Link", "EventTitle"], "booking"),
+          notebooks: optionalRows<NotebookRow>(isRecord(raw.lists) ? raw.lists.notebooks : undefined, ["Name", "Link"], "notebooks"),
+          scriptProperties: optionalRows<ScriptPropertyRow>(isRecord(raw.lists) ? raw.lists.scriptProperties : undefined, ["Project", "Property"], "scriptProperties"),
+        },
         status: statusSettings(raw.status),
       },
     };

@@ -7,7 +7,7 @@
     },
     {
       "group": "notion",
-      "requests": 14,
+      "requests": 26,
       "errors": {}
     },
     {
@@ -32,7 +32,7 @@
   "requests": [
     "POST https://oauth2.googleapis.com/token",
     "GET https://sheets.googleapis.com/v4/spreadsheets/sheet-test-id?fields=sheets.properties.title",
-    "GET https://sheets.googleapis.com/v4/spreadsheets/sheet-test-id/values:batchGet?ranges='Projects'&ranges='NotionTasks'&ranges='Calendars'&ranges='DriveFolders'&ranges='Highlights'&ranges='Settings'&valueRenderOption=FORMATTED_VALUE&majorDimension=ROWS",
+    "GET https://sheets.googleapis.com/v4/spreadsheets/sheet-test-id/values:batchGet?ranges='Projects'&ranges='NotionTasks'&ranges='Calendars'&ranges='DriveFolders'&ranges='Highlights'&ranges='Settings'&ranges='Renewals'&ranges='Booking'&ranges='Notebooks'&valueRenderOption=FORMATTED_VALUE&majorDimension=ROWS",
     "GET https://www.example-lantern.test",
     "GET https://app.example-legacy.test",
     "GET https://api.cloudflare.com/client/v4/accounts/acct-a/workers/scripts/lantern-site/deployments",
@@ -64,6 +64,18 @@
     "GET https://api.github.com/repos/GemsForge/ui/contents/packages/ui/contracts?ref=master",
     "GET https://api.github.com/repos/GemsForge/ui/contents/packages/ui/contracts?ref=staging",
     "GET https://api.github.com/repos/GemsForge/ui/tags?per_page=100",
+    "GET https://api.github.com/repos/GemsForge/platform/contents/agents/automations/schedules.json?ref=staging",
+    "POST https://api.github.com/graphql",
+    "POST https://oauth2.googleapis.com/token",
+    "GET https://www.googleapis.com/drive/v3/files?q=mimeType+%3D+%27application%2Fvnd.google-apps.script%27+and+trashed+%3D+false&orderBy=modifiedTime+desc&pageSize=100&fields=nextPageToken%2Cfiles%28name%2CwebViewLink%2CmodifiedTime%29",
+    "GET https://www.googleapis.com/drive/v3/files?q=%27me%27+in+owners+and+trashed+%3D+false+and+mimeType+%21%3D+%27application%2Fvnd.google-apps.folder%27+and+%28name+contains+%27secret%27+or+name+contains+%27password%27+or+name+contains+%27passwd%27+or+name+contains+%27credential%27+or+name+contains+%27token%27+or+name+contains+%27apikey%27+or+name+contains+%27api+key%27+or+name+contains+%27private+key%27+or+name+contains+%27service+account%27+or+name+contains+%27.env%27%29&orderBy=modifiedTime+desc&pageSize=100&fields=nextPageToken%2Cfiles%28name%2CwebViewLink%2CmodifiedTime%29",
+    "GET https://www.googleapis.com/drive/v3/files?q=%27root%27+in+parents+and+trashed+%3D+false&pageSize=1000&fields=nextPageToken%2Cfiles%28id%29",
+    "GET https://gmail.googleapis.com/gmail/v1/users/me/labels",
+    "POST https://www.googleapis.com/batch/gmail/v1",
+    "GET https://gmail.googleapis.com/gmail/v1/users/me/threads?labelIds=INBOX&maxResults=50&fields=threads(id),nextPageToken",
+    "POST https://www.googleapis.com/batch/gmail/v1",
+    "GET https://gmail.googleapis.com/gmail/v1/users/me/messages?labelIds=INBOX&maxResults=500&fields=messages(id),nextPageToken",
+    "POST https://www.googleapis.com/batch/gmail/v1",
     "POST https://api.github.com/graphql",
     "POST https://api.github.com/graphql",
     "POST https://api.github.com/graphql",
@@ -349,6 +361,7 @@
           "folders": [
             {
               "label": "Dev Wiki",
+              "project": "devwiki",
               "url": "https://drive.google.com/drive/folders/folder-1",
               "files": [
                 {
@@ -1216,6 +1229,281 @@
           ],
           "version": "0.10.0",
           "sourceUrl": "https://github.com/GemsForge/ui/tree/staging/packages/ui/contracts"
+        },
+        "updatedAt": "2026-12-07T15:05:00.000Z",
+        "error": null
+      },
+      "appsScript": {
+        "value": {
+          "count": 1,
+          "complete": true,
+          "projects": [
+            {
+              "name": "Sample dashboard script",
+              "url": "https://script.google.com/d/sample-1/edit",
+              "modifiedAt": "2026-12-05T12:00:00Z"
+            }
+          ],
+          "sourceUrl": "https://script.google.com/home"
+        },
+        "updatedAt": "2026-12-07T15:05:00.000Z",
+        "error": null
+      },
+      "rawSecrets": {
+        "value": {
+          "count": 1,
+          "complete": true,
+          "files": [
+            {
+              "name": "sample-secrets.json",
+              "url": "https://drive.google.com/file/d/sample-2/view",
+              "modifiedAt": "2026-12-04T12:00:00Z"
+            }
+          ],
+          "patterns": [
+            "secret",
+            "password",
+            "passwd",
+            "credential",
+            "token",
+            "apikey",
+            "api key",
+            "private key",
+            "service account",
+            ".env"
+          ],
+          "sourceUrl": "https://drive.google.com/drive/my-drive"
+        },
+        "updatedAt": "2026-12-07T15:05:00.000Z",
+        "error": null
+      },
+      "driveCleanup": {
+        "value": {
+          "count": 3,
+          "complete": true,
+          "target": null,
+          "sourceUrl": "https://drive.google.com/drive/my-drive"
+        },
+        "updatedAt": "2026-12-07T15:05:00.000Z",
+        "error": null
+      },
+      "mailLabels": {
+        "value": {
+          "inUse": 2,
+          "total": 3,
+          "counted": 3,
+          "labels": [
+            {
+              "name": "Dashboard/Follow-up",
+              "threads": 4,
+              "unread": 0
+            },
+            {
+              "name": "Clients/Harbor",
+              "threads": 1,
+              "unread": 1
+            }
+          ],
+          "inboxThreads": 2,
+          "sourceUrl": "https://mail.google.com/mail/u/0/#settings/labels"
+        },
+        "updatedAt": "2026-12-07T15:05:00.000Z",
+        "error": null
+      },
+      "inboxThreads": {
+        "value": {
+          "sampled": 2,
+          "exact": true,
+          "inboxTotal": 2,
+          "unanswered": 1,
+          "unlabelled": 1,
+          "sourceUrl": "https://mail.google.com/mail/u/0/#inbox"
+        },
+        "updatedAt": "2026-12-07T15:05:00.000Z",
+        "error": null
+      },
+      "renewals": {
+        "value": {
+          "present": true,
+          "tab": "Renewals",
+          "columns": [
+            "Service",
+            "Plan",
+            "RenewalDate"
+          ],
+          "sourceUrl": "https://docs.google.com/spreadsheets/d/sheet-test-id/edit",
+          "rows": [
+            {
+              "service": "Sample hosting",
+              "plan": "Pro",
+              "date": "2026-12-20",
+              "dateText": "12/20/2026"
+            },
+            {
+              "service": "Sample design tool",
+              "plan": "Team",
+              "date": "2027-03-03",
+              "dateText": "Mar 3, 2027"
+            },
+            {
+              "service": "Sample domain",
+              "plan": "",
+              "date": "",
+              "dateText": "TBD"
+            }
+          ]
+        },
+        "updatedAt": "2026-12-07T15:00:00.000Z",
+        "error": null
+      },
+      "booking": {
+        "value": {
+          "present": true,
+          "tab": "Booking",
+          "columns": [
+            "Page",
+            "Link",
+            "EventTitle"
+          ],
+          "sourceUrl": "https://docs.google.com/spreadsheets/d/sheet-test-id/edit",
+          "pages": [
+            {
+              "page": "Discovery call",
+              "url": "https://calendar.app.google/sample-discovery",
+              "eventTitle": "Client call"
+            },
+            {
+              "page": "Office hours",
+              "url": "",
+              "eventTitle": ""
+            }
+          ]
+        },
+        "updatedAt": "2026-12-07T15:00:00.000Z",
+        "error": null
+      },
+      "notebooks": {
+        "value": {
+          "present": true,
+          "tab": "Notebooks",
+          "columns": [
+            "Name",
+            "Link"
+          ],
+          "sourceUrl": "https://docs.google.com/spreadsheets/d/sheet-test-id/edit",
+          "notebooks": [
+            {
+              "name": "Sample research notebook",
+              "url": "https://notebooklm.google.com/notebook/sample-1"
+            },
+            {
+              "name": "Sample planning notebook",
+              "url": ""
+            }
+          ]
+        },
+        "updatedAt": "2026-12-07T15:00:00.000Z",
+        "error": null
+      },
+      "mailVolume": {
+        "value": {
+          "days": [
+            {
+              "day": "2026-12-01",
+              "received": 0
+            },
+            {
+              "day": "2026-12-02",
+              "received": 0
+            },
+            {
+              "day": "2026-12-03",
+              "received": 1
+            },
+            {
+              "day": "2026-12-04",
+              "received": 0
+            },
+            {
+              "day": "2026-12-05",
+              "received": 0
+            },
+            {
+              "day": "2026-12-06",
+              "received": 1
+            },
+            {
+              "day": "2026-12-07",
+              "received": 1
+            }
+          ],
+          "sampled": 4,
+          "complete": true,
+          "sourceUrl": "https://mail.google.com/mail/u/0/#inbox"
+        },
+        "updatedAt": "2026-12-07T15:05:00.000Z",
+        "error": null
+      },
+      "scriptProperties": {
+        "value": {
+          "present": false,
+          "tab": "ScriptProperties",
+          "columns": [
+            "Project",
+            "Property"
+          ],
+          "sourceUrl": "https://docs.google.com/spreadsheets/d/sheet-test-id/edit",
+          "projects": []
+        },
+        "updatedAt": "2026-12-07T15:00:00.000Z",
+        "error": null
+      },
+      "agentSchedules": {
+        "value": {
+          "file": "GemsForge/platform/agents/automations/schedules.json",
+          "sourceUrl": "https://github.com/GemsForge/platform/blob/staging/agents/automations/schedules.json",
+          "present": true,
+          "versionsRead": true,
+          "agents": [
+            {
+              "name": "Sample planner",
+              "runsOn": "Claude scheduled task",
+              "where": "cloud",
+              "timeZone": "America/New_York",
+              "days": "daily",
+              "times": [
+                "08:39",
+                "17:39"
+              ],
+              "every": "",
+              "between": [],
+              "promptFile": "agents/automations/sample-planner.md",
+              "readsLive": true,
+              "appliedCommit": "",
+              "version": "aaaa111122223333",
+              "versionAt": "2026-12-05T10:00:00Z",
+              "onNewest": true
+            },
+            {
+              "name": "Sample finisher",
+              "runsOn": "Codex scheduled task",
+              "where": "mac",
+              "timeZone": "America/New_York",
+              "days": "weekdays",
+              "times": [],
+              "every": "2h",
+              "between": [
+                "08:00",
+                "22:00"
+              ],
+              "promptFile": "agents/automations/sample-finisher.prompt.md",
+              "readsLive": false,
+              "appliedCommit": "abc1234",
+              "version": "ffff000011112222",
+              "versionAt": "2026-12-06T10:00:00Z",
+              "onNewest": false
+            }
+          ]
         },
         "updatedAt": "2026-12-07T15:05:00.000Z",
         "error": null

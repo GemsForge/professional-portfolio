@@ -103,12 +103,30 @@ export const REQUIRED_TABS = ["Projects", "NotionTasks", "Calendars", "DriveFold
  * Optional `Settings` tab (`Key`, `Value` columns) for values Apps Script keeps
  * in code: `NotionProjectSource`, `ProjectsLink`, `TasksLink`, `CloudflareLink`,
  * and `CronLimit` (#336: Cron Triggers allowed per Cloudflare account, 5 on Workers Free).
+ * `DriveRootTarget` (#509) is the most files and folders the owner wants in the My Drive root.
  * When a key is absent, the value from the last saved configuration is kept.
  * `TimeLogSheetId` (#304) also tells a blank value from a missing row: a row
  * whose Value is blank clears the saved ID (Hours falls back to commit
  * estimates), while no row at all keeps the last saved ID.
  */
 export const SETTINGS_TAB = "Settings";
+/**
+ * Optional list tabs (#510) and their columns: read in the same batch as the required tabs when
+ * they exist, never with an extra request. A missing tab leaves its list null ("Not set up").
+ * `ScriptProperties` (#511) is written by an Apps Script project: its name and each Script
+ * property's name, never a value.
+ */
+export const LIST_TABS = { Renewals: ["Service", "Plan", "RenewalDate"], Booking: ["Page", "Link", "EventTitle"], Notebooks: ["Name", "Link"], ScriptProperties: ["Project", "Property"] } as const;
+
+/**
+ * True when a ScriptProperties cell reads like a property name (#511): letters, digits and `_`,
+ * `.` or `-` between them, at most 64 characters, and no run of 20 or more letters and digits
+ * that mixes both, which is what a token or key looks like. Anything else is dropped before the
+ * configuration is saved, so a value pasted into the tab by mistake is never stored or shown.
+ */
+export const scriptPropertyName = (name: string) =>
+  name.length <= 64 && /^[A-Za-z][A-Za-z0-9]*(?:[_.-][A-Za-z0-9]+)*$/.test(name)
+  && !(name.match(/[A-Za-z0-9]{20,}/g) ?? []).some((run) => /\d/.test(run) && /[A-Za-z]/.test(run));
 
 type Row = Record<string, string>;
 
@@ -149,6 +167,14 @@ export function configFromTabs(tabs: Record<string, Row[]>, prior: DashboardConf
     calendars: enabled(tabs.Calendars ?? []),
     folders: enabled(tabs.DriveFolders ?? []),
     highlights: tabs.Highlights ?? [],
+    // Lists on optional tabs (#510): a tab that isn't there is null, so its card says what to add.
+    // They are capped at 200 rows here, so a long optional list can't make the required mappings fail validation.
+    lists: {
+      renewals: tabs.Renewals?.slice(0, 200) ?? null, booking: tabs.Booking?.slice(0, 200) ?? null, notebooks: tabs.Notebooks?.slice(0, 200) ?? null,
+      // Names only (#511): a cell that doesn't read like a property name is dropped here, before anything is saved.
+      scriptProperties: tabs.ScriptProperties?.map((row) => ({ Project: (row.Project ?? "").slice(0, 80), Property: (row.Property ?? "").trim() }))
+        .filter((row) => scriptPropertyName(row.Property)).slice(0, 200) ?? null,
+    },
     // Status panels (#300): GoalsSource, GoalsBoardLink, TimeLogSheetId; CronLimit (#336) for a paid Cloudflare plan.
     status: {
       goalsSource: settings.GoalsSource || prior?.status?.goalsSource || "",
@@ -164,13 +190,16 @@ export function configFromTabs(tabs: Record<string, Row[]>, prior: DashboardConf
       docCatalogSource: settings.DocCatalogSource || prior?.status?.docCatalogSource || "",
       docCatalogLink: settings.DocCatalogLink || prior?.status?.docCatalogLink || "",
       nextDocAudit: "NextDocAudit" in settings ? settings.NextDocAudit : prior?.status?.nextDocAudit ?? "",
+      // Drive cleanup (#509): a present DriveRootTarget row wins even when blank ("No target set").
+      driveRootTarget: "DriveRootTarget" in settings ? settings.DriveRootTarget : prior?.status?.driveRootTarget ?? "",
     },
   });
 }
 
 /**
  * Reads the configuration Sheet with two requests: the tab list, then every
- * needed tab in one batch (display values, like `getDisplayValues`).
+ * needed tab in one batch (display values, like `getDisplayValues`), including the optional
+ * Settings and {@link LIST_TABS} tabs that exist.
  */
 export async function loadSheetConfig(fetcher: Fetcher, budget: Budget, env: GoogleEnv, accessToken: string, prior: DashboardConfig | null): Promise<DashboardConfig> {
   const base = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(env.DASHBOARD_CONFIG_SHEET_ID ?? "")}`;
@@ -178,7 +207,8 @@ export async function loadSheetConfig(fetcher: Fetcher, budget: Budget, env: Goo
   const titles = new Set(((meta.sheets as { properties?: { title?: string } }[] | undefined) ?? []).map((sheet) => sheet.properties?.title ?? ""));
   const missing = REQUIRED_TABS.find((tab) => !titles.has(tab));
   if (missing) throw new Error(`Missing configuration tab: ${missing}`);
-  const wanted = [...REQUIRED_TABS, ...(titles.has(SETTINGS_TAB) ? [SETTINGS_TAB] : [])];
+  // Settings and the #510 list tabs ride in the same batch when they exist: no extra request.
+  const wanted = [...REQUIRED_TABS, ...[SETTINGS_TAB, ...Object.keys(LIST_TABS)].filter((tab) => titles.has(tab))];
   const query = wanted.map((tab) => `ranges=${encodeURIComponent(`'${tab}'`)}`).join("&");
   const batch = await googleGet(fetcher, budget, `${base}/values:batchGet?${query}&valueRenderOption=FORMATTED_VALUE&majorDimension=ROWS`, accessToken);
   const ranges = (batch.valueRanges as { values?: unknown }[] | undefined) ?? [];
@@ -305,7 +335,7 @@ export async function loadDocuments(fetcher: Fetcher, budget: Budget, accessToke
     const result = await googleGet(fetcher, budget, `https://www.googleapis.com/drive/v3/files?${query}`, accessToken, `Selected folder is inaccessible: ${source.Label}`);
     const files = ((result.files as { name?: string; webViewLink?: string; modifiedTime?: string }[] | undefined) ?? [])
       .slice(0, 3).map((file) => ({ name: file.name ?? "", url: file.webViewLink ?? "", modifiedAt: file.modifiedTime ?? "" }));
-    folders.push({ label: source.Label, url: `https://drive.google.com/drive/folders/${encodeURIComponent(source.FolderId)}`, files });
+    folders.push({ label: source.Label, project: source.Project, url: `https://drive.google.com/drive/folders/${encodeURIComponent(source.FolderId)}`, files });
   }
   return { folders, sourceUrl: "https://drive.google.com/drive/my-drive" };
 }

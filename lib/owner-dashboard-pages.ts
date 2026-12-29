@@ -6,13 +6,12 @@
  * stale work, merges per day), the "where the chain breaks, and who fixes it" cards, a project
  * page's own Today list and short answer, and the picks that have no data source yet.
  *
- * Nothing here invents a number. A part without a source is listed in {@link MISSING_SOURCES}
- * and shows as "Not connected" with the source it needs; a count that could not be read is
- * `null`, never 0.
+ * Nothing here invents a number. A part without a source would be listed in {@link MISSING_SOURCES}
+ * (empty since #511); a count that could not be read is `null`, never 0.
  */
 import { DASHBOARD_LIMITS, dayKey, field, friendlyError, list, notSetUp, safeUrl, section, str, type DashboardSnapshot, type SectionName, type TodayItem, type Tone } from "./owner-dashboard.ts";
 import { ownerReleaseActions, PROJECT_DASHBOARDS, type ProjectDashboardConfig, type ProjectDelivery, type ProjectPull, type ProjectStory } from "./owner-dashboard-projects.ts";
-import { accessFix, isAccessError, ownerWaitGroups, refusedSources, releaseGapRows, tokenLines } from "./owner-dashboard-workspace.ts";
+import { accessFix, isAccessError, mergeSheetLists, ownerWaitGroups, refusedSources, releaseGapRows, sheetListsName, tokenLines } from "./owner-dashboard-workspace.ts";
 import { isRulesInventory, rulesState, type RulesRepo } from "./shared-rules.ts";
 
 const DAY_MS = 86_400_000;
@@ -30,29 +29,17 @@ export const DASHBOARD_PICKER: readonly PickerOption[] = [
 ];
 
 /**
- * Picks the owner wants that no saved source can fill yet (#470). Each one renders as a
- * "Not connected" card or tile that names the source it needs, never sample data: `source`
- * is the short name a tile shows, `need` the sentence a card shows. #508 connected PRs opened,
- * rules proof, shared skills and components built; #509, #510 and #511 plan the rest (the
- * per-source plan with request costs is on #508).
+ * Picks the owner wants that no saved source can fill yet (#470). Each one would render as a
+ * "Not connected" card or tile that names the source it needs, never sample data. #508 connected
+ * PRs opened, rules proof, shared skills and components built; #509 connected Apps Script, raw
+ * secret files, Drive cleanup, labels in use, unanswered threads and unlabelled inbox mail; #510
+ * connected renewals, booking, notebooks and project Drive folders from the configuration Sheet;
+ * #511 connected the last five after the owner's decisions (21 Dec 2026): mail volume (sampled),
+ * Script property names (the ScriptProperties tab), the scheduled agents and their prompt versions
+ * (the GemsForge/platform schedule file) and Claude threads (the Mac's device report). None is
+ * left; a pick added later starts here.
  */
-export const MISSING_SOURCES = {
-  appsScript: { title: "Apps Script projects", source: "Apps Script API", need: "Needs a read of the owner's Apps Script projects (Apps Script API, script.projects list)." },
-  rawSecrets: { title: "Raw secret file in Drive", source: "a Drive secrets scan", need: "Needs a Drive search for files that look like secrets (names only, never contents)." },
-  agentRules: { title: "Scheduled agents on the newest rules", source: "agent prompt versions", need: "Needs each scheduled agent's prompt version from GemsForge/platform." },
-  scheduledAgents: { title: "Scheduled agents", source: "agent schedules", need: "Needs the scheduled agents' run times (Recap, Scrum Master and the others) from GemsForge/platform." },
-  renewals: { title: "Subscription renewals", source: "a renewals list", need: "Needs a renewals list (service, plan, renewal date), for example a Renewals tab on the configuration Sheet." },
-  mailVolume: { title: "Mail volume", source: "Gmail counts", need: "Needs Gmail message counts per day (Gmail API, labels and history)." },
-  mailLabels: { title: "Labels in use", source: "Gmail labels", need: "Needs Gmail's label list with thread counts." },
-  unanswered: { title: "Threads that look unanswered", source: "a Gmail thread read", need: "Needs a Gmail read of threads whose last message is not yours. Mail to answer counts threads labelled for follow-up." },
-  unlabelled: { title: "Inbox mail with no label", source: "Gmail inbox counts", need: "Needs Gmail's inbox count with and without user labels." },
-  driveCleanup: { title: "Drive cleanup status", source: "a My Drive root read", need: "Needs a Drive read of files in the My Drive root and a cleanup target." },
-  driveFolders: { title: "Drive folder hierarchy", source: "project Drive folders", need: "Needs this project's Drive folders added to its dashboard configuration." },
-  secrets: { title: "Secrets: Owner Dashboard Script properties", source: "Script property names", need: "Needs the Apps Script project's property names (values are never read or shown)." },
-  booking: { title: "Booking", source: "booking pages", need: "Needs the booking pages (the discovery call, client booking pages and the portfolio Book a call button) and their next bookings." },
-  notebooks: { title: "Gemini notebooks", source: "a notebooks list", need: "Needs the planned notebooks list and which ones exist." },
-  claudeThreads: { title: "Claude threads", source: "a Claude threads list", need: "Needs a list of Claude threads that touched this project's repositories." },
-} as const satisfies Record<string, { title: string; source: string; need: string }>;
+export const MISSING_SOURCES = {} as const satisfies Record<string, { title: string; source: string; need: string }>;
 
 export type MissingSource = keyof typeof MISSING_SOURCES;
 
@@ -196,18 +183,22 @@ const SOURCE_NAMES: Partial<Record<SectionName, string>> = {
   documents: "Drive work folders", timeLog: "Time Log", limits: "Limits and access", ownerWaits: "GitHub waiting on you", releaseGap: "GitHub release gap",
   docHealth: "Doc Catalog", sharedRules: "Shared agent rules",
   prsOpened: "GitHub PRs opened", rulesProof: "Rules proof (PR bodies)", sharedSkills: "Platform skills", uiComponents: "UI components",
+  appsScript: "Drive Apps Script projects", rawSecrets: "Drive secrets scan", driveCleanup: "My Drive root", mailLabels: "Gmail labels", inboxThreads: "Gmail inbox sample",
+  renewals: "Sheet renewals list", booking: "Sheet booking pages", notebooks: "Sheet notebooks list",
+  mailVolume: "Gmail mail volume", scriptProperties: "Sheet Script property names", agentSchedules: "GitHub agent schedules",
 };
 
-/** Google sources a Google Workspace page owns (#470): its Gmail, Calendar and Drive reads. */
-export const GOOGLE_SECTIONS: readonly SectionName[] = ["mail", "recaps", "calendar", "drive", "documents"];
+/** Google sources a Google Workspace page owns (#470): its Gmail, Calendar and Drive reads, the #509 picks, the #510 booking and notebooks lists and the #511 Script property names. */
+export const GOOGLE_SECTIONS: readonly SectionName[] = ["mail", "recaps", "calendar", "drive", "documents", "appsScript", "rawSecrets", "driveCleanup", "mailLabels", "inboxThreads", "booking", "notebooks", "scriptProperties"];
 
 /**
  * The shared sources a project page reads its own rows from, so their breaks show on that page
- * (QA on #470). Every page shows the Mail to answer tile, so Gmail is always one of them.
+ * (QA on #470). Every page shows the Mail to answer tile, so Gmail is always one of them, and
+ * every page shows its Drive folders (#510), so the work folders read is too.
  */
 export function projectSections(project: ProjectDashboardConfig): SectionName[] {
   return [
-    ...(project.googleWorkspace ? GOOGLE_SECTIONS : ["mail" as const]),
+    ...(project.googleWorkspace ? GOOGLE_SECTIONS : ["mail" as const, "documents" as const]),
     ...(project.notionTaskDatabase ? ["tasks" as const] : []),
     ...(project.timeLogLabel ? ["devtime" as const] : []),
     ...(project.cloudflareProjects?.length ? ["cloudflare" as const] : []),
@@ -224,15 +215,21 @@ export function projectSections(project: ProjectDashboardConfig): SectionName[] 
 export function chainBreaks(snapshot: DashboardSnapshot | null, now: Date, repos?: readonly string[], sections: readonly SectionName[] = []): ChainBreak[] {
   const breaks: ChainBreak[] = [];
   if (!snapshot) return breaks;
+  // Failed sources, with the configuration Sheet lists one read fills merged into one row (#522).
+  const failed = (names: readonly SectionName[]) => mergeSheetLists(names.flatMap((name) => {
+    const part = section(snapshot, name);
+    return snapshot.sections[name] && part.error && !notSetUp(part) ? [{ name, error: part.error, fix: isAccessError(part.error) ? accessFix(name) : null }] : [];
+  }), (row) => (row.fix ? `refused|${row.fix.fix}` : `failed|${row.error}`)); // Refused rows merge by their fix, as Limits and access does.
+  const sourceBreak = (row: { name: SectionName; error: string; lists: string[] }): ChainBreak => {
+    const label = row.lists.length > 1 ? `Configuration Sheet lists (${row.lists.join(", ")})` : SOURCE_NAMES[row.name] ?? row.name;
+    return { id: `source-${row.name}`, what: label, why: `${friendlyError(row.error, label)} The last good data stays on screen, marked stale.`, who: { tone: "agent", text: "opens a fix story from this error" }, tone: "warn", url: null };
+  };
   if (repos) {
-    for (const name of sections) {
-      const part = section(snapshot, name);
-      if (!snapshot.sections[name] || !part.error || notSetUp(part)) continue;
-      const label = SOURCE_NAMES[name] ?? name;
-      const fix = accessFix(name);
-      breaks.push(isAccessError(part.error) && fix
-        ? { id: `refused-${fix.source}`, what: fix.source, why: `Access refused. ${fix.fix}`, who: { tone: "you", text: "update the setting named here" }, tone: "bad", url: "/admin/dashboard#dash-limits-heading" }
-        : { id: `source-${name}`, what: label, why: `${friendlyError(part.error, label)} The last good data stays on screen, marked stale.`, who: { tone: "agent", text: "opens a fix story from this error" }, tone: "warn", url: null });
+    for (const row of failed(sections)) {
+      const what = row.fix ? sheetListsName(row.fix.source, row.lists) : "";
+      breaks.push(row.fix
+        ? { id: `refused-${what}`, what, why: `Access refused. ${row.fix.fix}`, who: { tone: "you", text: "update the setting named here" }, tone: "bad", url: "/admin/dashboard#dash-limits-heading" }
+        : sourceBreak(row));
     }
   } else {
     const refused = refusedSources(snapshot);
@@ -240,12 +237,8 @@ export function chainBreaks(snapshot: DashboardSnapshot | null, now: Date, repos
     for (const line of tokenLines(snapshot, now).filter((token) => token.tone === "bad")) {
       breaks.push({ id: `token-${line.setting}`, what: line.service, why: `${line.setting}: ${line.text}.`, who: { tone: "you", text: "renew the token" }, tone: "bad", url: "#dash-limits-heading" });
     }
-    for (const [name, label] of Object.entries(SOURCE_NAMES) as [SectionName, string][]) {
-      const part = section(snapshot, name);
-      // Refused access is already listed above, with its setting.
-      if (!snapshot.sections[name] || !part.error || notSetUp(part) || isAccessError(part.error)) continue;
-      breaks.push({ id: `source-${name}`, what: label, why: `${friendlyError(part.error, label)} The last good data stays on screen, marked stale.`, who: { tone: "agent", text: "opens a fix story from this error" }, tone: "warn", url: null });
-    }
+    // Refused access is already listed above, with its setting.
+    for (const row of failed(Object.keys(SOURCE_NAMES) as SectionName[])) if (!isAccessError(row.error)) breaks.push(sourceBreak(row));
   }
   const saved = savedDelivery(snapshot);
   for (const repo of repos ?? DASHBOARD_REPOS) {

@@ -57,6 +57,9 @@ import {
   validatePageValues,
   type EditablePage,
   type PageDraft,
+  pageComponentGroups,
+  replacePageComponent,
+  componentSectionVisibility,
   type PageFieldError,
   type PageTemplates,
   type PageListItem,
@@ -165,7 +168,7 @@ function invalid(errors: PageFieldError[]) {
 /** R2 keys for one page. */
 function keys(route: string) {
   const prefix = `site-content/pages/${pageStorageId(route)}/`;
-  return { draft: `${prefix}draft.json`, published: `${prefix}published.json`, versions: `${prefix}versions/` };
+  return { draft: `${prefix}draft.json`, published: `${prefix}published.json`, versions: `${prefix}versions/`, audit: `${prefix}audit/` };
 }
 
 async function readJson<T>(bucket: R2Bucket, key: string): Promise<T | null> {
@@ -243,14 +246,16 @@ async function publish(bucket: R2Bucket, route: string, values: PageValues, upda
 
 /** Every stored object of one page: draft, published copy, and versions. */
 async function pageObjectKeys(bucket: R2Bucket, route: string): Promise<string[]> {
-  const { draft, published, versions } = keys(route);
+  const { draft, published, versions, audit } = keys(route);
   const found = [draft, published];
-  let cursor: string | undefined;
-  do {
-    const listed = await bucket.list({ prefix: versions, cursor });
-    found.push(...listed.objects.map((object) => object.key));
-    cursor = listed.truncated ? listed.cursor : undefined;
-  } while (cursor);
+  for (const prefix of [versions, audit]) {
+    let cursor: string | undefined;
+    do {
+      const listed = await bucket.list({ prefix, cursor });
+      found.push(...listed.objects.map((object) => object.key));
+      cursor = listed.truncated ? listed.cursor : undefined;
+    } while (cursor);
+  }
   return found;
 }
 
@@ -280,7 +285,7 @@ export async function storedPageResponse(env: Cloudflare.Env, route: string, now
       const generation = publishGeneration;
       const published = await readJson<PageVersion>(bucket, keys(route).published);
       // Unlike a code-defined page, a created page with no published version is not served at all.
-      cached = { at: now, values: published ? usablePageValues(published.values, page).values : null };
+      cached = { at: now, values: published && !published.unpublished ? usablePageValues(published.values, page).values : null };
       if (generation === publishGeneration) byPage.set(route, cached);
     }
     if (!cached.values) return null;
@@ -672,6 +677,44 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
     return json({ saved: true, draft });
   }
 
+  if (request.method === "POST" && action === "component") {
+    const body = await request.json().catch(() => null) as { group?: unknown; mode?: unknown; savedAt?: unknown; versionId?: unknown } | null;
+    const group = pageComponentGroups(page).find(item => item.id === body?.group);
+    if (!group || (body?.mode !== "publish" && body?.mode !== "unpublish")) return json({ error: "Choose a supported component." }, 400);
+    if (body.mode === "unpublish" && resolved.stored && !group.id.startsWith("section:")) return json({ error: "Take created pages offline as a whole." }, 400);
+    const current = await bucket.get(publishedKey);
+    const live = current ? await current.json<PageVersion>() : null;
+    if ((live && !live.unpublished ? live.versionId : null) !== (body.versionId ?? null)) {
+      return json({ error: "The published page changed. Reload and try again." }, 409);
+    }
+    if (resolved.stored && (!live || live.unpublished)) return json({ error: "Publish the created page first." }, 409);
+    let values: PageValues = {};
+    if (body.mode === "publish") {
+      const draft = await readJson<PageDraft>(bucket, draftKey);
+      if (!draft || body.savedAt !== draft.savedAt) return json({ error: DRAFT_CHANGED }, 409);
+      const checked = validatePageValues(draft.values, page, { stored: true });
+      if (!checked.ok) return invalid(checked.errors);
+      values = componentSectionVisibility(page, group, replacePageComponent(live && !live.unpublished ? live.values : {}, checked.values, group), checked.values);
+    } else {
+      values = replacePageComponent(live && !live.unpublished ? live.values : {}, {}, group);
+      if (resolved.stored) values = componentSectionVisibility(page, group, values, null);
+    }
+    const checked = validatePageValues(values, page, { stored: true });
+    if (!checked.ok) return invalid(checked.errors);
+    const imageErrors = await imageProblems(bucket, page, checked.values);
+    if (imageErrors.length) return invalid(imageErrors);
+    const now = new Date();
+    const version: PageVersion = { versionId: `${now.toISOString().replace(/[:.]/g, "-")}-${crypto.randomUUID().slice(0, 8)}`, publishedAt: now.toISOString(), values: checked.values, updatedBy: contentOwner(request) };
+    // Guard the live copy so another editor's publication cannot be overwritten.
+    const saved = await bucket.put(publishedKey, JSON.stringify(version), { onlyIf: draftUnchanged(current) });
+    if (!saved) return json({ error: "The published page changed. Reload and try again." }, 409);
+    await bucket.put(`${versionPrefix}${version.versionId}.json`, JSON.stringify(version));
+    publishGeneration += 1;
+    publishedCache.get(bucket)?.delete(route);
+    if (resolved.stored && !await recordPublished(bucket, resolved, checked.values, version.publishedAt)) return json({ published: version, warning: NOT_LISTED });
+    return json({ published: version });
+  }
+
   if (request.method === "POST" && action === "publish") {
     const body = await request.json().catch(() => null) as { savedAt?: unknown } | null;
     const draft = await readJson<PageDraft>(bucket, draftKey);
@@ -738,7 +781,15 @@ export async function pageContentRequest(request: Request, env: Cloudflare.Env):
     if (action === "unpublish") {
       // Off the Work index and sitemap first, so nothing links to the page once it is offline.
       if (!await recordPublished(bucket, resolved, null)) return json({ error: PAGE_LIST_CHANGED }, 409);
-      await bucket.delete(publishedKey);
+      // Retain a private tombstone so the offline transition records its owner and time.
+      const current = await bucket.get(publishedKey);
+      const live = current ? await current.json<PageVersion>() : null;
+      if (!current || !live || live.unpublished) return json({ error: "The published page changed. Reload and try again." }, 409);
+      const saved = await bucket.put(publishedKey, JSON.stringify({ ...live, unpublished: true, updatedAt: new Date().toISOString(), updatedBy: contentOwner(request) }), { onlyIf: draftUnchanged(current) });
+      if (!saved) return json({ error: "The published page changed. Reload and try again." }, 409);
+      // Keep the event after a later republish replaces the tombstone.
+      const audit = { action: "unpublish", versionId: live.versionId, at: new Date().toISOString(), by: contentOwner(request) };
+      await bucket.put(`${keys(route).audit}${crypto.randomUUID()}.json`, JSON.stringify(audit));
       publishGeneration += 1;
       publishedCache.get(bucket)?.delete(route);
       return json({ unpublished: true });

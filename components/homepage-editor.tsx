@@ -3,9 +3,10 @@
 // Native anchors on purpose: owner routes use full browser navigation, like the rest of the studio.
 /* eslint-disable @next/next/no-html-link-for-pages */
 
+import { AppShellActions } from "@gemsforge/ui";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Loading } from "@/components/ui-states";
-import { createPortal, flushSync } from "react-dom";
+import { flushSync } from "react-dom";
 import { useHomepageEditor, type LibraryImage } from "@/hooks/use-homepage-editor";
 import {
   CIRCLE_BUILT_IN_IMAGES,
@@ -26,7 +27,6 @@ import {
   type HomepageContent,
   type HomepageFieldError,
 } from "@/lib/homepage-content";
-import { useStudioActionsSlot } from "@/hooks/use-studio-actions-slot";
 import { useOwnerProfile } from "@/hooks/use-owner-profile";
 import { applyOwnerProfile } from "@/lib/owner-profile";
 import { WorkspaceOutline } from "@/components/workspace-outline";
@@ -246,7 +246,7 @@ function CirclesEditor({ circles, images, errors, onChange }: {
  *
  * Layout (#235): a section outline, an inspector form showing one section at a
  * time, and the live preview. Draft state, History, Save draft and Publish are
- * portalled into the studio top bar (`STUDIO_ACTIONS_SLOT_ID`) so they never
+ * put in the studio top bar with `AppShellActions` (#539) so they never
  * scroll away; Save submits the form through `form="home-form"`. A failed Save
  * or Publish opens the section with the first error, and error-summary links
  * open their field's section before focusing it. Published versions open in a
@@ -267,8 +267,6 @@ export function HomepageEditor() {
   }
   const fromProfile = !!profile;
 
-  // The studio top bar's actions slot; null until hydrated, so actions render in place until then.
-  const actionsSlot = useStudioActionsSlot();
   const busy = status !== "ready";
   const summaryRef = useRef<HTMLDivElement>(null);
   // Explains a disabled Publish, or warns that publishing re-shares a photo hidden in Project assets
@@ -357,7 +355,7 @@ export function HomepageEditor() {
 
   return (
     <div className="home-editor ws-editor">
-      {actionsSlot ? createPortal(actions, actionsSlot) : actions}
+      <AppShellActions>{actions}</AppShellActions>
 
       <div className="ws-status-row">
         <dl className="home-state">

@@ -1,4 +1,4 @@
-# Owner dashboard Worker refresh (#211, #212, #269, #300)
+# Owner dashboard Worker refresh (#211, #212, #269, #300, PORT-337)
 
 The studio dashboard (`/admin/dashboard`) shows one snapshot,
 `owner/dashboard/snapshot.json` in R2. The Worker is its only writer: it
@@ -80,7 +80,7 @@ How it runs (`lib/owner-dashboard-refresh.ts`):
 
 - One cron, `*/5 * * * *`, on production only (`cronsFor` in
   `scripts/deploy-target.mjs`). Each tick runs one group: Notion (projects and
-  My Tasks, then the #508 Dev engine picks), then GitHub (Project stage counts and merged PRs), then Cloudflare
+  My Tasks, then the #508 Dev engine picks and the #509 Google Workspace picks), then GitHub (Project stage counts and merged PRs), then Cloudflare
   (deployments, 24-hour Worker errors and an uptime check), then progress
   (goal milestones and, without a Time Log, hours estimated from commits). Each
   group refreshes every 20 minutes. The progress group (#343) used to ride on
@@ -198,7 +198,9 @@ How it runs (`lib/owner-dashboard-google.ts`):
   with no saved mappings reads it too.
 - It reads the same tabs as `readConfig_` (Projects, NotionTasks, Calendars,
   DriveFolders, Highlights), keeps only `Enabled = yes` rows, and saves them
-  to `owner/dashboard/config.json`. A failed read keeps the saved file.
+  to `owner/dashboard/config.json`. A failed read keeps the saved file. The
+  optional Settings tab and the #510 list tabs (Renewals, Booking, Notebooks)
+  ride in the same batch read when they exist, so they cost no request.
 - The same tick then refreshes **calendar** (one request per page of each enabled
   calendar, usually one, 13 weeks back to 7 days ahead, as `loadCalendar_`) and
   **documents** (one request per enabled folder, its three newest files, as
@@ -255,6 +257,10 @@ Settings tab keys (all optional):
   Cloudflare tick clears the saved ID, Hours per project goes back to commit
   estimates on the GitHub tick, and the Time Log line in Device ↔ cloud sync
   reads "Not set up". Deleting the row instead keeps the last saved ID (#304).
+- `DriveRootTarget` (#509): the most files and folders you want sitting
+  directly in My Drive, a whole number. The Drive cleanup card compares the
+  root count with it. A blank value means "No target set"; deleting the row
+  keeps the last saved target.
 
 **Goals.** Every goal with Status "In progress" is shown, with no cap. For
 each one the panel shows its name, Scope, a progress bar, Next step and the
@@ -361,6 +367,7 @@ The **Device ↔ cloud sync** panel shows what the Mac last reported: git reposi
 How it works:
 - The reporter only reads. It runs `git status`, `git fetch --quiet` (turn off with `"fetch": false`) and `git rev-list` per repository. For each cloud folder it finds files changed in the last 7 days (Spotlight) and asks macOS for their upload state (a short Swift check; needs the Xcode command line tools).
 - The report carries repository folder names, branch names and counts. It carries no file names, paths or contents.
+- Since #511 it also carries `threads`: Claude Code and Codex sessions started per repository in the last 7 days, counts only (see "Picks the owner decided"). An older reporter sends none, and the project pages' Claude threads card says "Not set up".
 - It POSTs to `POST /api/owner-dashboard/devices` with `Authorization: Bearer <token>`. The Worker compares the token with its `DEVICE_SYNC_TOKEN` secret (at least 32 characters) in constant time. It validates the report and saves it to `owner/dashboard/devices.json`. Without the secret the route answers 503 and stores nothing.
 
 Setup (owner, one time):
@@ -397,9 +404,76 @@ Four picks that #470 shipped as "Not connected" now read GitHub with the dashboa
 - **What counts as a line:** `Rules used:` with its colon and at least a block version or an agent; prose that mentions the line and the unfilled template don't count. The tag is the newest release tag; prerelease tags (`-beta.1`) are skipped.
 - **No bodies saved:** rules proof keeps only the parsed fields (rules version, role, skills, agent), counts and the links of the newest PRs without the line.
 - **Components built:** a contract counts as built because GemsForge/ui's accessibility test makes every contract appear in a catalog story; closed stories are not counted. "Released" is the contract on `master`; the tag stands in for the package registry, whose read would need `read:packages`.
-- **Still not connected:** the other 15 picks; #509 (Gmail and Drive), #510 (configuration Sheet) and #511 (picks that need an owner decision) plan them, with a per-source table on #508.
+- **The other 15 picks:** #509 (Gmail and Drive), #510 (configuration Sheet) and #511 (picks that needed an owner decision) connected them, with a per-source table on #508.
 
 **Example:** the tile reads "PRs merged since Sep 14 · 42 opened since Sep 13", and the card reads "38 of 40 pull requests merged into staging since Dec 11 have a Rules used line", with refine-story and verify-ui as the skills named most.
+
+## Google Workspace picks (#509)
+
+Six picks that #470 shipped as "Not connected" now read Drive and Gmail **metadata** with the dashboard's existing read-only Google grant (`drive.metadata.readonly`, `gmail.metadata`). No new scope or secret. They run **last on the Notion tick**, after the #508 GitHub picks, with one token exchange (or the token the tick already has).
+
+| Section | Card or tile | Read | Requests |
+| --- | --- | --- | --- |
+| `appsScript` | Overview tile, Google Workspace "Apps Script projects" card | Drive list of standalone Apps Script files (owned or shared), newest 100; scripts bound to a Sheet or Doc aren't Drive files and aren't counted | 1 |
+| `rawSecrets` | Overview tile, Google Workspace "Raw secret files in Drive" card | Drive list of files you own whose names contain `secret`, `password`, `passwd`, `credential`, `token`, `apikey`, `api key`, `private key`, `service account` or `.env` | 1 |
+| `driveCleanup` | Overview "Drive cleanup status" card, Google Workspace "Loose files" tile | Ids of files and folders directly in My Drive, at most two pages of 1,000 | 1 to 2 |
+| `mailLabels` | Overview "Labels in use" card | Gmail label list, then the inbox and up to 49 user labels' counts in one batch | 2 |
+| `inboxThreads` | Overview "Threads that look unanswered" card, Google Workspace "Inbox mail with no label" tile | The newest 50 inbox threads, then each thread's label ids per message in one batch | 2 |
+
+- **Budget:** 8 or 9 more requests on the Notion tick (14 to 22 in the golden record; about 23 rising to about 32 in production). The 45-request cap holds: the budget stops the read first, and a pick it stops keeps its last value with "Refresh stopped at the Workers subrequest limit."
+- **No content:** Drive reads keep names, links and dates; Gmail reads keep label names, counts and label ids. Never a subject, snippet, body or attachment. Secret-looking files are listed by **name and link only**.
+- **A sample, said as one:** `gmail.metadata` can't search, so unanswered and unlabelled come from the newest 50 inbox threads. The card says "A sample: the newest 50 of N inbox threads" and is exact only when the sample is the whole inbox.
+- **Looks unanswered:** the thread's last message is in the inbox and isn't one you sent (Gmail's SENT label). **No label:** no message in the thread carries a user label.
+- **Name matching:** Drive's `name contains` matches the start of words, so "mysecret" isn't found; each name is checked again, so "Secretary notes" isn't listed. The card names the words it checks.
+- **Drive cleanup target:** the `DriveRootTarget` Settings key. Without it the card shows the count and "No target set".
+- **Label counts:** the batch's parts are matched to labels by their `response-part-N` Content-ID, since Google may answer in any order. When some counts don't come back, the card says "At least N … Counts read for M of T labels"; when none come back, the read fails and the card keeps its last value.
+- **Quota:** each batch is one budgeted request with the same 429 retry as every other Google read. A thread whose part fails is left out of the sample, so the card's "N of 50" says how many were read.
+- **Never 0 for unknown, stale keeps its value:** a pick never read shows "—" on its tile and "Not set up" with "Appears after the next Notion refresh" on its card; a failed read keeps the last value with its error, "Stale" and the date of the last good count, and a refused grant shows on "Where the chain breaks". Without Google access, the Cloudflare tick flags all five sections "Google access is not set up."
+- **Mail volume and Script property names:** connected on #511 without a new scope (see "Picks the owner decided" below). Renewals, booking, notebooks and project Drive folders come from the configuration Sheet (#510, below).
+
+**Example:** the Overview tile reads "Raw secret files in Drive · 1 · Names that look like secrets; move them out", and the card reads "3 of the newest 50 inbox threads look unanswered … A sample: the newest 50 of 1,240 inbox threads."
+
+## Lists on the configuration Sheet (#510)
+
+Four picks that #470 shipped as "Not connected" now come from lists you keep on the configuration Sheet. The tabs are **optional** and ride in the Sheet batch the Cloudflare tick already makes: **no extra request**. Add the tab, fill in rows, and the next Cloudflare refresh shows them.
+
+| Tab or column | Columns (header row) | Card | What it shows |
+| --- | --- | --- | --- |
+| `Renewals` tab | `Service`, `Plan`, `RenewalDate` | Overview "Subscription renewals" | Soonest first; within 30 days or past is flagged "Due soon" or "Check renewal" |
+| `Booking` tab | `Page`, `Link`, `EventTitle` | Google Workspace "Booking" | Each booking page with its next bookings: events in the saved calendar week whose title starts with `EventTitle` |
+| `Notebooks` tab | `Name`, `Link` | Google Workspace "Gemini notebooks" card and tile | Made of planned: a row with a link counts as made |
+| `Project` column on DriveFolders | the project page slug, such as `portfolio`, `devwiki`, `tax` | Each project page's "Drive folder hierarchy" | Enabled folders whose `Project` names the page (an alias such as `ui` works too) |
+
+- **Missing tab:** the card says "Not set up" and names the tab and its columns. Never sample rows. An **empty tab** shows "has no rows yet".
+- **Dates:** `RenewalDate` accepts what the Sheet shows for a date: `2026-12-20`, `12/20/2026` (month first), `Dec 20, 2026` or `20 Dec 2026`, years 2000 to 2099. Anything else, such as "TBD", a day-first `20/12/2026` or an impossible `2/30/2026`, is listed as "date unknown" with the text quoted, never as a rolled-over date.
+- **Long tabs:** each list tab is read up to 200 rows (the card keeps 100), so a long optional tab never stops the required mappings from loading.
+- **Links:** only `https://` links are kept; any other link is dropped and the row shows without one.
+- **Bookings:** Google offers no API for appointment pages, so pages are listed by hand. Matching uses the calendar week the Cloudflare tick already saved; before that week is read the card says "calendar week not read yet", never "no bookings".
+- **Stale keeps its value:** a failed Sheet read keeps the last saved lists, marked stale, with the Sheet's error. Other ticks don't read the Sheet and leave the lists alone. Without Google access, the Cloudflare tick flags all three "Google access is not set up."
+- **One read, one break (#522):** the three lists come from one Sheet read, so one failure is one row on "Where the chain breaks", such as "Configuration Sheet lists (Renewals, Booking, Notebooks)". A refused read is one row there and on Limits and access, "Configuration Sheet (Renewals, Booking, Notebooks)", with its setting. Lists that failed with different errors keep their own rows; a Google Workspace page names only Booking and Notebooks.
+- **Project folders:** the Google Workspace page still shows every work folder. Other project pages show only folders tagged for them; with none, the card says to add the `Project` column.
+
+**Example:** a Renewals row "Sample hosting · Pro · 12/20/2026" read on Dec 18 shows "renews Dec 20, in 2 days" with a "Due soon" chip; a Booking row "Discovery call · https://calendar.app.google/… · Discovery" shows "next: Dec 19, 10:00 AM" when the saved week holds "Discovery call with Sample Co".
+
+## Picks the owner decided (#511)
+
+The last five "Not connected" picks needed an owner decision on access. The owner answered all four on 21 Dec 2026 ([#511](https://github.com/GemsForge/professional-portfolio/issues/511)); `MISSING_SOURCES` is now empty.
+
+| Section or source | Card or tile | Read | Requests |
+| --- | --- | --- | --- |
+| `mailVolume` | Overview "Mail volume" | The newest 500 inbox messages, then each one's date and labels in batches of 50 (`format=minimal`). Mail already archived out of the inbox isn't counted; sent mail and drafts aren't counted as received | 1 list + up to 10 batches, last on the Notion tick |
+| `scriptProperties` | Google Workspace "Secrets: Script property names" | An optional `ScriptProperties` tab (`Project`, `Property`) on the configuration Sheet, written by the Apps Script project itself, names only | 0 (same Sheet batch) |
+| `agentSchedules` | Overview "Scheduled agents on the newest rules" tile, "Scheduled agents" card, scheduled agents line under Your day | `agents/automations/schedules.json` on GemsForge/platform `staging` ([PLAT-282](https://github.com/GemsForge/platform/issues/282)), then the last commit of each prompt file in one GraphQL query | 2, on the Notion tick |
+| device report `threads` | Each project page's "Claude threads" | The Mac reporter counts Claude Code and Codex sessions per repository over the last 7 days | 0 (the Mac pushes it) |
+
+- **Decided, mail volume:** option B, keep `gmail.metadata`: the newest 500 inbox messages. The scope can't search by date, so the count is a sample. A day the newest 500 inbox messages don't reach in full shows as "Not counted", never 0. Only dates and label ids are read, never a subject, snippet or body.
+- **Decided, scheduled agents, unknown versions:** when a prompt version can't be read, that agent is "not known", and the tile and card say "1 of 2 known" or "Prompt versions not known", never 0 (#532 review).
+- **Decided, Script property names:** names only, never values. A cell that doesn't read like a property name (a space, a URL, over 64 characters, or a run of 20 or more letters and digits that mixes both, as a token does) is dropped before the configuration is saved. That check is a backstop, not the guarantee: a short value such as `hunter2` still reads like a name, so names-only rests on the Apps Script writing names only. The Worker fetches the whole tab range and keeps only the `Project` and `Property` columns. The Apps Script change that writes the tab is released with `apps-script-release`: test copy first, the original only on the owner's yes.
+- **Decided, scheduled agents:** one schedule file in GemsForge/platform lists every scheduled agent, wherever it runs. An agent is **on the newest rules** when its saved prompt only loads its prompt file on each run (`readsLive`), or when its `appliedCommit` is the prompt file's last commit. Without `appliedCommit`, or when the version read fails, it shows as unknown, never as yes. Until the file exists, the card, tile and line say "Not set up" and name it.
+- **Decided, threads:** Claude Code and Codex, shown separately, counts per repository only. The reporter reads each session file's folder and start time (Claude Code: the first line with a `cwd` in `~/.claude/projects/*/*.jsonl`, skipping subagent `agent-*.jsonl` files and sidechain lines; Codex: the `session_meta` line in `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`), maps the folder to its repository's GitHub `owner/name` (a worktree counts for its main repository), and sends counts. It reads up to the first 256 KB of a file and parses lines in memory until one has a folder, so an opening prompt may be parsed, but only the folder and time are kept. No title, prompt or reply leaves the Mac. A report over an hour old marks the card stale. claude.ai chats have no API and aren't counted; the card says so. Switch it off with `"threads": false` in the reporter config.
+- **Budget:** 4 more requests on the Notion tick in the golden record (22 to 26); in production up to 13 more (2 for the agents, up to 11 for mail volume). The 45-request cap holds: mail volume runs last and stops cleanly at the limit, keeping its last value.
+
+**Example:** with 500 inbox messages reaching back 9 days, Mail volume shows a bar per day for the last 7 days; with only 3 days reached, it shows bars for the 2 newest days and "Not counted: Sat, Dec 12, …, Wed, Dec 16".
 
 ## AI footers tile (PORT-312)
 
@@ -410,3 +484,56 @@ Four picks that #470 shipped as "Not connected" now read GitHub with the dashboa
 - **Secret (owner step):** add the Worker secret `PROJECTS_TOKEN` (the same classic token the workflow uses; owner decision, 12 Dec 2026, on #312) in staging and production. Without it the tile reads runs with the dashboard's `GITHUB_TOKEN`, says "Not set up" on the button and starts nothing.
 
 **Example:** the nightly run found 89 footers and changed 87, so the tile reads "2 waiting", "Last run Dec 17, 2:25 PM" and links to that run.
+
+## GemLife projects, goals and services (PORT-337)
+
+- **Status:** built and **switched off**. GemLife's routes shipped in GemsForge/GemsForgeAPI#797 (26 Dec 2026), but no server hosts them yet (GemsForge/GemsForgeAPI#581), so nothing has been read or saved through the Tunnel. Tests use a stub; the contract was also checked against the real API on a temporary database copy (27 Dec 2026). Until the four secrets below are set, the dashboard reads Notion exactly as before.
+- **What it does:** on the Notion tick, the Worker reads projects, goals and services from hosted GemLife and uses them for Projects by stage, Goals and a new Services panel. The Goals panel gets "Add a goal…" and "Edit a goal…" (PORT-541) buttons that save to GemLife.
+- **Budget:** 3 requests per Notion tick (one per list), sent before the Notion reads so the 45-request limit never cuts them. A save or an edit is 1 request, outside the cron.
+
+| Section | Tick | Requests | Source |
+| --- | --- | --- | --- |
+| `projects` | Notion | 1 | GemLife projects (joined with GitHub board stages as before) |
+| `goals` | Notion, then progress | 1, then 1 per milestone | GemLife goals and GitHub milestones |
+| `services` | Notion | 1 | GemLife services |
+
+**How the dashboard reads and saves GemLife**
+
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Comfortaa, Verdana, sans-serif","fontSize":"15px","background":"#ffffff","textColor":"#1f2a22","primaryColor":"#f4f4f2","primaryTextColor":"#1f2a22","primaryBorderColor":"#365e3c","secondaryColor":"#ffffff","secondaryTextColor":"#1f2a22","secondaryBorderColor":"#5f6b66","tertiaryColor":"#ffffff","tertiaryTextColor":"#1f2a22","tertiaryBorderColor":"#5f6b66","lineColor":"#365e3c","clusterBkg":"#ffffff","clusterBorder":"#5f6b66","titleColor":"#1f2a22","edgeLabelBackground":"#ffffff","nodeTextColor":"#1f2a22","cScale0":"#365e3c","cScaleLabel0":"#ffffff","cScale1":"#e3ede4","cScaleLabel1":"#1f2a22","cScale2":"#f4f4f2","cScaleLabel2":"#1f2a22","cScale3":"#e3ede4","cScaleLabel3":"#1f2a22","cScale4":"#f4f4f2","cScaleLabel4":"#1f2a22","cScale5":"#e3ede4","cScaleLabel5":"#1f2a22","cScale6":"#f4f4f2","cScaleLabel6":"#1f2a22","cScale7":"#e3ede4","cScaleLabel7":"#1f2a22","cScale8":"#f4f4f2","cScaleLabel8":"#1f2a22","cScale9":"#e3ede4","cScaleLabel9":"#1f2a22","cScale10":"#f4f4f2","cScaleLabel10":"#1f2a22","cScale11":"#e3ede4","cScaleLabel11":"#1f2a22","cScalePeer0":"#365e3c","cScalePeer1":"#365e3c","cScalePeer2":"#365e3c","cScalePeer3":"#365e3c","cScalePeer4":"#365e3c","cScalePeer5":"#365e3c","cScalePeer6":"#365e3c","cScalePeer7":"#365e3c","cScalePeer8":"#365e3c","cScalePeer9":"#365e3c","cScalePeer10":"#365e3c","cScalePeer11":"#365e3c","cScaleInv0":"#365e3c","cScaleInv1":"#365e3c","cScaleInv2":"#365e3c","cScaleInv3":"#365e3c","cScaleInv4":"#365e3c","cScaleInv5":"#365e3c","cScaleInv6":"#365e3c","cScaleInv7":"#365e3c","cScaleInv8":"#365e3c","cScaleInv9":"#365e3c","cScaleInv10":"#365e3c","cScaleInv11":"#365e3c"},"flowchart":{"curve":"linear","padding":14,"nodeSpacing":36,"rankSpacing":44,"htmlLabels":true,"wrappingWidth":300,"useMaxWidth":false},"themeCSS":".cluster-label, .cluster-label span, .titleText, .section text, b, strong { font-family: Georgia, 'Times New Roman', serif; } .cluster-label span { font-weight: 700; } .edgeLabel { color: #5f6b66; } .eventWrapper { filter: none; }","timeline":{"useMaxWidth":false,"padding":8}}}%%
+%% title: How the dashboard reads and saves GemLife
+%% caption: The Worker is the only thing that talks to GemLife; the page only ever reads the snapshot.
+flowchart LR
+  cron["<b>Notion tick</b><br/>every 25 minutes"] --> worker["<b>Portfolio Worker</b><br/>refresh and goals route"]:::key
+  form["<b>Add or edit a goal</b><br/>Owner Dashboard"] --> worker
+  worker -- "Access and client tokens" --> life["<b>GemLife API</b><br/>behind Access and the Tunnel"]
+  worker --> state["<b>Last good copy</b><br/>R2 state"]
+  state --> snapshot["<b>Dashboard snapshot</b><br/>R2"]
+  snapshot --> page["<b>Owner Dashboard</b><br/>Projects, Goals, Services"]
+  classDef key fill:#365e3c,stroke:#365e3c,color:#ffffff,font-weight:bold
+  classDef done fill:#e3ede4,stroke:#365e3c,color:#1f2a22
+  classDef todo fill:#fdf3c4,stroke:#5f6b66,color:#1f2a22,stroke-dasharray:5 3
+  classDef muted fill:#ffffff,stroke:#5f6b66,color:#5f6b66
+```
+
+**Caption:** the Worker is the only thing that talks to GemLife; the page only ever reads the snapshot.
+
+- **Contract:** `GET /api/dashboard/projects`, `/goals` and `/services`, `POST /api/dashboard/goals` and `PATCH /api/dashboard/goals/{id}`, as described in `docs/Owner-Dashboard-API.md` in GemsForge/GemsForgeAPI. Rows use camelCase (`id`, `name`, `status`, `updatedAt`, and for goals `projectId`, `scope`, `nextStep`, `githubRepo`, `milestoneNumber`). Everything that depends on it is in `lib/owner-dashboard-gemlife.ts`.
+- **Two locks:** Cloudflare Access checks the service token, then GemLife checks its own client token, which reaches the dashboard routes only. The error says which one refused: "GemLife refused the dashboard's Access token." or "… client token."
+- **Joining repositories:** a project or goal that still carries the `notionPageId` the Notion import kept (#578) uses it as its id, so the configuration Sheet's Projects tab and the project pages keep matching without edits.
+- **Last good copy:** each list fails on its own. A failed read keeps the last copy in R2 and the panel reads "Couldn’t refresh … Last good data: Dec 19, 10:00 AM." The rest of the tick still runs, and the progress tick leaves the date alone.
+- **Before the first good read:** a list GemLife has never delivered has no copy to keep, so Projects and Goals stay on the Notion rows and only Services shows the GemLife error. **Example:** the secrets are set while GemLife is down: Goals still lists the Notion goals, and Services reads "GemLife returned HTTP 503". With the secrets removed, the Services panel leaves the page.
+- **Matching Notion:** while both are read, Notion is only compared (names and statuses). The Goals panel's last line reads "GemLife has matched Notion since Dec 19" or "GemLife differs from Notion: 2 goals". That line is the evidence for removing the Notion projects and goals reads and `NOTION_TOKEN` after a week, which needs the owner's yes and its own change.
+- **Privacy:** no GemLife address or token is saved, shown or logged. Errors name the problem without the address, redirects from Access are never followed, and links that point at GemLife are dropped from every row.
+- **Saving a goal:** owner-only, same-origin `POST /api/owner-dashboard/goals`. The Worker checks the fields, checks the project is one GemLife listed, then sends one request to GemLife's validated route. Nothing writes SQL. A refused or unreachable save says so and keeps what was typed.
+- **Editing a goal (PORT-541):** owner-only, same-origin `PATCH /api/owner-dashboard/goals` with the goal's id and the changed fields. Only those fields are sent, so an older copy here never overwrites a newer value in GemLife. An emptied optional field is cleared. **Example:** changing a goal from Next to In progress sends `{"status":"In progress"}` and nothing else.
+- **Edits and the matching week:** changing a goal's name or status here makes GemLife differ from Notion, which restarts the week above until Notion has the same value.
+- **Not yet:** goal progress and next step from GitHub are not written back to GemLife (the Notion write-back keeps running while Notion is read), and a GemLife goal without a milestone shows no progress.
+
+**Secrets (owner step, once GemsForge/GemsForgeAPI#581 is live):** set these four Worker secrets on staging first, then production. All four must be set for GemLife to switch on.
+
+- `GEMLIFE_API_URL`: the https address of the GemLife Tunnel hostname.
+- `GEMLIFE_ACCESS_CLIENT_ID` and `GEMLIFE_ACCESS_CLIENT_SECRET`: the Cloudflare Access service token for the dashboard.
+- `GEMLIFE_CLIENT_TOKEN`: the client token GemLife issues (`gfc_…`), with the `dashboard:read` and `dashboard:write` scopes and no others.
+
+**Example:** with the secrets set, a tick reads 2 projects, 2 goals and 2 services from GemLife. The next tick finds GemLife stopped: Goals still lists "Launch the Studio" with "Couldn’t refresh GemLife goals. Showing the last saved data. Last good data: Dec 7, 10:00 AM.", while Tasks due and Notion pages show the new time.
