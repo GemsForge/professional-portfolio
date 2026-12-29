@@ -197,6 +197,7 @@ test('the Messenger page is the shared screen, with this site’s own switch and
   assert.match(component, /import \{ Messenger \} from "@gemsforge\/messenger\/react";/);
   assert.match(component, /<Messenger basePath=\{OWNER_MESSENGER_API\}/);
   assert.match(component, /<StudioCheck checked=\{autoAck\}/);
+  assert.match(component, /previewBare: "Your Reply design isn’t connected here/, 'a plain template preview says why');
   assert.match(component, /href=\{templateReplyUrl\(contact\)\}/);
   assert.match(css, /@import "@gemsforge\/messenger\/styles\.css";/);
   // The shared screen uses the same class names, so any old rule left here would restyle it.

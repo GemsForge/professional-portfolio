@@ -9,7 +9,10 @@ import { CHANNEL_LABELS, OWNER_MESSENGER_API, templateReplyUrl } from "@/lib/mes
 
 const JSON_HEADERS = { Accept: "application/json", "Content-Type": "application/json" };
 const SETTINGS = `${OWNER_MESSENGER_API}/settings`;
-const WORDS = { sendHint: `Sends from ${REPLY_FROM}` };
+const WORDS = {
+  sendHint: `Sends from ${REPLY_FROM}`,
+  previewBare: "Your Reply design isn’t connected here, so only the words show.",
+};
 /** One open conversation's address in the API, without what follows it (`/open`, `/replies`, …). */
 const ONE_CONVERSATION = new RegExp(`^${OWNER_MESSENGER_API}/conversations/[^/?]+(\\?|$)`);
 
