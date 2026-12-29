@@ -172,11 +172,11 @@ export const updatesContent: UpdatesContent = {
   },
   access: {
     heading: "Why the installer asks for Google access",
-    text: "The GemsForge Updates installer puts a new version into the product you already have. Google asks you first.",
+    text: "The GemsForge Updates installer puts a new version into the product you already have. Google asks you to allow two things: changing Apps Script projects, and connecting to a service, which is only Google’s own Apps Script service.",
     points: [
       { icon: "code", title: "To install the update", text: "It checks your version, saves a restore point and replaces the code." },
       { icon: "lock", title: "Not your entries", text: "It has no permission to open your spreadsheet." },
-      { icon: "shield", title: "Only the one you choose", text: "It opens only the tracker whose address you paste." },
+      { icon: "shield", title: "Only the one you choose", text: "Google’s permission covers all your Apps Script projects, but the installer opens only the code of the tracker you choose." },
     ],
     link: { label: "Read the privacy policy", href: "/privacy/" },
   },

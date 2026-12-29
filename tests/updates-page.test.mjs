@@ -36,6 +36,9 @@ test("the landing page says why the installer asks for Google access, and links 
   const { heading, text, points, link } = updatesContent.access;
   // Google looks for the app's name and its reason on this page.
   assert.match(text, /GemsForge Updates/);
+  // Both permissions on Google's screen, and how far the first one reaches.
+  assert.match(text, /changing Apps Script projects, and connecting to a service/);
+  assert.match(points.map((point) => point.text).join(" "), /no permission to open your spreadsheet.*covers all your Apps Script projects/);
   for (const words of [heading, text, ...points.flatMap((point) => [point.title, point.text])]) assert.ok(html.includes(words), words);
   assert.equal(link.href, "/privacy/");
   assert.ok(html.includes(`<a href="${link.href}">${link.label}</a>`));
