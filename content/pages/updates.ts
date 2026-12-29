@@ -37,6 +37,8 @@ export interface ProductUpdateContent {
   installer: { label: string; href: string | null; note: string; closed: string; contact: LinkContent };
   steps: {
     heading: string;
+    /** Google doesn't support the installer with several accounts signed in, so this comes before anything else. */
+    accounts: TitledText;
     /** A setting the client turns on once, before their first update. It sits above the steps, which repeat every time. */
     setup: UpdateStep & { label: string; link: LinkContent };
     items: UpdateStep[];
@@ -110,6 +112,7 @@ export const budgetTrackerContent: ProductUpdateContent = {
   },
   steps: {
     heading: "How to update",
+    accounts: { title: "More than one Google account?", text: "Open this page in a private window. Sign in only to the account that has your tracker." },
     setup: {
       label: "First time only",
       image: { src: "/assets/updates/step-setting.png", alt: "", width: 260, height: 88 },

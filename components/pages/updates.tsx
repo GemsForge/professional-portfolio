@@ -109,6 +109,7 @@ export function ProductUpdatePage({ content }: SitePageProps<ProductUpdateConten
             <div className="updates-shot"><Picture image={image} /></div>
           </div>
           <h2>{steps.heading}</h2>
+          <p className="updates-tip"><strong>{steps.accounts.title}</strong> {steps.accounts.text}</p>
           <div className="updates-setup">
             <div className="updates-step-picture"><Picture image={steps.setup.image} /></div>
             <div>
