@@ -40,14 +40,15 @@ export const INBOUND_STATUS_SQL = `COALESCE((SELECT CASE status WHEN 'spam' THEN
 /**
  * The conversation's Gmail thread. A Contact form message has none until the
  * first email to that person starts one; `insertReply` then keeps it on the
- * form message.
+ * form message. What is in the trash counts only when nothing else has one.
  */
 const THREAD_SQL = (email: string) => `(SELECT t.source_thread FROM inquiries t WHERE t.email = ${email} AND t.source_thread IS NOT NULL
-  ORDER BY t.created_at DESC, t.id DESC LIMIT 1)`;
+  ORDER BY t.deleted_at IS NOT NULL, t.created_at DESC, t.id DESC LIMIT 1)`;
 
-/** The Gmail thread of the conversation with `email`, or null when there is none yet. */
+/** The Gmail thread of the conversation with `email`, or null when there is none yet. A conversation in the trash is over: the next message starts anew. */
 export async function threadOf(db: D1Database, email: string): Promise<string | null> {
-  return (await db.prepare(`SELECT ${THREAD_SQL("?")} AS thread`).bind(email).first<{ thread: string | null }>())?.thread ?? null;
+  return (await db.prepare(`SELECT source_thread AS thread FROM inquiries WHERE email = ? AND source_thread IS NOT NULL AND deleted_at IS NULL
+    ORDER BY created_at DESC, id DESC LIMIT 1`).bind(email).first<{ thread: string | null }>())?.thread ?? null;
 }
 
 const toMessage = (row: Row): StoredMessage => ({
@@ -140,7 +141,7 @@ export function createMessengerStore(db: D1Database): MessengerStore {
       // The first email to a Contact form sender starts the thread, and later ones must join it.
       if (reply.threadRef) {
         await db.prepare(`UPDATE inquiries SET source_thread = ? WHERE id = ?
-          AND NOT EXISTS (SELECT 1 FROM inquiries o WHERE o.email = inquiries.email AND o.source_thread IS NOT NULL)`).bind(reply.threadRef, reply.messageId).run();
+          AND NOT EXISTS (SELECT 1 FROM inquiries o WHERE o.email = inquiries.email AND o.source_thread IS NOT NULL AND o.deleted_at IS NULL)`).bind(reply.threadRef, reply.messageId).run();
       }
       const { messageId, at, kind, to, subject, text, threadRef } = reply;
       return { id: String(row.id), messageId, at, kind, to, subject, text, threadRef };
@@ -167,9 +168,9 @@ export function createMessengerStore(db: D1Database): MessengerStore {
         db.prepare(`UPDATE messenger_replies SET inquiry_id = ? WHERE inquiry_id IN (${marks(group)})`).bind(toId, ...group),
         // When a message was received stays with that message.
         db.prepare(`UPDATE inquiry_events SET inquiry_id = ? WHERE kind <> 'received' AND inquiry_id IN (${marks(group)})`).bind(toId, ...group),
-        // The thread the replies are in goes with them, so it outlives the form message it was kept on.
-        db.prepare(`UPDATE inquiries SET source_thread = (SELECT source_thread FROM inquiries WHERE channel = 'site-contact' AND source_thread IS NOT NULL AND id IN (${marks(group)}) LIMIT 1)
-          WHERE id = ? AND channel = 'site-contact' AND source_thread IS NULL`).bind(...group, toId),
+        // The thread the replies are in goes with them, so it outlives the message it was kept on. Without replies, the next email starts one.
+        db.prepare(`UPDATE inquiries SET source_thread = (SELECT source_thread FROM inquiries WHERE source_thread IS NOT NULL AND id IN (${marks(group)}) ORDER BY created_at DESC, id DESC LIMIT 1)
+          WHERE id = ? AND channel = 'site-contact' AND source_thread IS NULL AND EXISTS (SELECT 1 FROM messenger_replies r WHERE r.inquiry_id = inquiries.id)`).bind(...group, toId),
       ]);
     },
     async deleteMessages(ids) {

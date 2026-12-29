@@ -700,6 +700,45 @@ test('deleting one of their messages keeps your replies, and the trash can be un
   assert.equal(db.sqlite.prepare('SELECT (SELECT COUNT(*) FROM inquiries) + (SELECT COUNT(*) FROM messenger_replies) + (SELECT COUNT(*) FROM inquiry_events) AS n').get().n, 0);
 });
 
+test('the trash keeps replies in the right Gmail thread (#543 review)', async () => {
+  const sent = (gmail) => JSON.parse(gmail.calls.filter((c) => c.url.endsWith('/messages/send')).at(-1).init.body);
+  const subject = (gmail) => /^Subject: (.*)$/m.exec(Buffer.from(sent(gmail).raw, 'base64url').toString())[1];
+  const trash = (env, path) => call(env, one('ada@example.com', path), { method: 'POST', body: {} });
+
+  // Someone whose whole conversation is in the trash starts over, in a thread of its own.
+  let env = configured(fakeD1(), grant);
+  await receive(env, email(), { ref: 'old' });
+  env.INQUIRIES_DB.sqlite.exec("UPDATE inquiries SET source_thread = 'old-thread'");
+  await trash(env, '/trash');
+  await formMessage(env);
+  const gmail = fakeGmail();
+  assert.equal(await confirm(env, { email: 'ada@example.com', name: 'Ada', topic: 'A client project' }, '2026-12-05T10:00:00Z', gmail), true);
+  assert.equal(sent(gmail).threadId, undefined);
+  assert.match(subject(gmail), /^=\?UTF-8|^Thanks for reaching out/);
+  const next = fakeGmail();
+  await reply(env, 'ada@example.com', { text: 'Hello again' }, next);
+  assert.equal(sent(next).threadId, 't1', 'the thread the confirmation started');
+
+  // One email goes to the trash, and later for good; the answers stay in its thread.
+  env = configured(fakeD1(), grant);
+  await formMessage(env);
+  await receive(env, email(), { ref: 'mail' });
+  const db = env.INQUIRIES_DB.sqlite;
+  db.exec("UPDATE inquiries SET source_thread = 'mail-thread' WHERE channel = 'email'");
+  const first = fakeGmail();
+  await reply(env, 'ada@example.com', { text: 'One' }, first);
+  assert.equal(sent(first).threadId, 'mail-thread');
+  await trash(env, `/messages/${db.prepare("SELECT id FROM inquiries WHERE channel = 'email'").get().id}/trash`);
+  const before = fakeGmail();
+  await reply(env, 'ada@example.com', { text: 'Two' }, before);
+  assert.equal(sent(before).threadId, 'mail-thread');
+  assert.equal((await cleanUpInbox(env, at('2027-06-01T00:00:00Z'))).trashed, 1);
+  const after = fakeGmail();
+  await reply(env, 'ada@example.com', { text: 'Three' }, after);
+  assert.equal(sent(after).threadId, 'mail-thread');
+  assert.equal(subject(after), subject(first), 'Gmail needs the same subject');
+});
+
 test('the Gmail grant is separate from the read-only dashboard grant, and the sync cron runs everywhere', () => {
   assert.deepEqual(MESSENGER_GOOGLE_SCOPES, MESSENGER_SCOPES);
   assert.equal(MESSENGER_CRON, DEPLOY_MESSENGER_CRON);
