@@ -16,7 +16,7 @@ export interface ProductUpdate {
   lead: string;
   /** A picture of the product, with sample data only. */
   image: ImageContent;
-  /** The newest release. Change it with every release, together with `changes`. */
+  /** The newest release. Change it with every release, together with `changes` and `step-install.png`, which shows the version too. */
   release: { label: string; version: string; date: string };
   /**
    * The update button. While `href` is null the update isn't open to clients,
@@ -59,7 +59,7 @@ export const updatesContent: UpdatesContent = {
         label: "Update my tracker",
         href: null,
         note: "Use a computer. Opens in a new tab.",
-        closed: "The installer isn’t open yet. We’ll help you update.",
+        closed: "The installer isn’t open yet. Until it is, we’ll help you update.",
         contact: { label: "Contact GemsForge", href: "/contact/" },
       },
       steps: {
@@ -67,7 +67,7 @@ export const updatesContent: UpdatesContent = {
         items: [
           { image: { src: "/assets/updates/step-apps-script.png", alt: "", width: 284, height: 88 }, title: "Copy the address", text: "In your tracker, open Extensions, then Apps Script. Copy the new tab’s address." },
           { image: { src: "/assets/updates/step-install.png", alt: "", width: 346, height: 86 }, title: "Paste and install", text: "Paste it into the installer, check your version, then choose Install." },
-          { image: { src: "/assets/updates/step-repair.png", alt: "", width: 254, height: 88 }, title: "Repair formatting", text: "Reload your tracker. Open GemsForge, then Maintenance. Takes about 3 minutes." },
+          { image: { src: "/assets/updates/step-repair.png", alt: "", width: 254, height: 88 }, title: "Repair formatting", text: "Reload your tracker. Open GemsForge, then Maintenance, then Repair formatting. It takes about 3 minutes." },
         ],
       },
       changes: {

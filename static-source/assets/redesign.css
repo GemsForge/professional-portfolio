@@ -276,7 +276,7 @@ body.rd .updates-hero h1{margin:0;font-size:28px;line-height:1.15;letter-spacing
 .updates-hero p{margin:2px 0 0;font-size:16px;color:var(--rd-on-forest-muted)}
 .updates-jump{display:flex;flex-wrap:wrap;gap:10px;margin-left:auto}
 .updates-jump a{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;text-decoration:none}
-body.rd .updates-product{padding:32px 0 0;scroll-margin-top:56px}
+body.rd .updates-product{padding:32px 0 0}
 body.rd .updates-hero>div{flex:1 1 200px}
 body.rd .updates-product h2{margin:0;font-size:34px;line-height:1.15}
 body.rd .updates-product h3{margin:32px 0 14px;font-size:21px;line-height:1.2}
@@ -296,7 +296,7 @@ body.rd .updates-top h2+p{margin-top:8px;font-size:17px}
 /* The pictures are light screenshots, so their tile stays white in every theme. */
 .updates-step-picture{display:grid;place-items:center;height:116px;margin:0 -16px 14px;padding:12px;border-bottom:1px solid var(--rd-line);background:#fff}
 .updates-step-picture img{max-width:100%;max-height:100%;height:auto;object-fit:contain}
-.updates-steps h4 b{display:inline-grid;place-items:center;width:24px;height:24px;margin-right:8px;border-radius:50%;background:var(--rd-gold);color:#1e2823;font:700 13px/1 var(--rd-display)}
+.updates-steps h4 b{display:inline-grid;place-items:center;width:24px;height:24px;margin-right:8px;border-radius:50%;background:var(--rd-gold);color:var(--rd-forest);font:700 13px/1 var(--rd-display)}
 .updates-product .updates-changes ul{gap:12px}
 .updates-changes li{padding-left:12px;border-left:3px solid var(--rd-gold-ink)}
 body.rd .updates-changes ul+p{margin-top:14px;font-size:14px}
