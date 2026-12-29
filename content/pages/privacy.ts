@@ -5,9 +5,8 @@ import type { SafetyPoint } from "./updates.ts";
  * Text for `/privacy/`, the privacy policy of the GemsForge Updates installer;
  * layout lives in components/pages/privacy.tsx.
  *
- * Google checks this page against what the installer does (its code is in
- * GemsForge-LLC/apps-script, `tracker-installer/`). Change this page before
- * the installer starts reading, keeping or sharing anything more.
+ * Google checks this page against what the installer does. Change this page
+ * before the installer starts reading, keeping or sharing anything more.
  */
 export interface PrivacyContent {
   meta: PageMeta;
@@ -43,18 +42,18 @@ export const privacyContent: PrivacyContent = {
     heading: "What it uses, and why",
     items: [
       { title: "The address you paste", text: "Finds the Apps Script project behind your tracker. We don’t keep it." },
-      { title: "Your tracker’s name and code", text: "Shows you which tracker it found, and checks which version you have. We don’t keep them." },
+      { title: "Your project’s name, code and sheet ID", text: "Shows you which tracker it found, checks that it belongs to a sheet, and checks which version you have. We don’t keep them." },
       { title: "Permission to change Apps Script projects", text: "Saves a restore point, then installs the new code. Google’s permission covers all your projects, but the installer opens only the one you paste." },
-      { title: "Permission to connect to a service", text: "Reaches Google’s own Apps Script service, and nothing else." },
+      { title: "Permission to connect to a service", text: "Google’s permission covers any service, but the installer contacts only Google’s own Apps Script service." },
     ],
   },
   sections: [
-    { title: "What is kept", text: "The restore point is saved in your own Google Account, in your tracker’s project. If something fails, Google records the error, the time and a temporary ID in our Google Cloud project, so we can fix it. We don’t add your name, email or entries. Google deletes these records after about 30 days." },
-    { title: "Who else sees it", text: "Nobody. The installer runs on Google’s service, so Google handles the information too, under its own privacy policy. We’d share information only if the law required it.", link: { label: "Google’s privacy policy", href: "https://policies.google.com/privacy" } },
-    { title: "Remove its access", text: "Open the linked apps in your Google Account. Choose GemsForge Updates, then See details, then Remove access. Your tracker keeps working.", link: { label: "Open my linked apps", href: "https://myaccount.google.com/linkedapps" } },
-    { title: "If you write to us", text: "We keep your message so we can help you. Ask us to delete it at any time." },
+    { title: "What is kept", text: "The restore point is saved in your own Google Account, in your tracker’s project. Google also records when the installer runs, whether it worked, any error and a temporary ID. We don’t add your name, email, tracker address or entries. Google deletes these records after about 30 days." },
+    { title: "Who sees it", text: "We don’t share it, unless the law requires it. The installer runs on Google’s servers over encrypted connections, so Google handles it too, under its own privacy policy. Only GemsForge can open the installer’s error records.", link: { label: "Google’s privacy policy", href: "https://policies.google.com/privacy" } },
+    { title: "Remove its access", text: "Open the linked apps in your Google Account. Choose GemsForge Updates, then See details, then Remove access, then Confirm. Your tracker keeps working.", link: { label: "Open my linked apps", href: "https://myaccount.google.com/linkedapps" } },
+    { title: "If you write to us", text: "We keep your message so we can help you. Contact form messages are deleted 24 months after the conversation closes. Ask us to delete any message sooner." },
     { title: "Google’s rules", text: "GemsForge Updates’ use and transfer of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements.", link: { label: "Google’s user data policy", href: "https://developers.google.com/terms/api-services-user-data-policy" } },
-    { title: "Changes to this page", text: "If the installer starts to use your information differently, we’ll update this page and its date first." },
+    { title: "Changes to this page", text: "Before the installer uses your information in a new way, we’ll update this page and ask you to agree." },
   ],
   help: { text: "Questions about your privacy?", action: { label: "Contact GemsForge", href: "/contact/" } },
 };

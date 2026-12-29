@@ -121,7 +121,8 @@ export function UpdatesPage({ content }: SitePageProps<UpdatesContent>) {
       </div>
       {products.map((product) => <ProductSection key={product.id} product={product} />)}
       <div className="wrap updates-help">
-        <p>{help.text} <a href={help.action.href}>{help.action.label}</a> · <a href={privacy.href}>{privacy.label}</a></p>
+        <p>{help.text} <a href={help.action.href}>{help.action.label}</a></p>
+        <p><a href={privacy.href}>{privacy.label}</a></p>
       </div>
     </PageDocument>
   );
