@@ -76,6 +76,8 @@ npm test                                          # tests/gemsforge-ui.test.mjs 
 
 **Example:** after GemsForge/ui releases `@gemsforge/ui` 0.3.0, the command replaces `vendor/gemsforge/gemsforge-ui-0.2.0.tgz` with `gemsforge-ui-0.3.0.tgz`, updates `package.json` and `package-lock.json`, and rewrites the generated files. Commit all of them in one story PR.
 
+**Shared messenger:** `@gemsforge/messenger` is vendored the same way, but `sync-gemsforge-ui.mjs` leaves it alone. Its new versions arrive as pull requests; see "New messenger versions" in [owner-inbox.md](owner-inbox.md).
+
 `node scripts/sync-gemsforge-ui.mjs --check` fails when a generated file no longer matches the installed package.
 
 ## Implementation sequence

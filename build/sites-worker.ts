@@ -25,9 +25,9 @@ import { OWNER_DASHBOARD_API } from "../lib/owner-dashboard";
 import { ownerDashboardRequest } from "../lib/owner-dashboard-server";
 import { REFRESH_CRON, groupForTime, refreshGroup, workerRefreshOn } from "../lib/owner-dashboard-refresh";
 import { googleConfigured } from "../lib/owner-dashboard-google";
-import { INQUIRY_API, OWNER_INQUIRY_API, contactPageWithInquiryForm, inquiryOwnerRequest, inquiryPublicRequest, purgeExpiredInquiries, retentionTickDue } from "../lib/inquiry-server";
+import { INQUIRY_API, contactPageWithInquiryForm, inquiryPublicRequest, retentionTickDue } from "../lib/inquiry-server";
 import { OWNER_MESSENGER_API, messengerOwnerRequest } from "../lib/messenger-server";
-import { confirmContactForm, syncMessengerGmail } from "../lib/messenger-gmail";
+import { cleanUpInbox, confirmContactForm, syncMessengerGmail } from "../lib/messenger-jobs";
 import { MESSENGER_CRON } from "../lib/messenger-content";
 import {PROJECT_OPTIONS_HTML} from "../lib/project-registry.ts";
 import walkthroughSteps from "../lib/walkthrough-steps.json";
@@ -160,11 +160,7 @@ const site = {
     if(url.pathname === OWNER_DASHBOARD_API || url.pathname.startsWith(OWNER_DASHBOARD_API + '/')) {
       return ownerDashboardRequest(request,env).catch(()=>Response.json({error:'Unable to load the dashboard. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
     }
-    // Owner inbox API (#167); every request is owner-checked inside.
-    if(url.pathname === OWNER_INQUIRY_API || url.pathname.startsWith(OWNER_INQUIRY_API + '/')) {
-      return inquiryOwnerRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
-    }
-    // Messenger API (#251): conversations per sender; every request is owner-checked inside.
+    // Messenger API (#251, #543): conversations, replies, templates and trash; every request is owner-checked inside.
     if(url.pathname === OWNER_MESSENGER_API || url.pathname.startsWith(OWNER_MESSENGER_API + '/')) {
       return messengerOwnerRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow'}}));
     }
@@ -275,7 +271,8 @@ export default {
    * Crons (`cronsFor` in scripts/deploy-target.mjs):
    * - Every 10 minutes, every target: the Messenger Gmail sync (#251). Does
    *   nothing until the Messenger Google grant and `INQUIRIES_DB` exist.
-   * - Daily, production only: applies the #167 inbox retention rules. Does
+   * - Daily, production only: applies the #167 inbox retention rules and
+   *   empties the Messenger's trash of what is over 30 days old (#543). Does
    *   nothing until the `INQUIRIES_DB` database exists. Staging has no cron for
    *   it (#327) and runs it from the Messenger tick between 03:10 and 03:19 UTC.
    * - Every 5 minutes, production only: refreshes one owner dashboard source
@@ -298,7 +295,7 @@ export default {
     if (controller.cron === MESSENGER_CRON) {
       // Staging's daily retention (#327), in its own waitUntil so a failure can't stop the Gmail sync.
       if (env.INQUIRIES_DB && (env as unknown as DeployVars).DEPLOY_TARGET === 'staging' && retentionTickDue(controller.scheduledTime)) {
-        ctx.waitUntil(purgeExpiredInquiries(env.INQUIRIES_DB).then(() => undefined).catch((error) => console.error("Inbox retention failed", error instanceof Error ? error.message : error)));
+        ctx.waitUntil(cleanUpInbox(env).then(() => undefined).catch((error) => console.error("Inbox retention failed", error instanceof Error ? error.message : error)));
       }
       // Messenger Gmail channel (#251): reads newly labelled mail. Does nothing until the Messenger grant and INQUIRIES_DB exist.
       ctx.waitUntil(syncMessengerGmail(env)
@@ -306,7 +303,7 @@ export default {
         .catch((error) => console.error("Messenger: Gmail sync failed", error instanceof Error ? error.message : error)));
       return;
     }
-    if (env.INQUIRIES_DB) ctx.waitUntil(purgeExpiredInquiries(env.INQUIRIES_DB).then(() => undefined));
+    if (env.INQUIRIES_DB) ctx.waitUntil(cleanUpInbox(env).then(() => undefined));
   },
 };
 

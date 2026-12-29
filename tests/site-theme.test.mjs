@@ -257,9 +257,7 @@ function deltaE(a, b) {
   return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 }
 
-test('the five Messenger statuses stay distinguishable in every theme and mode (#281 review)', async () => {
-  const studio = await readFile(new URL('../app/admin/studio.css', import.meta.url), 'utf8');
-  assert.match(studio, /--st-triaged:var\(--info\)/, 'Triaged uses its own hue, not the accent');
+test('the five status colours stay distinguishable in every theme and mode (#281 review)', async () => {
   for (const theme of SITE_THEMES) {
     for (const mode of ['light', 'dark']) {
       const p = theme[mode];

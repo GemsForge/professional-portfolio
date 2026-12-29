@@ -533,11 +533,11 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var
  * - Table (zero-specificity, so tools can restack cells on phones): 10px 12px cells, one bottom rule per row, left aligned, and a
  *   13px bold muted header row.
  */
-:where(.home-field,.inquiry-field,.msgr-find,.msgr-status,.directory-search,.knowledge-form,.handbook-search,.page-text-picker) :is(input:not([type=checkbox],[type=radio],[type=color],[type=file],[type=range],[type=hidden]),select,textarea){box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--line-strong);border-radius:var(--radius-ctl);background-color:var(--surface);color:var(--ink);font:inherit;font-size:15px;line-height:1.4}
+:where(.home-field,.inquiry-field,.directory-search,.knowledge-form,.handbook-search,.page-text-picker) :is(input:not([type=checkbox],[type=radio],[type=color],[type=file],[type=range],[type=hidden]),select,textarea){box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--line-strong);border-radius:var(--radius-ctl);background-color:var(--surface);color:var(--ink);font:inherit;font-size:15px;line-height:1.4}
 :where(.home-field,.inquiry-field,.knowledge-form) textarea{padding-block:10px;line-height:1.5;resize:vertical}
-:where(.home-field,.inquiry-field,.msgr-find,.msgr-status,.directory-search,.knowledge-form,.handbook-search,.page-text-picker) :is(input,select,textarea):focus-visible{border-color:var(--focus);outline:3px solid var(--focus);outline-offset:2px}
-:where(.home-field,.inquiry-field,.msgr-find,.msgr-status,.directory-search,.knowledge-form,.handbook-search,.page-text-picker) :is(input,select,textarea)[aria-invalid=true]{border-color:var(--danger);box-shadow:0 0 0 .5px var(--danger)}
-:where(.home-field,.inquiry-field,.msgr-find,.msgr-status,.directory-search,.knowledge-form,.handbook-search,.page-text-picker) :is(input,select,textarea):disabled{opacity:.5;cursor:not-allowed}
+:where(.home-field,.inquiry-field,.directory-search,.knowledge-form,.handbook-search,.page-text-picker) :is(input,select,textarea):focus-visible{border-color:var(--focus);outline:3px solid var(--focus);outline-offset:2px}
+:where(.home-field,.inquiry-field,.directory-search,.knowledge-form,.handbook-search,.page-text-picker) :is(input,select,textarea)[aria-invalid=true]{border-color:var(--danger);box-shadow:0 0 0 .5px var(--danger)}
+:where(.home-field,.inquiry-field,.directory-search,.knowledge-form,.handbook-search,.page-text-picker) :is(input,select,textarea):disabled{opacity:.5;cursor:not-allowed}
 .tabs{display:flex;flex-wrap:wrap;gap:0 4px;margin:0;padding:0;border-bottom:1px solid var(--line)}
 .tabs>:is(button,a,[role=tab]){display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:0 0 -1px;padding:0 12px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:600;text-decoration:none;white-space:nowrap;cursor:pointer}
 .tabs>:is(button,a,[role=tab]):hover{color:var(--ink)}

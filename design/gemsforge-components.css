@@ -853,17 +853,20 @@
     }
   }
 
-  /* Segmented control: a group of toggle buttons; mark the chosen one with aria-pressed="true" */
+  /* Segmented control: a group of toggle buttons; mark the chosen one with aria-pressed="true".
+     Each button looks 36px high; its ::after makes the click area 44px (GemsForge/ui#227). The 8px row gap keeps
+     wrapped rows' click areas apart. */
   .gf-segmented {
     display: inline-flex;
     flex-wrap: wrap;
-    gap: 2px;
+    gap: 8px 2px;
     padding: 3px;
     border: 1px solid var(--control-line);
     border-radius: var(--r-ctl);
     background: var(--surface);
   }
   .gf-segmented button {
+    position: relative;
     min-height: calc(var(--target-min) - 8px);
     min-width: var(--target-min);
     padding: 0 var(--space-3);
@@ -876,12 +879,25 @@
     font-weight: var(--fw-title);
     cursor: pointer;
   }
+  .gf-segmented button::after {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
+  }
   .gf-segmented button:hover {
     background: var(--surface-2);
   }
   .gf-segmented button[aria-pressed='true'] {
     background: var(--accent);
     color: var(--on-accent);
+  }
+  /* Forced colours (Windows contrast themes) drop the fill, so the chosen option takes the system highlight */
+  @media (forced-colors: active) {
+    .gf-segmented button[aria-pressed='true'] {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
   }
 
   /* Button tones and states used by @gemsforge/ui Button (variant x tone) */
@@ -924,6 +940,41 @@
   .gf-btn__icon {
     display: inline-flex;
     flex: none;
+  }
+  /* IconButton: an icon only, at least 44px square. Its name shows in .gf-tip. */
+  .gf-icon-btn {
+    min-width: var(--target-min);
+    padding-inline: var(--space-2);
+  }
+  .gf-icon-btn--quiet {
+    border-color: transparent;
+  }
+  .gf-icon-btn--quiet.gf-icon-btn--accent {
+    color: var(--accent-text);
+  }
+  .gf-icon-btn--quiet:hover {
+    background: var(--surface-2);
+  }
+  /* On a dark surface the icon takes the surface's text colour, and the fill follows it. */
+  :is(.gf-inverse, .gf-card--featured) .gf-icon-btn--quiet.gf-icon-btn--accent {
+    color: inherit;
+  }
+  :is(.gf-inverse, .gf-card--featured) .gf-icon-btn--quiet:hover {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  /* A button's name, on hover and focus */
+  .gf-tip {
+    max-width: min(280px, calc(100vw - 16px));
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-ctl);
+    background: var(--dark);
+    box-shadow: var(--sh-2);
+    color: var(--on-dark);
+    font-family: var(--font-sans);
+    font-size: var(--fs-caption);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
   }
   .gf-spinner {
     width: 1em;

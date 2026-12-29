@@ -6,7 +6,7 @@
 //   node scripts/sync-gemsforge-ui.mjs --from ../ui    pack both packages from a GemsForge/ui checkout
 //
 // `--from` takes a checkout of GemsForge/ui on its released branch (`master`) with `npm ci` done. It
-// builds and packs the two packages into `vendor/gemsforge/`, removes the older tarballs, points
+// builds and packs the two packages into `vendor/gemsforge/`, removes their older tarballs, points
 // `package.json` at the new ones and runs `npm install`, then rewrites the generated files. Commit the
 // tarballs, `package.json`, `package-lock.json` and the two generated files together.
 //
@@ -101,6 +101,14 @@ export function writeTokens(base = root) {
 }
 
 /**
+ * Whether a file in `vendor/gemsforge/` is a tarball of one of the two packages this script packs. Others, such as
+ * `@gemsforge/messenger` (#543), have their own update pull requests and stay.
+ * @param {string} file - File name.
+ * @returns {boolean}
+ */
+export const isOwnTarball = (file) => PACKAGES.some((name) => new RegExp(`^${name.replace("@", "").replace("/", "-")}-\\d.*\\.tgz$`).test(file));
+
+/**
  * Builds and packs both packages from a GemsForge/ui checkout into `vendor/gemsforge/` and installs them.
  * @param {string} uiDir - Path to the checkout.
  */
@@ -110,9 +118,9 @@ function packFrom(uiDir) {
   for (const name of PACKAGES) run("npm", ["run", "build", "-w", name], ui);
   const dest = path.join(root, VENDOR);
   mkdirSync(dest, { recursive: true });
-  for (const file of readdirSync(dest)) if (file.endsWith(".tgz")) rmSync(path.join(dest, file));
+  for (const file of readdirSync(dest).filter(isOwnTarball)) rmSync(path.join(dest, file));
   run("npm", ["pack", ...PACKAGES.flatMap((name) => ["-w", name]), "--pack-destination", dest], ui);
-  const tarballs = readdirSync(dest).filter((file) => file.endsWith(".tgz")).map((file) => `./${VENDOR}/${file}`);
+  const tarballs = readdirSync(dest).filter(isOwnTarball).map((file) => `./${VENDOR}/${file}`);
   run("npm", ["install", "--save-exact", "--no-audit", "--no-fund", ...tarballs], root);
 }
 

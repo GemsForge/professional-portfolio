@@ -13,8 +13,8 @@ export const metadata: Metadata = {
  * email messages as one conversation per sender. The route stays
  * `/admin/inbox` so existing links keep working. `build/sites-worker.ts`
  * applies the owner gate to every /admin route before this renders, and the
- * Messenger and inbox APIs (`lib/messenger-server.ts`, `lib/inquiry-server.ts`)
- * check the owner again on every request.
+ * Messenger API (`lib/messenger-server.ts`) checks the owner again on every
+ * request.
  */
 export default function InboxPage() {
   return (

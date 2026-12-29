@@ -1,6 +1,6 @@
 /**
  * Owner inbox rules (#167), shared by the Worker (`lib/inquiry-server.ts`), the
- * owner inbox page, and the public Contact form. Pure and isomorphic.
+ * Messenger, and the public Contact form. Pure and isomorphic.
  *
  * Owner decisions recorded on issue #167 (2026-12-07):
  * - Retention: spam is deleted 30 days after it is marked spam; closed
@@ -14,8 +14,6 @@
 
 /** Public endpoint the Contact form posts to. */
 export const INQUIRY_API = "/api/inquiries";
-/** Owner-only inbox API. */
-export const OWNER_INQUIRY_API = "/api/owner/inquiries";
 
 /** Address the owner replies from (owner decision, #167). */
 export const REPLY_FROM = "forgekeeper@gemsforge.com";
@@ -36,7 +34,7 @@ export type InquiryTopic = (typeof INQUIRY_TOPICS)[number];
 
 /**
  * Message statuses. New, Needs reply (stored as `triaged`), and Replied are set
- * automatically by the Messenger (#251, `lib/messenger-status.ts`); Closed and
+ * automatically by the Messenger (#251, `lib/messenger-store.ts`); Closed and
  * Spam are yours. `waiting` was retired in migration 0003 (it meant Replied);
  * the database still allows it so a rolled-back Worker keeps working.
  */
@@ -52,7 +50,7 @@ export const STATUS_LABELS: Record<InquiryStatus, string> = {
   spam: "Spam",
 };
 
-export const LIMITS = { name: 100, email: 254, message: 4000, nextAction: 280, note: 1000, search: 100 } as const;
+export const LIMITS = { name: 100, email: 254, message: 4000 } as const;
 
 export interface InquirySubmission {
   name: string;
@@ -107,42 +105,6 @@ export function validateSubmission(input: unknown): SubmissionCheck {
     honeypot: typeof record.website === "string" && record.website.trim() !== "",
     token: typeof record.turnstileToken === "string" ? record.turnstileToken : "",
   };
-}
-
-export interface OwnerUpdate {
-  status?: InquiryStatus;
-  nextAction?: string;
-  note?: string;
-}
-
-/** Checks an owner PATCH body. At least one field must be present. */
-export function validateOwnerUpdate(input: unknown): { ok: true; update: OwnerUpdate } | { ok: false; error: string } {
-  if (typeof input !== "object" || input === null || Array.isArray(input)) return { ok: false, error: "Send the change as JSON." };
-  const record = input as Record<string, unknown>;
-  const update: OwnerUpdate = {};
-  if (record.status !== undefined) {
-    if (!(INQUIRY_STATUSES as readonly unknown[]).includes(record.status)) return { ok: false, error: "Choose a valid status." };
-    update.status = record.status as InquiryStatus;
-  }
-  if (record.nextAction !== undefined) {
-    if (typeof record.nextAction !== "string" || record.nextAction.trim().length > LIMITS.nextAction) return { ok: false, error: `Keep the next action under ${LIMITS.nextAction} characters.` };
-    update.nextAction = record.nextAction.trim();
-  }
-  if (record.note !== undefined) {
-    if (typeof record.note !== "string" || !record.note.trim() || record.note.trim().length > LIMITS.note) return { ok: false, error: `Notes are 1 to ${LIMITS.note} characters.` };
-    update.note = record.note.trim();
-  }
-  if (!Object.keys(update).length) return { ok: false, error: "Nothing to change." };
-  return { ok: true, update };
-}
-
-/**
- * Gmail compose link that writes the reply from `REPLY_FROM`, with the
- * visitor's address and a `Re:` subject filled in. Opening it sends nothing.
- */
-export function replyComposeUrl(inquiry: { email: string; topic: string; name: string }): string {
-  const subject = /^re:/i.test(inquiry.topic) ? inquiry.topic : `Re: ${inquiry.topic}`;
-  return gmailComposeUrl({ to: inquiry.email, subject, body: `Hi ${inquiry.name.split(/\s+/)[0]},\n\n` });
 }
 
 /**
