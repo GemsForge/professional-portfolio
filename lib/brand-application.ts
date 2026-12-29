@@ -98,7 +98,7 @@ export function renderBrandApplicationCss(settings: BrandApplication, kit: Brand
       const uploaded = font.file && isBrandFontId(font.file.id);
       const family = uploaded ? '"gf-brand-' + role + '",' + (font.fallback || "sans-serif") : brandFontStack(font);
       if (uploaded) css += '@font-face{font-family:"gf-brand-' + role + '";src:url("' + PUBLIC_BRAND_FONT + font.file!.id + '");font-display:swap;}';
-      css += 'html:root{' + (role === "headings" ? "--heading:" : "--font:") + family + ';}';
+      css += 'html:root{' + (role === "headings" ? "--heading-font:" : "--font:") + family + ';}';
       if (role === "headings") css += 'html:root body.rd{--rd-heading:' + family + ';}';
       css += role === "headings" ? 'html:root :is(h1,h2,h3,h4,h5,h6){font-family:' + family + ';}' : 'html:root body{font-family:' + family + ';}';
     }
