@@ -112,7 +112,7 @@ export const budgetTrackerContent: ProductUpdateContent = {
   },
   steps: {
     heading: "How to update",
-    accounts: { title: "More than one Google account?", text: "Do these steps in a private window. Sign in only to the account that has your tracker." },
+    accounts: { title: "More than one Google account?", text: "Open this page in a private window. Sign in only to the account that has your tracker." },
     setup: {
       label: "First time only",
       image: { src: "/assets/updates/step-setting.png", alt: "", width: 260, height: 88 },

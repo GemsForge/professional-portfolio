@@ -54,7 +54,7 @@ test("the tracker's page shows its version, steps and changes, and links back", 
   const link = html.indexOf(`<a href="${setup.link.href}" target="_blank" rel="noopener">`);
   assert.ok(link > 0 && link < html.indexOf('class="updates-steps"'));
   assert.ok(html.includes(setup.label));
-  // With several accounts signed in, the installer opens as the wrong one, so this is read first.
+  // With several accounts signed in, the installer can open as the wrong one, so this is read first.
   const tip = html.indexOf(tracker.steps.accounts.text);
   assert.ok(tip > 0 && tip < html.indexOf(setup.label));
   const images = [tracker.image, tracker.changes.image, tracker.steps.setup.image, ...tracker.steps.items.map((step) => step.image)];
