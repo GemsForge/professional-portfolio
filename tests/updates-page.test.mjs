@@ -28,7 +28,9 @@ test("the landing page gives every product a card that opens its page, and lists
   for (const { title, version } of updatesContent.latest.items) assert.ok(html.includes(title) && html.includes(version), title);
   const dates = updatesContent.latest.items.map(({ date }) => Date.parse(date));
   assert.deepEqual(dates, [...dates].sort((a, b) => b - a), "newest first");
-  assert.equal(updatesContent.latest.items[0].version, `Budget Tracker ${tracker.release.version}`);
+  for (const { name, release } of updatesContent.products) {
+    assert.equal(updatesContent.latest.items.find(({ version }) => version.startsWith(name)).version, `${name} ${release.version}`);
+  }
 });
 
 test("the landing page says why the installer asks for Google access, and links to the privacy policy", async () => {

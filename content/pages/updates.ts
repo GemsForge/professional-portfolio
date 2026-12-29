@@ -254,6 +254,7 @@ export const updatesContent: UpdatesContent = {
   latest: {
     heading: "Latest updates",
     items: [
+      { icon: "book", version: "AI Workspace 1.7.2", date: "29 December 2026", title: "A clearer website chapter", text: "Start Here now says which clients it’s for." },
       { icon: "receipt", version: "Budget Tracker 1.20.0", date: "28 December 2026", title: "Taxes in one tab", text: "Tax Profile, form icons, your own logo, and the Pink and Patriot palettes." },
       { icon: "book", version: "Budget Tracker 1.14.1", date: "24 December 2026", title: "Shorter help", text: "How to use this template is shorter and links to the setup guide." },
       { icon: "palette", version: "Budget Tracker 1.14.0", date: "23 December 2026", title: "Ten more color palettes", text: "Each one comes in light and dark." },
