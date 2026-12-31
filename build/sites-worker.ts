@@ -35,6 +35,7 @@ import handler from "vinext/server/fetch-handler";
 import { runWithConnectorBinding } from "../lib/connector-context";
 import type { ConnectorBinding } from "../lib/connector-contract.mjs";
 import { accessAuthRedirect, withAccessIdentity } from "../lib/cloudflare-access";
+import { SHORT_LINK_PATH, shortLinkRequest } from "../lib/short-links-server";
 
 // Step titles come from the build; "<" is escaped so the JSON cannot close its script tag.
 const WALKTHROUGH_STEPS_JSON = JSON.stringify(walkthroughSteps).replace(/</g, "\\u003c");
@@ -108,6 +109,8 @@ const site = {
     const url = new URL(request.url);
     if (url.pathname.startsWith(PUBLIC_BRAND_FONT)) return publicBrandFontRequest(request, env).catch(() => new Response("Not found.", { status: 404 }));
     if (url.pathname === BRAND_APPLICATION_API) return brandApplicationRequest(request, env).catch(() => Response.json({ error: "Brand kit settings are unavailable." }, { status: 500, headers: { "Cache-Control": "private, no-store" } }));
+    // Short links with their own preview card (#610); it answers its own errors, so it needs no catch here.
+    if (url.pathname.startsWith(SHORT_LINK_PATH)) return shortLinkRequest(request, env);
     // Public Wiki reads share a read-only endpoint; uploads and mutations stay on the owner API.
     if(url.pathname === '/api/public/knowledge' || url.pathname.startsWith('/api/public/knowledge/')) {
       return publicKnowledgeRequest(request,env).catch(()=>Response.json({error:'Unable to complete this action. Please try again.'},{status:500,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}}));
