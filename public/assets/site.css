@@ -1,8 +1,6 @@
 
 /* Shared shape scale (#280, approved 10 Dec 2026): --radius-ctl for fields and controls, --radius-card for cards, panels and dialogs, --radius-pill for buttons and chips. Containers that inset a rounded child use the child's radius plus the inset (the Messenger view switcher, the Dev Wiki tab bar, the post dialog's image stage) so corners stay concentric; code blocks keep a small 4px radius. h1-h3 and the heading selectors use --heading-font (Georgia); --serif stays Avenir (--font), so lead text, number tiles and labels that use it keep the body face. */
 :root{--ink:#1e2823;--forest:#294d38;--band:#1e2823;--on-band:#f4f2e8;--on-band-muted:#b8cdb4;--gold:#e3c48a;--green:#355a3a;--mint:#b5d7b6;--paper:#f5f4eb;--muted:#536158;--line:#d3d7cb;--serif:Georgia,'Times New Roman',serif;--radius-ctl:8px;--radius-card:20px;--radius-pill:999px}
-/* Backing for the see-through GemsForge mark. Its lines are dark, so this stays light in every theme (#604). */
-:root{--logo-tile:#fffef8}
 /* Theme tokens. Light values live on :root; dark values apply from the OS setting unless the visitor
    picked a theme (data-theme on <html>, set by SiteHeader's toggle and the boot script in app/layout.tsx). */
 :root{--bg:#f4f2e8;--surface:#fffef8;--surface-2:#f5f3e9;--surface-3:#e4e8db;--line-strong:#bdc8b8;--accent-text:#2f4e39;--focus:#90671d;--gold-ink:#8a6526;--danger:#a3322a;--success:#2e6a3e;--code-bg:#1e2823;--code-ink:#f4f2e8;--info:#1f5aa6;color-scheme:light}
@@ -649,7 +647,16 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var
 .site-footer{margin-top:40px;border-top:1px solid var(--line);background:var(--bg)}
 .site-footer-inner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;max-width:1180px;min-height:96px;margin:0 auto;padding:16px 48px;color:var(--muted);font-size:15px}
 .site-footer-brand{display:flex;align-items:center;gap:12px}
-.site-footer-brand .avatar{background:var(--logo-tile);object-fit:contain}
+.site-footer-brand .avatar{background:var(--surface);object-fit:contain}
+/* The footer carries both marks and shows one (#606): brandmark.png has dark lines, so dark mode uses the
+   Brand kit's "Logo for dark backgrounds" (gemsforge-logo-on-dark.png) with no circle behind it. */
+.site-footer-brand .avatar.logo-on-dark{display:none;border-radius:0;background:none}
+:root[data-theme="dark"] .site-footer-brand .logo-on-light{display:none}
+:root[data-theme="dark"] .site-footer-brand .avatar.logo-on-dark{display:inline-grid}
+@media(prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) .site-footer-brand .logo-on-light{display:none}
+  :root:not([data-theme="light"]) .site-footer-brand .avatar.logo-on-dark{display:inline-grid}
+}
 .site-footer nav{display:flex;flex-wrap:wrap;gap:0 24px}
 .site-footer nav a{display:inline-flex;align-items:center;min-height:44px;color:var(--muted);text-decoration:none;text-underline-offset:4px}
 .site-footer nav a:hover{color:var(--ink);text-decoration:underline}

@@ -44,7 +44,7 @@ export function renderTopBar(route) {
  * and back-to-top.
  */
 export function renderFooter() {
-  return `<footer class="site-footer site-footer-compact"><div class="site-footer-inner"><div class="site-footer-brand"><img class="avatar avatar-36" src="/assets/brandmark.png" alt="" width="36" height="36"><span>© 2026 GemsForge</span></div><nav aria-label="Footer navigation"><a href="/admin/">Admin</a><a href="/knowledge/">Dev Wiki</a><a href="#main">Back to top</a></nav></div></footer>`;
+  return `<footer class="site-footer site-footer-compact"><div class="site-footer-inner"><div class="site-footer-brand"><img class="avatar avatar-36 logo-on-light" src="/assets/brandmark.png" alt="" width="36" height="36"><img class="avatar avatar-36 logo-on-dark" src="/assets/gemsforge-logo-on-dark.png" alt="" width="36" height="36"><span>© 2026 GemsForge</span></div><nav aria-label="Footer navigation"><a href="/admin/">Admin</a><a href="/knowledge/">Dev Wiki</a><a href="#main">Back to top</a></nav></div></footer>`;
 }
 
 /**
