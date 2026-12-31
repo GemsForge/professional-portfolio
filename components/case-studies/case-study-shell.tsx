@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { ProjectDefinition, PROJECTS } from "../../scripts/project-catalog.mts";
+import { SiteIcons } from "../site-icons.tsx";
 
 /**
  * Shared building blocks for the portfolio case study pages (#132).
@@ -74,7 +75,7 @@ export function CaseStudyDocument({
         <meta name="description" content={description} />
         <meta name="theme-color" content="#1e2823" />
         <title>{`${project.name} · Diamond Brown`}</title>
-        <link rel="icon" type="image/png" href="/assets/brandmark.png" />
+        <SiteIcons />
         {[siteStylesheet, ...stylesheets].map((href) => (
           <link key={href} rel="stylesheet" href={href} />
         ))}

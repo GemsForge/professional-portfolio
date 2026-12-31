@@ -1,6 +1,7 @@
 import { Fragment, type ComponentType, type ReactElement, type ReactNode } from "react";
 import type { ProjectDefinition } from "../../scripts/project-catalog.mts";
 import type { Lines as LinesContent, PageMeta } from "../../content/pages/types.ts";
+import { SiteIcons } from "../site-icons.tsx";
 
 /**
  * Shared building blocks for the site pages (#255).
@@ -124,7 +125,7 @@ export function PageDocument({
         <meta name="description" content={meta.description} />
         <meta name="theme-color" content="#1e2823" />
         <title>{meta.title}</title>
-        <link rel="icon" type="image/png" href="/assets/brandmark.png" />
+        <SiteIcons />
         <link rel="stylesheet" href={siteStylesheet} />
       </head>
       <body className={bodyClassName}>
