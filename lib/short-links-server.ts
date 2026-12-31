@@ -11,8 +11,8 @@
 
 /** Public path prefix; `go` is a reserved segment, so a Studio-created page can never take it. */
 export const SHORT_LINK_PATH = "/go/";
-/** Picture used when a link names none (1200×630). */
-export const DEFAULT_LINK_IMAGE = "/assets/social/guide-card.jpg";
+/** Neutral GemsForge picture used when a link names none (1200×630). */
+export const DEFAULT_LINK_IMAGE = "/assets/social/link-card.jpg";
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const IMAGE = /^\/assets\/social\/[a-z0-9-]+\.(?:jpg|png)$/;
 
