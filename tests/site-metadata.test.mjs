@@ -71,3 +71,18 @@ test("about, contact, and projects have distinct meta descriptions", async () =>
     assert.doesNotMatch(description, /^Diamond Brown’s software development, systems design, and automation portfolio\.$/);
   }
 });
+
+test("every page shell links the tile icons, and each icon file is an image (#600)", async () => {
+  const icons = ["/assets/gemsforge-favicon-32.png", "/assets/gemsforge-favicon-192.png", "/assets/gemsforge-apple-touch-icon-180.png"];
+  const pages = JSON.parse(await readFile("lib/static-pages.json", "utf8"));
+  const documents = [...Object.entries(pages), ["image-manager", await readFile("lib/image-manager.html", "utf8")]];
+  for (const [route, html] of documents) {
+    const links = html.match(/<link rel="(?:icon|apple-touch-icon)"[^>]*>/g) ?? [];
+    assert.deepEqual(links.map((link) => link.match(/href="([^"]+)"/)[1]), icons, route);
+  }
+  // The Studio and Dev Wiki pages take theirs from the app layout.
+  assert.match(await readFile("app/layout.tsx", "utf8"), /<head><SiteIcons \/>/);
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+  for (const icon of icons) assert.deepEqual((await readFile(`static-source${icon}`)).subarray(0, 4), png, icon);
+  assert.deepEqual((await readFile("public/favicon.ico")).subarray(0, 4), Buffer.from([0, 0, 1, 0]));
+});
