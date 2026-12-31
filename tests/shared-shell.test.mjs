@@ -196,3 +196,18 @@ test("phone headings scale with the viewport so long words never split mid-word 
   assert.match(css, /@media\(max-width:650px\)\{h1\{font-size:clamp\(34px,10\.5vw,54px\);letter-spacing:-1\.5px\}\}/);
   assert.ok(css.lastIndexOf("h1{font-size:clamp(34px,10.5vw,54px)") > css.indexOf("h1{font-size:clamp(54px,6vw,86px)"), "the phone rule comes after the 54px base");
 });
+
+test("every footer carries both marks and dark mode shows the dark-background one (#606)", async () => {
+  const css = await readFile("static-source/assets/site.css", "utf8");
+  const pages = JSON.parse(await readFile("lib/static-pages.json", "utf8"));
+  const footers = [["React pages", await readFile("components/site-footer.tsx", "utf8")], ...Object.entries(pages)];
+  for (const [route, source] of footers) {
+    assert.match(source, /logo-on-light" src="\/assets\/brandmark\.png"/, route);
+    assert.match(source, /logo-on-dark" src="\/assets\/gemsforge-logo-on-dark\.png"/, route);
+  }
+  // Both ways into dark mode: the site's toggle, and the OS setting when the visitor hasn't chosen light.
+  for (const root of [':root[data-theme="dark"]', ':root:not([data-theme="light"])']) {
+    assert.ok(css.includes(`${root} .site-footer-brand .logo-on-light{display:none}`), root);
+    assert.ok(css.includes(`${root} .site-footer-brand .avatar.logo-on-dark{display:inline-grid}`), root);
+  }
+});

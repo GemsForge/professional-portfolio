@@ -21,7 +21,8 @@ export function SiteFooter({ wikiMode = false }: { /** Marks Wiki views that lin
     <footer className="site-footer">
       <div className="site-footer-inner">
         <div className="site-footer-brand">
-          <Image className="avatar avatar-44" src="/assets/brandmark.png" alt="" width={44} height={44} />
+          <Image className="avatar avatar-44 logo-on-light" src="/assets/brandmark.png" alt="" width={44} height={44} />
+          <Image className="avatar avatar-44 logo-on-dark" src="/assets/gemsforge-logo-on-dark.png" alt="" width={44} height={44} />
           <span>© 2026 Diamond Brown · GemsForge</span>
         </div>
         <nav aria-label="Footer navigation">

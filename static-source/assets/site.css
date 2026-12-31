@@ -648,6 +648,15 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var
 .site-footer-inner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;max-width:1180px;min-height:96px;margin:0 auto;padding:16px 48px;color:var(--muted);font-size:15px}
 .site-footer-brand{display:flex;align-items:center;gap:12px}
 .site-footer-brand .avatar{background:var(--surface);object-fit:contain}
+/* The footer carries both marks and shows one (#606): brandmark.png has dark lines, so dark mode uses the
+   Brand kit's "Logo for dark backgrounds" (gemsforge-logo-on-dark.png) with no circle behind it. */
+.site-footer-brand .avatar.logo-on-dark{display:none;border-radius:0;background:none}
+:root[data-theme="dark"] .site-footer-brand .logo-on-light{display:none}
+:root[data-theme="dark"] .site-footer-brand .avatar.logo-on-dark{display:inline-grid}
+@media(prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) .site-footer-brand .logo-on-light{display:none}
+  :root:not([data-theme="light"]) .site-footer-brand .avatar.logo-on-dark{display:inline-grid}
+}
 .site-footer nav{display:flex;flex-wrap:wrap;gap:0 24px}
 .site-footer nav a{display:inline-flex;align-items:center;min-height:44px;color:var(--muted);text-decoration:none;text-underline-offset:4px}
 .site-footer nav a:hover{color:var(--ink);text-decoration:underline}
