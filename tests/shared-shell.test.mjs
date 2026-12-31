@@ -196,3 +196,11 @@ test("phone headings scale with the viewport so long words never split mid-word 
   assert.match(css, /@media\(max-width:650px\)\{h1\{font-size:clamp\(34px,10\.5vw,54px\);letter-spacing:-1\.5px\}\}/);
   assert.ok(css.lastIndexOf("h1{font-size:clamp(34px,10.5vw,54px)") > css.indexOf("h1{font-size:clamp(54px,6vw,86px)"), "the phone rule comes after the 54px base");
 });
+
+test("the footer logo keeps a light backing in every theme (#604)", async () => {
+  const css = await readFile("static-source/assets/site.css", "utf8");
+  const themes = await readFile("static-source/assets/site-themes.css", "utf8");
+  assert.match(css, /\.site-footer-brand \.avatar\{background:var\(--logo-tile\)/);
+  // One value, set once: a dark or visitor theme that redefined it would hide the dark-lined mark again.
+  assert.equal(`${css}${themes}`.match(/--logo-tile:/g).length, 1);
+});
