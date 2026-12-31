@@ -67,7 +67,7 @@ export function HomePage({ content }: { content: HomeContent }) {
   const footer = (
     <footer className="site-footer">
       <div className="site-footer-inner">
-        <div className="site-footer-brand"><img className="avatar avatar-44" src="/assets/brandmark.png" alt="" width="44" height="44" /><span>{content.footer.copyright}</span></div>
+        <div className="site-footer-brand"><img className="avatar avatar-44 logo-on-light" src="/assets/brandmark.png" alt="" width="44" height="44" /><img className="avatar avatar-44 logo-on-dark" src="/assets/gemsforge-logo-on-dark.png" alt="" width="44" height="44" /><span>{content.footer.copyright}</span></div>
         <nav aria-label="Footer navigation">{content.footer.links.map((link) => <a key={link.label} href={link.href}>{link.label}</a>)}</nav>
       </div>
     </footer>
