@@ -333,7 +333,7 @@ const LAYOUT_CHOICES = {
  * a page is built there today: the Worker's own paths, the app's routes, and
  * static folders.
  */
-const RESERVED_SEGMENTS = ["api", "admin", "knowledge", "assets", "portfolio", "work", "_next", "cdn-cgi", "sitemap", "robots", "favicon", "index", "sign-in", "sign-out", "login", "logout"];
+const RESERVED_SEGMENTS = ["api", "go", "admin", "knowledge", "assets", "portfolio", "work", "_next", "cdn-cgi", "sitemap", "robots", "favicon", "index", "sign-in", "sign-out", "login", "logout"];
 
 const sitePages = await renderSitePages(PROJECTS);
 /** @type {import("../lib/page-content.ts").PageTemplates} */
