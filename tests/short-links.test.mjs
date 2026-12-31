@@ -43,6 +43,11 @@ test("saved text can't break out of the page, and images stay on this site", asy
   assert.ok(html.includes(`content="${site}${DEFAULT_LINK_IMAGE}"`));
 });
 
+test("a link uses the neutral picture unless it names its own", () => {
+  assert.equal(readShortLink(sample).image, "/assets/social/link-card.jpg");
+  assert.equal(readShortLink({ ...sample, image: "/assets/social/guide-card.jpg" }).image, "/assets/social/guide-card.jpg");
+});
+
 test("only reads are allowed, and HEAD has no body", async () => {
   assert.equal((await open("/go/sample-guide", undefined, { method: "POST" })).status, 405);
   const head = await open("/go/sample-guide", undefined, { method: "HEAD" });
@@ -50,10 +55,12 @@ test("only reads are allowed, and HEAD has no body", async () => {
   assert.equal(await head.text(), "");
 });
 
-test("the Worker serves /go/, Studio pages can't take it, and the picture is 1200×630", async () => {
+test("the Worker serves /go/, Studio pages can't take it, and both pictures are 1200×630", async () => {
   assert.match(await readFile("build/sites-worker.ts", "utf8"), /startsWith\(SHORT_LINK_PATH\)\) return shortLinkRequest/);
   assert.ok(JSON.parse(await readFile("lib/page-templates.json", "utf8")).reservedSegments.includes("go"));
-  const image = await readFile("public" + DEFAULT_LINK_IMAGE);
-  const frame = image.indexOf(Buffer.from([0xff, 0xc0]));
-  assert.deepEqual([image.readUInt16BE(frame + 7), image.readUInt16BE(frame + 5)], [1200, 630]);
+  for (const path of [DEFAULT_LINK_IMAGE, "/assets/social/guide-card.jpg"]) {
+    const image = await readFile("public" + path);
+    const frame = image.indexOf(Buffer.from([0xff, 0xc0]));
+    assert.deepEqual([image.readUInt16BE(frame + 7), image.readUInt16BE(frame + 5)], [1200, 630], path);
+  }
 });
