@@ -20,7 +20,7 @@
 | **url** | The `https` address to open (required) |
 | **title** | The preview's title (required) |
 | **description** | One short sentence |
-| **image** | A 1200 × 630 file under `/assets/social/`; `guide-card.jpg` when left out |
+| **image** | A 1200 × 630 file under `/assets/social/`. Left out: `link-card.jpg`, the neutral GemsForge picture. For a guide: `guide-card.jpg` |
 | **imageAlt** | What the picture shows |
 
 **Example:** `short-links/sample-guide.json`
@@ -30,6 +30,7 @@
   "url": "https://example.com/sample-guide",
   "title": "Your guide to your new website",
   "description": "Pictures and short steps.",
+  "image": "/assets/social/guide-card.jpg",
   "imageAlt": "A laptop and a phone with numbered steps"
 }
 ```
