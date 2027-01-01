@@ -7,7 +7,7 @@ Use this guide when creating an issue and implementing it in this repository. Is
 Use the exact format:
 
 ```text
-type(scope): #issue-number short imperative description
+type(scope): PORT-<issue> short imperative description
 ```
 
 Approved types: `feat`, `fix`, `refactor`, `test`, `chore`.
@@ -17,7 +17,7 @@ Approved scopes for non-documentation commits: `ci`, `deps`, `build`. Documentat
 Choose the type and scope that best describe the work. `docs` is a commit type, not a scope. GitHub assigns the issue number when the issue is created, so set or correct the title once that number is known. For example:
 
 ```text
-feat(build): #14 add Hair Log and 75 Hard project cards
+feat(build): PORT-14 add Hair Log and 75 Hard project cards
 ```
 
 ## Story body
@@ -41,8 +41,8 @@ As a [user], I want [capability] so that [benefit].
 - Manual: [name the exact browser, accessibility, responsive, or other review]
 
 ## Delivery checks
-- [ ] Branch follows `<type>/<issue-number>-<short-description>`.
-- [ ] Commits and PR title follow `type(scope): #issue-number short imperative description` with approved types and scopes.
+- [ ] Branch follows `<type>/PORT-<issue>-<short-description>`.
+- [ ] Commits and PR title follow `type(scope): PORT-<issue> short imperative description` with approved types and scopes.
 - [ ] PR body includes `Closes #issue-number`, and the PR has an approved workflow label.
 - [ ] CI, commit policy, branch workflow policy, label policy, and metadata sync checks pass.
 
@@ -61,17 +61,17 @@ Every story must name its applicable checks in `## Verification`; â€œtests passâ
 - `npm run test:media`
 - `npm run build`
 
-The commit-policy workflow also runs `node --test scripts/commit-policy.test.mjs` and validates branch commits and the proposed PR title. The branch, label, and metadata workflows validate the PR branch/issue link, an allowed workflow label, and copied issue metadata. Include manual checks when the changed behavior needs browser, responsive, accessibility, or hosted-site verification. If a named check cannot be run, report the exact blocker and do not claim full verification.
+The commit-policy workflow runs the shared validator from GemsForge/.github on branch commits and the proposed PR title; `scripts/commit-policy.mjs` is the local copy of that rule, tested with `node --test scripts/commit-policy.test.mjs`. The older `#<issue>` form stopped passing on 2027-01-01. The branch, label, and metadata workflows validate the PR branch/issue link, an allowed workflow label, and copied issue metadata. Include manual checks when the changed behavior needs browser, responsive, accessibility, or hosted-site verification. If a named check cannot be run, report the exact blocker and do not claim full verification.
 
 ## Implement the story
 
-1. Before implementation, start from the latest `staging`, create and push a branch named `<type>/<issue-number>-<short-description>`, open the PR into `staging`, and confirm GitHub links it to the issue. Only release PRs target `main`; see [`release-flow.md`](release-flow.md). Branch types accepted by the branch check are `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `build`, `perf`, and `style`. Do not implement story work on `main` or `staging` directly.
+1. Before implementation, start from the latest `staging`, create and push a branch named `<type>/PORT-<issue>-<short-description>`, open the PR into `staging`, and confirm GitHub links it to the issue. Only release PRs target `main`; see [`release-flow.md`](release-flow.md). Branch types accepted by the branch check are `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `build`, `perf`, and `style`. Do not implement story work on `main` or `staging` directly.
 2. Read the acceptance criteria and relevant existing code or documentation before changing files. Follow the UI conventions in [`ui-development-workflow.md`](ui-development-workflow.md) for React and TypeScript work.
 3. Implement the smallest complete change that satisfies the story. Preserve unrelated working-tree changes and stage only files for the current story.
 4. Use the commit title format for every commit:
 
    ```text
-   type(scope): #issue-number short imperative description
+   type(scope): PORT-<issue> short imperative description
    ```
 
    Keep both type and scope within the approved lists above. Standard Git-generated merge commits are exempt from this check.
@@ -87,8 +87,8 @@ The commit-policy workflow also runs `node --test scripts/commit-policy.test.mjs
 ## Quick reference
 
 ```text
-Issue/PR/commit: feat(build): #14 add Hair Log and 75 Hard project cards
-Branch:          feat/14-project-cards
+Issue/PR/commit: feat(build): PORT-14 add Hair Log and 75 Hard project cards
+Branch:          feat/PORT-14-project-cards
 PR body:         Closes #14
 ```
 

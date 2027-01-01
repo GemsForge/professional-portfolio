@@ -55,7 +55,7 @@ export function inferLabels(title, explicitLabels = [], rules = policy) {
   if (!rules.scopes.includes(match[2])) throw new Error(`Unknown story scope '${match[2]}'. Allowed scopes: ${rules.scopes.join(", ")}.`);
   // Check the numbered form the script will create, with a placeholder issue
   // number, so description rules (lowercase start, no control characters) match too.
-  const subjectErrors = validateSubject(title.replace(/^([^:]+):\s+/, "$1: #1 "), { ...policy, ...rules });
+  const subjectErrors = validateSubject(title.replace(/^([^:]+):\s+/, `$1: ${policy.key}-1 `), { ...policy, ...rules });
   if (subjectErrors.length) throw new Error(`Title would fail the commit policy: ${subjectErrors.join(" ")}`);
   return [...new Set([typeLabels.get(match[1]), match[2], ...explicitLabels])];
 }
@@ -125,9 +125,9 @@ export function createStory(options, run = runGh) {
   }
 }
 
-/** Numbers the new story's title and dispatches the metadata workflow; returns the script's result. */
+/** Numbers the new story's title with the project key (PORT-42) and dispatches the metadata workflow; returns the script's result. */
 function finishStory(options, issue, run) {
-  const numberedTitle = options.title.replace(/^([^:]+):\s+/, `$1: #${issue.number} `);
+  const numberedTitle = options.title.replace(/^([^:]+):\s+/, `$1: ${policy.key}-${issue.number} `);
   run(["api", `repos/${options.repo}/issues/${issue.number}`, "--method", "PATCH", "-f", `title=${numberedTitle}`]);
   const metadataWorkflow = options.metadataWorkflow || process.env.GITHUB_METADATA_WORKFLOW || "sync-issue-metadata.yml";
   // REST only (#526): `gh repo view` and `gh workflow run` go through GraphQL or gh porcelain,

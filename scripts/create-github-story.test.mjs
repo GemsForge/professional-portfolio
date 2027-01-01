@@ -22,7 +22,7 @@ test("dispatches the metadata workflow through REST and returns its run URL", ()
   assert.deepEqual(workflowCall.options, { json: false });
   for (const field of ["ref=main", "inputs[issue_number]=7", "return_run_details=true"]) assert.ok(workflowCall.args.includes(field), field);
   assert.deepEqual(result, { issueNumber: 7, issueURL: "https://github.com/o/r/issues/7", workflow: "sync-issue-metadata.yml", workflowRunURL: "https://github.com/o/r/actions/runs/42" });
-  assert.ok(calls.some((call) => call.args.includes("title=docs(ci): #7 fix story script")));
+  assert.ok(calls.some((call) => call.args.includes("title=docs(ci): PORT-7 fix story script")));
 });
 
 test("uses REST only, so cloud sessions that refuse GraphQL and gh porcelain can run it (#526)", () => {
@@ -75,7 +75,7 @@ test("every policy type and scope is accepted and maps to a label", () => {
       const title = `${type}(${scope}): do the thing`;
       assert.deepEqual(inferLabels(title), [...new Set([typeLabels.get(type), scope])]);
       // The numbered title the script creates must pass the commit policy unchanged.
-      assert.deepEqual(validateSubject(title.replace(/^([^:]+):\s+/, "$1: #7 ")), []);
+      assert.deepEqual(validateSubject(title.replace(/^([^:]+):\s+/, "$1: PORT-7 ")), []);
     }
   }
 });

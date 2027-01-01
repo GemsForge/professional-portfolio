@@ -84,7 +84,7 @@ GitHub setting or a secret and needs explicit approval.
 
 ## Day to day
 
-1. Branch from `staging` as `<type>/<issue>-<description>`; open the PR into
+1. Branch from `staging` as `<type>/PORT-<issue>-<description>`; open the PR into
    `staging`. CI and policy checks run.
 2. After review and QA, merge. The staging site deploys on its own; open the
    run summary for the commit and Worker version.
