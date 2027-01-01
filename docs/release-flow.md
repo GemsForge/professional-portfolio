@@ -10,7 +10,7 @@ into `staging` and never touches the live site. Production changes only when a
 flowchart LR
   F["feat/N-… · fix/N-… branch"] -- "PR + checks" --> S["staging"]
   S -- "Deploy staging Worker (automatic)" --> SS["portfolio-staging.gemsforge.com"]
-  S -- "release PR from chore/N-release-…" --> M["main"]
+  S -- "release PR from chore/PORT-N-release-…" --> M["main"]
   M -- "Deploy production Worker (automatic)" --> P["gemsforge.com"]
 ```
 
@@ -35,20 +35,20 @@ flowchart LR
 
 - **Where:** Studio › Dashboard › **Release gap** panel › **Release to production…**.
 - **What it shows:** each mapped repository with commits on `staging` that production lacks, read live, with `staging`'s check state. Failing or running checks can't be ticked.
-- **What it does:** after **Release N repositories**, the Worker dispatches GemsForge/platform's `release-to-production.yml` with `owner/repo@<staging sha>`. That workflow opens the release issue, the `chore/<issue>-release-<date>` branch and the PR (with the `Staging SHA:` line this repository's release check needs), waits for checks and merges with a merge commit. Merging into `main` deploys production as below.
+- **What it does:** after **Release N repositories**, the Worker dispatches GemsForge/platform's `release-to-production.yml` with `owner/repo@<staging sha>`. That workflow opens the release issue, the `chore/PORT-<issue>-release-<date>` branch and the PR (with the `Staging SHA:` line this repository's release check needs), waits for checks and merges with a merge commit. Merging into `main` deploys production as below.
 - **Secrets:** Worker secret `GITHUB_RELEASE_TOKEN` (fine-grained, GemsForge/platform only, Actions read and write) and platform repository secret `RELEASE_TOKEN`. Without the first, the dialog names it and starts nothing.
 - **Example:** the dialog shows *professional-portfolio: 3 commits, checks passed*; confirming releases exactly that `staging` commit, and the dialog then shows **Released** with a link to the run.
 
 ### By hand
 
 1. Open a release issue, for example
-   `chore(ci): #N release staging to production`.
+   `chore(ci): PORT-N release staging to production`.
 2. Pick the staging commit to ship. It must be the commit whose staging run
    passed. Cut the release branch from exactly that commit and push it:
 
    ```bash
    git fetch origin
-   git switch -c chore/N-release-2026-12-08 origin/staging
+   git switch -c chore/PORT-N-release-2026-12-08 origin/staging
    git push -u origin HEAD
    ```
 
@@ -79,7 +79,7 @@ flowchart LR
    smoke-checks `https://www.gemsforge.com` against the merged commit, and
    records the commit and Worker version in the run summary.
 6. Bring `staging` level with `main` if a merge commit was added: open a PR
-   from a `chore/N-sync-staging` branch cut from `main` into `staging`.
+   from a `chore/PORT-N-sync-staging` branch cut from `main` into `staging`.
 
 ## Safety switches
 
