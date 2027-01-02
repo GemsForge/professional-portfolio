@@ -161,7 +161,7 @@ test('Settings is an owner route in the studio with the Studio theme, owner prof
   assert.match(page, /title: "Settings · GemsForge Studio"/);
   for (const label of ['Owner profile', 'Studio preferences', 'Configurations', 'Connected projects']) assert.match(settings, new RegExp(`label: "${label}"`));
   assert.doesNotMatch(settings, /label: "Site theme"/, 'site themes come later');
-  assert.match(settings, /<div className="ws-grid ws-pane-grid ws-pane-only">/, 'outline and pane only');
+  assert.match(settings, /<Workspace label="Settings sections" sections=\{SECTIONS\} value=\{section\}/, 'the shared workspace from @gemsforge/ui');
   assert.doesNotMatch(settings, /<aside/, 'no read-only theme panel: the picker already shows the current theme');
   assert.doesNotMatch(settings, /createPortal|previewRef|\/publish|Publish theme/, 'no draft, preview or publish step');
   assert.match(settings, /import \{ ConfigurationsSection \} from "@\/components\/settings-configurations"/);

@@ -7,33 +7,33 @@
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --fs-meta: 12px;
   --fs-caption: 13px;
-  --fs-small: 15px;
-  --fs-body: 17px;
-  --fs-lead: 19px;
-  --fs-card-title: 20px;
-  --fs-h3: 20px;
-  --fs-h2: clamp(28px, 3.2vw, 42px);
-  --fs-h1: clamp(44px, 5.6vw, 76px);
-  --fs-page: 28px;
-  --fs-section: 17px;
+  --fs-small: 13px;
+  --fs-body: 14px;
+  --fs-lead: 15px;
+  --fs-card-title: 16px;
+  --fs-h3: 16px;
+  --fs-h2: 20px;
+  --fs-h1: clamp(24px, 2.4vw, 30px);
+  --fs-page: 24px;
+  --fs-section: 14px;
   --fw-body: 400;
   --fw-title: 600;
   --fw-strong: 700;
   --lh-tight: 1.08;
   --lh-title: 1.25;
-  --lh-body: 1.6;
+  --lh-body: 1.5;
   --tracking-display: -0.025em;
   --tracking-kicker: 0.12em;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --space-7: 32px;
-  --space-8: 48px;
-  --space-9: 64px;
-  --space-10: 104px;
+  --space-5: 16px;
+  --space-6: 20px;
+  --space-7: 24px;
+  --space-8: 32px;
+  --space-9: 40px;
+  --space-10: 56px;
   --r-ctl: 6px;
   --r-card: 16px;
   --r-panel: 22px;
@@ -46,7 +46,8 @@
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --focus-width: 3px;
   --focus-offset: 3px;
-  --target-min: 44px;
+  --target-min: 36px;
+  --target-touch: 44px;
   --layout-wrap: 1180px;
   --layout-measure: 68ch;
   --layout-side: 240px;
@@ -59,6 +60,32 @@
   --bp-sm: 600px;
   --bp-md: 900px;
   --bp-lg: 1200px;
+}
+@media (pointer: coarse), (max-width: 599.98px) {
+  :root {
+    --target-min: 44px;
+  }
+}
+
+/* Size: large. Opt in on <html>. */
+[data-size="large"] {
+  --fs-small: 15px;
+  --fs-body: 17px;
+  --fs-lead: 19px;
+  --fs-card-title: 20px;
+  --fs-h3: 20px;
+  --fs-h2: clamp(28px, 3.2vw, 42px);
+  --fs-h1: clamp(44px, 5.6vw, 76px);
+  --fs-page: 28px;
+  --fs-section: 17px;
+  --lh-body: 1.6;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
+  --space-9: 64px;
+  --space-10: 104px;
+  --target-min: 44px;
 }
 
 /* Layer 1: the GemsForge brand kit. Read-only: themes reference it, never redefine it. */
