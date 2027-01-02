@@ -1,25 +1,22 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { FieldGroup } from "@gemsforge/ui";
+import { FieldGroup, Workspace, type WorkspaceSection } from "@gemsforge/ui";
 import { BrandApplicationSettings } from "@/components/brand-application-settings";
 import { StudioRadio } from "@/components/studio-form";
 import { OwnerProfileSection } from "@/components/owner-profile-form";
 import { ConfigurationsSection } from "@/components/settings-configurations";
-import { WorkspaceOutline, type WorkspaceSection } from "@/components/workspace-outline";
 import { requestJson } from "@/lib/homepage-content";
 import { DEFAULT_SITE_THEME, SITE_THEMES, STUDIO_THEME_API, renderSiteThemeCss, siteTheme, type SiteThemeId } from "@/lib/site-theme";
 
 const JSON_HEADERS = { Accept: "application/json", "Content-Type": "application/json" };
-/** Id of the pane the outline switches. */
-const PANE_ID = "settings-pane";
 
 type SectionId = "profile" | "preferences" | "configurations" | "projects";
 const SECTIONS: readonly WorkspaceSection<SectionId>[] = [
-  { id: "profile", label: "Owner profile" },
-  { id: "preferences", label: "Studio preferences" },
-  { id: "configurations", label: "Configurations" },
-  { id: "projects", label: "Connected projects" },
+  { value: "profile", label: "Owner profile" },
+  { value: "preferences", label: "Studio preferences" },
+  { value: "configurations", label: "Configurations" },
+  { value: "projects", label: "Connected projects" },
 ];
 
 /** Aura Logbook's theme ids (AuraLogbook.Api InterfaceThemeValues) and the Studio theme each maps to, if any. */
@@ -29,9 +26,9 @@ const AURA_THEMES: readonly { id: string; studio?: SiteThemeId }[] = [
 ];
 
 /**
- * Studio Settings (#238) in the #235 panel layout: an outline of sections,
- * and the chosen section in a full-width pane (no side panel: the theme picker
- * in Studio preferences already shows the current theme).
+ * Studio Settings (#238) in the shared `Workspace` from `@gemsforge/ui`: a menu
+ * of sections beside the chosen one, with no side panel, because the theme
+ * picker in Studio preferences already shows the current theme.
  *
  * The Studio theme colors GemsForge Studio only; the public site keeps its
  * built-in look (site themes come later). Picking a theme repaints Studio at
@@ -74,9 +71,7 @@ export function StudioSettings() {
 
   return (
     <div className="ws-editor settings">
-      <div className="ws-grid ws-pane-grid ws-pane-only">
-        <WorkspaceOutline label="Settings sections" sections={SECTIONS} current={section} controls={PANE_ID} onSelect={setSection} />
-        <div id={PANE_ID} className="ws-pane">
+      <Workspace label="Settings sections" sections={SECTIONS} value={section} onChange={setSection}>
           {section === "preferences" ? (
             <section className="settings-card" aria-labelledby="preferences-heading">
               <h2 id="preferences-heading">Studio preferences</h2>
@@ -103,8 +98,7 @@ export function StudioSettings() {
           {section === "configurations" ? <ConfigurationsSection /> : null}
           {section === "profile" ? <OwnerProfileSection /> : null}
           {section === "projects" ? <ProjectsSection studio={saved} /> : null}
-        </div>
-      </div>
+      </Workspace>
     </div>
   );
 }

@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button, FormActions } from "@gemsforge/ui";
+import { BookingButtonText } from "@/components/booking-button-text";
 import { StudioCheck, StudioTextField } from "@/components/studio-form";
-import { BOOKING_API, BOOKING_LABEL_MAX, DEFAULT_BOOKING_CONTENT, bookingPublishBlocker, validateBookingContent, type BookingContent, type BookingFieldError } from "@/lib/booking-content";
+import { BOOKING_API, DEFAULT_BOOKING_CONTENT, bookingPublishBlocker, validateBookingContent, type BookingContent, type BookingFieldError } from "@/lib/booking-content";
 import type { BookingDraft, BookingVersion } from "@/lib/booking-server";
 import { BRAND_SOURCE } from "@/lib/brand-guide";
 import { BRAND_KIT_API } from "@/lib/brand-kit-content";
@@ -114,8 +115,7 @@ function BookingSetting() {
       <StudioTextField id="settings-booking-url" label="Booking page link" inputMode="url" value={content.url} readOnly={!!profile} error={fieldError("url")}
         hint={profile ? "From your owner profile; change it in the Owner profile section." : undefined}
         onChange={(url) => setContent({ ...content, url })} />
-      <StudioTextField id="settings-booking-label" label="Button text" maxLength={BOOKING_LABEL_MAX} value={content.label} error={fieldError("label")}
-        onChange={(label) => setContent({ ...content, label })} />
+      <BookingButtonText id="settings-booking-label" value={content.label} error={fieldError("label")} onChange={(label) => setContent({ ...content, label })} />
       <FormActions align="start">
         <Button type="submit" variant="outline" disabled={busy}>Save draft</Button>
         {/* Owner-only preview of the saved draft on the real Contact page; opens beside Studio. */}

@@ -5,8 +5,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShellActions, Button } from "@gemsforge/ui";
+import { BookingButtonText } from "@/components/booking-button-text";
 import { StudioCheck, StudioTextField } from "@/components/studio-form";
-import { BOOKING_API, BOOKING_LABEL_MAX, DEFAULT_BOOKING_CONTENT, bookingPublishBlocker, validateBookingContent, type BookingContent, type BookingFieldError } from "@/lib/booking-content";
+import { BOOKING_API, DEFAULT_BOOKING_CONTENT, bookingPublishBlocker, validateBookingContent, type BookingContent, type BookingFieldError } from "@/lib/booking-content";
 import type { BookingDraft, BookingVersion } from "@/lib/booking-server";
 import { useOwnerProfile } from "@/hooks/use-owner-profile";
 import { requestJson } from "@/lib/homepage-content";
@@ -155,8 +156,7 @@ export function BookingEditor() {
             {profile ? <p className="home-hint">From your owner profile. <a className="studio-card-link" href="/admin/settings">Change it in Settings</a>, then save and publish here.</p> : null}
             {/* Owner-only check of the destination; external link, so a plain anchor is correct here. */}
             <a className="studio-card-link" href={content.url} target="_blank" rel="noopener noreferrer">Open this booking page to check it</a>
-            <StudioTextField id="booking-label" label="Button text" maxLength={BOOKING_LABEL_MAX} value={content.label} error={fieldError("label")}
-              onChange={(label) => setContent({ ...content, label })} />
+            <BookingButtonText id="booking-label" value={content.label} error={fieldError("label")} onChange={(label) => setContent({ ...content, label })} />
           </div>
           <p className="home-hint ws-inspector-footer">Save first: Publish makes the saved draft live after you check it in the preview.</p>
         </form>
